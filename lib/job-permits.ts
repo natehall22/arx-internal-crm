@@ -85,6 +85,12 @@ export function failedWithoutReinspection(inspections: readonly PermitInspection
   return inspections.filter((f) => f.result === 'failed' && !answeredLater(f, inspections))
 }
 
+/** Failed and not passed (or failed again) since: a re-inspection that is only booked changes nothing yet. */
+export function stillFailed(inspections: readonly PermitInspection[]): PermitInspection[] {
+  const answered = inspections.filter((i) => i.result !== 'scheduled')
+  return answered.filter((f) => f.result === 'failed' && !answeredLater(f, answered))
+}
+
 /** Scheduled ones whose day has passed (the company's day) and nobody has said how they went. */
 export function waitingForResult(inspections: readonly PermitInspection[], todayYmd: string): PermitInspection[] {
   return inspections.filter((i) => i.result === 'scheduled' && i.date < todayYmd && !answeredLater(i, inspections))

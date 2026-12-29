@@ -112,8 +112,9 @@ async function movedSince(admin: SupabaseClient, orgId: string, jobId: string, a
   if (named) {
     try {
       const db = orgDb(admin, orgId)
-      const { data } = await db.from('production_job_changes').select('changed_by').eq('job_id', jobId).eq('source', 'schedule').order('changed_at', { ascending: false }).limit(1).maybeSingle()
-      const by = (data as { changed_by?: string | null } | null)?.changed_by
+      const { data } = await db.from('production_job_changes').select('changed_by, changes').eq('job_id', jobId).eq('source', 'schedule').order('changed_at', { ascending: false }).limit(10)
+      // A change order's days move the builder's steps, never a trade on this board: that person did not move this.
+      const by = ((data ?? []) as Array<{ changed_by: string | null; changes: Array<{ field?: string }> | null }>).find((r) => !r.changes?.some((c) => c.field === 'change_order_days'))?.changed_by
       if (by && by !== actorId) {
         const { data: u } = await db.from('users').select('full_name').eq('id', by).maybeSingle()
         who = (u as { full_name?: string | null } | null)?.full_name?.trim().split(/\s+/)[0] ?? null

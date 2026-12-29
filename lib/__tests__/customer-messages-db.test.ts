@@ -32,6 +32,8 @@ jest.mock('@/lib/customer-message-channels', () => {
   }
   return { ...actual, channelSender: () => fake }
 })
+// No funding plan here (home builders only): what a bank draw does is proved in money-e2e/d-funding.money.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => false) }))
 jest.mock('@/lib/company-links', () => ({ tryOrgAppUrl: jest.fn(async () => 'https://precision.example.com') }))
 jest.mock('@/lib/files/files-object', () => ({
   orgLogoHref: () => null,

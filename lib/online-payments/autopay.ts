@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { ON_MASTER_INVOICE, sendCustomerInvoice, type SendInvoiceResult } from '@/lib/invoice-email'
 import { findOrgInvoice } from '@/lib/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -203,7 +204,7 @@ export async function sendCustomerInvoiceOnline(
       if (data) current = data as JobInvoice
     }
   }
-  const owed = current.status !== 'paid' && current.status !== 'void'
+  const owed = current.status !== 'paid' && current.status !== 'void' && !(await outsidePayerOf(admin, orgId, invoice.id))
   const payUrl = owed ? (await createPaymentLink(admin, orgId, { kind: 'invoice', invoiceId: invoice.id }, userId)).url : null
   const sent = await sendCustomerInvoice(admin, orgId, current, to, { payUrl })
   return { ...sent, ...(autopay ? { autopay } : {}) }

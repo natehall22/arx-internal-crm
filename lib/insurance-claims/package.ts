@@ -95,7 +95,7 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument): Buffer {
   pdf.text('Bill to', margin, y)
   pdf.setFont('helvetica', 'normal')
   y += 13
-  for (const l of [doc.billTo.name, doc.billTo.address].filter(Boolean)) {
+  for (const l of [doc.billTo.name, ...(doc.billTo.reference ?? []), doc.billTo.address].filter(Boolean)) {
     pdf.text(pdf.splitTextToSize(l, w - 2 * margin), margin, y)
     y += 13
   }
@@ -274,7 +274,7 @@ export async function sendPackage(
       const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
       if (inv) {
         const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never)), contentType: 'application/pdf' })
+        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true })), contentType: 'application/pdf' })
       }
     }
     let skipped = 0

@@ -795,7 +795,7 @@ export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: stri
       const late = due ? dayNumber(today) - dayNumber(due) : 0
       const when = !due ? 'no due date' : late > 0 ? `${late} day${late === 1 ? '' : 's'} overdue` : late === 0 ? 'due today' : `due ${formatDateShort(due)}`
       const note = [opts.money ? `${formatCents(r.balanceCents)} owed` : null, when].filter(Boolean).join(' · ')
-      return { id: r.id, title: r.customerName, detail: note, href: `/invoices/${r.id}/print`, ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`, note, ...(r.jobId ? { jobId: r.jobId } : {}), ...(late > 0 ? { overdue: true } : {}) }
+      return { id: r.id, title: r.billedTo ? `${r.billedTo} (${r.customerName})` : r.customerName, detail: note, href: `/invoices/${r.id}/print`, ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`, note, ...(r.jobId ? { jobId: r.jobId } : {}), ...(late > 0 ? { overdue: true } : {}) }
     }),
   }
 }

@@ -6,6 +6,7 @@
  * the invoice email's. A statement is a document the office sends BY HAND, so it carries no unsubscribe link, but a customer on the
  * opt-out / bounce list, or who turned messages off, is still never emailed.
  */
+import { clientViewOf, jobsPaidByOthers } from '@/lib/funding/invoice-payer'
 import type { CategoryScope } from '@/lib/category-scope'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -48,30 +49,42 @@ export async function loadCustomerStatement(admin: SupabaseClient, orgId: string
   const c = customer as { id: string; name: string | null; email: string | null; address_text: string | null }
   const asOf = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
   const loaded = await loadAllInvoices(admin, orgId, { today: asOf, customerId, scope })
-  const all = loaded?.rows ?? []
+  // A bank's draw is not on the client's statement; of one paid short, only the client's rest is.
+  const seen = await clientViewOf(admin, orgId, (loaded?.rows ?? []).filter((r) => r.jobId).map((r) => r.id))
+  const all = (loaded?.rows ?? []).filter((r) => !seen.get(r.id)?.outside).map((r) => {
+    const v = seen.get(r.id)
+    return v && !v.outside ? { ...r, totalCents: v.rest.totalCents, paidCents: v.rest.totalCents - r.balanceCents } : r
+  })
+  // On a house a bank or an investor pays part of, only the client's own money is listed.
+  const byOthers = await jobsPaidByOthers(admin, orgId, all.flatMap((r) => (r.jobId ? [r.jobId] : [])))
+  const jobOf = new Map(all.map((r) => [r.id, r.jobId]))
+  // Money the client paid on what is the bank's invoice (again) is still theirs: listed under the job, without that invoice.
+  const banks = (loaded?.rows ?? []).filter((r) => seen.get(r.id)?.outside)
+  const bankIds = new Set(banks.map((r) => r.id))
+  const theirs = (invoiceId: string, payer: string | null | undefined) => payer === 'homeowner' || (!bankIds.has(invoiceId) && !byOthers.has(jobOf.get(invoiceId) ?? ''))
   const open = all
     .filter((r) => r.balanceCents > 0)
     .sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || a.createdAt.localeCompare(b.createdAt))
-  const numberOf = new Map(all.map((r) => [r.id, r.invoiceNumber]))
+  const numberOf = new Map([...all.map((r) => [r.id, r.invoiceNumber] as const), ...banks.map((r) => [r.id, r.jobNumber ? `Job ${r.jobNumber}` : 'Job'] as const)])
   const since = addDaysYmd(asOf, -STATEMENT_PAYMENT_DAYS)
   const payments: StatementPayment[] = []
-  for (const ids of chunks(all.filter((r) => r.status !== 'void' && r.status !== 'draft').map((r) => r.id))) {
+  for (const ids of chunks([...all, ...banks].filter((r) => r.status !== 'void' && r.status !== 'draft').map((r) => r.id))) {
     // invoice_payments / job_payments carry no company filter of their own: the ids are this customer's invoices, just loaded company-scoped.
     const { data: apps, error } = await admin.from('invoice_payments').select('invoice_id, job_payment_id, applied_cents').in('invoice_id', ids)
     if (error) throw new Error(`statement: read payments: ${error.message}`)
     const rows = (apps ?? []) as Array<{ invoice_id: string; job_payment_id: string; applied_cents: number }>
     const payIds = Array.from(new Set(rows.map((a) => a.job_payment_id)))
-    const dates = new Map<string, { paid_at: string; method: string }>()
+    const dates = new Map<string, { paid_at: string; method: string; payer: string | null }>()
     for (const part of chunks(payIds)) {
       // org-scope-ok: payment ids come from this customer's invoice applications, loaded company-scoped above
-      const { data: pays, error: payError } = await admin.from('job_payments').select('id, paid_at, method').in('id', part)
+      const { data: pays, error: payError } = await admin.from('job_payments').select('id, paid_at, method, payer').in('id', part)
       if (payError) throw new Error(`statement: read payment days: ${payError.message}`)
-      for (const p of (pays ?? []) as Array<{ id: string; paid_at: string; method: string }>) dates.set(p.id, p)
+      for (const p of (pays ?? []) as Array<{ id: string; paid_at: string; method: string; payer: string | null }>) dates.set(p.id, p)
     }
     for (const a of rows) {
       const p = dates.get(a.job_payment_id)
       const day = p?.paid_at ? String(p.paid_at).slice(0, 10) : null
-      if (day && day >= since && a.applied_cents > 0) payments.push({ paidAt: day, amountCents: a.applied_cents, method: p?.method ?? '', invoiceNumber: numberOf.get(a.invoice_id) ?? '' })
+      if (day && day >= since && a.applied_cents > 0 && theirs(a.invoice_id, p?.payer)) payments.push({ paidAt: day, amountCents: a.applied_cents, method: p?.method ?? '', invoiceNumber: numberOf.get(a.invoice_id) ?? '' })
     }
   }
   payments.push(...(await unappliedJobPayments(admin, orgId, customerId, since)))
@@ -88,12 +101,13 @@ async function unappliedJobPayments(admin: SupabaseClient, orgId: string, custom
   const { data: jobs, error } = await orgDb(admin, orgId).from('production_jobs').select('id, job_number').eq('customer_id', customerId).limit(500)
   if (error) throw new Error(`statement: read customer jobs: ${error.message}`)
   const jobNumber = new Map(((jobs ?? []) as Array<{ id: string; job_number: string | null }>).map((j) => [j.id, j.job_number]))
+  const byOthers = await jobsPaidByOthers(admin, orgId, Array.from(jobNumber.keys()))
   const out: StatementPayment[] = []
   for (const part of chunks(Array.from(jobNumber.keys()))) {
     // org-scope-ok: job ids were just read company-scoped for this customer
-    const { data: pays, error: payError } = await admin.from('job_payments').select('id, job_id, paid_at, method, amount_cents, funding_status').in('job_id', part).gte('paid_at', since).gt('amount_cents', 0)
+    const { data: pays, error: payError } = await admin.from('job_payments').select('id, job_id, paid_at, method, amount_cents, funding_status, payer').in('job_id', part).gte('paid_at', since).gt('amount_cents', 0)
     if (payError) throw new Error(`statement: read job payments: ${payError.message}`)
-    const rows = ((pays ?? []) as Array<{ id: string; job_id: string; paid_at: string; method: string; amount_cents: number; funding_status: string | null }>).filter((p) => p.funding_status !== 'pending')
+    const rows = ((pays ?? []) as Array<{ id: string; job_id: string; paid_at: string; method: string; amount_cents: number; funding_status: string | null; payer: string | null }>).filter((p) => p.funding_status !== 'pending' && (p.payer === 'homeowner' || !byOthers.has(p.job_id)))
     if (rows.length === 0) continue
     // org-scope-ok: payment ids were just read from this customer's jobs
     const { data: apps, error: appError } = await admin.from('invoice_payments').select('job_payment_id, applied_cents').in('job_payment_id', rows.map((p) => p.id))

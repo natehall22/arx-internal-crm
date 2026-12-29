@@ -14,6 +14,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { jobsPaidByOthers } from '@/lib/funding/invoice-payer'
 import { CUSTOMER_MESSAGES_SETTINGS_KEY, readCustomerMessageSettings } from '@/lib/customer-messages'
 import { renderCustomerEmail } from '@/lib/customer-email-layout'
 import type { EmailCompany } from '@/lib/customer-email-layout'
@@ -90,6 +91,7 @@ async function loadTarget(admin: SupabaseClient, orgId: string, r: ReceiptInput)
     const { data } = await orgDb(admin, orgId).from('job_invoices').select('*').eq('id', r.invoiceId).maybeSingle()
     if (!data) return null
     const doc = await loadInvoiceDocument(admin, orgId, data as JobInvoice)
+    if (doc.billTo.reference) return null // a bank's invoice: the client gets no receipt for it, and the bank is not a customer
     return { to: (doc.billTo.email ?? '').trim(), name: doc.billTo.name, invoiceNumber: doc.invoice.invoice_number, address: null, remainingCents: Math.max(0, doc.balanceCents) }
   }
   if (r.customerId && !r.jobId) {
@@ -103,7 +105,7 @@ async function loadTarget(admin: SupabaseClient, orgId: string, r: ReceiptInput)
   if (!customerId) return null
   const { data: customer } = await orgDb(admin, orgId).from('customers').select('name, email').eq('id', customerId).maybeSingle()
   const c = customer as { name?: string | null; email?: string | null } | null
-  return { to: (c?.email ?? '').trim(), name: c?.name ?? null, invoiceNumber: null, address: (job as { address_text?: string | null }).address_text ?? null, remainingCents: r.jobRemainingCents ?? null }
+  return { to: (c?.email ?? '').trim(), name: c?.name ?? null, invoiceNumber: null, address: (job as { address_text?: string | null }).address_text ?? null, remainingCents: (await jobsPaidByOthers(admin, orgId, [r.jobId])).has(r.jobId) ? null : r.jobRemainingCents ?? null }
 }
 
 /** Email the receipt for money that just came in. 'sent' | 'skipped' (off, refund, no usable email, opted out) | 'failed' (logged). Never throws. */

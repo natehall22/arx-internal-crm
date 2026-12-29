@@ -15,6 +15,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { clearShortMark } from '@/lib/funding/invoice-payer'
 import { applyRefundToInvoice } from '@/lib/invoices'
 import { formatCurrency } from '@/lib/job-payments'
 import { recordJobPayment } from '@/lib/job-payment-record'
@@ -81,8 +82,9 @@ export async function undoJobPayment(admin: SupabaseClient, input: UndoJobPaymen
   for (const a of (apps ?? []) as Array<{ invoice_id: string; applied_cents: number }>) {
     byInvoice.set(a.invoice_id, (byInvoice.get(a.invoice_id) ?? 0) + Number(a.applied_cents))
   }
+  const movedOff: string[] = []
   for (const [invoiceId, applied] of Array.from(byInvoice)) {
-    if (applied > 0) await applyRefundToInvoice(admin, input.orgId, invoiceId, result.payment.id, applied)
+    if (applied > 0 && (await applyRefundToInvoice(admin, input.orgId, invoiceId, result.payment.id, applied)) > 0) movedOff.push(invoiceId)
   }
 
   // The job is no longer paid in full: it goes back from collected to complete (so it shows as owing again). Runs on a repeat
@@ -95,5 +97,7 @@ export async function undoJobPayment(admin: SupabaseClient, input: UndoJobPaymen
       if (j.project_id) await admin.from('projects').update({ status: projectStatusForJobStatus('complete') }).eq('id', j.project_id).eq('org_id', input.orgId)
     }
   }
+  // Last, and never stops the undo: whoever was marked for the rest of a draw was marked for another amount.
+  for (const invoiceId of movedOff) await clearShortMark(admin, input.orgId, invoiceId, payment.payer)
   return { ok: true, reversal: result.payment, alreadyUndone: result.duplicate }
 }

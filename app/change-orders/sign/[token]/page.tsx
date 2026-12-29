@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { createServiceClient } from '@/lib/supabase/service'
+import { addedDaysOf } from '@/lib/funding/change-orders'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import { esignDisclosure } from '@/lib/signing/consent'
@@ -60,10 +61,11 @@ export default async function ChangeOrderSigningPage({
   }
   // The job address as the signed document prints it (the project's).
   const { data: project } = await supabase.from('projects').select('address_text').eq('id', changeOrder.project_id).eq('org_id', changeOrder.org_id).maybeSingle()
+  const addedDays = await addedDaysOf(supabase, String(changeOrder.org_id), String(changeOrder.id))
   const signing = await loadSigningSettings(supabase, changeOrder.org_id)
   return (
     <CustomerSigningForm
-      changeOrder={{ ...changeOrder, address: (project as { address_text?: string | null } | null)?.address_text ?? '' } as never}
+      changeOrder={{ ...changeOrder, address: (project as { address_text?: string | null } | null)?.address_text ?? '', added_days: addedDays } as never}
       token={params.token}
       consent={signing.consentStep ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null}
       declineEnabled={signing.declineEnabled}

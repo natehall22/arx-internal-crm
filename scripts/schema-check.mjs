@@ -21,11 +21,18 @@ const ts = createRequire(import.meta.url)('typescript')
 const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json'), 'utf8'))
 /** 'table' or 'table.column' → why it is allowed to be missing from the snapshot. */
 const PENDING = {
+  job_funding_payers: 'migration 202612290100 (funding plan) is waiting for the owner; lib/funding/plan-db.ts answers not ready without it',
+  job_funding_lines: 'migration 202612290100 is waiting for the owner; only read once job_funding_payers exists',
+  'job_invoices.funding_line_id': 'migration 202612290100 is waiting for the owner; only asked for once funding lines exist',
+  'job_change_orders.funding_payer_id': 'migration 202612290110 is waiting for the owner; lib/funding/plan-db.ts reads without it',
+  'job_change_orders.added_days': 'migration 202612290110 is waiting for the owner; lib/funding/change-orders.ts offers nothing without it',
+  'job_change_orders.days_applied_at': 'migration 202612290110 is waiting for the owner; only read with added_days',
   job_permits: 'migration 202612290200 (permit list) is waiting for the owner; lib/job-permits-db.ts answers not ready and the old one-permit card shows',
   job_permit_inspections: 'migration 202612290200 is waiting for the owner; read only beside job_permits',
   sub_contractor_papers: 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.workers_comp_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.license_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
+  'purchase_order_bills.waiver_document_id': 'migration 202612290310 (trade bills) is waiting for the owner; lib/funding/draw-request-db.ts reads the other waivers without it',
   user_mfa_backup_codes: 'migration 202612220600 (two-step) is waiting for the owner; lib/mfa-server.ts handles the missing table',
   time_tap_holds: 'migration 202612220400 is waiting for the owner; lib/time-tracking-db.ts falls back without it',
   sisu_prize_costs: 'migration 202612230100 (prize store) is waiting for the owner; lib/sisu-store-db.ts hides dollars without it',

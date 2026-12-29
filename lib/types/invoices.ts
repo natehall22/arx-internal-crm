@@ -38,6 +38,8 @@ export interface JobInvoice {
   customer_po?: string | null
   /** The master invoice (invoice_batches) this job invoice is grouped under, if any. */
   batch_id?: string | null
+  /** The funding plan line this invoice bills (migration 202612290100), if any. */
+  funding_line_id?: string | null
 }
 
 export const INVOICE_NOTE_TEMPLATES = {

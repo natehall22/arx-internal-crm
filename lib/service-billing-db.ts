@@ -5,6 +5,7 @@
  * calculation (lib/sales-tax.ts) and written in the same SQL call (lib/invoices.ts createServiceInvoiceFromLines). Email: sendCustomerInvoiceOnline (lib/online-payments/autopay.ts; autopay + pay link when online payments are ready).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { outsidePayers } from '@/lib/funding/invoice-payer'
 import { chunks as chunkIds } from '@/lib/id-chunks'
 
 import { filterByCustomerScope, filterJobOrCustomerRows, UNLIMITED_SCOPE, type CategoryScope } from '@/lib/category-scope'
@@ -485,6 +486,8 @@ export type UnpaidServiceInvoice = {
   dueAt: string | null
   issuedAt: string | null
   balanceCents: number
+  /** The bank or investor it is billed to, when it is not the client. Such a row is never collected from, or shown to, the client. */
+  billedTo?: string
 }
 
 /** Invoices read per page / pages read for the Today card (5,000 sent invoices); past that the card says "N+". */
@@ -559,6 +562,7 @@ export async function loadUnpaidInvoices(
   const jobFacts = await loadInvoiceJobFacts(admin, orgId, open.map((x) => x.i.job_id))
   const customerOf = (i: JobInvoice) => (i.job_id ? jobFacts.get(i.job_id)?.customerId : i.customer_id) ?? null
   const names = await loadCustomers(admin, orgId, Array.from(new Set(open.map((x) => customerOf(x.i)).filter((id): id is string => !!id))))
+  const banks = await outsidePayers(admin, orgId, open.filter((x) => x.i.job_id).map((x) => x.i.id))
   return {
     capped,
     rows: open.map(({ i, balance }) => ({
@@ -572,6 +576,7 @@ export async function loadUnpaidInvoices(
       dueAt: i.due_at ?? null,
       issuedAt: i.issued_at ?? null,
       balanceCents: balance,
+      ...(banks.has(i.id) ? { billedTo: banks.get(i.id)!.name } : {}),
     })),
   }
 }
@@ -613,6 +618,8 @@ export type InvoiceListRow = {
   /** Owed now: sent / partially paid invoices only (a draft or void owes nothing); a job's invoices by the job's own rule (see loadUnpaidInvoices). */
   balanceCents: number
   daysOverdue: number
+  /** See UnpaidServiceInvoice.billedTo. */
+  billedTo?: string
 }
 
 /** Newest invoices read for the all-invoices list; past it the list says so (every one still open is listed anyway). */
@@ -682,6 +689,7 @@ export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts
   const jobFacts = await loadInvoiceJobFacts(admin, orgId, invoices.map((i) => i.job_id))
   const customerOf = (i: JobInvoice) => (i.job_id ? jobFacts.get(i.job_id)?.customerId : i.customer_id) ?? null
   const names = await loadCustomers(admin, orgId, Array.from(new Set(invoices.map(customerOf).filter((id): id is string => !!id))))
+  const banks = await outsidePayers(admin, orgId, invoices.filter((i) => i.job_id).map((i) => i.id))
   const rows = invoices.map((i): InvoiceListRow => {
     const balance = !isOpen(i) ? 0 : owed.get(i.id)?.balanceCents ?? 0
     const paid = i.status === 'void' || i.status === 'draft' ? 0 : Math.max(0, i.total_cents - balance)
@@ -705,6 +713,7 @@ export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts
       paidCents: paid,
       balanceCents: balance,
       daysOverdue: invoiceDaysOverdue(dueAt, opts.today, balance),
+      ...(banks.has(i.id) ? { billedTo: banks.get(i.id)!.name } : {}),
     }
   })
   // A person limited to some work categories sees only invoices inside them (a job invoice follows its job, the rest its customer).

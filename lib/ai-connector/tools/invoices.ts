@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { outsidePayers } from '@/lib/funding/invoice-payer'
 import { loadInvoiceOwed } from '@/lib/invoice-balance'
 import { getInvoicesForJob } from '@/lib/invoices'
 import { loadCustomerServiceInvoices } from '@/lib/service-billing-db'
@@ -17,7 +18,7 @@ const schema = z.object({ job_id: z.string().regex(ID).optional(), customer_id: 
 
 type InvoiceLike = { id: string; invoice_number: string; status: string; invoice_kind?: string | null; total_cents: number; tax_cents?: number | null; issued_at?: string | null; due_at?: string | null; created_at: string; applied_cents?: number; balance_cents?: number }
 
-const view = (i: InvoiceLike, paid: number, balance: number) => ({
+const view = (i: InvoiceLike, paid: number, balance: number, billedTo?: string) => ({
   id: i.id,
   number: i.invoice_number,
   status: i.status,
@@ -28,12 +29,13 @@ const view = (i: InvoiceLike, paid: number, balance: number) => ({
   balance: balance / 100,
   issued: i.issued_at ?? null,
   due: i.due_at ?? null,
+  ...(billedTo ? { billed_to: billedTo } : {}),
 })
 
 export const listInvoices: McpTool = {
   name: 'list_invoices',
   title: 'List invoices',
-  description: 'Invoices for one job (job_id) or one customer (customer_id): number, status, total, paid and balance, in dollars. Only for people who record job money.',
+  description: 'Invoices for one job (job_id) or one customer (customer_id): number, status, total, paid and balance, in dollars. billed_to names the bank or investor that owes it instead of the customer. Only for people who record job money.',
   inputSchema: {
     type: 'object',
     properties: { job_id: { type: 'string', description: 'Job id (from find_job)' }, customer_id: { type: 'string', description: 'Customer id (from find_customer)' } },
@@ -55,7 +57,8 @@ export const listInvoices: McpTool = {
       const invoices = (await getInvoicesForJob(ctx.admin, args.job_id)).slice(0, 25)
       // THE balance rule (lib/invoice-balance.ts): the same owed figure the invoice screens and the customer see.
       const owed = await loadInvoiceOwed(ctx.admin, ctx.orgId, invoices)
-      for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0))
+      const banks = await outsidePayers(ctx.admin, ctx.orgId, invoices.map((i) => i.id))
+      for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0, banks.get(i.id)?.name))
     } else if (args.customer_id) {
       const access = await resolveCustomerAccess(ctx.admin, viewer, args.customer_id)
       if (!access?.read) throw new ToolError('not_found')
@@ -68,7 +71,8 @@ export const listInvoices: McpTool = {
       for (const j of await filterJobsForPerson(ctx.admin, ctx.profile, (jobs ?? []) as Array<{ id: string; customer_id: string | null }>)) {
         const invoices = (await getInvoicesForJob(ctx.admin, j.id)).slice(0, 10)
         const owed = await loadInvoiceOwed(ctx.admin, ctx.orgId, invoices)
-        for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0))
+        const banks = await outsidePayers(ctx.admin, ctx.orgId, invoices.map((i) => i.id))
+        for (const i of invoices) out.push(view(i, owed.get(i.id)?.paidCents ?? 0, owed.get(i.id)?.balanceCents ?? 0, banks.get(i.id)?.name))
       }
     }
     return { data: { invoices: out.slice(0, 50) }, recordIds: out.slice(0, 50).map((i) => i.id), customerRecords: [args.customer_id ?? `job:${args.job_id}`] }

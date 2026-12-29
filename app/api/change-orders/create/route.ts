@@ -14,6 +14,7 @@ import { getDocumentBrand } from '@/lib/org-brand'
 import { changeOrderDocumentName } from '@/lib/contracts/change-order-wording'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { jobHiddenFrom, projectHiddenFrom } from '@/lib/category-scope'
+import { afterChangeOrderSigned, changeOrderExtraColumns } from '@/lib/funding/change-orders'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 export async function POST(request: NextRequest) {
@@ -79,6 +80,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Added days and who pays (home builders, lib/funding/change-orders.ts); nothing for any other company.
+    const extra = await changeOrderExtraColumns(createServiceClient(), profile.org_id, jobId || null, { addedDays: body.addedDays, fundingPayerId: body.fundingPayerId })
+    if (!extra.ok) return NextResponse.json({ error: extra.error }, { status: 400 })
+
     // The remaining balance is worked out here when the form sent none (a person who may not see what was paid), and always when the customer
     // signs in person: they sign under the figure on the screen, and the document must print that very figure. An insurance balance is typed
     // by the rep. A read that fails refuses, because the number goes on the customer's document.
@@ -124,6 +129,7 @@ export async function POST(request: NextRequest) {
         paymentMethod: paymentMethod || null,
         isCommissionable: commissionable,
         activityUserId: profile.id,
+        extraColumns: extra.columns,
       })
       if (!remote.ok) return NextResponse.json({ error: remote.error }, { status: remote.status })
       return NextResponse.json({ success: true, changeOrderId: remote.changeOrderId, pdfUrl: null, signingUrl: remote.signingUrl })
@@ -162,6 +168,7 @@ export async function POST(request: NextRequest) {
         repSignature,
         originalContractDate,
         documentName: await changeOrderDocumentName(createServiceClient(), profile.org_id, originalContractId),
+        addedDays: extra.columns.added_days,
       }, documentBrand)
 
       console.log('[Change Order] PDF generated, size:', pdfBuffer.length, 'bytes')
@@ -220,6 +227,7 @@ export async function POST(request: NextRequest) {
         payment_method: paymentMethod || null,
         is_commissionable: commissionable,
         created_by: profile.id,
+        ...extra.columns,
       })
       .select('id')
       .single()
@@ -263,6 +271,8 @@ export async function POST(request: NextRequest) {
         console.warn('[Change Order] Job sale amount not updated:', result.totals.reason)
       }
     }
+
+    await afterChangeOrderSigned(createServiceClient(), profile.org_id, changeOrder.id)
 
     // Signed in person on the rep's device: the engine records it the same way (events, SHA-256, certificate). Never blocks the CO.
     if (pdfUrl) {

@@ -1,7 +1,8 @@
 /** The balance the change order prints is on the screen where the customer signs: on the rep's device and on the emailed page. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgBrandNames: () => ({ shortName: 'Acme' }) }))
+let mockPlanOn = false
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgBrandNames: () => ({ shortName: 'Acme' }), useOrgFeatures: () => ({ fundingPlan: mockPlanOn }) }))
 jest.mock('@/components/contracts/SignaturePad', () => function Pad({ onChange, value }: { onChange: (v: string | null) => void; value: string | null }) { return <button type="button" onClick={() => onChange('data:image/png;base64,xx')}>{value ? 'signed' : 'sign'}</button> })
 jest.mock('@/components/signing/useSigningBeacon', () => ({ useSigningBeacon: () => undefined }))
 import CustomerSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
@@ -16,12 +17,13 @@ beforeEach(() => {
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) })
     const asked = calls.at(-1)!.body.updatedTotal as number
+    if (url.includes('/choices')) return { ok: true, json: async () => ({ addedDays: true, payers: [{ id: 'buyer', name: 'The Harts' }] }) }
     if (url.includes('/remaining')) return { ok: true, json: async () => ({ updatedRemaining: asked - paidNow }) }
     const a = answers.shift() ?? { ok: true, body: { success: true } }
     return { ok: a.ok, json: async () => a.body }
   }) as never
 })
-afterEach(() => jest.useRealTimers())
+afterEach(() => { mockPlanOn = false; jest.useRealTimers() })
 const settle = () => act(async () => { await jest.advanceTimersByTimeAsync(600) })
 const open = (amountCollected: number | null) => render(<ChangeOrderModal isOpen onClose={() => undefined} projectId="p1" projectAddress="1 Main" customerName="Pat" customerEmail={null} originalContractAmount={1000} originalContractDate={null} originalContractId={null} paymentMethod="cash" amountCollected={amountCollected} jobId="j1" repName="Rep" nextCoNumber="CO-1" onSuccess={() => undefined} />)
 const figures = () => screen.getByTestId('signing-figures').textContent
@@ -112,4 +114,36 @@ it('someone who may see payments: the payments are read again when signing here 
 it('the emailed page shows the stored balance the document prints', () => {
   render(<CustomerSigningForm token="t" changeOrder={{ co_number: 'CO-1', description: 'x', customer_print_name: 'Pat', updated_total: 1100, updated_remaining: '799.5', original_amount: 1000 }} />)
   expect(within(screen.getByTestId('remaining-balance')).getByText('Remaining balance $799.50')).toBeInTheDocument()
+})
+
+describe('added days and who pays (home builders)', () => {
+  const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  it('without the funding plan: not asked, not looked up, not sent', async () => {
+    open(300)
+    await settle()
+    expect(screen.queryByTestId('change-order-plan')).toBeNull()
+    expect(calls.filter((c) => c.url.includes('/choices'))).toEqual([])
+  })
+  it('the days are part of what the customer signs: changing them after clears the signature; both are sent', async () => {
+    mockPlanOn = true
+    open(300)
+    await settle()
+    expect(screen.queryByLabelText('Who pays')).toBeNull() // the price has not gone up
+    total('1000', '1500')
+    type('Work days added', '4')
+    type('Who pays', 'buyer')
+    fireEvent.click(screen.getByText('Sign in person now'))
+    await settle()
+    fireEvent.change(screen.getByPlaceholderText(/Describe the changes/), { target: { value: 'Deck' } })
+    fireEvent.change(screen.getByPlaceholderText("Customer's full name"), { target: { value: 'Pat' } })
+    fireEvent.click(screen.getAllByText('sign')[0])
+    fireEvent.click(screen.getByText('sign'))
+    expect(pads()).toEqual(['signed', 'signed'])
+    type('Work days added', '6')
+    expect(pads()).toEqual(['sign', 'signed'])
+    fireEvent.click(screen.getByText('sign'))
+    fireEvent.click(screen.getByText('Generate & Save Change Order'))
+    await settle()
+    expect(calls.filter((c) => c.url.includes('/create')).at(-1)!.body).toMatchObject({ addedDays: 6, fundingPayerId: 'buyer', updatedTotal: 1500 })
+  })
 })
