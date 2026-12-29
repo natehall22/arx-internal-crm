@@ -19,7 +19,7 @@ type Ready = Extract<BillsView, { ready: true }>
 const typed = (cents: number) => (cents / 100).toFixed(2)
 
 /** One bill: what it is and where it stands, then each fact on its own. Every change saves by itself. */
-export default function BillSheet({ jobId, bill: b, view, startWithPayment, act, reload, onClose }: { jobId: string; bill: TradeBill; view: Ready; startWithPayment: boolean; act: BillAct; reload: () => Promise<void>; onClose: () => void }) {
+export default function BillSheet({ jobId, bill: b, view, startWithPayment, act, reload, isOurs, onClose }: { jobId: string; bill: TradeBill; view: Ready; startWithPayment: boolean; act: BillAct; reload: () => Promise<void>; /** Did one of this person's own saves make this version? */ isOurs: (version: number) => boolean; onClose: () => void }) {
   const [paying, setPaying] = useState(startWithPayment)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -27,12 +27,22 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
   const [held, setHeld] = useState(b.heldCents ? typed(b.heldCents) : '')
   const [askOk, setAskOk] = useState(false)
   const can = view.canEdit
+  // The boxes follow the bill. Someone else changed it: both show what is there now, so an old date is never saved over a newer one.
+  // Our own save of one thing keeps what is being typed in the other.
+  const [seen, setSeen] = useState({ version: b.version, due: b.dueDate, held: b.heldCents })
+  if (seen.version !== b.version) {
+    const other = !isOurs(b.version)
+    setSeen({ version: b.version, due: b.dueDate, held: b.heldCents })
+    if (other || seen.due !== b.dueDate) setDue(b.dueDate ?? '')
+    if (other || seen.held !== b.heldCents) setHeld(b.heldCents ? typed(b.heldCents) : '')
+  }
 
-  const save = async (action: string, input: Record<string, unknown>, done?: string) => {
-    setBusy(true)
+  const save = async (action: string, input: Record<string, unknown>, done?: string, quiet = false) => {
+    // Leaving the date box saves it; the button tapped to leave must stay tappable (it waits its turn).
+    if (!quiet) setBusy(true)
     setError(null)
     const r = await act(action, { bill_id: b.id, version: b.version, ...input }, done)
-    setBusy(false)
+    if (!quiet) setBusy(false)
     if (!r.ok) setError(r.error ?? null)
     return r.ok
   }
@@ -77,7 +87,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
           <div className="flex flex-col gap-2 rounded-box bg-inset p-3">
             {b.okToPay ? (
               <div className="flex items-center justify-between gap-3">
-                <p className="text-ui-base text-ink">OK to pay{b.okToPay.by ? `, ${b.okToPay.by}` : ''}, {formatDateShort(b.okToPay.at)}</p>
+                <p className="text-ui-base text-ink">OK to pay{b.okToPay.by ? `, ${b.okToPay.by}` : ''}, {formatDateShort(b.okToPay.day)}</p>
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => void save('ok_to_pay', { ok: false })}>Undo</Button>
               </div>
             ) : askOk ? (
@@ -111,7 +121,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
           <div className="flex flex-col gap-3">
             {open ? (
               <>
-                <Field label="Due date">{(f) => <Input {...f} type="date" value={due} onChange={(e) => setDue(e.target.value)} onBlur={() => { if (due !== (b.dueDate ?? '')) void save('set_due', { due_date: due || null }, 'Due date saved') }} />}</Field>
+                <Field label="Due date">{(f) => <Input {...f} type="date" value={due} onChange={(e) => setDue(e.target.value)} onBlur={(e) => { if (!e.target.validity.badInput && due !== (b.dueDate ?? '')) void save('set_due', { due_date: due || null }, 'Due date saved', true) }} />}</Field>
                 {view.draws.length || b.waitsOn ? (
                   <Field label="Waits on" hint="The draw that pays for it. You can still record a payment.">
                     {(f) => (
@@ -183,7 +193,13 @@ function PaymentForm({ bill: b, view, act, onBack, onDone }: { bill: TradeBill; 
     going.current = true
     setBusy(true)
     setError(null)
-    const r = await act('record_payment', { bill_id: b.id, amount, paid_on: day, note, key: key.current, ...(credit ? { credit_bill_id: credit } : { method: how, check_number: how === 'check' ? check : '' }) }, credit ? 'Credit used' : 'Payment recorded')
+    const body = { bill_id: b.id, amount, paid_on: day, note, key: key.current, ...(credit ? { credit_bill_id: credit } : { method: how, check_number: how === 'check' ? check : '' }) }
+    const done = credit ? 'Credit used' : 'Payment recorded'
+    let r = await act('record_payment', body, done)
+    if (r.needsConfirm) {
+      if (await confirmDialog({ title: r.error ?? 'Record it again?', description: `Check ${check.trim()} is on another payment on this bill.`, confirmLabel: 'Record it again' })) r = await act('record_payment', { ...body, confirm_check: true }, done)
+      else r = { ok: false, error: 'Not recorded. Check the check number.' }
+    }
     going.current = false
     setBusy(false)
     if (r.ok) onDone()

@@ -14,7 +14,7 @@ import { api, Card } from './ui'
 
 const TONE: Record<BillState, StatusTone> = { credit: 'info', paid: 'success', held: 'success', overdue: 'danger', due_soon: 'warning', open: 'neutral' }
 export const usd = (cents: number): string => formatPrice(cents / 100)
-export type BillAct = (action: string, input: Record<string, unknown>, done?: string) => Promise<{ ok: boolean; error?: string; openCents?: number }>
+export type BillAct = (action: string, input: Record<string, unknown>, done?: string) => Promise<{ ok: boolean; error?: string; openCents?: number; needsConfirm?: boolean }>
 
 /** OK to pay, waiting on a draw and what is held are said beside the pill: each is its own fact. */
 function facts(b: TradeBill): string {
@@ -35,7 +35,10 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
   const [failed, setFailed] = useState<string | null>(null)
   const [open, setOpen] = useState<{ id: string; pay: boolean } | null>(null)
   const [showPaid, setShowPaid] = useState(false)
-  const busy = useRef(false)
+  /** Saves run one after another: a tap during a save waits its turn, it is never dropped. */
+  const line = useRef<Promise<unknown>>(Promise.resolve())
+  /** "bill:version" before one of our own saves → the version after it, so a waiting save goes in with the bill as we just left it. */
+  const ours = useRef(new Map<string, number>())
   const reads = useRef(0)
   const url = `/api/ops/jobs/${jobId}/bills`
 
@@ -48,11 +51,17 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
   }, [url])
   useEffect(() => void load(), [load, refreshKey])
 
-  const act: BillAct = async (action, input, done) => {
-    if (busy.current) return { ok: false }
-    busy.current = true
-    const r = await api<{ openCents?: number }>(url, { method: 'POST', body: JSON.stringify({ action, ...input }) })
-    busy.current = false
+  const act: BillAct = (action, input, done) => {
+    const mine = line.current.then(() => send(action, input, done))
+    line.current = mine.catch(() => undefined)
+    return mine
+  }
+  const send: BillAct = async (action, input, done) => {
+    let version = input.version as number | undefined
+    while (version !== undefined && ours.current.has(`${input.bill_id}:${version}`)) version = ours.current.get(`${input.bill_id}:${version}`)
+    const r = await api<{ openCents?: number; needsConfirm?: boolean; version?: number }>(url, { method: 'POST', body: JSON.stringify({ action, ...input, ...(version === undefined ? {} : { version }) }) })
+    if (r.ok && version !== undefined && r.data.version && r.data.version !== version) ours.current.set(`${input.bill_id}:${version}`, r.data.version)
+    if (r.data.needsConfirm) return { ok: false, needsConfirm: true, error: r.data.error }
     // Saved, or someone else changed it: show it as it is now either way.
     if (r.ok || r.status === 409 || r.status === 404) await load()
     if (!r.ok) return { ok: false, error: r.data.error ?? 'No connection. Nothing was saved. Try again.', openCents: r.data.openCents }
@@ -93,8 +102,8 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
                   <span className="order-3 col-span-2 block text-ui-sm empty:hidden sm:truncate">{facts(b)}</span>
                 </span>
                 <span className="order-2 text-right font-semibold tabular-nums sm:order-none">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owedCents(b) || b.amountCents)}</span>
-                <span className="order-4 col-span-2 flex items-center justify-between gap-3 sm:contents">
-                  <span className="justify-self-start"><Badge tone={TONE[billState(b, view.today)]}>{billPill(b, view.today)}</Badge></span>
+                <span className="order-4 col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
+                  <span className="justify-self-start"><Badge tone={TONE[billState(b, view.today)]} className="whitespace-nowrap">{billPill(b, view.today)}</Badge></span>
                   <span className="empty:hidden sm:w-full">
                     {view.canEdit && payableCents(b) > 0 ? <Button size="sm" variant={b.id === lead ? 'primary' : 'secondary'} className="relative z-10 sm:w-full" onClick={() => setOpen({ id: b.id, pay: true })}>Record payment</Button> : null}
                   </span>
@@ -105,7 +114,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
           {done.length ? <button type="button" className="mt-1 min-h-tap text-base font-semibold text-ink underline" aria-expanded={showPaid} onClick={() => setShowPaid((s) => !s)}>{showPaid ? 'Hide' : 'Show'} {done.length} paid</button> : null}
         </>
       ) : null}
-      {bill && open ? <BillSheet key={`${bill.id}:${open.pay}`} jobId={jobId} bill={bill} view={view} startWithPayment={open.pay} act={act} reload={load} onClose={() => setOpen(null)} /> : null}
+      {bill && open ? <BillSheet key={`${bill.id}:${open.pay}`} jobId={jobId} bill={bill} view={view} startWithPayment={open.pay} act={act} reload={load} isOurs={(version) => Array.from(ours.current).some(([k, v]) => v === version && k.startsWith(`${bill.id}:`))} onClose={() => setOpen(null)} /> : null}
     </Card>
   )
 }

@@ -5,8 +5,10 @@ Status: **PR 1 (deletes) and PR 2 (connection) built; nothing is posted to Quick
 
 ## Standing rule (Nathan, 2026-11-11): the CRM is NOT accounting software
 The CRM tracks job costs and invoices and **sends them cleanly into each company's own QuickBooks; QuickBooks does the
-accounting.** So the CRM has no general ledger, no chart-of-accounts management, no reconciliation, no bill paying, no check
+accounting.** So the CRM has no general ledger, no chart-of-accounts management, no reconciliation, no check
 printing, no A/P aging, no fee/deposit bookkeeping, and posts no payroll. Direction is **CRM -> QuickBooks only**.
+The CRM may record that a vendor bill was paid; it pays nobody and sends QuickBooks nothing about it (Nathan, 2026-12-28; wording in
+`docs/rules/money-and-invoicing.md`, QuickBooks).
 
 ## Rules (Tesla: delete before add)
 1. **ONE map**: `qb_links` (org, CRM table, CRM id, QB type, QB id, SyncToken). No other table stores a QuickBooks id.

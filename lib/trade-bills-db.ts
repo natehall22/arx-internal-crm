@@ -13,6 +13,7 @@ import { isCostCodeSlug, type CostCode } from '@/lib/cost-codes'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { proposalByJob } from '@/lib/job-materials-need'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { loadCostCodes } from '@/lib/project-tools/budget-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { dollarsToCents, isUuid, lineTotalCents } from '@/lib/purchase-orders'
@@ -26,13 +27,14 @@ import { isMissingFunctionNamed, isMissingTable } from '@/lib/supabase/errors'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { houseByCode, isBillPayMethod, sortBills, type BidLine, type BillPayment, type HouseCode, type TradeBill } from '@/lib/trade-bills'
+import { ymdInZone } from '@/lib/timezone'
 import { knownCode, tradeBillsReady } from '@/lib/trade-bills-ready'
 import { papersNote } from '@/lib/trade-papers'
 import { crewPapers } from '@/lib/trade-papers-db'
 import type { User } from '@/lib/types/database'
 
 export type BillsProfile = Pick<User, 'id' | 'org_id' | 'role'> & Partial<User>
-export type BillsFail = { ok: false; status: number; error: string; /** What can be paid now, when a payment was more than that. */ openCents?: number }
+export type BillsFail = { ok: false; status: number; error: string; /** What can be paid now, when a payment was more than that. */ openCents?: number; /** The person may say yes and send it again. */ needsConfirm?: true }
 export type BillsCtx = { admin: SupabaseClient; orgId: string; userId: string; jobId: string; canEdit: boolean }
 const fail = (status: number, error: string): BillsFail => ({ ok: false, status, error })
 const cents = (v: unknown): number => Math.round((Number(v) || 0) * 100)
@@ -91,7 +93,8 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
   const { admin, orgId, jobId } = ctx
   if (!(await tradeBillsReady(admin, orgId))) return { ready: false }
   const db = orgDb(admin, orgId)
-  const [today, codes, draws, rows] = await Promise.all([
+  const [zone, today, codes, draws, rows] = await Promise.all([
+    loadOrgTimeZone(admin, orgId),
     orgTodayYmd(admin, orgId),
     loadCostCodes(admin, orgId),
     loadDraws(admin, orgId, jobId),
@@ -135,7 +138,7 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
       amountCents: cents(r.amount),
       heldCents: cents(r.held_amount),
       settledCents: payments.filter((p) => p.bill_id === id || p.credit_bill_id === id).reduce((a, p) => a + cents(p.amount), 0),
-      okToPay: r.ok_to_pay_at ? { at: String(r.ok_to_pay_at), by: nameOf(r.ok_to_pay_by) } : null,
+      okToPay: r.ok_to_pay_at ? { day: ymdInZone(new Date(String(r.ok_to_pay_at)), zone), by: nameOf(r.ok_to_pay_by) } : null,
       costCode: str(r.cost_code),
       costType: String(r.cost_type),
       costLineId: str(r.cost_line_id),
@@ -192,11 +195,13 @@ export async function loadBidLines(admin: SupabaseClient, orgId: string, jobId: 
 
 /* ---- Changing -------------------------------------------------------------------------------------------------------------------- */
 
-type Done = { ok: true; /** False = it was already so (a repeat). */ changed: boolean }
+type Done = { ok: true; /** False = it was already so (a repeat). */ changed: boolean; /** The bill as it is after this save. */ version?: number }
 type Input = Record<string, unknown>
 
 const SAID: Record<string, [number, string]> = {
   bill_not_found: [404, 'Bill not found.'],
+  payment_taken_off: [409, 'This payment was recorded and then taken off. Close this and open it again to record a new one.'],
+  payment_differs: [409, 'A payment was already recorded from this form with other details. Close it and look at the bill.'],
   payment_not_found: [404, 'Payment not found.'],
   bill_void: [409, 'This bill was voided.'],
   bill_changed: [409, 'Someone changed this bill. Look at it again, then try once more.'],
@@ -219,8 +224,8 @@ async function run(ctx: BillsCtx, fn: string, args: Row): Promise<Done | BillsFa
     const open = key.startsWith('over_') ? Number((error as { details?: string }).details) : NaN
     return { ...fail(...SAID[key]), ...(Number.isFinite(open) ? { openCents: Math.max(0, Math.round(open * 100)) } : {}) }
   }
-  const r = (data ?? {}) as { changed?: boolean; again?: boolean }
-  return { ok: true, changed: r.changed !== false && r.again !== true }
+  const r = (data ?? {}) as { changed?: boolean; again?: boolean; version?: number }
+  return { ok: true, changed: r.changed !== false && r.again !== true, ...(r.version ? { version: r.version } : {}) }
 }
 
 const patch = (ctx: BillsCtx, i: Input, p: Row) => (Number.isInteger(i.version) ? run(ctx, 'set_vendor_bill', { p_bill: i.bill_id, p_version: i.version, p_patch: p }) : Promise.resolve(fail(400, 'Look at the bill again, then try once more.')))
@@ -265,7 +270,7 @@ export const BILL_ACTIONS = {
     }
     return patch(ctx, i, { waiver_document_id: i.document_id || null })
   },
-  /** { amount, paid_on, method, check_number?, note?, key } or { credit_bill_id, amount, paid_on, key }. A record of what a person paid elsewhere. */
+  /** { amount, paid_on, method, check_number?, confirm_check?, note?, key } or { credit_bill_id, amount, paid_on, key }. A record of what a person paid elsewhere. */
   record_payment: async (ctx: BillsCtx, i: Input) => {
     const c = dollarsToCents(i.amount)
     if (c === null || c <= 0) return fail(400, 'Enter the amount paid (more than $0).')
@@ -276,7 +281,14 @@ export const BILL_ACTIONS = {
     if (!credit && !isBillPayMethod(i.method)) return fail(400, 'Pick how it was paid.')
     if (typeof i.key !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(i.key)) return fail(400, 'Close this and open it again.')
     const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '') || null
-    return run(ctx, 'record_vendor_bill_payment', { p_bill: i.bill_id, p_amount: c / 100, p_paid_on: i.paid_on, p_method: credit ? 'credit' : i.method, p_check: !credit && i.method === 'check' ? text(i.check_number, 40) : null, p_note: text(i.note, 300), p_key: i.key, p_credit_bill: credit })
+    const check = !credit && i.method === 'check' ? text(i.check_number, 40) : null
+    if (check && i.confirm_check !== true) {
+      const { data, error } = await orgDb(ctx.admin, ctx.orgId).from('vendor_bill_payments').select('check_number, client_key').eq('bill_id', String(i.bill_id)).is('voided_at', null).not('check_number', 'is', null)
+      if (error) return isMissingTable(error) ? fail(503, 'Trade bills are not switched on yet (database update pending).') : fail(503, 'Could not check the check number. Try again.')
+      // The same form again (a retry) is not a second check.
+      if (((data ?? []) as Row[]).some((p) => p.client_key !== i.key && String(p.check_number).toLowerCase() === check.toLowerCase())) return { ...fail(409, 'This check is already recorded. Record it again?'), needsConfirm: true }
+    }
+    return run(ctx, 'record_vendor_bill_payment', { p_bill: i.bill_id, p_amount: c / 100, p_paid_on: i.paid_on, p_method: credit ? 'credit' : i.method, p_check: check, p_note: text(i.note, 300), p_key: i.key, p_credit_bill: credit })
   },
   /** { payment_id }: it was recorded by mistake. */
   remove_payment: async (ctx: BillsCtx, i: Input) => (isUuid(i.payment_id) ? run(ctx, 'void_vendor_bill_payment', { p_bill: i.bill_id, p_payment: i.payment_id }) : fail(404, 'Payment not found.')),

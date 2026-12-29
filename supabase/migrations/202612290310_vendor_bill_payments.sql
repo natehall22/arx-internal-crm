@@ -134,13 +134,15 @@ begin
   return jsonb_build_object('changed', true, 'version', v.version + 1);
 end $$;
 
--- Records a payment (or a vendor credit used). The same p_key twice records once. Never more than the bill still owes less what is held.
+-- Records a payment (or a vendor credit used). The same p_key and the same payment twice records once; the same p_key with
+-- anything changed, or for a payment since taken off, is refused. Never more than the bill still owes less what is held.
 create or replace function public.record_vendor_bill_payment(p_org uuid, p_user uuid, p_bill uuid, p_amount numeric, p_paid_on date, p_method text, p_check text, p_note text, p_key text, p_credit_bill uuid default null)
 returns jsonb language plpgsql set search_path = public, pg_temp as $$
 declare
   v public.purchase_order_bills%rowtype;
   c public.purchase_order_bills%rowtype;
   v_amount numeric(12,2) := round(p_amount, 2);
+  v_was public.vendor_bill_payments%rowtype;
   v_id uuid;
   v_open numeric;
 begin
@@ -149,8 +151,15 @@ begin
   v := public.vendor_bill_lock(p_org, p_bill);
   if p_credit_bill is not null and p_credit_bill >= p_bill then c := public.vendor_bill_lock(p_org, p_credit_bill); end if;
 
-  select id into v_id from public.vendor_bill_payments where bill_id = p_bill and client_key = p_key;
-  if found then return jsonb_build_object('id', v_id, 'again', true); end if;
+  select * into v_was from public.vendor_bill_payments where bill_id = p_bill and client_key = p_key;
+  if found then
+    -- The very same payment again is already recorded. Anything else under this key was never saved, so it never answers "recorded".
+    if v_was.voided_at is not null then raise exception 'payment_taken_off' using errcode = 'P0001'; end if;
+    if (v_was.amount, v_was.paid_on, v_was.method, v_was.check_number, v_was.note, v_was.credit_bill_id) is distinct from (v_amount, p_paid_on, p_method, nullif(btrim(p_check), ''), nullif(btrim(p_note), ''), p_credit_bill) then
+      raise exception 'payment_differs' using errcode = 'P0001';
+    end if;
+    return jsonb_build_object('id', v_was.id, 'again', true);
+  end if;
 
   if v.is_credit then raise exception 'is_credit' using errcode = 'P0001'; end if;
   if v_amount is null or v_amount <= 0 or p_paid_on is null then raise exception 'bad_payment' using errcode = '22023'; end if;

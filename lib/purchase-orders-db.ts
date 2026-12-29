@@ -1216,27 +1216,48 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
   const { data } = await admin.from('purchase_order_bills').select('id, status, cost_line_id').eq('org_id', orgId).eq('supplier_order_id', poId).eq('id', billId).maybeSingle()
   const b = data as OrderRow | null
   if (!b) return { ok: false, message: 'Bill not found.' }
-  if (b.status === 'void') return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
-  // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
-  const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
-  if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
-  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
-  if (b.cost_line_id) {
-    // Same soft delete the cost list uses: drops out of every total.
-    const { error } = await admin
+  // Same soft delete the cost list uses: drops out of every total. A line already off keeps its own day. True = this call took it off.
+  const costOff = async (): Promise<boolean | 'failed'> => {
+    if (!b.cost_line_id) return false
+    const { data: off, error } = await admin
       .from('job_cost_lines')
       .update({ status: 'archived', deleted_at: new Date().toISOString(), deleted_by: userId })
       .eq('org_id', orgId)
       .eq('id', String(b.cost_line_id))
-    if (error) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
+      .neq('status', 'archived')
+      .select('id')
+    return error ? 'failed' : (off ?? []).length > 0
   }
+  const queueVoided = () => enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+  if (b.status === 'void') {
+    // An earlier try may have saved the void and lost its answer: a voided bill never keeps its cost on the job.
+    const off = await costOff()
+    if (off === 'failed') return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
+    if (off) await queueVoided()
+    return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
+  }
+  // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
+  const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
+  if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
+  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
+  if ((await costOff()) === 'failed') return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
   const { error } = await admin.from('purchase_order_bills').update({ status: 'void', voided_at: new Date().toISOString(), voided_by: userId }).eq('org_id', orgId).eq('id', billId)
   if (error) {
-    // The bill still stands, so its cost does too.
-    if (b.cost_line_id) await admin.from('job_cost_lines').update({ status: 'active', deleted_at: null, deleted_by: null }).eq('org_id', orgId).eq('id', String(b.cost_line_id))
-    return { ok: false, message: /bill_has_payments/.test(error.message) ? 'A payment was just recorded on this bill. Take it off first (Money, Bills).' : 'Could not void the bill.' }
+    const refused = /bill_has_payments/.test(error.message)
+    // Any other error can be an answer lost after the void was saved: look, never assume.
+    const now = refused ? 'active' : (await admin.from('purchase_order_bills').select('status').eq('org_id', orgId).eq('id', billId).maybeSingle()).data?.status
+    if (now === 'active') {
+      // The bill still stands, so its cost does too.
+      if (b.cost_line_id) {
+        const back = await admin.from('job_cost_lines').update({ status: 'active', deleted_at: null, deleted_by: null }).eq('org_id', orgId).eq('id', String(b.cost_line_id))
+        if (back.error) console.error('[purchase-orders] bill stands but its cost was not put back', billId, back.error.message)
+      }
+      return { ok: false, message: refused ? 'A payment was just recorded on this bill. Take it off first (Money, Bills).' : 'Could not void the bill.' }
+    }
+    // Could not look either: leave the cost off and ask for another try, which finishes the void or the cost.
+    if (now !== 'void') return { ok: false, message: 'Could not tell if the bill was voided. Try again.' }
   }
-  await enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+  await queueVoided()
   return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
 }
 

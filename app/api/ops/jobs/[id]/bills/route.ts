@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
   try {
     const r = await doBillAction(createServiceClient(), profile, params.id, body.action, body)
-    return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error, openCents: r.openCents }, { status: r.status })
+    return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error, openCents: r.openCents, needsConfirm: r.needsConfirm }, { status: r.status })
   } catch (e) {
     console.error('[bills POST]', params.id, e)
     return NextResponse.json({ error: 'That did not save. Try again.' }, { status: 500 })

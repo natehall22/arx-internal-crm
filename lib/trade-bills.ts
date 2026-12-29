@@ -30,7 +30,7 @@ export type TradeBill = {
   heldCents: number
   /** Money paid on it plus vendor credits used on it. For a credit: how much of it was used. */
   settledCents: number
-  okToPay: { at: string; by: string | null } | null
+  okToPay: { /** The day it was marked, on the company's clock. */ day: string; by: string | null } | null
   costCode: string | null
   costType: string
   costLineId: string | null

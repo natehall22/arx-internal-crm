@@ -7,7 +7,7 @@ const base: Omit<TradeBill, 'id' | 'vendorId' | 'vendorName' | 'amountCents'> = 
   poId: 'po1', poLabel: '26-0037-A', billNumber: null, billDate: '2026-12-01', dueDate: null, isCredit: false, heldCents: 0, settledCents: 0, okToPay: null, costCode: 'sub', costType: 'subcontractor',
   costLineId: 'cl1', waitsOn: null, waiver: null, files: [], payments: [], papers: null, version: 1,
 }
-const ok = { at: '2026-12-20T15:00:00Z', by: 'Dana Cole' }
+const ok = { day: '2026-12-20', by: 'Dana Cole' }
 const draw4 = { id: 'dr4', label: 'Draw 4 Drywall' }
 
 export const harnessBills = (canEdit = true): Extract<BillsView, { ready: true }> => ({
