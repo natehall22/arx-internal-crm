@@ -14,7 +14,7 @@ jest.mock('@/lib/supabase-api-request-auth', () => ({ ...jest.requireActual('@/l
 jest.mock('@/lib/mfa-server', () => ({ ...jest.requireActual('@/lib/mfa-server'), getUserMfaChecked: async () => ({ data: { user: { id: 'boss' } } }) }))
 let mockCalendar: unknown = null
 let mockClock: unknown = true
-jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => mockCalendar }))
+jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async (_db: unknown, who: string) => (typeof mockCalendar === 'function' ? mockCalendar(who) : mockCalendar) }))
 let mockAssign: unknown = { success: false, error: 'nobody free' }
 jest.mock('@/lib/round-robin', () => ({ ...jest.requireActual('@/lib/round-robin'), getDefaultTeam: async () => 't', assignNextAvailableCloser: async () => mockAssign }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
@@ -40,7 +40,7 @@ beforeEach(() => {
   mockClock = true
   mockDb = createFakeDb({
     orgs: [{ id: 'o', name: 'Roofer', timezone: 'America/New_York', settings: { profile: 'roofing' } }],
-    users: [mockBoss, { id: 'closer', org_id: 'o', role: 'closer', active: true, full_name: 'Closer' }],
+    users: [mockBoss, { id: 'closer', org_id: 'o', role: 'closer', active: true, full_name: 'Closer' }, { id: 'closer2', org_id: 'o', role: 'closer', active: true, full_name: 'Second' }],
     teams: [], canvass_knocks: [], appointment_types: [], opportunities: [], close_appointments: [], pending_status_prompts: [], activities: [], customers: [],
     leads: [{ id: 'l', org_id: 'o', source: 'canvass', status: 'inspection', lat: 35, lng: -80, address_text: '9 Birch Ln', homeowner_name: 'Dana', phone: '7045550142', owner_user_id: 'setter', canvass_disposition: 'hot_lead', created_at: WHEN, updated_at: WHEN, ...booking }],
     scheduled_appointments: [{ id: 'v', org_id: 'o', lead_id: 'l', closer_user_id: 'closer', canvasser_user_id: 'setter', status: 'scheduled', appointment_type: 'inspection', scheduled_for: WHEN, duration_minutes: 60 }],
@@ -50,6 +50,24 @@ afterEach(() => jest.restoreAllMocks())
 
 const lead = () => mockDb.tables.leads[0]
 const req = (method: string, body: Row) => new NextRequest('http://x.test/api', { method, body: JSON.stringify(body) })
+/** The next `n` updates of a lead whose values pass `when` fail with this database code. */
+const failLeadUpdates = (n: number, code: string, when: (patch: Row) => boolean = () => true) => {
+  const db = mockDb.client as unknown as { from: (t: string) => { update: (p: Row) => unknown } }
+  const from = db.from
+  db.from = (t) => {
+    const q = from(t)
+    const update = q.update
+    if (t === 'leads')
+      q.update = (p) => {
+        if (n < 1 || !when(p)) return update(p)
+        n -= 1
+        const failed: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code, message: 'db said no' } }).then(ok) }
+        for (const k of ['eq', 'select', 'single']) failed[k] = () => failed
+        return failed
+      }
+    return q
+  }
+}
 const save = async (body: Row) => (await saveLead(req('POST', body))).status
 const visit = async (body: Row) => ((await patchVisit(req('PATCH', body), { params: { id: 'v' } })) as Response).status
 
@@ -73,6 +91,12 @@ describe('a plain edit', () => {
     expect(lead()).toMatchObject({ closer_user_id: null, inspection_scheduled_for: null, homeowner_name: 'Dana' })
     await save({ lead_id: 'l', closer_user_id: 'closer' })
     expect(lead()).toMatchObject({ closer_user_id: 'closer', inspection_scheduled_for: null })
+  })
+
+  it.each([['a lock timeout', '55P03', 503], ['a statement timeout', '57014', 503], ['a lost connection', '', 503], ['a bad value', '22P02', 400], ['a broken rule', '23514', 400], ['no such row', 'PGRST116', 400]])('%s answers as something to try again, or not', async (_n, code, status) => {
+    failLeadUpdates(1, code)
+    expect(await save(web)).toBe(status)
+    expect(mockDb.tables.canvass_knocks).toEqual([])
   })
 
   it('nothing but the id is a visit, not an error', async () => {
@@ -118,6 +142,62 @@ describe('booking', () => {
     expect((await book({ opportunity_id: 'addon' })).status).toBe(200)
     expect(booked()).toEqual(before)
     expect(visits()).toMatchObject([{ opportunity_id: 'addon', closer_user_id: 'closer', scheduled_for: LATER }])
+  })
+
+  describe('two bookings of one lead at once: the first waits on the calendar and is refused, the second goes through meanwhile', () => {
+    /** The first closer's calendar answers "busy" only when told to. */
+    const holdFirst = () => {
+      let answer: () => void = () => undefined
+      let reached: () => void = () => undefined
+      const waiting = new Promise<void>((r) => { reached = r })
+      const held = new Promise<void>((r) => { answer = r })
+      const busy = async () => { reached(); await held; return [{ start: LATER, end: '2027-01-06T19:00:00.000Z' }] }
+      mockCalendar = (who: string) => ({ createEvent: async () => ({ id: 'ev' }), getFreeBusy: who === 'closer' ? busy : async () => [] })
+      return { waiting, answer: () => answer() }
+    }
+    const goes = { closer_user_id: 'closer2', inspection_scheduled_for: '2027-01-07T13:00' }
+
+    it('an existing lead: the second keeps its visit, its deal and the lead', async () => {
+      unbook()
+      const cal = holdFirst()
+      const first = book()
+      await cal.waiting
+      expect((await book(goes)).status).toBe(200)
+      const after = JSON.stringify([booked(), visits(), mockDb.tables.opportunities])
+      cal.answer()
+      expect(await first).toEqual({ status: 409, code: 'SCHEDULING_CONFLICT' })
+      expect(JSON.stringify([booked(), visits(), mockDb.tables.opportunities])).toBe(after)
+      expect(mockDb.tables.opportunities).toMatchObject([{ owner_user_id: 'closer2' }])
+      expect(visits()).toMatchObject([{ closer_user_id: 'closer2', opportunity_id: mockDb.tables.opportunities[0].id }])
+      expect(mockDb.writes.filter((w) => w.op === 'delete')).toEqual([])
+    })
+
+    it('a new pin sent twice: the refused one does not take away the lead the other one booked', async () => {
+      const pin = { lead_id: undefined, client_lead_id: 'c-1', lat: 35.5, lng: -80.5, address_text: '1 New St', homeowner_name: 'New', phone: '7045550001' }
+      const cal = holdFirst()
+      const first = book(pin)
+      await cal.waiting
+      const made = mockDb.tables.leads.find((l) => l.client_lead_id === 'c-1')!
+      made.created_at = new Date().toISOString() // the database's own default
+      expect((await book({ ...pin, ...goes })).status).toBe(200)
+      cal.answer()
+      expect((await first).code).toBe('SCHEDULING_CONFLICT')
+      expect(mockDb.tables.leads.filter((l) => l.client_lead_id === 'c-1')).toMatchObject([{ closer_user_id: 'closer2', status: 'inspection' }])
+    })
+  })
+
+  it('a new pin refused on its own is taken back, so a retry does not leave two', async () => {
+    mockCalendar = { getFreeBusy: async () => [{ start: LATER, end: '2027-01-06T19:00:00.000Z' }] }
+    expect((await book({ lead_id: undefined, client_lead_id: 'c-2', lat: 35.5, lng: -80.5, address_text: '1 New St' })).code).toBe('SCHEDULING_CONFLICT')
+    expect(mockDb.tables.leads).toHaveLength(1)
+    expect(mockDb.tables.opportunities).toEqual([])
+  })
+
+  it('booked but the lead could not be written: tried once more', async () => {
+    failLeadUpdates(1, '55P03', (p) => 'inspection_scheduled_at' in p)
+    lead().closer_user_id = 'first'
+    expect((await book()).status).toBe(200)
+    expect(booked()).toMatchObject({ closer: 'closer', at: LATER })
   })
 
   // Each of the ways the route can refuse once the lead has been read.

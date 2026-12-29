@@ -24,6 +24,7 @@ import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { deleteCanvassLeadWithDependencies } from '@/lib/canvass-lead-delete'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isRefusedWrite } from '@/lib/supabase/errors'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { resolveCompanyRecipient } from '@/lib/company-recipient'
 import { isCanvassDoorEligible } from '@/lib/canvass-lead-attribution'
@@ -543,8 +544,19 @@ export async function POST(request: Request) {
     let leadRow: any = null
     /** True when this request inserted a new lead row (not update or client-id dedupe reuse). */
     let insertedNewLeadThisRequest = false
-    /** True only when we inserted a new opportunities row in this request (not reused existing). */
-    let opportunityInsertedThisRequest = false
+    /**
+     * A refused booking takes back the lead it made, so a retry does not leave two. Not when a second send of the same booking (double tap,
+     * lost answer) already put a visit or a deal on it, and not when that can't be read.
+     */
+    const takeBackNewLead = async (why: string) => {
+      if (!insertedNewLeadThisRequest || !leadRow?.id) return
+      const used = await Promise.all(
+        (['scheduled_appointments', 'opportunities'] as const).map((t) => supabase.from(t).select('id').eq('org_id', profile.org_id).eq('lead_id', leadRow.id).limit(1))
+      )
+      if (used.some((u) => u.error || (u.data?.length ?? 0) > 0)) return
+      await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
+      console.log(`Rolled back new lead after ${why}:`, leadRow.id)
+    }
 
     const clientLeadId =
       typeof body.client_lead_id === 'string' && body.client_lead_id.trim()
@@ -633,7 +645,8 @@ export async function POST(request: Request) {
 
       if (updateError) {
         console.error('Lead update error:', updateError)
-        return NextResponse.json({ error: `Failed to update lead: ${updateError.message}` }, { status: 400 })
+        // 503 = nothing is wrong with the change (a lock, a timeout): the phones keep it and send it again, in order.
+        return NextResponse.json({ error: `Failed to update lead: ${updateError.message}` }, { status: isRefusedWrite(updateError) ? 400 : 503 })
       }
       leadRow = updatedLead
     } else {
@@ -705,11 +718,11 @@ export async function POST(request: Request) {
             })
           } else {
             console.error('Lead creation error (unique-violation, no row found on re-query):', createError)
-            return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: 400 })
+            return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: isRefusedWrite(createError) ? 400 : 503 })
           }
         } else {
           console.error('Lead creation error:', createError)
-          return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: 400 })
+          return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: isRefusedWrite(createError) ? 400 : 503 })
         }
       } else {
         leadRow = createdLead
@@ -818,10 +831,7 @@ export async function POST(request: Request) {
         })
         leadRow = { ...leadRow, lat: mapPin.lat, lng: mapPin.lng }
       } catch (pinError) {
-        if (insertedNewLeadThisRequest && leadRow?.id) {
-          await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-          console.log('Rolled back new lead after map pin failure:', leadRow.id)
-        }
+        await takeBackNewLead('MAP_PIN_FAILED')
         return NextResponse.json(
           {
             error: pinError instanceof Error ? pinError.message : 'Could not place a house pin for this inspection.',
@@ -966,10 +976,7 @@ export async function POST(request: Request) {
     // Do not allow "scheduled" inspections without an assigned closer (round-robin failure, empty queue, etc.).
     if (scheduleInspection && inspectionScheduledFor && !closerUserId) {
       // Lead was already inserted; without rollback the user retries and gets duplicate Sheryl Blacks.
-      if (insertedNewLeadThisRequest && leadRow?.id) {
-        await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-        console.log('Rolled back new lead after NO_CLOSER_ASSIGNED:', leadRow.id)
-      }
+      await takeBackNewLead('NO_CLOSER_ASSIGNED')
       return NextResponse.json(
         {
           error:
@@ -982,7 +989,8 @@ export async function POST(request: Request) {
     }
 
     if (scheduleInspection) {
-      const { data: existingOpportunity } = pinnedOpportunityId
+      const findDeal = async (): Promise<string | null> => {
+        const { data } = pinnedOpportunityId
         ? { data: { id: pinnedOpportunityId } }
         : await supabase
             .from('opportunities')
@@ -992,41 +1000,9 @@ export async function POST(request: Request) {
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle()
-      opportunityId = existingOpportunity?.id ?? null
-
-      // Restore legacy behavior: scheduling an inspection should create an opportunity.
-      if (!opportunityId) {
-        const opportunityInsertPayload = {
-          org_id: profile.org_id,
-          lead_id: leadRow.id,
-          customer_id: await customerIdForLead(supabase, profile.org_id, leadRow),
-          owner_user_id: closerUserId || leadRow.owner_user_id || profile.id,
-          setter_user_id: profile.id,
-          status: 'open',
-          address_text: leadRow.address_text || null,
-          lat: leadRow.lat ?? null,
-          lng: leadRow.lng ?? null,
-          notes: leadRow.notes || null,
-        }
-
-        const { data: newOpportunity, error: newOpportunityError } = await insertOpportunityRow(supabase, profile.org_id, opportunityInsertPayload, 'id')
-
-        if (newOpportunityError) {
-          console.error('Failed to create opportunity during inspection scheduling:', newOpportunityError)
-          const { data: fallbackOpportunity } = await supabase
-            .from('opportunities')
-            .select('id')
-            .eq('org_id', profile.org_id)
-            .eq('lead_id', leadRow.id)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle()
-          opportunityId = fallbackOpportunity?.id ?? null
-        } else {
-          opportunityId = newOpportunity?.id ?? null
-          if (opportunityId) opportunityInsertedThisRequest = true
-        }
+        return data?.id ?? null
       }
+      opportunityId = await findDeal()
 
       // Create scheduled_appointments record if not already created by round-robin
       // This ensures appointments are tracked even when closer is manually selected
@@ -1041,14 +1017,7 @@ export async function POST(request: Request) {
         )
 
         if (!availabilityCheck.available) {
-          // The deal made for this booking goes on an existing lead too: it names the closer who was refused.
-          if (opportunityInsertedThisRequest && opportunityId) {
-            await supabase.from('opportunities').delete().eq('id', opportunityId).eq('org_id', profile.org_id)
-          }
-          if (insertedNewLeadThisRequest && leadRow?.id) {
-            await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-            console.log('Rolled back new lead (and new opportunity if any) after SCHEDULING_CONFLICT:', leadRow.id)
-          }
+          await takeBackNewLead('SCHEDULING_CONFLICT')
           return NextResponse.json(
             {
               error: availabilityCheck.error || 'Selected closer is not available at that time',
@@ -1104,13 +1073,7 @@ export async function POST(request: Request) {
               reason: apptError.message,
             })
           } else {
-            if (opportunityInsertedThisRequest && opportunityId) {
-              await supabase.from('opportunities').delete().eq('id', opportunityId).eq('org_id', profile.org_id)
-            }
-            if (insertedNewLeadThisRequest && leadRow?.id) {
-              await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-              console.log('Rolled back new lead after appointment insert failure:', leadRow.id)
-            }
+            await takeBackNewLead('APPOINTMENT_INSERT_FAILED')
             return NextResponse.json(
               {
                 error: formatScheduledAppointmentInsertError(apptError.message),
@@ -1129,12 +1092,41 @@ export async function POST(request: Request) {
       // The visit exists: now the lead says so.
       if (appointmentId && !protectLeadCloser) {
         const booked = bookedLeadFields()
-        const { error: bookedError } = await supabase.from('leads').update(booked).eq('id', leadRow.id).eq('org_id', profile.org_id)
+        const markBooked = () => supabase.from('leads').update(booked).eq('id', leadRow.id).eq('org_id', profile.org_id)
+        let { error: bookedError } = await markBooked()
+        if (bookedError) ({ error: bookedError } = await markBooked())
         if (bookedError) console.error('Booked, but the lead does not show it:', leadRow.id, bookedError.message)
         else leadRow = { ...leadRow, ...booked }
       }
 
-      // Update appointment with opportunity_id if round-robin created it without one
+      // Scheduling an inspection makes the deal, once the visit is certain. A refused booking so has no deal to take back: taking one
+      // back could take it from another booking of this lead that found it and is using it. Looked up again first for the same reason.
+      if (!opportunityId) opportunityId = await findDeal()
+      if (!opportunityId) {
+        const opportunityInsertPayload = {
+          org_id: profile.org_id,
+          lead_id: leadRow.id,
+          customer_id: await customerIdForLead(supabase, profile.org_id, leadRow),
+          owner_user_id: closerUserId || leadRow.owner_user_id || profile.id,
+          setter_user_id: profile.id,
+          status: 'open',
+          address_text: leadRow.address_text || null,
+          lat: leadRow.lat ?? null,
+          lng: leadRow.lng ?? null,
+          notes: leadRow.notes || null,
+        }
+
+        const { data: newOpportunity, error: newOpportunityError } = await insertOpportunityRow(supabase, profile.org_id, opportunityInsertPayload, 'id')
+
+        if (newOpportunityError) {
+          console.error('Failed to create opportunity during inspection scheduling:', newOpportunityError)
+          opportunityId = await findDeal()
+        } else {
+          opportunityId = newOpportunity?.id ?? null
+        }
+      }
+
+      // The visit was booked before the deal was there: link them.
       if (appointmentId && opportunityId) {
         await supabase
           .from('scheduled_appointments')
@@ -1165,7 +1157,6 @@ export async function POST(request: Request) {
             console.error('Failed to recover opportunity after inspection scheduling:', recoveryError)
           } else if (recovered?.id) {
             opportunityId = recovered.id
-            opportunityInsertedThisRequest = true
           }
         }
         if (opportunityId) {

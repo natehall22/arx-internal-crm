@@ -90,6 +90,16 @@ describe('on the phone', () => {
     expect(store().pendingLeads).toEqual([])
   })
 
+  it('an older change that was refused and goes again never counts a newer one’s save as its own', async () => {
+    store().addEdit(pin(), { disposition: 'go_back' }, at(0))
+    store().addEdit(shown()[0], { disposition: 'hot_lead' }, at(20))
+    reply = (b) => (b.canvass_disposition === 'go_back' ? { status: 400 } : { status: 200, body: { lead_id: 'L1', own_save: { at: 'S', before: 'B' } } })
+    await store().syncLeads()
+    expect(store().pendingLeads).toHaveLength(1)
+    await store().syncLeads()
+    expect(sent.map((b) => [b.canvass_disposition, b.queued_edit.own_save])).toEqual([['go_back', undefined], ['hot_lead', undefined], ['go_back', undefined]])
+  })
+
   it('changed again while it is being sent: the newer change goes next', async () => {
     store().addEdit(pin(), { disposition: 'go_back' }, at(0))
     reply = () => {

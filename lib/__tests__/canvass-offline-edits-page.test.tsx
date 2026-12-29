@@ -169,8 +169,8 @@ it('an appointment is never queued: the rep is told it was not booked', async ()
   await setOnline(true)
   answer = () => { throw new TypeError('Failed to fetch') }
   await save(booking)
-  expect(alerts).toHaveLength(2)
-  for (const a of alerts) expect(a).toMatch(/not booked/i)
+  // No signal: certain. Lost on the way: only the answer may be missing, so never "not booked".
+  expect(alerts).toEqual([expect.stringMatching(/^Not booked\./), 'We could not confirm it. Check the pin before booking again.'])
   expect(queued()).toEqual([])
 })
 

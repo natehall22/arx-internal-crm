@@ -231,9 +231,16 @@ export const useOfflineStore = create<OfflineState>()(
         /** A change is saved. */
         const sentEdit = (sent: CanvassPin, answer: Record<string, unknown>) => {
           const own = readOwnSave(answer.own_save)
-          set((state) => ({
-            pendingLeads: state.pendingLeads.filter((l) => l.id !== sent.id).map((l) => (own && l.edit && l.edit.of === sent.edit?.of ? { ...l, edit: { ...l.edit, own } } : l)),
-          }))
+          set((state) => {
+            // Newest first: only changes made AFTER this one may count its save as their own. An older one that was refused and goes
+            // again must not win over it.
+            const place = state.pendingLeads.findIndex((l) => l.id === sent.id)
+            return {
+              pendingLeads: state.pendingLeads
+                .map((l, i) => (own && i < place && l.edit && l.edit.of === sent.edit?.of ? { ...l, edit: { ...l.edit, own } } : l))
+                .filter((l) => l.id !== sent.id),
+            }
+          })
           const fields = Array.isArray(answer.kept_newer) ? answer.kept_newer.filter((f): f is string => typeof f === 'string') : []
           if (fields.length === 0) return
           const note: KeptNewer = { id: sent.id, by: viewer, where: sent.address_text?.split(',')[0]?.trim() || 'a pin', fields }

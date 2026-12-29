@@ -621,7 +621,7 @@ export default function CanvassPage() {
         } catch (error) {
           console.error('Failed to update lead:', error)
           if (wantsSchedule) {
-            alert('Could not reach the server, so your appointment was not booked. Try again when you have signal.')
+            alert('We could not confirm it. Check the pin before booking again.')
           } else {
             keepOnPhone()
           }
@@ -743,7 +743,7 @@ export default function CanvassPage() {
           console.error('Failed to create lead:', error)
           if (leadData.schedule_inspection) {
             alert(
-              'Could not schedule the inspection (network error). Your appointment was not booked — please try again.'
+              'We could not confirm it. Check the pin before booking again.'
             )
             createFailed = true
           } else {

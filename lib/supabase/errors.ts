@@ -26,3 +26,11 @@ export function isMissingFunctionNamed(error: { code?: string; message?: string 
   if (!error || (error.code !== 'PGRST202' && error.code !== '42883')) return false
   return new RegExp(`(^|[^A-Za-z0-9_])${fn.replace(/[^A-Za-z0-9_]/g, '')}([^A-Za-z0-9_]|$)`).test(String(error.message ?? ''))
 }
+
+/**
+ * The database refused what was written (bad value, a rule, a missing row, no permission): sending the same again gets the same answer.
+ * Everything else (lock or statement timeout, deadlock, lost connection, no code at all) may pass on the next try.
+ */
+export function isRefusedWrite(error: { code?: string } | null | undefined): boolean {
+  return /^(22|23|42|44|P0|PGRST[1-9])/.test(error?.code ?? '')
+}
