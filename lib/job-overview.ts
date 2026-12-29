@@ -144,6 +144,8 @@ export function jobNeeds(i: {
   invoicesOverdue: number
   /** The permit is still to be answered, or was refused; null = nothing to say. */
   permit: 'waiting' | 'denied' | null
+  /** A failed permit inspection to book again, a permit about to expire (lib/job-permits.ts `permitNeeds`). */
+  permitNeeds?: ReadonlyArray<{ code: string; message: string }>
   /** Words for the materials line (the materials state's own label). */
   materialsLabel: string
   latePhases?: number
@@ -161,5 +163,6 @@ export function jobNeeds(i: {
   if (i.invoicesOverdue > 0) out.push({ key: 'overdue', text: `${i.invoicesOverdue} ${i.invoicesOverdue === 1 ? 'invoice is' : 'invoices are'} overdue`, tab: 'money', anchor: 'invoices-section' })
   if (i.attention.includes('money')) out.push({ key: 'balance', text: 'The job is finished and money is still owed', tab: 'money', anchor: 'payments-section' })
   if (i.permit) out.push({ key: 'permit', text: i.permit === 'denied' ? 'Permit was denied' : 'Permit is waiting on approval', tab: 'crews', anchor: 'job-permit' })
+  ;(i.permitNeeds ?? []).forEach((n, at) => out.push({ key: `${n.code}-${at}`, text: n.message, tab: 'crews', anchor: 'job-permit' }))
   return out
 }

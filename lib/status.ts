@@ -23,6 +23,7 @@ export type StatusDomain =
   | 'contract'
   | 'referral'
   | 'permit'
+  | 'permit_inspection'
   | 'payment'
 
 /** `status` = a lifecycle color (lib/color-code.ts STATUSES); without it the pill wears its alert `tone`. */
@@ -118,6 +119,13 @@ const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   permit: {
     approved: { label: 'Approved', tone: 'success' },
     pending: { label: 'Pending', tone: 'warning' },
+    denied: { label: 'Denied', tone: 'danger' },
+  },
+  /** The permit office's inspection under a permit (lib/job-permits.ts), never a sales visit. */
+  permit_inspection: {
+    scheduled: { label: 'Scheduled', tone: 'info', status: 'scheduled' },
+    passed: { label: 'Passed', tone: 'success' },
+    failed: { label: 'Failed', tone: 'danger' },
   },
   prize_request: {
     requested: { label: 'Waiting', tone: 'warning' },

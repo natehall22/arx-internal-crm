@@ -28,6 +28,9 @@ export const FIX_ISSUES = {
   // Data health (lib/data-health.ts codes)
   materials_not_ordered: { problem: 'crew soon, materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   permit_pending: { problem: 'permit not approved', label: 'Needs permit approval', action: 'Update permit', needs: 'edit' },
+  permit_reinspect: { problem: 'permit inspection failed', label: 'Set a re-inspection date', action: 'Set re-inspection date', needs: 'edit' },
+  permit_result: { problem: 'permit inspection has no result', label: 'Add the permit inspection result', action: 'Add the result', needs: 'edit' },
+  permit_expiring: { problem: 'permit expiring or expired', label: 'Check this permit’s end date', action: 'Open permit', needs: 'edit' },
   crew_past_due: { problem: 'crew not marked done', label: 'Mark the crew done or move it', action: 'Update crew', needs: 'edit' },
   trade_done_no_photos: { problem: 'finished crew is missing photos', label: 'Needs final photos', action: 'Add photos', needs: 'edit' },
   crews_done_job_open: { problem: 'crews done, job still open', label: 'Mark the job complete', action: 'Complete job', needs: 'edit' },

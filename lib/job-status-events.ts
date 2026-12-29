@@ -13,7 +13,7 @@
  * | trade (crew) done     | the 4th required walk-around photo arriving through the crew link   |
  * | proposal accepted     | the order-form contract being signed                                 |
  * | appointment outcome   | an outcome logged for the lead / a contract signed on the deal      |
- * | permit                | one tap on the job's Permit card                                     |
+ * | permit                | one tap on the job's Permit card (lib/job-permits-db.ts)            |
  *
  * The JOB is still never auto-completed: `complete` starts payroll (see
  * `deriveJobSchedule`). When every crew is done the job shows in "Needs you"

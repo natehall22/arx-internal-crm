@@ -21,6 +21,8 @@ const ts = createRequire(import.meta.url)('typescript')
 const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json'), 'utf8'))
 /** 'table' or 'table.column' → why it is allowed to be missing from the snapshot. */
 const PENDING = {
+  job_permits: 'migration 202612290200 (permit list) is waiting for the owner; lib/job-permits-db.ts answers not ready and the old one-permit card shows',
+  job_permit_inspections: 'migration 202612290200 is waiting for the owner; read only beside job_permits',
   sub_contractor_papers: 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.workers_comp_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.license_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
