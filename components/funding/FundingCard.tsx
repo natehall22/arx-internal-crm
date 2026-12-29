@@ -200,7 +200,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {open?.what === 'payer' ? <PayerForm payer={open.payer} view={view} act={act} onClose={close} /> : null}
       {open?.what === 'release' ? <ReleaseForm payers={releasable} act={act} onClose={close} /> : null}
       {invoice ? <AdoptForm invoice={invoice} payers={view.payers} act={act} onClose={close} /> : null}
-      {line ? <LineSheet key={line.id} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => send(line)} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
+      {line ? <LineSheet key={line.id} jobId={jobId} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => send(line)} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
       {open?.what === 'money' && moneyFor(open.line) ? <JobMoneyForm line={open.line} money={moneyFor(open.line)!} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line: open.line })} /> : null}
       {open?.what === 'send' && open.line.invoice ? <SendInvoiceModal invoiceId={open.line.invoice.id} defaultEmail={emailFor(open.line)} onClose={close} onSent={afterInvoice} /> : null}
       {open?.what === 'pay' ? <ApplyPaymentModal invoiceId={open.invoiceId} onClose={close} onApplied={afterInvoice} /> : null}

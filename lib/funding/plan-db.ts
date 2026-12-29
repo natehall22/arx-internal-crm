@@ -142,7 +142,7 @@ async function loadItems(admin: SupabaseClient, invoiceIds: string[]): Promise<M
 }
 
 /** Signed change orders of the job (one saved before the job existed hangs off its project): the commission base's own rule. */
-async function loadSignedChangeOrders(admin: SupabaseClient, orgId: string, jobId: string, projectId: string | null): Promise<SignedChangeOrder[]> {
+export async function loadSignedChangeOrders(admin: SupabaseClient, orgId: string, jobId: string, projectId: string | null): Promise<SignedChangeOrder[]> {
   const read = (cols: string) => {
     const q = orgDb(admin, orgId).from('job_change_orders').select(cols).eq('status', 'completed')
     return (projectId ? q.or(`job_id.eq.${jobId},and(job_id.is.null,project_id.eq.${projectId})`) : q.eq('job_id', jobId)).order('created_at')

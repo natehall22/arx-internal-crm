@@ -8,6 +8,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/field'
 import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
+import { hasDrawRequest } from '@/lib/funding/draw-request'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { ymdLabel } from '@/lib/ymd-label'
 import { MoneyField, PayerSelect, Sheet, StageSelect } from './FundingForms'
@@ -16,7 +17,8 @@ import { dollarsText, pillOf, typedCents, usd, type Act, type ReadyState } from 
 type Mode = 'look' | 'ask' | 'answer' | 'back' | 'edit' | 'invoice'
 
 /** One line of the plan: what it is, where it stands, and the one next thing. The rest sits behind small buttons. */
-export default function LineSheet({ line: l, view, stages, can, startAtStep, act, onClose, onSend, onPay }: {
+export default function LineSheet({ jobId, line: l, view, stages, can, startAtStep, act, onClose, onSend, onPay }: {
+  jobId: string
   line: FundingLine; view: FundingView; stages: ReadyState['stages']; can: boolean
   /** Opened from the line's own button: straight to the question. */
   startAtStep: boolean
@@ -34,7 +36,7 @@ export default function LineSheet({ line: l, view, stages, can, startAtStep, act
     if (r.ok && close) onClose()
   }
 
-  if (can && mode === 'ask') return <AskForm line={l} act={act} onClose={startAtStep ? onClose : back} onDone={onClose} />
+  if (can && mode === 'ask') return <AskForm jobId={jobId} line={l} act={act} onClose={startAtStep ? onClose : back} onDone={onClose} />
   if (can && mode === 'answer') return <AnswerForm line={l} view={view} act={act} onClose={startAtStep ? onClose : back} onDone={onClose} />
   if (can && mode === 'back') return <PullBackForm line={l} act={act} onClose={back} onDone={onClose} />
   if (can && mode === 'edit') return <EditForm line={l} view={view} stages={stages} act={act} onClose={back} onDone={onClose} />
@@ -90,6 +92,7 @@ export default function LineSheet({ line: l, view, stages, can, startAtStep, act
           {can && l.invoice && (l.state === 'billed' || l.state === 'part_paid') ? <Button onClick={() => onPay(l.invoice!.id)}>Record payment</Button> : null}
           {can && l.invoice && !l.invoice.emailed && (l.state === 'billed' || l.state === 'part_paid') ? <Button variant="secondary" onClick={onSend}>Email the invoice</Button> : null}
           <div className="grid grid-cols-2 gap-2 empty:hidden">
+            {hasDrawRequest(l) ? <DrawLink jobId={jobId} lineId={l.id} /> : null}
             {l.invoice ? <Button variant="secondary" onClick={() => setMode('invoice')}>Open invoice</Button> : null}
             {can && l.can.pullBack ? <Button variant="secondary" onClick={() => setMode('back')}>Pull it back</Button> : null}
             {can && l.can.edit ? <Button variant="secondary" onClick={() => setMode('edit')}>Change</Button> : null}
@@ -112,7 +115,12 @@ function DayField({ label, value, onChange }: { label: string; value: string; on
   return <Field label={label} hint="Leave empty for today.">{(f) => <Input {...f} type="date" value={value} onChange={(e) => onChange(e.target.value)} />}</Field>
 }
 
-function AskForm({ line: l, act, onClose, onDone }: FormProps) {
+/** The page to print for the bank, in its own tab: the plan stays open to mark it as asked. */
+function DrawLink({ jobId, lineId, className }: { jobId: string; lineId: string; className?: string }) {
+  return <Button asChild variant="secondary" className={className}><a href={`/ops/jobs/${jobId}/draw/${lineId}`} target="_blank" rel="noreferrer">Draw request to print</a></Button>
+}
+
+function AskForm({ jobId, line: l, act, onClose, onDone }: FormProps & { jobId: string }) {
   const [on, setOn] = useState('')
   const fin = useFinish(onClose, onDone)
   const save = async () => {
@@ -123,6 +131,7 @@ function AskForm({ line: l, act, onClose, onDone }: FormProps) {
     <Sheet title={`Ask for ${l.label}`} save={save} saveLabel="Mark as asked" onClose={fin.close}>
       <p className="text-ui-base text-ink">{l.payerName}: <strong className="tabular-nums">{usd(l.amountCents)}</strong>{l.heldCents > 0 ? <span className="tabular-nums">. They hold back {usd(l.heldCents)} and send {usd(l.netCents)}</span> : null}.</p>
       {l.stageName && !l.stageDone ? <p className="text-ui-base text-ink">{l.stageName} is not marked done yet.</p> : null}
+      <DrawLink jobId={jobId} lineId={l.id} />
       <p className="text-ui-base text-ink">Nothing is sent from here. This records that you asked.</p>
       <DayField label="Day you asked" value={on} onChange={setOn} />
     </Sheet>
