@@ -1,4 +1,5 @@
 import { easternWeekdayIndex, listEasternDatesInRange, toEasternDateIso } from '@/lib/goals-period'
+import { soldOutlook, type SoldRow } from '@/lib/sold-outlook'
 
 export type ForecastMetricKey =
   | 'doors'
@@ -43,6 +44,8 @@ export type GoalCoverage = {
   monthsMissingGoal: string[]
   /** True when the range covers only part of at least one month, so its goal was prorated by day count. */
   prorated: boolean
+  /** Months with no row still have a sold goal: the older number from the old Forecast page. Their other targets are missing. */
+  olderSoldGoal?: boolean
 }
 
 export type ForecastResult = {
@@ -59,6 +62,10 @@ export type HistorySet = {
   at: string
   opportunityId: string | null
   leadId: string | null
+  /** The visit is over and nobody saved what happened: unknown, not a no-show, so it is left out of the set→sit rate. */
+  noResult?: boolean
+  /** false = this inspection did not come from a knocked door (web, call-in, referral): never part of doors→set. */
+  fromDoor?: boolean
 }
 
 export type HistorySit = {
@@ -103,8 +110,11 @@ const MAX_OPEN_SIT_AGE_DAYS = 90
 /** Beyond this, a set/sit-to-signing gap is data entry noise rather than a real sales cycle. */
 const MAX_PLAUSIBLE_LAG_DAYS = 180
 
-/** Minimum matured records before a conversion rate is trusted over a wider window. */
-const MIN_RATE_SAMPLE = 10
+/** Minimum matured records before a conversion rate is trusted over a wider window (ten could read 75% on a 55% rate). */
+const MIN_RATE_SAMPLE = 20
+
+/** Minimum records before a middle value (sale size, days to sign) is trusted over a wider window. */
+const MIN_MEDIAN_SAMPLE = 10
 
 /** Doors are high-volume, so the door→set ratio needs a proportionally larger denominator. */
 const MIN_DOOR_SAMPLE = 100
@@ -144,6 +154,8 @@ function ms(iso: string): number {
   return new Date(iso).getTime()
 }
 
+export type StepRecord = { at: string; converted: boolean }
+
 type ConversionRateResult = { rate: number; window: RateWindow; n: number }
 
 const RATE_WINDOWS: { window: RateWindow; days: number }[] = [
@@ -159,7 +171,7 @@ const RATE_WINDOWS: { window: RateWindow; days: number }[] = [
  * counting them as failures would drag every rate toward zero.
  */
 function pickConversionRate(
-  records: { at: string; converted: boolean }[],
+  records: StepRecord[],
   asOf: Date,
   maturityDays: number,
   minN = MIN_RATE_SAMPLE
@@ -236,6 +248,9 @@ function sitKeys(sit: HistorySit): string[] {
   return keys
 }
 
+/** Inspections set at a door. */
+const doorSets = (sets: HistorySet[]) => sets.filter((s) => s.fromDoor !== false)
+
 /**
  * Doors → sets is a volume ratio, not a per-record join: a knock that books an
  * inspection isn't linked back to the door pin it came from. Measured over whole
@@ -247,7 +262,7 @@ function computeDoorToSetRate(doors: string[], sets: HistorySet[], asOf: Date): 
     times.reduce((n, t) => (t >= startMs && t < asOfMs ? n + 1 : n), 0)
 
   const doorTimes = doors.map(ms)
-  const setTimes = sets.map((s) => ms(s.at))
+  const setTimes = doorSets(sets).map((s) => ms(s.at))
 
   for (const { window, days } of RATE_WINDOWS) {
     const start = daysAgo(asOf, days).getTime()
@@ -271,7 +286,7 @@ function computeDoorToSetRate(doors: string[], sets: HistorySet[], asOf: Date): 
  * date anywhere in the org, which measured daily activity overlap rather than
  * conversion.
  */
-function computeSetToSitRate(sets: HistorySet[], sits: HistorySit[], asOf: Date): ConversionRateResult {
+function setToSitRecords(sets: HistorySet[], sits: HistorySit[]): StepRecord[] {
   const sitOppIds = new Set<string>()
   const latestSitByLead = new Map<string, number>()
   for (const sit of sits) {
@@ -284,7 +299,7 @@ function computeSetToSitRate(sets: HistorySet[], sits: HistorySit[], asOf: Date)
     }
   }
 
-  const records = sets.map((set) => {
+  return sets.filter((set) => !set.noResult).map((set) => {
     // An opportunity is a single deal, so any qualifying outcome on it means this
     // appointment sat. Outcome timestamps are entered by hand and routinely land
     // out of order relative to the appointment, so ordering is NOT required here.
@@ -298,8 +313,6 @@ function computeSetToSitRate(sets: HistorySet[], sits: HistorySit[], asOf: Date)
     const setDayStart = setAt - (setAt % MS_DAY)
     return { at: set.at, converted: latest != null && latest >= setDayStart }
   })
-
-  return pickConversionRate(records, asOf, SET_TO_SIT_MATURITY_DAYS)
 }
 
 /**
@@ -342,29 +355,41 @@ function sitToSaleLagSamples(sits: HistorySit[], salesByOpp: Map<string, number[
  * implementation counted a sit as converted if any sale anywhere in the org was
  * signed on or after that date, which made the rate approach 100% by construction.
  */
-function computeSitToSaleRate(
-  sits: HistorySit[],
-  salesByOpp: Map<string, number[]>,
-  maturityDays: number,
-  asOf: Date
-): ConversionRateResult {
+function sitToSaleRecords(sits: HistorySit[], salesByOpp: Map<string, number[]>): StepRecord[] {
   // A signed contract on the opportunity IS the conversion, regardless of whether
   // it predates the recorded outcome timestamp. Verified against production: 11 of
   // 28 sold opportunities were signed BEFORE their inspection outcome was saved,
   // because reps set the outcome to "Sale" after the paperwork. Requiring the sale
   // to follow the sit discarded those as losses.
-  const records = sits.map((sit) => ({
+  return sits.map((sit) => ({
     at: sit.at,
     converted: (salesByOpp.get(sit.opportunityId)?.length ?? 0) > 0,
   }))
-  return pickConversionRate(records, asOf, maturityDays)
+}
+
+function groupSalesByOpp(sales: HistorySale[]): Map<string, number[]> {
+  const salesByOpp = new Map<string, number[]>()
+  for (const sale of sales) {
+    if (!sale.opportunityId) continue
+    const t = ms(sale.signedAt)
+    if (!Number.isFinite(t)) continue
+    const existing = salesByOpp.get(sale.opportunityId)
+    if (existing) existing.push(t)
+    else salesByOpp.set(sale.opportunityId, [t])
+  }
+  return salesByOpp
+}
+
+/** Days a sit gets before "no sale" counts against the rate: long enough for three of four sales to be signed. */
+function sitMaturityDays(lags: number[]): number {
+  return lags.length >= MIN_MEDIAN_SAMPLE ? Math.min(60, Math.max(7, Math.round(percentile(lags, 0.75)))) : DEFAULT_SIT_TO_SALE_LAG_DAYS
 }
 
 function medianSaleValue(sales: HistorySale[], asOf: Date): { value: number; n: number; window: RateWindow } {
   for (const { window, days } of RATE_WINDOWS) {
     const start = daysAgo(asOf, days)
     const sample = sales.filter((s) => inRange(s.signedAt, start, asOf))
-    if (sample.length >= MIN_RATE_SAMPLE) {
+    if (sample.length >= MIN_MEDIAN_SAMPLE) {
       return { value: median(sample.map((s) => s.projectCost)), n: sample.length, window }
     }
   }
@@ -396,7 +421,7 @@ function medianSetToSaleLag(
   for (const { window, days } of RATE_WINDOWS) {
     const start = daysAgo(asOf, days).getTime()
     const sample = lags.filter((l) => l.at >= start).map((l) => l.lag)
-    if (sample.length >= MIN_RATE_SAMPLE) {
+    if (sample.length >= MIN_MEDIAN_SAMPLE) {
       return { lagDays: Math.round(median(sample)), n: sample.length, window, samples: sample }
     }
   }
@@ -504,33 +529,24 @@ export function computeForecast(params: {
   knownFutureSets: string[]
   goals: ForecastGoals
   goalCoverage?: GoalCoverage
+  /** The company's sold rows and the range as company days (lib/sold-rows.ts): the same ones Reports -> Forecast reads. Left out = the history's own sales. */
+  sold?: { rows: SoldRow[]; start: string; end: string; today: string }
 }): ForecastResult {
   const { rangeStart, rangeEnd, asOf, history, knownFutureSets, goals } = params
   const asOfClamped = asOf.getTime() < rangeEnd.getTime() ? asOf : rangeEnd
   const remainingDays = Math.max(0, (rangeEnd.getTime() - asOfClamped.getTime()) / MS_DAY)
 
-  const salesByOpp = new Map<string, number[]>()
-  for (const sale of history.sales) {
-    if (!sale.opportunityId) continue
-    const t = ms(sale.signedAt)
-    if (!Number.isFinite(t)) continue
-    const existing = salesByOpp.get(sale.opportunityId)
-    if (existing) existing.push(t)
-    else salesByOpp.set(sale.opportunityId, [t])
-  }
+  const salesByOpp = groupSalesByOpp(history.sales)
 
   // --- rates ---
   const sitToSaleLags = sitToSaleLagSamples(history.sits, salesByOpp)
-  const sitToSaleMaturityDays =
-    sitToSaleLags.length >= MIN_RATE_SAMPLE
-      ? Math.min(60, Math.max(7, Math.round(percentile(sitToSaleLags, 0.75))))
-      : DEFAULT_SIT_TO_SALE_LAG_DAYS
+  const sitToSaleMaturityDays = sitMaturityDays(sitToSaleLags)
   const sitToSaleLagDays =
     sitToSaleLags.length > 0 ? Math.round(median(sitToSaleLags)) : DEFAULT_SIT_TO_SALE_LAG_DAYS
 
   const doorToSet = computeDoorToSetRate(history.doors, history.sets, asOfClamped)
-  const setToSit = computeSetToSitRate(history.sets, history.sits, asOfClamped)
-  const sitToSale = computeSitToSaleRate(history.sits, salesByOpp, sitToSaleMaturityDays, asOfClamped)
+  const setToSit = pickConversionRate(setToSitRecords(history.sets, history.sits), asOfClamped, SET_TO_SIT_MATURITY_DAYS)
+  const sitToSale = pickConversionRate(sitToSaleRecords(history.sits, salesByOpp), asOfClamped, sitToSaleMaturityDays)
   const saleValue = medianSaleValue(history.sales, asOfClamped)
   const setToSaleLag = medianSetToSaleLag(history.sets, salesByOpp, asOfClamped)
 
@@ -587,7 +603,7 @@ export function computeForecast(params: {
   for (const sit of history.sits) {
     const t = ms(sit.at)
     if (!Number.isFinite(t) || t >= asOfClamped.getTime() || t < openSitCutoff) continue
-    // Any sale on the opportunity closes it out — see computeSitToSaleRate on why
+    // Any sale on the opportunity closes it out — see sitToSaleRecords on why
     // sale-after-sit ordering can't be relied on.
     if ((salesByOpp.get(sit.opportunityId)?.length ?? 0) > 0) continue
     const ageDays = (asOfClamped.getTime() - t) / MS_DAY
@@ -610,7 +626,19 @@ export function computeForecast(params: {
 
   const salesRemaining = salesFromOpenSits + salesFromAwaitingSit + salesFromFutureSets
   const salesTotal = salesInRange.length + salesRemaining
-  const revenueTotal = revenueActual + salesRemaining * saleValue.value
+  // Sold dollars: the one projection every screen shows (lib/sold-outlook.ts says why it is not this funnel). Too little sold to
+  // use it: the funnel's sales at the typical sale.
+  const dayOf = (rows: HistorySale[], sale: boolean) => rows.map((r) => ({ day: toEasternDateIso(r.signedAt), amount: r.projectCost, sale }))
+  const outlook = params.sold
+    ? soldOutlook(params.sold.rows, params.sold)
+    : soldOutlook([...dayOf(history.sales, true), ...dayOf(history.changeOrders ?? [], false)], {
+        start: toEasternDateIso(rangeStart),
+        end: toEasternDateIso(new Date(rangeEnd.getTime() - MS_DAY / 2)),
+        today: toEasternDateIso(asOfClamped),
+      })
+  const revenueTotal = remainingDays === 0 ? revenueActual
+    : outlook.likely !== null ? revenueActual + outlook.likely - outlook.soFar
+    : revenueActual + salesRemaining * saleValue.value
 
   const assumptions: RateAssumption[] = [
     {
@@ -620,7 +648,7 @@ export function computeForecast(params: {
       value: doorToSet.rate,
       window: doorToSet.window,
       sampleSize: doorToSet.n,
-      note: 'Sets booked per door knocked, org-wide',
+      note: 'Inspections set at a knocked door, per door',
     },
     {
       key: 'setToSit',
@@ -672,6 +700,102 @@ export function computeForecast(params: {
   }
 }
 
+// ── The rates, now against the company's own past (Reports -> Forecast) ─────────────────────────────────────────────
+
+export type LearnedStepKey = 'doorToSet' | 'setToSit' | 'sitToSale' | 'quoteToSale'
+/** A stretch of the calendar with its name ("Apr to Jun"), as instants on the company's clock. */
+export type NamedSpan = { label: string; startMs: number; endMs: number }
+export type LearnedStep = {
+  key: LearnedStepKey
+  /** null = too few to say; `sample` says how few. */
+  rate: number | null
+  sample: number
+  /** Days the rate rests on; null = everything there is. */
+  days: number | null
+  /** The same rate over everything before those days. */
+  before: { rate: number; sample: number } | null
+  best: { rate: number; sample: number; label: string } | null
+  /** 'same' = the difference is no bigger than chance makes; null = nothing to compare with. */
+  move: 'up' | 'down' | 'same' | null
+}
+
+/** How many entered a step between two instants, and how many got through it. */
+type StepCount = (fromMs: number, toMs: number) => { through: number; entered: number }
+
+const countRecords = (records: StepRecord[]): StepCount => (from, to) => {
+  let through = 0
+  let entered = 0
+  for (const r of records) {
+    const t = ms(r.at)
+    if (!(t >= from && t < to)) continue
+    entered += 1
+    if (r.converted) through += 1
+  }
+  return { through, entered }
+}
+
+/** The windows and minimum samples are the ones `pickConversionRate` uses, so this and the Goals page can never disagree on a rate. */
+export function learnStep(key: LearnedStepKey, count: StepCount, asOf: Date, maturityDays: number, minSample: number, spans: readonly NamedSpan[]): LearnedStep {
+  const until = daysAgo(asOf, maturityDays).getTime()
+  const rateOf = (c: { through: number; entered: number }) => ({ rate: c.through / c.entered, sample: c.entered })
+  const picked = RATE_WINDOWS.map((w) => ({ ...w, from: daysAgo(asOf, w.days).getTime() })).find((w) => count(w.from, until).entered >= minSample)
+  if (!picked) return { key, rate: null, sample: count(-Infinity, until).entered, days: null, before: null, best: null, move: null }
+  const now = count(picked.from, until)
+  const earlier = picked.window === 'all' ? null : count(-Infinity, picked.from)
+  const before = earlier && earlier.entered >= minSample ? rateOf(earlier) : null
+  const best = spans
+    .map((s) => ({ label: s.label, c: count(s.startMs, Math.min(s.endMs, until)) }))
+    .filter((s) => s.c.entered >= minSample)
+    .map((s) => ({ ...rateOf(s.c), label: s.label }))
+    .sort((a, b) => b.rate - a.rate)[0] ?? null
+  let move: LearnedStep['move'] = null
+  if (before && earlier) {
+    // About one in five differences this size would show up with nothing really changed; smaller ones are called "about the same".
+    const all = (now.through + earlier.through) / (now.entered + earlier.entered)
+    const noise = Math.sqrt(all * (1 - all) * (1 / now.entered + 1 / earlier.entered)) * 1.28
+    const diff = now.through / now.entered - before.rate
+    move = Math.abs(diff) <= noise ? 'same' : diff > 0 ? 'up' : 'down'
+  }
+  return { key, ...rateOf(now), days: picked.window === 'all' ? null : picked.days, before, best, move }
+}
+
+/** Days from an inspection to the signature, over sales signed in a span. Signed before the result was saved = the same day. */
+function signLag(history: ForecastHistory, fromMs: number, toMs: number): { days: number; sample: number } {
+  const sat = new Map<string, number>()
+  for (const s of history.sits) sat.set(s.opportunityId, ms(s.at))
+  const lags: number[] = []
+  for (const sale of history.sales) {
+    const t = ms(sale.signedAt)
+    const from = sale.opportunityId ? sat.get(sale.opportunityId) : undefined
+    if (from !== undefined && t >= fromMs && t < toMs) lags.push(Math.max(0, Math.round((t - from) / MS_DAY)))
+  }
+  return { days: Math.round(median(lags)), sample: lags.length }
+}
+
+export type LearnedFunnel = {
+  steps: LearnedStep[]
+  /** Middle number of days from an inspection to its signature. */
+  signDays: { now: { days: number; sample: number } | null; before: { days: number; sample: number } | null }
+}
+
+export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonly NamedSpan[]): LearnedFunnel {
+  const salesByOpp = groupSalesByOpp(history.sales)
+  const doors = countRecords(history.doors.map((at) => ({ at, converted: false })))
+  const sets = countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false })))
+  const steps = [
+    learnStep('doorToSet', (from, to) => ({ through: sets(from, to).entered, entered: doors(from, to).entered }), asOf, 0, MIN_DOOR_SAMPLE, spans),
+    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
+    learnStep('sitToSale', countRecords(sitToSaleRecords(history.sits, salesByOpp)), asOf, sitMaturityDays(sitToSaleLagSamples(history.sits, salesByOpp)), MIN_RATE_SAMPLE, spans),
+  ]
+  const half = daysAgo(asOf, 180).getTime()
+  const enough = (l: { days: number; sample: number }) => (l.sample >= 5 ? l : null)
+  return { steps, signDays: { now: enough(signLag(history, half, asOf.getTime())), before: enough(signLag(history, -Infinity, half)) } }
+}
+
+/** Quotes sent -> approved, for companies that sell by quote. A quote gets two weeks before "no answer" counts against the rate. */
+export const learnQuotes = (quotes: StepRecord[], asOf: Date, spans: readonly NamedSpan[]): LearnedStep =>
+  learnStep('quoteToSale', countRecords(quotes), asOf, 14, MIN_RATE_SAMPLE, spans)
+
 /** Goals for one range, in the shape `fetchGoalsForRange` returns. */
 export type RangeGoals = { goals: ForecastGoals; coverage: GoalCoverage }
 
@@ -683,6 +807,7 @@ export function computeQuarterCompare(params: {
   knownFutureSets: string[]
   primary: RangeGoals
   compare: RangeGoals
+  sold?: Parameters<typeof computeForecast>[0]['sold']
 }): {
   primary: ForecastResult
   compare: ForecastResult
@@ -697,6 +822,7 @@ export function computeQuarterCompare(params: {
     knownFutureSets,
     goals: params.primary.goals,
     goalCoverage: params.primary.coverage,
+    sold: params.sold,
   })
   const compare = computeForecast({
     rangeStart: rangeB.start,

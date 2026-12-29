@@ -286,6 +286,7 @@ function GoalsTab({
     notes: '',
   })
   const [meta, setMeta] = useState<OrgMonthlyGoal | null>(null)
+  const [olderGoal, setOlderGoal] = useState<number | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [copying, setCopying] = useState(false)
@@ -315,6 +316,7 @@ function GoalsTab({
         }
         const goal = json.goal as OrgMonthlyGoal | null
         setMeta(goal)
+        setOlderGoal(typeof json.olderGoal === 'number' ? json.olderGoal : null)
         setForm({
           doors_target: formatNumericDraft(goal?.doors_target),
           sets_target: formatNumericDraft(goal?.sets_target),
@@ -354,6 +356,7 @@ function GoalsTab({
           sales_target: parseDraftFloat(form.sales_target),
           revenue_target: parseDraftFloat(form.revenue_target),
           notes: form.notes.trim() ? form.notes : null,
+          expected_updated_at: meta?.updated_at ?? null,
         }),
       })
       const json = await res.json()
@@ -365,6 +368,7 @@ function GoalsTab({
         return
       }
       setMeta(json.goal)
+      if (json.goal?.revenue_target != null) setOlderGoal(null)
       setStatus('Saved')
     } finally {
       setSaving(false)
@@ -465,6 +469,8 @@ function GoalsTab({
           </label>
         ))}
       </div>
+
+      {olderGoal !== null && !loading ? <p className="text-sm text-ink">No revenue target saved for this month, so your older {formatCurrency(olderGoal)} monthly goal is used.</p> : null}
 
       <label className="block">
         <span className="text-sm font-medium text-gray-700">Notes</span>

@@ -1,61 +1,43 @@
 /**
- * Reports -> Forecast row keys, labels and links: PURE (safe for client components). The rules and loaders live in lib/forecast-rows.ts.
+ * Reports -> Forecast: the open deals, by where they stand. PURE keys, words and links (safe for client components). The rules and
+ * loaders live in lib/forecast-rows.ts.
  */
 export type ForecastPeriod = 'month' | 'quarter' | 'year'
 export const FORECAST_PERIODS: readonly ForecastPeriod[] = ['month', 'quarter', 'year']
-export const COMMERCIAL_CATEGORY = 'commercial'
 
-export const INSURANCE_STAGE_LABELS: Record<string, string> = {
-  contingency_signed: 'Contingency signed',
-  claim_filed: 'Claim filed', // roofing-ok: insurance-gated
-  claim_approved: 'Claim approved', // roofing-ok: insurance-gated
-  acv_received: 'ACV received',
-  job_complete: 'Job complete',
-  depreciation_filed: 'Depreciation filed',
-  depreciation_received: 'Depreciation received',
-  supplements_filed: 'Supplements filed',
-  fully_collected: 'Fully collected',
-}
-export const insuranceStageLabel = (stage: string) => INSURANCE_STAGE_LABELS[stage] || stage
+/** Worked on lately: these can still close. */
+export const LIVE_ROW_KEYS = ['booked', 'inspected', 'quoted', 'early'] as const
+/** Nothing has happened on them in QUIET_DAYS: never counted, listed to be worked or closed out. */
+export const QUIET_ROW_KEYS = ['quiet_claim', 'quiet_inspected', 'quiet_quoted', 'quiet_early'] as const
+/** They said no (or there was nothing to fix) and the deal is still open: to be closed out, however lately it was touched. */
+export const SAID_NO_KEY = 'said_no'
+/** Every quiet deal together. */
+export const QUIET_ALL_KEY = 'quiet'
+export type LiveRowKey = (typeof LIVE_ROW_KEYS)[number]
+export type QuietRowKey = (typeof QUIET_ROW_KEYS)[number]
+export type ForecastRowKey = LiveRowKey | QuietRowKey | typeof SAID_NO_KEY | typeof QUIET_ALL_KEY
 
-// ── Row keys ───────────────────────────────────────────────────────────────────────────────────────────────────────
-export const INSURANCE_ROW_PREFIX = 'ins_'
-export const INSURANCE_ALL_KEY = 'insurance'
-export const RETAIL_ROW_KEYS = ['retail_signed', 'retail_contract_sent', 'retail_ran_pending', 'retail_scheduled'] as const
-export const COMMERCIAL_ROW_KEYS = ['commercial_signed', 'commercial_contract_sent', 'commercial_ran_pending', 'commercial_scheduled'] as const
-export type ForecastBucket = 'retail' | 'commercial'
-export type DealStep = 'signed' | 'contract_sent' | 'ran_pending' | 'scheduled'
-export const DEAL_STEPS: readonly DealStep[] = ['signed', 'contract_sent', 'ran_pending', 'scheduled']
-export const DEAL_STEP_LABEL: Record<DealStep, string> = {
-  signed: 'Signed / active jobs',
-  contract_sent: 'Contract sent',
-  ran_pending: 'Inspection ran, pending',
-  scheduled: 'Inspection scheduled',
-}
-export const dealRowKey = (bucket: ForecastBucket, step: DealStep) => `${bucket}_${step}`
-export const insuranceRowKey = (stage: string) => `${INSURANCE_ROW_PREFIX}${stage}`
+export const QUIET_DAYS = 60
 
-export function isForecastRowKey(v: unknown): v is string {
-  if (typeof v !== 'string') return false
-  if (v === INSURANCE_ALL_KEY) return true
-  if ((RETAIL_ROW_KEYS as readonly string[]).includes(v) || (COMMERCIAL_ROW_KEYS as readonly string[]).includes(v)) return true
-  return v.startsWith(INSURANCE_ROW_PREFIX) && /^[a-z_]{1,40}$/.test(v.slice(INSURANCE_ROW_PREFIX.length))
-}
-/** A row made of production jobs (the job board lists it); every other row is deals (the Opportunities list). */
-export const isJobRowKey = (key: string) => key === 'retail_signed' || key === 'commercial_signed'
-
-/** The words on the list's chip. */
-export function forecastRowLabel(key: string): string {
-  if (key === INSURANCE_ALL_KEY) return 'Insurance pipeline' // roofing-ok: insurance-gated
-  if (key.startsWith(INSURANCE_ROW_PREFIX)) return `Insurance: ${insuranceStageLabel(key.slice(INSURANCE_ROW_PREFIX.length))}`
-  const bucket = key.startsWith('commercial_') ? 'Commercial' : 'Retail'
-  const step = DEAL_STEPS.find((s) => key.endsWith(`_${s}`))
-  return step ? `${bucket}: ${DEAL_STEP_LABEL[step]}` : key
+const ROW_LABEL: Record<ForecastRowKey, string> = {
+  booked: 'Appointment booked',
+  inspected: 'Inspected, not signed yet',
+  quoted: 'Quote out, no answer yet',
+  early: 'New, not quoted or inspected yet',
+  quiet: 'Gone quiet',
+  quiet_claim: 'Gone quiet: insurance agreement signed', // roofing-ok: only deals with a claim stage land here
+  quiet_inspected: 'Gone quiet: inspected, never signed',
+  quiet_quoted: 'Gone quiet: quote never answered',
+  quiet_early: 'Gone quiet: never quoted or inspected',
+  said_no: 'Said no, still marked open',
 }
 
-
-/** Where a row opens: signed rows = the job board; every other row (and the whole insurance pipeline) = the Opportunities list. */
-export function forecastRowHref(key: string, period: ForecastPeriod): string {
-  const q = `forecast=${encodeURIComponent(key)}&period=${period}`
-  return isJobRowKey(key) ? `/ops?${q}` : `/opportunities?${q}`
+export function isForecastRowKey(v: unknown): v is ForecastRowKey {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(ROW_LABEL, v)
 }
+
+/** The words on the row and on the list's chip. */
+export const forecastRowLabel = (key: ForecastRowKey): string => ROW_LABEL[key]
+
+/** Every row opens the Opportunities list on exactly the deals it counted. */
+export const forecastRowHref = (key: ForecastRowKey): string => `/opportunities?forecast=${key}`

@@ -12,13 +12,14 @@ import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFe
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import GlobalSearch from '@/components/search/GlobalSearch'
-import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filter, Gift, Hammer, Handshake, Home, LayoutDashboard, LayoutGrid, ListChecks, MapPin, MoreHorizontal, PhoneCall, Receipt, Search, Settings, Tag, TrendingUp, Trophy, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { BarChart3, Calendar, ClipboardCheck, Clock, DollarSign, FileText, Filter, Gift, Hammer, Handshake, Home, LayoutDashboard, LayoutGrid, ListChecks, MapPin, Megaphone, MoreHorizontal, PhoneCall, Receipt, Search, Settings, Tag, TrendingUp, Trophy, Users, Wallet, type LucideIcon } from 'lucide-react'
 import ThemeToggle from './ThemeToggle'
 import { THEME_EVENT } from '@/lib/theme-mode'
 import NotificationBell from './NotificationBell'
 import NavGroups, { useMenuOpen } from './NavGroups'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import { useWhatsNewDot, WhatsNewDot } from './whats-new/seen'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
 
@@ -182,6 +183,7 @@ export default function Nav() {
   const activeId = activeSectionId(pathname, nav)
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
+  const newDot = useWhatsNewDot(pathname)
   // Menu B: the same visible pages, in named groups (lib/nav-config.ts).
   const groups = menuGroups(nav, orgProfile?.nav.order)
   const activeHref = activeMenuHref(pathname, nav, groups)
@@ -229,6 +231,7 @@ export default function Nav() {
   )
 
   const linkBase = 'flex min-h-[44px] items-center gap-3 rounded-md px-3 text-sm font-medium'
+  const menuLink = (active: boolean) => `${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`
 
   return (
     <>
@@ -248,7 +251,7 @@ export default function Nav() {
               const Icon = icons[i.key] ?? LayoutGrid
               const active = i.href === activeHref
               return (
-                <Link key={i.href} href={i.href} prefetch={i.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
+                <Link key={i.href} href={i.href} prefetch={i.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={menuLink(active)}>
                   <Icon className="h-5 w-5 shrink-0" aria-hidden />
                   {i.label}
                 </Link>
@@ -260,7 +263,10 @@ export default function Nav() {
               <Settings className="h-5 w-5 shrink-0" aria-hidden />
               Settings
             </Link>
-            <Link href="/whats-new" prefetch={false} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
+            <Link href="/whats-new" prefetch={false} aria-current={pathname === '/whats-new' ? 'page' : undefined} className={menuLink(pathname === '/whats-new')}>
+              <Megaphone className="h-5 w-5 shrink-0" aria-hidden />
+              What&apos;s new<WhatsNewDot show={newDot} />
+            </Link>
             <button onClick={handleLogout} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>Logout</button>
           </div>
         </nav>
@@ -325,7 +331,8 @@ export default function Nav() {
         })}
         <button onClick={() => setMoreOpen(true)} className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium text-gray-200">
           <MoreHorizontal className="h-5 w-5" aria-hidden />
-          More
+          {/* The row with the dot is inside More, so More carries it too. */}
+          <span className="inline-flex items-center">More<WhatsNewDot show={newDot} /></span>
         </button>
       </nav>
 
@@ -348,8 +355,9 @@ export default function Nav() {
               { href: nav.admin ? '/admin' : '/settings', label: 'Settings' },
               { href: '/whats-new', label: "What's new" },
             ].map((l) => (
-              <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} className="flex min-h-[48px] items-center border-b border-surface-line text-ui-base font-medium text-ink">
+              <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={pathname === l.href ? 'page' : undefined} className={`flex min-h-[48px] items-center border-b border-surface-line text-ui-base text-ink ${pathname === l.href ? 'bg-accent-soft font-bold' : 'font-medium'}`}>
                 {l.label}
+                {l.href === '/whats-new' ? <WhatsNewDot show={newDot} /> : null}
               </Link>
             ))}
             <button

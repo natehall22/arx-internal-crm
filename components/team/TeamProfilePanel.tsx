@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { ContactButtons, dialHref } from '@/components/team/ContactButtons'
+import PhotoThumb from '@/components/PhotoThumb'
 import { EntryAvatar } from '@/components/team/EntryAvatar'
 import { TEAM_TONE } from '@/components/team/TeamList'
 import { Button } from '@/components/ui/button'
@@ -231,8 +232,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
               {data.crew.photos.map((src, i) => (
                 <li key={src}>
                   <a href={src} target="_blank" rel="noreferrer">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- signed private file, not an optimizable asset */}
-                    <img src={src} alt={`Completion photo ${i + 1}`} loading="lazy" className="aspect-square w-full rounded-ui object-cover" />
+                    <PhotoThumb preview={data.crew!.thumbs?.[i]} full={src} alt={`Completion photo ${i + 1}`} className="aspect-square w-full rounded-ui object-cover" />
                   </a>
                 </li>
               ))}

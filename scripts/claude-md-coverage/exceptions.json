@@ -241,6 +241,14 @@
     "reason": "Fact corrected 2026-12-27: the job history migration is applied, live since 2026-12-03 (docs/rules/jobs-and-production.md)."
   },
   {
+    "old": "Thumbnails:",
+    "reason": "Owner decision 2026-12-28: lists load a small preview and open the full photo on tap (docs/rules/ui-and-mobile.md)."
+  },
+  {
+    "old": "lists load full signed images (see PR notes);",
+    "reason": "Owner decision 2026-12-28: lists load a small preview and open the full photo on tap (docs/rules/ui-and-mobile.md)."
+  },
+  {
     "old": "- **Job page = the five-tab page, for everyone (cut over 2026-12-02, owner decision).** `JobDetailClient` renders ONE body:",
     "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
   },

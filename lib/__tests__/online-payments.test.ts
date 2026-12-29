@@ -81,13 +81,15 @@ describe('Stripe REST encoding + webhook signatures', () => {
 
 describe('settings + amounts', () => {
   test('defaults; invalid stored values fall back', () => {
-    expect(readOnlinePaymentSettings({})).toEqual({ allowPartial: false, bankPayments: true, autopay: true, retryDays: [3, 7], currency: 'usd' })
-    expect(readOnlinePaymentSettings({ onlinePayments: { allowPartial: true, retryDays: [0, 99], currency: 'EUR!' } })).toEqual({ allowPartial: true, bankPayments: true, autopay: true, retryDays: [3, 7], currency: 'usd' })
+    expect(readOnlinePaymentSettings({})).toEqual({ allowPartial: false, bankPayments: true, autopay: true, cardAtSigning: false, retryDays: [3, 7], currency: 'usd' })
+    expect(readOnlinePaymentSettings({ onlinePayments: { allowPartial: true, retryDays: [0, 99], currency: 'EUR!' } })).toEqual({ allowPartial: true, bankPayments: true, autopay: true, cardAtSigning: false, retryDays: [3, 7], currency: 'usd' })
   })
   test('patch validation', () => {
     expect(parseOnlinePaymentSettingsPatch({ settings: { allowPartial: true, retryDays: [2] } })).toEqual({ set: { allowPartial: true, retryDays: [2] } })
     expect(parseOnlinePaymentSettingsPatch({ settings: { surcharge: 3 } })).toEqual({ error: 'Unknown setting: surcharge' })
     expect(parseOnlinePaymentSettingsPatch({ settings: { retryDays: [1, 2, 3, 4] } })).toHaveProperty('error')
+    expect(readOnlinePaymentSettings({ onlinePayments: { cardAtSigning: 'yes' } }).cardAtSigning).toBe(false)
+    expect(parseOnlinePaymentSettingsPatch({ settings: { cardAtSigning: true } })).toEqual({ set: { cardAtSigning: true } })
     expect(parseOnlinePaymentSettingsPatch({ settings: {} })).toEqual({ error: 'Nothing to save' })
   })
   test('what the pay page may charge', () => {

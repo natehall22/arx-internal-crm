@@ -76,8 +76,7 @@ import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
 import { dashboardCardByKey, type CardData as TodayCardData } from '@/lib/dashboard-cards'
 import WhatsNewView from '@/components/WhatsNewView'
-import { ROLE_GROUPS } from '@/lib/announcements'
-import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
+import { updatesFor, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import AiChangeReview from '@/app/ai-changes/[id]/ReviewClient'
 import AiChangesBatch, { type BatchItem as AiBatchItem } from '@/app/ai-changes/BatchClient'
@@ -1220,15 +1219,21 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>
     case 'whats-new': {
-      // Every role group, as the real page renders it (same component + same screenshot table).
+      // The real view with the real list, filtered for an owner (or ?who=setter); ?show= / ?older= work as on the page.
+      const setter = searchParams?.who === 'setter'
+      const viewer: UpdatesViewer = {
+        pages: new Set(setter ? ['/today', '/canvass', '/team'] : ['/today', '/canvass', '/team', '/ops/schedule', '/customers', '/my-pay', '/reports']),
+        fieldRole: setter, crewOnly: false, canvassToday: false, opensToday: !setter, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
+        reports: new Set(setter ? [] : ['profit-by-builder']), canExport: !setter,
+      }
       return (
-        <div>
-          {ROLE_GROUPS.map((g) => (
-            <section key={g} data-group={g}>
-              <WhatsNewView title="What's new" group={g} lines={['An example announcement line.']} shots={WHATS_NEW_SHOTS[g] ?? []} />
-            </section>
-          ))}
-        </div>
+        <>
+          {harnessLook(searchParams)}
+          <PageShell>
+            <WhatsNewView base="/dev-harness/whats-new" fromSignIn={searchParams?.from === 'signin'} updates={updatesFor(viewer)} tab={updateTabFrom(searchParams?.show)} older={searchParams?.older === '1'}
+              announcement={{ title: 'Holiday hours for the week', lines: ['The office closes early on Thursday. Put your notes in before you leave.'] }} />
+          </PageShell>
+        </>
       )
     }
     case 'nav':
@@ -1603,6 +1608,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), state: 'paid' }} returned />
     case 'save-card-page':
       return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), kind: 'save_card', state: 'save_card', invoice: null, cardOnFile: 'Visa •••• 4242' }} returned={false} />
+    case 'save-card-door-page':
+      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), kind: 'save_card', state: 'save_card', invoice: null, consentText: 'I authorize Precision Maintenance to charge this card once, $300 plus any sales tax when your soft wash is done (agreement P-26-0101). Nothing is charged today, and this card is not used for anything else.', door: { price: '$300 plus any sales tax', when: '$300 plus any sales tax when your soft wash is done', what: 'soft wash', day: '2027-01-05' } }} returned={false} />
     case 'quickbooks-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuickBooksCard /></div>
     case 'quickbooks-mapping':
@@ -1625,6 +1632,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, searchParams?.look) }} />
     case 'quote-page-softwash-here':
       return <SoftWashHere look={searchParams?.look} />
+    case 'quote-page-softwash-signed':
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, searchParams?.look), state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-12-21T15:00:00.000Z', totalCents: 0, depositCents: 0, taxCents: 0, chosenNames: ['Soft wash'], depositState: 'none', canPayOnline: false, copyHref: null } }} />
     case 'quote-page-approved':
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, company: harnessFace(HARNESS_QUOTE_VIEW.company, searchParams?.look), state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
     case 'price-approval':

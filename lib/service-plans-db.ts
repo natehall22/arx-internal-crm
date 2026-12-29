@@ -2097,25 +2097,38 @@ async function oneOffMoveStates(admin: SupabaseClient, orgId: string, planIds: s
     const { data: plans } = await db.from('service_plans').select('id, one_off, status').in('id', slice)
     const list = (plans ?? []) as Array<{ id: string; one_off: boolean | null; status: string }>
     const ended = list.filter((p) => p.one_off && p.status === 'ended').map((p) => p.id)
-    const autoEnded = new Set<string>()
-    if (ended.length) {
-      const { data: ch } = await db.from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', ended).order('changed_at', { ascending: false }).limit(2000)
-      const seen = new Set<string>()
-      for (const c of (ch ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
-        // A visit's crew or arrival-time change says nothing about how the plan ended.
-        if (seen.has(c.plan_id) || VISIT_HISTORY_FIELDS.has(c.changes?.[0]?.field ?? '')) continue
-        seen.add(c.plan_id)
-        if (c.action === 'auto_ended') autoEnded.add(c.plan_id)
-      }
-    }
+    // Unreadable history = not known to be the sweep's: the move is refused, as before.
+    const last = ended.length ? await lastPlanActions(admin, orgId, ended).catch(() => new Map<string, string>()) : new Map<string, string>()
     for (const p of list) {
       if (!p.one_off) out.set(p.id, { kind: 'recurring' })
       else if (p.status === 'active') out.set(p.id, { kind: 'ok', status: p.status })
-      else if (p.status === 'ended' && autoEnded.has(p.id)) out.set(p.id, { kind: 'reactivate', status: p.status })
+      else if (p.status === 'ended' && last.get(p.id) === 'auto_ended') out.set(p.id, { kind: 'reactivate', status: p.status })
       else out.set(p.id, { kind: 'blocked', status: p.status })
     }
   }
   return out
+}
+
+/** Each plan's newest history action, skipping rows about a visit's crew or arrival time (they say nothing about how a plan ended). Read errors throw. */
+async function lastPlanActions(admin: SupabaseClient, orgId: string, planIds: string[]): Promise<Map<string, string>> {
+  const { data, error } = await orgDb(admin, orgId).from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', planIds).order('changed_at', { ascending: false }).limit(2000)
+  if (error) throw new Error(`plan history: ${error.message}`)
+  const last = new Map<string, string>()
+  for (const c of (data ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
+    if (!last.has(c.plan_id) && !VISIT_HISTORY_FIELDS.has(c.changes?.[0]?.field ?? '')) last.set(c.plan_id, c.action)
+  }
+  return last
+}
+
+/**
+ * Who ended an ended plan: its newest `ended` / `auto_ended` history row; every other row is ignored. `unclear` = there is none (it was
+ * never written): not proof that anybody cancelled. Read errors throw.
+ */
+export async function planEndedBy(admin: SupabaseClient, orgId: string, planId: string): Promise<'person' | 'sweep' | 'unclear'> {
+  const { data, error } = await orgDb(admin, orgId).from('service_plan_changes').select('action, changed_at').eq('plan_id', planId).in('action', ['ended', 'auto_ended']).order('changed_at', { ascending: false }).limit(1)
+  if (error) throw new Error(`plan history: ${error.message}`)
+  const action = ((data ?? []) as Array<{ action: string }>)[0]?.action
+  return action === 'ended' ? 'person' : action === 'auto_ended' ? 'sweep' : 'unclear'
 }
 
 export type VisitActResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 503; error: string }
@@ -2664,12 +2677,16 @@ export async function crewVisitUploadRefusal(admin: SupabaseClient, orgId: strin
   const [counted, { count, error }, { data: objects, error: listError }] = await Promise.all([
     countCrewVisitPhotos(admin, orgId, visitId).catch(() => null),
     orgDb(admin, orgId).from('photos').select('id', { count: 'exact', head: true }).eq('work_order_id', visitId),
-    admin.storage.from(FILES_BUCKET).list(visitPhotoFolder(orgId, visitId), { limit: 200 }),
+    admin.storage.from(FILES_BUCKET).list(visitPhotoFolder(orgId, visitId), { limit: 1000 }),
   ])
   if (error || listError || !counted) return 'Couldn’t start the upload — try again.'
   // A required after-photo angle always has room (only a runaway retake count stops it); extras stop at the limit.
   if (requiredAngle ? counted.required >= CREW_VISIT_REQUIRED_PHOTO_CAP : counted.extras >= CREW_VISIT_PHOTO_LIMIT) return `That’s the most photos for one visit (${CREW_VISIT_PHOTO_LIMIT}).`
   if ((objects ?? []).length - (count ?? 0) >= CREW_VISIT_UNFINISHED_LIMIT) return 'Too many unfinished uploads on this visit — try again later.'
+  const { countOrphanPreviews } = await import('@/lib/files/photo-preview-db')
+  const orphans = await countOrphanPreviews(admin, visitPhotoFolder(orgId, visitId), (objects ?? []).map((o) => o.name))
+  if (orphans === null) return 'Couldn’t start the upload — try again.'
+  if (orphans >= CREW_VISIT_UNFINISHED_LIMIT) return 'Too many unfinished uploads on this visit — try again later.'
   return null
 }
 

@@ -13,8 +13,10 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { loadOnlinePayments, type OnlinePayments } from '@/lib/online-payments/accounts'
-import { cardExpired, loadCardOnFile } from '@/lib/online-payments/cards'
+import { cardExpired, loadCardOnFile, type CardOnFile } from '@/lib/online-payments/cards'
 import { payableCents } from '@/lib/online-payments/checkout'
+import { doorCardPays } from '@/lib/online-payments/door-card'
+import { doorCardScope } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink } from '@/lib/online-payments/links'
 import { failRow, markProcessing, recordSucceededIntent, type RecordOutcome } from '@/lib/online-payments/record'
 import { applicationFeeCents, MAX_RETRIES } from '@/lib/online-payments/settings'
@@ -23,6 +25,20 @@ export type AutopayOutcome = { charged: false; reason: string } | { charged: tru
 
 type AttemptRow = { id: string; kind: 'autopay'; invoice_id: string; amount_cents: number; application_fee_cents: number; currency: string; attempt: number; payment_intent_id: string | null; status: string; created_at: string }
 const ATTEMPT_COLS = 'id, kind, invoice_id, amount_cents, application_fee_cents, currency, attempt, payment_intent_id, status, created_at'
+
+/** May this card pay this invoice? An automatic-payments card pays any service invoice; a card saved for one door sale only that sale's. */
+async function cardMayPay(admin: SupabaseClient, orgId: string, card: CardOnFile, invoiceId: string, amountCents: number): Promise<boolean> {
+  if (card.autopay) return true
+  const scope = doorCardScope(card.consent_text)
+  return scope !== null && doorCardPays(admin, orgId, scope, invoiceId, amountCents)
+}
+
+/** The charge promised for one door sale when its customer has no email to send the invoice to. Only a card saved for a door sale; any other card waits for a send, as always. */
+export async function chargeDoorCard(admin: SupabaseClient, orgId: string, invoiceId: string, customerId: string): Promise<AutopayOutcome> {
+  const card = await loadCardOnFile(admin, orgId, customerId)
+  if (!doorCardScope(card?.consent_text)) return { charged: false, reason: 'no door card' }
+  return chargeInvoiceAutopay(admin, await loadOnlinePayments(admin, orgId), orgId, invoiceId)
+}
 
 export async function chargeInvoiceAutopay(
   admin: SupabaseClient,
@@ -48,11 +64,12 @@ export async function chargeInvoiceAutopay(
   const attempt = attemptIn ?? past.reduce((m, t) => Math.max(m, t.attempt), 0) + 1
   if (attempt > MAX_RETRIES + 1) return { charged: false, reason: 'retries used up' }
   if (invoice.status === 'void' || invoice.status === 'paid') return { charged: false, reason: invoice.status }
-  if (!card || !card.autopay) return { charged: false, reason: 'no card on file' }
+  if (!card || (!card.autopay && !doorCardScope(card.consent_text))) return { charged: false, reason: 'no card on file' }
   if (card.account_id !== op.account.account_id) return { charged: false, reason: 'card saved on an older Stripe account' }
   if (cardExpired(card, now)) return { charged: false, reason: 'card expired' }
   const { payableCents: amount } = await payableCents(admin, orgId, invoice.id)
   if (amount <= 0) return { charged: false, reason: 'nothing owed' }
+  if (!(await cardMayPay(admin, orgId, card, invoice.id, amount))) return { charged: false, reason: 'the card is only for one door sale' }
 
   const { data: row, error } = await orgDb(admin, orgId)
     .from('online_payments')
@@ -88,7 +105,7 @@ async function resumeAttempt(admin: SupabaseClient, op: OnlinePayments, orgId: s
   if (existing) return settle(admin, op, orgId, row, existing, now)
   // Not at Stripe. Only charge if it's still owed and the card is the one this attempt was for.
   const { payableCents: owed } = await payableCents(admin, orgId, row.invoice_id)
-  if (owed < row.amount_cents || !card || !card.autopay || card.account_id !== op.account!.account_id) {
+  if (owed < row.amount_cents || !card || card.account_id !== op.account!.account_id || !(await cardMayPay(admin, orgId, card, row.invoice_id, row.amount_cents))) {
     await orgDb(admin, orgId).from('online_payments').update({ status: 'expired', updated_at: now.toISOString() }).eq('id', row.id).eq('status', 'open')
     return { charged: false, reason: 'earlier attempt closed: no longer owed or no card' }
   }

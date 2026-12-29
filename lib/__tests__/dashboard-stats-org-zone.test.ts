@@ -81,3 +81,9 @@ describe.each([
     expect(ranges[0].startIso).toBe('2026-11-01T05:00:00.000Z')
   })
 })
+
+it('personal-stats answers 401, not 500, when sign-in or the two-step code is needed', async () => {
+  const { requireAuthApi } = jest.requireMock('@/lib/auth') as { requireAuthApi: jest.Mock }
+  requireAuthApi.mockRejectedValueOnce(new Error('Unauthorized'))
+  expect((await personalGET(req('/api/dashboard/personal-stats?timeframe=today'))).status).toBe(401)
+})

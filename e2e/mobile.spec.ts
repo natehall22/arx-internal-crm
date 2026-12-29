@@ -339,6 +339,12 @@ const PHONE_SCREENS: Screen[] = ([
 
 const SCREENS: Screen[] = [
   ...PHONE_SCREENS,
+  { name: 'whats-new', path: '/dev-harness/whats-new', ready: 'text=From your company',
+    states: [
+      { name: 'older', run: async (p) => { await p.getByRole('link', { name: 'Show older' }).click(); await p.waitForURL(/dev-harness\/whats-new\?older=1/); await p.getByRole('heading', { name: 'December 2026' }).waitFor() } },
+      { name: 'features', run: async (p) => { await p.getByRole('link', { name: 'New features' }).click(); await p.waitForURL(/dev-harness\/whats-new\?show=features/); await p.goBack(); await p.waitForURL((u) => !u.search.includes('show=')); await p.waitForSelector('text=From your company') } },
+    ] },
+  { name: 'whats-new-signin', path: '/dev-harness/whats-new?from=signin', ready: 'text=Go to Today' },
   { name: 'builders', path: '/dev-harness/builders', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'builders-closer', path: '/dev-harness/builders-closer', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'force-paid-dialog', path: '/dev-harness/force-paid', ready: 'textarea, input' },
@@ -2418,6 +2424,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'message', run: async (p) => { await p.route('**/api/portal/messages', (r) => r.fulfill(json({ ok: true }))); await p.getByLabel('Write to us').fill('Can you come Thursday instead?'); await p.getByRole('button', { name: 'Send message' }).click(); await p.waitForSelector('text=Can you come Thursday instead?') } }] },
   { name: 'pay-page-paid', path: '/dev-harness/pay-page-paid', ready: 'text=Paid — thank you!' },
   { name: 'save-card-page', path: '/dev-harness/save-card-page', ready: 'text=Agree and add card' },
+  { name: 'save-card-door-page', path: '/dev-harness/save-card-door-page', ready: 'text=Charged when your soft wash is done' },
   { name: 'online-payments-settings', path: '/dev-harness/online-payments-settings', ready: 'text=Connected — taking payments', mock: async (p) => {
     await p.route('**/api/admin/online-payments', (route) => route.fulfill(json({ featureOn: true, configured: true, ready: true, testMode: true, settings: { allowPartial: false, bankPayments: true, autopay: true, retryDays: [3, 7] }, account: { status: 'active', chargesEnabled: true, payoutsEnabled: false, detailsSubmitted: true, livemode: false, accountId: 'acct_1' } })))
   } },
@@ -2467,6 +2474,9 @@ const SCREENS: Screen[] = [
   { name: 'quote-page-recurring-only', path: '/dev-harness/quote-page-recurring-only', ready: 'text=Nothing due today' },
   { name: 'quote-page-approved', path: '/dev-harness/quote-page-approved', ready: 'text=Approved — thank you!' },
   { name: 'quote-page-softwash', path: '/dev-harness/quote-page-softwash', ready: 'text=Date of transaction: Monday, December 21, 2026' },
+  { name: 'quote-page-softwash-signed', path: '/dev-harness/quote-page-softwash-signed?here=signed', ready: 'text=Save a card for payment',
+    mock: async (p) => { await p.route('**/api/canvass/door-card**', (r) => r.fulfill(json(r.request().method() === 'POST' ? { url: `https://crm.example.com/pay/${'a'.repeat(43)}-s${'0'.repeat(32)}` } : { state: 'ask', when: '$300 when your soft wash is done' }))) },
+    states: [{ name: 'qr', run: async (p) => { await p.getByRole('button', { name: 'Show QR code' }).click(); await p.waitForSelector('text=scans this with') } }] },
   { name: 'quote-page-softwash-here', path: '/dev-harness/quote-page-softwash-here?here=1', ready: 'text=Signing on our representative’s phone' },
   { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs an owner or admin OK before it goes out', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/price-approval', (route) => route.fulfill(json({ lockOn: true, fingerprint: 'fp1', timeZone: 'America/Chicago', state: 'needed', requestedAt: null, approvedAt: null, mayApprove: false, settings: { repBandPercent: 5 }, assessment: { listTotalCents: 200000, quotedNetCents: 170000, belowPercent: 15, typedCount: 0, exceedsRepLimit: true, changes: [{ name: 'Bermuda sod, 10 pallets with a rather long line name for a phone', listCents: 20000, priceCents: 17000, reason: 'Matching a competitor quote the customer showed us', belowPercent: 15 }] }, log: [{ id: 'l1', kind: 'override', lineName: 'Bermuda sod', listCents: 20000, newCents: 17000, belowPercent: 15, reason: 'Matching a competitor', at: '2026-12-02T15:00:00.000Z', byName: 'Riley Rep' }] })))
@@ -3623,32 +3633,84 @@ async function mockForecastMeta(page: import('@playwright/test').Page) {
     return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), finance: true, forecast: true, role: 'admin' }))
   })
 }
+const outlook = (label: string, over = {}) => ({ label, start: '2026-12-01', end: '2026-12-31', soFar: 48210, daysLeft: 11, likely: 71400, low: 52300, high: 104800, bestStretch: 118400, pacePerDay: 2100, paceDays: 90, rule: 'pace', widened: null, why: null, goal: { dollars: 90000, from: 'saved' }, workdays: 9, ...over })
+const FORECAST_NEXT = { month: '2027-01', label: 'January 2027', goal: { dollars: 90000, from: 'saved' }, workdays: 21, likely: 65100 }
+const FORECAST_MONTHS = [41200, 98400, 36100, 88700, 92500, 61200, 84100, 39800, 12400, 48210].map((sold, i) => ({ month: `2026-${String(i + 3).padStart(2, '0')}`, sold, sales: 4 + (i % 5), doors: 1240 - i * 90, sets: 60 - i * 4, sits: 30 - i * 2, quotes: 40 - i }))
 const FORECAST = {
-  period: 'quarter', periodLabel: 'Q4 2026', periodGoal: 100000, totalForecast: 292000, totalLocked: 60000, retailTotal: 292000, insuranceTotal: 0, commercialTotal: 0,
-  insuranceRowKey: 'insurance', commercialOn: true, commercialEmpty: true,
-  retailPipeline: [
-    { stage: 'Signed / active jobs', rowKey: 'retail_signed', count: 4, expectedRevenue: 60000, probability: 95, locked: true },
-    { stage: 'Contract sent', rowKey: 'retail_contract_sent', count: 2, expectedRevenue: 20000, probability: 65 },
+  shape: 'field', today: '2026-12-20', canSaveGoal: true, periods: { month: outlook('December 2026'), quarter: outlook('Q4 2026'), year: outlook('2026', { likely: null, low: null, high: null, why: 'too_far' }) }, next: FORECAST_NEXT, months: FORECAST_MONTHS,
+  steps: [
+    { key: 'doorToSet', rate: 0.031, sample: 1240, days: 90, before: { rate: 0.044, sample: 9800 }, best: { rate: 0.05, sample: 2100, label: 'Apr to Jun' }, move: 'down' },
+    { key: 'setToSit', rate: 0.58, sample: 96, days: 180, before: { rate: 0.55, sample: 210 }, best: { rate: 0.61, sample: 88, label: 'Jul to Sep' }, move: 'same' },
+    { key: 'sitToSale', rate: 0.2, sample: 60, days: 180, before: { rate: 0.21, sample: 110 }, best: { rate: 0.28, sample: 50, label: 'Apr to Jun' }, move: 'same' },
   ],
-  insurancePipeline: [], commercialPipeline: [], avgDealValue: 15000, avgDealBasis: '4 sales (all time)',
+  signDays: { now: { days: 14, sample: 16 }, before: { days: 6, sample: 20 } }, averageSale: { value: 15200, sales: 22, days: 180, before: { value: 12100, sales: 24 }, move: 'up', best: null },
+  pace: { sales: { now: 0.2, best: null }, doors: { now: 24, best: { perDay: 62, label: 'Apr to Jun' } }, sets: { now: 0.8, best: null }, sits: { now: 0.5, best: null } },
+  lookBack: { left: 12, months: 7, averageMiss: 21400, insideRange: 5 }, gaps: { noResult: 41, booked: 380, notInYet: 2, salesNoSit: 6, sales: 46 }, recurring: null,
+  deals: { live: [{ key: 'inspected', worth: 8100, chance: 0.12, like: 74, lastTouch: Date.parse('2026-12-18T15:00:00Z'), count: 6 }], quiet: [{ key: 'quiet_claim', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-09-25T15:00:00Z'), count: 38 }], saidNo: { key: 'said_no', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-12-19T15:00:00Z'), count: 3 } },
 }
-test('reports forecast / linked pipeline rows, commercial hint, real percent of goal', async ({ page }) => {
+const FORECAST_QUOTES = {
+  ...FORECAST, shape: 'quotes', steps: [{ key: 'quoteToSale', rate: null, sample: 4, days: null, before: null, best: null, move: null }], signDays: { now: null, before: null }, gaps: { noResult: 0, booked: 0, notInYet: 0, salesNoSit: 0, sales: 0 }, lookBack: null, months: FORECAST_MONTHS.slice(-2),
+  periods: { ...FORECAST.periods, month: outlook('December 2026', { soFar: 3190, likely: null, low: null, high: null, bestStretch: null, why: 'few_sales', goal: null }) }, next: { ...FORECAST_NEXT, goal: null, likely: null }, averageSale: { value: null, sales: 2, days: null, before: null, move: null, best: null },
+  pace: { sales: { now: 0.1, best: null }, quotes: { now: 0.1, best: null } }, recurring: { plans: 12, perMonth: 4100 }, deals: { live: [{ key: 'quoted', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-12-18T15:00:00Z'), count: 2 }], quiet: [], saidNo: null },
+}
+test('reports forecast / the four answers, trying a number, saving only the goal', async ({ page }) => {
   await mockApi(page)
   await mockForecastMeta(page)
-  await page.route('**/api/reports/forecast?**', (route) => route.fulfill(json(FORECAST)))
+  const saved: unknown[] = []
+  await page.route('**/api/reports/forecast', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill(json(FORECAST))
+    saved.push(route.request().postDataJSON())
+    return route.fulfill(json({ ok: true, goals: { month: { dollars: 75000, from: 'month' }, quarter: { dollars: 255000, from: 'added_up' }, year: null, next: { dollars: 90000, from: 'saved' } } }))
+  })
+  let loads = 0
+  page.on('request', (r) => { if (r.method() === 'GET' && r.url().endsWith('/api/reports/forecast')) loads++ })
   await page.goto('/dev-harness/reports-home?tab=forecast')
-  await expect(page.getByText('292% of goal')).toBeVisible()
-  const row = page.getByRole('link', { name: /Contract sent/ })
-  await expect(row).toHaveAttribute('href', '/opportunities?forecast=retail_contract_sent&period=quarter')
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  await expect(page.getByRole('link', { name: /Signed \/ active jobs/ })).toHaveAttribute('href', '/ops?forecast=retail_signed&period=quarter')
-  await expect(page.getByText('Mark customers Commercial to see them here.')).toBeVisible()
+  await expect(page.getByTestId('forecast-headline')).toHaveText("You're at $48,210 with 11 days left. Likely finish: about $71,000. $19,000 short of $90,000.")
+  await expect(page.getByText('the range was right 5 of 7 times', { exact: false })).toBeVisible()
+  await expect(page.getByTestId('forecast-changed')).toContainText('doors that set an inspection went down to 3.1% from 4.4%')
+  // On a phone the full rates sit behind one tap.
+  await expect(page.getByText('Falling, was 4.4%')).toBeHidden()
+  await page.getByRole('button', { name: 'Your rates, now and before' }).click()
+  await expect(page.getByText('Falling, was 4.4%')).toBeVisible()
+  const beforeSave = loads
+  const quiet = page.getByRole('link', { name: /Insurance agreement signed/ })
+  await expect(quiet).toHaveAttribute('href', '/opportunities?forecast=quiet_claim')
+  expect((await quiet.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // Doors for $41,790 at 20%: one better rate halves them at once, and nothing is sent.
+  const doors = page.getByRole('row', { name: /Doors knocked/ })
+  await expect(doors).toContainText('765')
+  await page.getByLabel('Inspections that sign').fill('40%')
+  await expect(doors).toContainText('383')
+  expect(saved).toEqual([])
+  await page.getByLabel('Inspections that sign').fill('0')
+  await expect(page.getByText(/nothing gets through/)).toBeVisible()
+  await page.getByLabel('Inspections that sign').fill('400%')
+  await expect(doors).toContainText('153')
+  await page.getByLabel('Goal for December 2026').fill('75,000')
+  await expect(page.getByTestId('forecast-headline')).toContainText('$4,000 short of $75,000')
+  await page.getByRole('button', { name: 'Save goal' }).click()
+  await expect(page.getByText('Saved: $75,000 for December 2026.')).toBeVisible()
+  expect(saved).toEqual([{ month: '2026-12', goal: 75000 }])
+  expect(loads).toBe(beforeSave)
+  await expectNoSidewaysScroll(page)
+  await page.getByLabel('Forecast period').selectOption('year')
+  await expect(page.getByText(/Too far off to call/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save goal' })).toHaveCount(0)
+})
+test('reports forecast / a quoting company with little history: no doors, no guess', async ({ page }) => {
+  await mockApi(page)
+  await mockForecastMeta(page)
+  await page.route('**/api/reports/forecast', (route) => route.fulfill(json(FORECAST_QUOTES)))
+  await page.goto('/dev-harness/reports-home?tab=forecast')
+  await expect(page.getByText(/Not enough sales yet/)).toBeVisible()
+  await expect(page.getByText(/12 active recurring plans/)).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/door|inspection/i)
   await expectNoSidewaysScroll(page)
 })
 test('reports forecast / a failed answer shows a message, not a blank page', async ({ page }) => {
   await mockApi(page)
   await mockForecastMeta(page)
-  await page.route('**/api/reports/forecast?**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
+  await page.route('**/api/reports/forecast', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
   await page.goto('/dev-harness/reports-home?tab=forecast')
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
 })

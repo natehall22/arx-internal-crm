@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { multipartFilenameForUpload } from '@/lib/files/storage'
+import { uploadPhotoPreview } from '@/lib/photo-preview-upload'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type QueuedPhoto, type UploadSteps } from '@/lib/job-photo-queue'
 import { pageViewerId } from '@/lib/canvass-device'
@@ -43,11 +44,14 @@ export function jobPhotoUploadSteps(): UploadSteps {
       const res = await fetch(`/api/ops/jobs/${id}/photos/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename, ...(opts?.withOriginal ? { original: true, original_filename: opts.originalFilename ?? undefined } : {}) }) })
       const body = await json(res)
       if (!res.ok) throw new Error(body.error || 'Failed to start upload')
-      return { photoId: String(body.photoId), storagePath: String(body.storagePath), bucket: String(body.bucket), signedUploadToken: String(body.signedUploadToken), original: body.original ? { storagePath: String(body.original.storagePath), signedUploadToken: String(body.original.signedUploadToken) } : null }
+      return { photoId: String(body.photoId), storagePath: String(body.storagePath), bucket: String(body.bucket), signedUploadToken: String(body.signedUploadToken), original: body.original ? { storagePath: String(body.original.storagePath), signedUploadToken: String(body.original.signedUploadToken) } : null, preview: body.preview ?? null }
     },
     async upload(reg, blob, mime) {
       const { error } = await uploadToSignedUrl(reg.bucket, reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
+    },
+    async uploadPreview(reg, photo) {
+      return uploadPhotoPreview(reg.bucket, reg.preview, photo)
     },
     async uploadOriginal(reg, blob, mime) {
       if (!reg.original) throw new Error('No slot for the original file')

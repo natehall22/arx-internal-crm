@@ -9,6 +9,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { requireOnlinePaymentsCaller } from '@/lib/online-payments/access'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { cardExpired, cardLabel, loadCardOnFile, removeCardOnFile, setAutopayOff } from '@/lib/online-payments/cards'
+import { doorCardScope } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink, tooManyLinks } from '@/lib/online-payments/links'
 
 export const dynamic = 'force-dynamic'
@@ -27,7 +28,7 @@ async function view(admin: Parameters<typeof orgDb>[0], orgId: string, customerI
     available: op.featureOn && op.ready && op.settings.autopay,
     featureOn: op.featureOn,
     card: card
-      ? { label: cardLabel(card), autopay: card.autopay, expired: cardExpired(card, new Date()), expires: card.exp_month && card.exp_year ? `${String(card.exp_month).padStart(2, '0')}/${String(card.exp_year).slice(-2)}` : null }
+      ? { label: cardLabel(card), autopay: card.autopay, oneJob: doorCardScope(card.consent_text) !== null, expired: cardExpired(card, new Date()), expires: card.exp_month && card.exp_year ? `${String(card.exp_month).padStart(2, '0')}/${String(card.exp_year).slice(-2)}` : null }
       : null,
   }
 }

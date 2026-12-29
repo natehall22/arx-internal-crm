@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 const HARNESS_PAGE = 'app/dev-harness/[screen]/page.tsx'
 
 /** Always-on tests: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
-export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'nav shows the company name as text when it has no logo, never ARX']
+export const SMOKE_TITLES = ['desktop sidebar', 'whats-new / default', 'nav shows the company name as text when it has no logo, never ARX']
 
 /** Most test units a branch runs. A unit is 1 to 24 test cases, so this was sized by the largest selection in a replay of 40 branches:
  *  12 units = up to 129 cases; at about 3 s a case on GitHub (48 cases took 193 s, server start included) the job takes about 8 min. */

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { crossSiteWrite } from '@/lib/online-payments/access'
+import { companyAsksForCard } from '@/lib/online-payments/door-card'
 import { dollars, readSoftWashSaleInput, washDayLabel } from '@/lib/soft-wash'
 import { loadSoftWashOpenDays, sellSoftWashAtPin, softWashGate, type SoftWashActor } from '@/lib/soft-wash-db'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -11,14 +12,15 @@ export const dynamic = 'force-dynamic'
 /**
  * The door soft wash (web canvass app + iPhone app; lib/soft-wash-db.ts is the one tool behind both).
  *  GET  → { enabled, days: [{ date, label }], priceCents, priceLabel } — may this person sell, and the sub's open days now.
+ *         `saveCard`: after signing, the rep may offer "Save a card for payment" (/api/canvass/door-card). Sent only while the company's setting is on; older apps ignore it.
  *         Nothing about the homeowner is returned (the app prefills from the pin it already shows, with its own contact rules).
  *  POST { leadId, name, phone?, email, date, priceCents?, requestKey } → { url, proposalNumber, date, priceCents, reused }:
  *         the sale, ready for the homeowner to sign on `url` (the `/q` page). The same requestKey always answers with the same link.
  */
-async function actor(): Promise<SoftWashActor | null> {
+async function actor(): Promise<(SoftWashActor & { support: boolean }) | null> {
   try {
-    const { profile } = await requireAuthApi()
-    return profile as unknown as SoftWashActor
+    const { profile, support } = await requireAuthApi()
+    return { ...(profile as unknown as SoftWashActor), support: !!support }
   } catch {
     return null
   }
@@ -32,8 +34,8 @@ export async function GET() {
   // A refusal is an ordinary answer here (the button hides or says "ask the office"), never an error page.
   if (!gate.ok) return NextResponse.json({ enabled: false, reason: gate.status === 404 ? null : gate.error, days: [] })
   try {
-    const { days } = await loadSoftWashOpenDays(admin, who.org_id, gate.settings)
-    return NextResponse.json({ enabled: true, reason: null, priceCents: gate.settings.priceCents, priceLabel: dollars(gate.settings.priceCents), days: days.map((d) => ({ date: d, label: washDayLabel(d) })) })
+    const [{ days }, saveCard] = await Promise.all([loadSoftWashOpenDays(admin, who.org_id, gate.settings), who.support ? false : companyAsksForCard(admin, who.org_id)])
+    return NextResponse.json({ enabled: true, reason: null, ...(saveCard ? { saveCard } : {}), priceCents: gate.settings.priceCents, priceLabel: dollars(gate.settings.priceCents), days: days.map((d) => ({ date: d, label: washDayLabel(d) })) })
   } catch (e) {
     console.error('GET /api/canvass/soft-wash open days failed', e)
     return NextResponse.json({ error: 'Could not check the wash days. Try again.' }, { status: 503 })
