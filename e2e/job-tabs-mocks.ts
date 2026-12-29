@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { clientOrgProfile, resolveOrgProfile } from '../lib/org-profile'
+import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from './bills-fixtures'
 import { HARNESS_BUDGET, HARNESS_PAYMENTS_0037, HARNESS_TRADES_0037, SUPPLIER_VIEW_0037 } from './fixtures'
 
 /** Every read the tabbed job page makes, for one job state of /dev-harness/job-tabs. */
@@ -35,7 +36,9 @@ export async function mockJobTabs(page: Page, state: string) {
     if (u.endsWith('/daily-logs') || u.endsWith('/logs')) return json({ ready: true, logs: [] })
     if (u.endsWith('/selections')) return json({ ready: true, canEdit: true, repName: 'Dana', selections: [] })
     if (u.endsWith('/schedule')) return json({ ready: true, canEdit: true, templates: [], stages })
-    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], view: { ...HARNESS_BUDGET.view, totalBudget: 1100000, totalActual: 512000, totalVariance: 588000 } }) : json({})
+    if (u.endsWith('/bills')) return json(state === 'build' ? harnessBills() : { ready: false })
+    if (u.endsWith('/budget/bid')) return json(HARNESS_BID)
+    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], house: HARNESS_HOUSE, view: { ...HARNESS_BUDGET.view, totalBudget: 1100000, totalActual: 512000, totalVariance: 588000 } }) : json({})
     if (u.endsWith('/lot-work')) return json({ lines: [], workToBillCents: 0, po: 'PO-7781', canEdit: true, mayChangePrice: false, catalog: [] })
     return json({})
   })

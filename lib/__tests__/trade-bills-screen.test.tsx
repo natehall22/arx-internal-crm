@@ -1,0 +1,135 @@
+/** The Bills card, the budget with the house's orders on it, and that none of it exists for a company without trade bills. */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+let mockOn = true
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ jobCosts: true, projectTools: true, tradeBills: mockOn }), useOrgTimeZone: () => 'America/New_York' }))
+import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from '@/e2e/bills-fixtures'
+import { HARNESS_BUDGET } from '@/e2e/fixtures'
+import JobProjectTools from '@/components/project-tools/JobProjectTools'
+
+let posts: Array<{ url: string; body: Record<string, unknown> }>
+let urls: string[]
+let answer: { status: number; body: unknown }
+let bills: unknown
+beforeEach(() => {
+  posts = []
+  urls = []
+  mockOn = true
+  bills = harnessBills()
+  answer = { status: 200, body: { ok: true, changed: true } }
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    urls.push(url)
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) })
+      return { ok: answer.status < 400, status: answer.status, json: async () => answer.body }
+    }
+    const body = url.endsWith('/bills') ? bills : url.endsWith('/budget/bid') ? HARNESS_BID : url.endsWith('/budget') ? { ...HARNESS_BUDGET, history: [], ...(mockOn ? { house: HARNESS_HOUSE } : {}) } : { ready: true, canEdit: true, selections: [], repName: '' }
+    return { ok: true, status: 200, json: async () => body }
+  }) as never
+})
+afterEach(cleanup)
+const show = async () => {
+  render(<JobProjectTools part="money" jobId="j1" canEdit isOwner />)
+  await screen.findByTestId('budget-card')
+}
+const rows = () => screen.getAllByTestId('bill-row').map((r) => r.textContent)
+const openBill = async (name: string, i = 0) => { fireEvent.click(screen.getAllByRole('button', { name })[i]); return screen.findByRole('dialog') }
+
+it('off: no bills read, no house numbers, the budget exactly as it was', async () => {
+  mockOn = false
+  await show()
+  expect(urls.some((u) => u.includes('/bills') || u.includes('/bid'))).toBe(false)
+  expect(screen.getByTestId('budget-totals').textContent).toBe('Budget$90,000.00Spent$82,450.00Left$7,550.00')
+  expect(screen.queryByText('Fill from the approved bid')).toBeNull()
+  expect(screen.queryByTestId('bills-card')).toBeNull()
+})
+it('on, before the database update: the card is not there', async () => {
+  bills = { ready: false }
+  await show()
+  await waitFor(() => expect(urls.some((u) => u.endsWith('/bills'))).toBe(true))
+  expect(screen.queryByTestId('bills-card')).toBeNull()
+})
+it('one line per bill with OK, draw and held said on their own; paid ones tucked away', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  expect(rows()).toEqual([
+    'Tri-County Framing#TC-1182 · OK to pay$8,4006 days lateRecord payment',
+    'Blue Ridge Plumbing and Gas Company#30-771 · OK to pay · $960 held$9,600Due Dec 30, 2026Record payment',
+    'Carolina Drywall#5520 · Not OK’d · Waits on Draw 4 Drywall$14,750.50Due Jan 15, 2027Record payment',
+    'Tri-County Framing#CR-20− $450Credit',
+  ])
+  fireEvent.click(screen.getByText('Show 1 paid'))
+  expect(rows()[4]).toBe('Piedmont Concrete#889$21,000Paid')
+  expect(screen.getByTestId('house-totals').textContent).toBe('Budget$90,000Spent$82,450Left$2,550Ordered$69,500Billed$64,500Paid$55,000')
+})
+it('papers warn before OK to pay and stop nothing', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  const d = await openBill('Carolina Drywall')
+  fireEvent.click(within(d).getByText('Mark OK to pay'))
+  expect(within(d).getByRole('status').textContent).toContain('only good to Dec 12, 2026. No W-9 on file')
+  expect(posts).toEqual([])
+  await act(async () => { fireEvent.click(within(d).getByText('OK to pay anyway')) })
+  expect(posts.map((p) => p.body)).toEqual([{ action: 'ok_to_pay', bill_id: 'b3', version: 1, ok: true }])
+})
+it('Record payment: filled with what can be paid now, says it sends no money, once on a double tap', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  fireEvent.click(within(screen.getAllByTestId('bill-row')[1]).getByText('Record payment'))
+  const d = await screen.findByRole('dialog')
+  expect(d.textContent).toContain('It does not send money.')
+  expect((within(d).getByLabelText('Amount') as HTMLInputElement).value).toBe('8640.00')
+  fireEvent.change(within(d).getByLabelText('Check number'), { target: { value: '1050' } })
+  const go = within(d).getByRole('button', { name: 'Record payment' })
+  await act(async () => { fireEvent.click(go); fireEvent.click(go) })
+  expect(posts).toHaveLength(1)
+  expect(posts[0].body).toMatchObject({ action: 'record_payment', bill_id: 'b2', amount: '8640.00', paid_on: '2026-12-28', method: 'check', check_number: '1050', key: expect.stringMatching(/.{8,}/) })
+})
+it('too much: says how much can be recorded and keeps what was typed; a retry keeps the same key', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  fireEvent.click(within(screen.getAllByTestId('bill-row')[0]).getByText('Record payment'))
+  const d = await screen.findByRole('dialog')
+  answer = { status: 400, body: { error: 'That is more than can be paid on this bill now.', openCents: 840000 } }
+  fireEvent.change(within(d).getByLabelText('Amount'), { target: { value: '9000' } })
+  await act(async () => { fireEvent.click(within(d).getByRole('button', { name: 'Record payment' })) })
+  expect(within(d).getByRole('alert').textContent).toBe('That is more than can be paid on this bill now. You can record up to $8,400.')
+  expect((within(d).getByLabelText('Amount') as HTMLInputElement).value).toBe('9000')
+  await act(async () => { fireEvent.click(within(d).getByRole('button', { name: 'Record payment' })) })
+  expect(posts[1].body.key).toBe(posts[0].body.key)
+})
+it('a vendor credit can be picked for the same vendor only, for what is left of it', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  fireEvent.click(within(screen.getAllByTestId('bill-row')[0]).getByText('Record payment'))
+  const d = await screen.findByRole('dialog')
+  fireEvent.change(within(d).getByLabelText('How'), { target: { value: 'credit:b4' } })
+  expect((within(d).getByLabelText('Amount') as HTMLInputElement).value).toBe('450.00')
+  await act(async () => { fireEvent.click(within(d).getByText('Use the credit')) })
+  expect(posts[0].body).toMatchObject({ credit_bill_id: 'b4', amount: '450.00' })
+  expect(posts[0].body.method).toBeUndefined()
+})
+it('people who only look get no buttons', async () => {
+  bills = harnessBills(false)
+  await show()
+  await screen.findByTestId('bills-card')
+  expect(screen.queryByText('Record payment')).toBeNull()
+  const d = await openBill('Carolina Drywall')
+  expect(within(d).queryByText('Mark OK to pay')).toBeNull()
+  expect(within(d).queryByLabelText('Due date')).toBeNull()
+})
+it('the budget from the bid: known costs filled in, unknown blank, a blank line is not saved', async () => {
+  await show()
+  fireEvent.click(screen.getByText('Fill from the approved bid'))
+  const d = await screen.findByRole('dialog')
+  await within(d).findByTestId('bid-lines')
+  expect((within(d).getByLabelText('Budget for Materials') as HTMLInputElement).value).toBe('42000.00')
+  expect((within(d).getByLabelText('Budget for Permits and fees') as HTMLInputElement).value).toBe('')
+  fireEvent.click(within(d).getByText('Save budget'))
+  expect(within(d).getByRole('alert').textContent).toContain('Each checked line needs')
+  expect(posts).toEqual([])
+  fireEvent.click(within(d).getAllByRole('checkbox')[2])
+  fireEvent.change(within(d).getByLabelText('Cost code for Framing labor'), { target: { value: 'labor' } })
+  await act(async () => { fireEvent.click(within(d).getByText('Save budget')) })
+  expect(posts[0].body).toEqual({ lines: [{ code: 'materials', amount: '42000.00' }, { code: 'labor', amount: '18000.00' }] })
+})

@@ -259,8 +259,11 @@ never only logged. Today / morning email list them as "could not be written — 
 ## QuickBooks (2026-11-06; connection built 2026-11-13)
 
 **The CRM is not accounting software (Nathan, 2026-11-11):** it sends customers, invoices (incl. service + tax), payments (gross)
-and APPROVED vendor bills to the company's own QuickBooks, one way. No ledger, chart-of-accounts, reconciliation, bill paying,
+and APPROVED vendor bills to the company's own QuickBooks, one way. No ledger, chart-of-accounts, reconciliation,
 fee/payout bookkeeping or payroll posting (the payroll provider's own QuickBooks sync books payroll). Design: `docs/quickbooks-sync.md`.
+**Bills (Nathan, 2026-12-28, updates the 2026-11-11 "no bill paying" wording):** the CRM may RECORD that a vendor bill was paid (day, how, check
+number). It moves no money and keeps no books, and QuickBooks is sent exactly what it was sent before: nothing about OK to pay, held money or
+payments. A bill's cost counts once, when it is recorded; paying it adds no cost. Detail: `purchase-orders.md`, Trade bills.
 
 - **Connection (PR 2)** `lib/quickbooks/` (switch `quickbooks`, default OFF; migration `202611130050`, NOT applied): ONE reader/writer
   `connection.ts` for `qb_connections` (tokens sealed with `lib/secret-seal.ts`, env `SECRETS_ENCRYPTION_KEY`, no fallback key);

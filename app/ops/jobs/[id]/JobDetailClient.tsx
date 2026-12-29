@@ -2238,7 +2238,7 @@ export default function JobDetailClient({
               )}
               {orgFeatures.jobCosts && seen('materials') && (
                 <div data-job-tab="materials" id="purchase-orders-section" className="scroll-mt-32 lg:scroll-mt-20">
-                  <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
+                  <PurchaseOrdersCard jobId={job.id} onChanged={() => { void reloadJob(); if (orgFeatures.tradeBills) bumpLedgerVersion() }} />
                 </div>
               )}
               {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
@@ -2351,7 +2351,7 @@ export default function JobDetailClient({
             )}
             {orgFeatures.projectTools && (
               <div data-job-tab="money" id="job-budget" className="scroll-mt-32 lg:scroll-mt-20">
-                <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} onLedgerMutated={bumpLedgerVersion} />
+                <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} ledgerVersion={ledgerVersion} onLedgerMutated={bumpLedgerVersion} />
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (

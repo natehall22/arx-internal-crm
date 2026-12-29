@@ -283,5 +283,9 @@
   {
     "old": "UI `components/ops/JobHistoryButton.tsx` (shared Dialog = bottom sheet on a phone) in the job header actions, desktop and mobile;",
     "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "No ledger, chart-of-accounts, reconciliation, bill paying,",
+    "reason": "Trade bills (Nathan 2026-12-28): the CRM may record that a vendor bill was paid. It still moves no money and keeps no books; the new wording is in docs/rules/money-and-invoicing.md."
   }
 ]

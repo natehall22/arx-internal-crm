@@ -1,7 +1,5 @@
 'use client'
 
-import { useState } from 'react'
-
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import BudgetCard from './BudgetCard'
 import DailyLogCard from './DailyLogCard'
@@ -14,9 +12,9 @@ import VendorBillsCard from './VendorBillsCard'
  * `crews` = Schedule + Daily log; `money` = Budget vs actual + Bills (switch `tradeBills`) + Selections. Each card loads its own data and hides when the
  * caller may not see it (budget needs job financials).
  */
-export default function JobProjectTools({ part, jobId, canEdit, isOwner, onLedgerMutated }: { part: 'crews' | 'money'; jobId: string; canEdit: boolean; isOwner: boolean; onLedgerMutated?: () => void }) {
+export default function JobProjectTools({ part, jobId, canEdit, isOwner, ledgerVersion, onLedgerMutated }: { part: 'crews' | 'money'; jobId: string; canEdit: boolean; isOwner: boolean; /** Changes when a cost or a bill changed anywhere on the page. */ ledgerVersion?: number; onLedgerMutated?: () => void }) {
   const features = useOrgFeatures()
-  const [billsVersion, setBillsVersion] = useState(0)
+  const billsOn = features.tradeBills && features.jobCosts
   if (part === 'crews') {
     return (
       <div className="flex flex-col gap-4">
@@ -27,10 +25,10 @@ export default function JobProjectTools({ part, jobId, canEdit, isOwner, onLedge
   }
   return (
     <div className="flex flex-col gap-4">
-      <BudgetCard jobId={jobId} onLedgerMutated={onLedgerMutated} canEditCodes={isOwner} refreshKey={billsVersion} />
-      {features.tradeBills && features.jobCosts ? (
+      <BudgetCard jobId={jobId} onLedgerMutated={onLedgerMutated} canEditCodes={isOwner} refreshKey={billsOn ? ledgerVersion : undefined} />
+      {billsOn ? (
         <div id="job-bills" data-job-tab="money" className="scroll-mt-32 empty:hidden lg:scroll-mt-20">
-          <VendorBillsCard jobId={jobId} onChanged={() => { setBillsVersion((v) => v + 1); onLedgerMutated?.() }} />
+          <VendorBillsCard jobId={jobId} refreshKey={ledgerVersion} onChanged={onLedgerMutated} />
         </div>
       ) : null}
       <SelectionsCard jobId={jobId} />
