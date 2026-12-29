@@ -15,6 +15,8 @@ jest.mock('@/lib/mfa-server', () => ({ ...jest.requireActual('@/lib/mfa-server')
 let mockCalendar: unknown = null
 let mockClock: unknown = true
 jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => mockCalendar }))
+let mockAssign: unknown = { success: false, error: 'nobody free' }
+jest.mock('@/lib/round-robin', () => ({ ...jest.requireActual('@/lib/round-robin'), getDefaultTeam: async () => 't', assignNextAvailableCloser: async () => mockAssign }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: () => undefined }))
 
@@ -34,6 +36,7 @@ const booking = { closer_user_id: 'closer', inspection_scheduled_for: WHEN }
 beforeEach(() => {
   for (const m of ['log', 'error', 'warn'] as const) jest.spyOn(console, m).mockImplementation(() => undefined)
   mockCalendar = null
+  mockAssign = { success: false, error: 'nobody free' }
   mockClock = true
   mockDb = createFakeDb({
     orgs: [{ id: 'o', name: 'Roofer', timezone: 'America/New_York', settings: { profile: 'roofing' } }],
@@ -97,6 +100,24 @@ describe('booking', () => {
     expect(booked()).toMatchObject({ closer: 'closer', at: LATER, status: 'inspection', stamped: expect.any(String) })
     expect(visits()).toMatchObject([{ closer_user_id: 'closer', scheduled_for: LATER }])
     expect(mockDb.tables.opportunities).toMatchObject([{ owner_user_id: 'closer' }])
+  })
+
+  it('by the team: the closer it picked is on the lead', async () => {
+    unbook()
+    visits().push({ id: 'rr', org_id: 'o', lead_id: 'l', closer_user_id: 'picked', status: 'scheduled', scheduled_for: LATER.replace('18', '19') })
+    mockAssign = { success: true, closerId: 'picked', closerName: 'Picked', appointmentId: 'rr', googleEventId: 'ev' }
+    expect((await book({ closer_user_id: null })).status).toBe(200)
+    expect(booked()).toMatchObject({ closer: 'picked', at: LATER, status: 'inspection' })
+  })
+
+  it('for another deal, on a lead with a closed deal: the visit is booked on that deal and the lead keeps following the closed one', async () => {
+    Object.assign(lead(), { closer_user_id: 'first', status: 'won' })
+    visits().length = 0
+    mockDb.tables.opportunities.push({ id: 'sold', org_id: 'o', lead_id: 'l', status: 'won', owner_user_id: 'first' }, { id: 'addon', org_id: 'o', lead_id: 'l', status: 'open', owner_user_id: 'first' })
+    const before = booked()
+    expect((await book({ opportunity_id: 'addon' })).status).toBe(200)
+    expect(booked()).toEqual(before)
+    expect(visits()).toMatchObject([{ opportunity_id: 'addon', closer_user_id: 'closer', scheduled_for: LATER }])
   })
 
   // Each of the ways the route can refuse once the lead has been read.
