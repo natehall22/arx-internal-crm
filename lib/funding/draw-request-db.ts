@@ -7,17 +7,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { isCostFile } from '@/lib/files/cost-files'
-import { filesObjectHref } from '@/lib/files/files-object'
+import { currentContractTotal } from '@/lib/job-commission-base'
+import type { PermitInspection } from '@/lib/job-permits'
 import { loadJobPermits } from '@/lib/job-permits-db'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { ymdInZone } from '@/lib/timezone'
 
-import { buildDrawRequest, type DrawInspection, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
+import { buildDrawRequest, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
+import { paidByOthersCents } from './invoice-payer'
 import { loadFundingPlan, loadSignedChangeOrders, type FundingCtx } from './plan-db'
 
-const PHOTOS_READ = 60
+const PHOTOS_READ = 1000
 
 async function proof<T>(what: string, read: () => Promise<T[]>): Promise<T[] | null> {
   try {
@@ -49,14 +51,14 @@ export async function loadDrawRequest(ctx: Pick<FundingCtx, 'admin' | 'orgId' | 
   const customer = Array.isArray(job.customer) ? job.customer[0] : job.customer
   const day = (iso: string) => ymdInZone(new Date(iso), tz)
 
-  const [changeOrders, inspections, waivers, photos, unsignedChangeOrders] = await Promise.all([
+  const invoiceIds = state.view.lines.flatMap((l) => (l.invoice ? [l.invoice.id] : []))
+  const [changeOrders, paidByOthers, signed, inspections, waivers, photos, unsignedChangeOrders] = await Promise.all([
     loadSignedChangeOrders(admin, orgId, jobId, job.project_id),
+    paidByOthersCents(admin, invoiceIds),
+    currentContractTotal(admin, orgId, jobId),
     proof('inspections', () => readInspections(admin, orgId, jobId)),
     proof('waivers', () => readWaivers(admin, orgId, jobId, day)),
-    proof('photos', async () => rowsOf<{ id: string; storage_path: string; caption: string | null; created_at: string }>(
-      // A supplier's receipt is never sent to the bank.
-      await db.from('photos').select('id, storage_path, caption, created_at').eq('job_id', jobId).is('deleted_at', null).like('mime_type', 'image/%').order('created_at', { ascending: false }).limit(PHOTOS_READ),
-    ).filter((p) => !isCostFile(p)).flatMap((p): DrawPhoto[] => { const href = filesObjectHref(p.storage_path); return href ? [{ id: p.id, href, caption: p.caption?.trim() || null, on: day(p.created_at) }] : [] })),
+    proof('photos', () => readPhotos(admin, orgId, jobId, day)),
     proof('unsigned change orders', async () => {
       const q = db.from('job_change_orders').select('co_number').eq('status', 'pending_customer')
       return rowsOf<{ co_number: string }>(await (job.project_id ? q.or(`job_id.eq.${jobId},and(job_id.is.null,project_id.eq.${job.project_id})`) : q.eq('job_id', jobId)).order('created_at')).map((c) => c.co_number)
@@ -64,33 +66,47 @@ export async function loadDrawRequest(ctx: Pick<FundingCtx, 'admin' | 'orgId' | 
   ])
   return buildDrawRequest(state.view, lineId, {
     client: customer?.name ?? '', address: job.address_text ?? '', jobNumber: job.job_number, permitNumber: job.permit_number?.trim() || null,
-    changeOrders, inspections, waivers, photos, unsignedChangeOrders,
+    changeOrders, paidByOthers, signedCents: signed.ok ? Math.round(signed.total * 100) : null, inspections, waivers, photos, unsignedChangeOrders,
   })
 }
 
+/** The job's pictures, newest first, through the job's own photo route (it knows where the file is and who may open it). */
+async function readPhotos(admin: SupabaseClient, orgId: string, jobId: string, day: (iso: string) => string): Promise<DrawPhoto[]> {
+  const rows = rowsOf<{ id: string; storage_path: string | null; caption: string | null; created_at: string }>(
+    // No saved file type = an older photo: shown, as the insurance package does.
+    await orgDb(admin, orgId).from('photos').select('id, storage_path, caption, created_at').eq('job_id', jobId).is('deleted_at', null).or('mime_type.is.null,mime_type.like.image/%').order('created_at', { ascending: false }).limit(PHOTOS_READ),
+  )
+  // A supplier's receipt is never sent to the bank.
+  return rows.filter((p) => p.storage_path && !isCostFile(p)).map((p) => ({ id: p.id, href: drawPhotoHref(jobId, p.id), caption: p.caption?.trim() || null, on: day(p.created_at) }))
+}
+export const drawPhotoHref = (jobId: string, photoId: string): string => `/api/ops/jobs/${jobId}/photos/${photoId}/download`
+
 /** The city's inspections from the permit list, without the permits taken off it. Before its database update there are none. */
-async function readInspections(admin: SupabaseClient, orgId: string, jobId: string): Promise<DrawInspection[]> {
+async function readInspections(admin: SupabaseClient, orgId: string, jobId: string): Promise<Array<{ permit: string; list: PermitInspection[] }>> {
   const permits = ((await loadJobPermits(admin, { orgId, jobId, canSeeMoney: false })) ?? []).filter((p) => !p.removed)
-  return permits.flatMap((p) => p.inspections.map((i) => ({ id: i.id, name: i.type, permit: [p.type, p.number].filter(Boolean).join(' '), on: i.date, result: i.result })))
-    .sort((a, b) => a.on.localeCompare(b.on))
+  return permits.map((p) => ({ permit: [p.type, p.number].filter(Boolean).join(' '), list: p.inspections }))
 }
 
-/** Lien waivers on the job: forms sent to sign, files named a waiver, and the file marked as the waiver on a vendor bill. */
+const isLienWaiver = (name: string | null) => !!name && /lien/i.test(name) && /waiver/i.test(name)
+
+/** Lien waivers on the job: signing forms, files named a lien waiver, and the file marked as the waiver on a vendor bill. */
 async function readWaivers(admin: SupabaseClient, orgId: string, jobId: string, day: (iso: string) => string): Promise<DrawWaiver[]> {
   const db = orgDb(admin, orgId)
-  const [forms, bills] = await Promise.all([
-    db.from('signature_requests').select('id, title, status, completed_at').eq('job_id', jobId).ilike('title', '%waiver%').in('status', ['pending', 'completed']).order('created_at'),
+  const [formsRes, billsRes] = await Promise.all([
+    db.from('signature_requests').select('id, title, status, completed_at').eq('job_id', jobId).ilike('title', '%lien%').in('status', ['pending', 'completed']).order('created_at'),
     db.from('purchase_order_bills').select('waiver_document_id').eq('job_id', jobId).eq('status', 'active').not('waiver_document_id', 'is', null),
   ])
-  const signedForms = isMissingTable(forms.error) ? [] : rowsOf<{ id: string; title: string; status: string; completed_at: string | null }>(forms)
-  const marked = isMissingColumn(bills.error, 'waiver_document_id') || isMissingTable(bills.error) ? [] : rowsOf<{ waiver_document_id: string }>(bills).map((b) => b.waiver_document_id)
+  const forms = (isMissingTable(formsRes.error) ? [] : rowsOf<{ id: string; title: string; status: string; completed_at: string | null }>(formsRes)).filter((f) => isLienWaiver(f.title))
+  const signers = forms.length === 0 ? [] : rowsOf<{ request_id: string; name: string; is_company: boolean }>(await db.from('signature_request_signers').select('request_id, name, is_company').in('request_id', forms.map((f) => f.id)).order('order_index'))
+  const by = (id: string) => signers.filter((s) => s.request_id === id && !s.is_company).map((s) => s.name).join(', ') || null
+  const marked = isMissingColumn(billsRes.error, 'waiver_document_id') || isMissingTable(billsRes.error) ? [] : rowsOf<{ waiver_document_id: string }>(billsRes).map((b) => b.waiver_document_id)
   const docs = rowsOf<{ id: string; title: string | null; filename: string; created_at: string; category: string | null; storage_path: string }>(
     await db.from('documents').select('id, title, filename, created_at, category, storage_path').eq('job_id', jobId).eq('status', 'active').is('deleted_at', null)
       .or(['title.ilike.%waiver%', 'filename.ilike.%waiver%', ...(marked.length ? [`id.in.(${marked.join(',')})`] : [])].join(',')).order('created_at'),
-  ).filter((d) => !isCostFile(d) || marked.includes(d.id)) // a supplier's bill is not proof for the bank, unless somebody marked it as the waiver
+  // A supplier's bill is not proof for the bank, unless somebody marked it as the waiver.
+  ).filter((d) => marked.includes(d.id) || (!isCostFile(d) && (isLienWaiver(d.title) || isLienWaiver(d.filename))))
   return [
-    ...signedForms.map((f) => ({ id: f.id, title: f.title, on: f.completed_at ? day(f.completed_at) : null, signed: f.status === 'completed' })),
-    // The signed copy of a form is also filed as a document of the same name: listed once.
-    ...docs.filter((d) => !signedForms.some((f) => f.status === 'completed' && (d.title ?? d.filename).toLowerCase().includes(f.title.toLowerCase()))).map((d) => ({ id: d.id, title: d.title?.trim() || d.filename, on: day(d.created_at), signed: true })),
+    ...forms.map((f): DrawWaiver => ({ id: f.id, title: f.title, by: by(f.id), on: f.completed_at ? day(f.completed_at) : null, state: f.status === 'completed' ? 'signed' : 'waiting' })),
+    ...docs.map((d): DrawWaiver => ({ id: d.id, title: d.title?.trim() || d.filename, by: null, on: day(d.created_at), state: 'check' })),
   ]
 }

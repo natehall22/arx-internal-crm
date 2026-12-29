@@ -154,6 +154,13 @@ export async function outsidePayerOf(admin: SupabaseClient, orgId: string, invoi
   return (await outsidePayers(admin, orgId, [invoiceId])).get(invoiceId) ?? null
 }
 
+/** What anybody but the client has paid on each invoice, undone money taken off. For the bank's own page: never the client's money. */
+export async function paidByOthersCents(admin: SupabaseClient, invoiceIds: readonly string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  for (const part of chunks(invoiceIds)) for (const [id, paid] of Array.from(await clientPaidCents(admin, part))) out.set(id, Math.max(0, paid.others))
+  return out
+}
+
 /** Draws whose client is marked for the rest while nobody else's money is on them (the bank's payment was saved as the customer's). */
 export async function nobodyElsePaid(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Set<string>> {
   return new Set(Array.from(await owesOfInvoices(admin, orgId, invoiceIds)).flatMap(([id, o]) => (o.nobodyElsePaid ? [id] : [])))

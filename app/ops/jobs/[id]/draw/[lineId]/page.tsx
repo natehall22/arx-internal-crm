@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth'
 import { formatPhone } from '@/lib/format'
 import { loadDrawRequest } from '@/lib/funding/draw-request-db'
 import { fundingAccess } from '@/lib/funding/plan-db'
-import { getDocumentBrand } from '@/lib/org-brand'
+import { brandDocument, getOrgBrandResult } from '@/lib/org-brand'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/uuid'
@@ -24,7 +24,8 @@ export default async function DrawRequestPage({ params }: { params: { id: string
     if (access.status === 404) notFound()
     throw new Error(access.error)
   }
-  const [draw, brand, today] = await Promise.all([loadDrawRequest(access.ctx, params.lineId), getDocumentBrand(admin, profile.org_id), orgTodayYmd(admin, profile.org_id)])
+  const [draw, org, today] = await Promise.all([loadDrawRequest(access.ctx, params.lineId), getOrgBrandResult(admin, profile.org_id), orgTodayYmd(admin, profile.org_id)])
   if (!draw) notFound()
-  return <DrawRequestView draw={draw} jobId={params.id} today={today} company={{ name: brand.name, address: brand.addressLine, phone: brand.phone ? formatPhone(brand.phone) : '', email: brand.email }} />
+  const brand = brandDocument(org.brand)
+  return <DrawRequestView draw={draw} jobId={params.id} today={today} company={{ name: brand.name, address: brand.addressLine, phone: brand.phone ? formatPhone(brand.phone) : '', email: brand.email, read: org.ok }} />
 }
