@@ -11,6 +11,7 @@ import {
   createFinalInvoice,
   createCustomAmountInvoice,
   getDepositInfo,
+  canVoidPaidInvoices,
   InvoiceCoverError,
 } from '@/lib/invoices'
 import { loadBatchNumbers } from '@/lib/service-billing-db'
@@ -60,7 +61,7 @@ export async function GET(
     // What each owes by THE balance rule (lib/invoice-balance.ts): the card shows "Paid (job collected)" instead of "Sent" at $0.
     const owedMap = await loadInvoiceOwed(adminClient, profile.org_id, invoices as JobInvoice[])
     const owed = Object.fromEntries(Array.from(owedMap).map(([id, o]) => [id, o.balanceCents]))
-    return NextResponse.json({ invoices, depositInfo, customerPo: (poRow as { customer_po?: string | null } | null)?.customer_po ?? null, batchNumbers, owed, ...((await jobsWithFundingPlan(adminClient, profile.org_id, [params.id])).size > 0 ? { fundingPlan: true } : {}) })
+    return NextResponse.json({ invoices, depositInfo, customerPo: (poRow as { customer_po?: string | null } | null)?.customer_po ?? null, batchNumbers, owed, canVoidPaid: await canVoidPaidInvoices(adminClient, params.id), ...((await jobsWithFundingPlan(adminClient, profile.org_id, [params.id])).size > 0 ? { fundingPlan: true } : {}) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs/[id]/invoices:', error)

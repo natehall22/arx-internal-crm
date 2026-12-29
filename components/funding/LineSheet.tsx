@@ -88,6 +88,7 @@ export default function LineSheet({ line: l, view, stages, can, startAtStep, act
           {can && l.can.bill ? <Button loading={busy} onClick={() => void does('bill', {}, 'Invoice made. Send it next.')}>Make the invoice for {usd(l.netCents)}</Button> : null}
           {can && l.state === 'invoice_draft' ? <Button onClick={onSend}>Send the invoice</Button> : null}
           {can && l.invoice && (l.state === 'billed' || l.state === 'part_paid') ? <Button onClick={() => onPay(l.invoice!.id)}>Record payment</Button> : null}
+          {can && l.invoice && !l.invoice.emailed && (l.state === 'billed' || l.state === 'part_paid') ? <Button variant="secondary" onClick={onSend}>Email the invoice</Button> : null}
           <div className="grid grid-cols-2 gap-2 empty:hidden">
             {l.invoice ? <Button variant="secondary" onClick={() => setMode('invoice')}>Open invoice</Button> : null}
             {can && l.can.pullBack ? <Button variant="secondary" onClick={() => setMode('back')}>Pull it back</Button> : null}
@@ -120,7 +121,7 @@ function AskForm({ line: l, act, onClose, onDone }: FormProps) {
   }
   return (
     <Sheet title={`Ask for ${l.label}`} save={save} saveLabel="Mark as asked" onClose={fin.close}>
-      <p className="text-ui-base text-ink">{l.payerName}: <strong className="tabular-nums">{usd(l.netCents)}</strong>{l.heldCents > 0 ? <span className="tabular-nums">, {usd(l.amountCents)} less {usd(l.heldCents)} held</span> : null}</p>
+      <p className="text-ui-base text-ink">{l.payerName}: <strong className="tabular-nums">{usd(l.amountCents)}</strong>{l.heldCents > 0 ? <span className="tabular-nums">. They hold back {usd(l.heldCents)} and send {usd(l.netCents)}</span> : null}.</p>
       {l.stageName && !l.stageDone ? <p className="text-ui-base text-ink">{l.stageName} is not marked done yet.</p> : null}
       <p className="text-ui-base text-ink">Nothing is sent from here. This records that you asked.</p>
       <DayField label="Day you asked" value={on} onChange={setOn} />

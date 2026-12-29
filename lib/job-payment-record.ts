@@ -36,6 +36,8 @@ export type RecordJobPaymentInput = {
    * Default true: money in goes onto the job's open invoices, oldest due first (applyJobPaymentToOpenInvoices).
    */
   applyToInvoices?: boolean
+  /** The invoices the person picked in Add Payment: the money goes on these only ([] = on none; it stays on the job). */
+  applyToInvoiceIds?: readonly string[]
   /** QuickBooks outbox event: money in (default), or money back out by a refund / a lost dispute. */
   eventType?: 'payment.recorded' | 'payment.refunded' | 'payment.disputed' | 'payment.voided'
 }
@@ -104,12 +106,12 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     payment = r.payment
     duplicate = !!r.duplicate
   }
-  // Money in goes onto the job's open invoices, oldest due first, so they read paid (and close in QuickBooks) instead of
+  // Money in goes onto the job's open invoices, oldest due first (only the picked ones when the person picked), so they read paid (and close in QuickBooks) instead of
   // staying "sent" on a paid job. Runs on a repeat too (a retry after a crash finishes what is left; the apply is
   // idempotent per payment). Never throws; what no invoice can take stays on the job.
   if (p.amountCents > 0 && p.applyToInvoices !== false && (p.eventType ?? 'payment.recorded') === 'payment.recorded') {
     const { applyJobPaymentToOpenInvoices } = await import('@/lib/invoices')
-    await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy)
+    await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy, p.applyToInvoiceIds)
   }
   // A finished job this money covers is now Collected (lib/job-collect.ts; after the invoices above, which a time & materials
   // job's "paid" reads). Runs on a repeat too, so a retry after a crash finishes it. Never throws.

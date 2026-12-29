@@ -27,6 +27,9 @@ type JobRef = { job_number: string | null; address_text: string | null; status: 
 export async function loadDrawsQueue(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Queue> {
   const none: Queue = { id: 'draws-waiting', title: TITLE, count: 0, items: [], empty: 'No bank draws to follow up.' }
   const db = orgDb(admin, orgId)
+  // Asked on its own first: before the migration the joined read below fails with a "no relationship" error, not "no table".
+  const probe = await db.from('job_funding_lines').select('id').limit(1)
+  if (isMissingTable(probe.error)) return none
   const { data, error } = await db
     .from('job_funding_lines')
     .select('id, job_id, label, amount_cents, held_cents, asked_on, approved_on, payer:job_funding_payers!job_funding_lines_payer_id_fkey(name), job:production_jobs(job_number, address_text, status, customer:customers(name))')
@@ -35,7 +38,6 @@ export async function loadDrawsQueue(admin: SupabaseClient, orgId: string, now =
     .order('asked_on')
     .order('id')
     .limit(1000)
-  if (isMissingTable(error)) return none
   if (error) throw new Error(`draws to follow up: ${error.message}`)
   const today = await orgTodayYmd(admin, orgId, now)
   const rows = ((data ?? []) as Row[]).filter((r) => one(r.job) && one(r.job)!.status !== 'cancelled')
@@ -58,7 +60,8 @@ export async function loadDrawsQueue(admin: SupabaseClient, orgId: string, now =
       const payer = one(r.payer)?.name ?? 'The bank'
       const days = daysFrom(r.approved_on ?? r.asked_on, today)
       const ago = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
-      const net = formatPrice((r.amount_cents - (r.held_cents ?? 0)) / 100)
+      // Asked for = the whole amount, as everywhere; approved = what is left to bill.
+      const net = formatPrice((r.approved_on ? r.amount_cents - (r.held_cents ?? 0) : r.amount_cents) / 100)
       const note = `${net} · ${r.approved_on ? `approved ${ago}, not billed` : `asked ${ago}, no answer`}`
       return { id: r.id, title: `${one(job.customer)?.name ?? job.address_text ?? 'Job'}, ${r.label}`, detail: `${payer} · ${note}`, href: `/ops/jobs/${r.job_id}?tab=money#funding-section`, ref: job.job_number ? `Job ${job.job_number}` : 'Job', note, jobId: r.job_id }
     }),

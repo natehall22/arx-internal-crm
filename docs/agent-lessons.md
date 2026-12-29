@@ -24,8 +24,14 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · An "already saved" key built from what is on screen (id + number of lines) comes back to the same value after a removal, so putting the thing back answers ok and does nothing. Use a new key per tap and let the server refuse the second one by the thing itself.
+- 2026-12-29 · "Table not there yet" is a different error once the read has a join in it (no relationship found). Ask for the bare table first, and test every reader with the tables really gone.
+- 2026-12-29 · "Owed back" is money billed past what is due, not everything on the plan past it: list held and only-asked money apart before calling anything owed.
 - 2026-12-28 · `on delete restrict` between two tables that both cascade from the same job blocks deleting the job: restrict is checked at once, before the second cascade runs. Leave it out (no action is checked at the end) and test deleting the parent.
 - 2026-12-28 · In a database test check the result of every setup write: an update refused by a constraint left the row as it was and the test failed two steps later, looking like a bug in the code.
+- 2026-12-28 · A payment row that is never deleted still reads its full amount after an undo or a refund. Any code that offers or applies "money left" subtracts what was given back.
+- 2026-12-28 · A refusal needs a way out for every case it catches: "undo the payment first" was a dead end for card money and for a finished job. The in-memory database rolls back a refused call, so a test's rival write goes in before the call, never inside it.
+- 2026-12-28 · A default that names a person ("the homeowner paid", "the oldest invoice") is a guess saved as a fact. Start from what the record knows, leave it blank when the read fails, and have the server refuse instead of filling it in.
 - 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.
 - 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
 - 2026-12-28 · A width read in `useEffect` can land after the async flags: a phone mounted the computer's button, then swapped it, and read the data twice. Read the width in `useLayoutEffect` when a child with its own load depends on it.

@@ -13,6 +13,7 @@ import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChang
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
 import { recordJobInvoicePayment } from '@/lib/job-invoice-payment'
+import { loadInvoicePayers, loadOpenJobInvoices } from '@/lib/job-open-invoices'
 import { recordJobPayment } from '@/lib/job-payment-record'
 import { jobCollections } from '@/lib/job-collection-db'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
@@ -62,7 +63,7 @@ const line = async (jobId: string, label: string): Promise<FundingLine> => {
 const inv = (id: string) => sql<any>(`select * from job_invoices where id='${id}'`)[0]
 async function send(invoiceId: string) { await finalizeAndSendInvoice(admin(), invoiceId, 'x@example.test') }
 async function pay(jobId: string, invoiceId: string, amountCents: number) {
-  const r = await recordJobInvoicePayment(admin(), co.id, { id: invoiceId, job_id: jobId, status: inv(invoiceId).status }, { amountCents, paidAt: '2026-12-01', method: 'check', createdBy: co.ownerId, sendReceipt: false } as never)
+  const r = await recordJobInvoicePayment(admin(), co.id, { id: invoiceId, job_id: jobId, status: inv(invoiceId).status }, { amountCents, paidAt: '2026-12-01', method: 'check', payer: 'other', createdBy: co.ownerId, sendReceipt: false } as never)
   if (!r.ok) throw new Error(r.error)
 }
 const money = (jobId: string) => sql<any>(`select sale_amount, commission_comp_base from production_jobs where id='${jobId}'`)[0]
@@ -100,7 +101,7 @@ describe('the $500,000 house', () => {
     await signChangeOrder(co, p.d, { coNumber: 'CO-001', original: 500000, updated: 512000 })
     await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: p.job })
     let v = await plan(p.job)
-    expect(v).toMatchObject({ contractCents: 51200000, inCents: 28150000, askedCents: 8550000, heldCents: 2850000, notPlacedCents: 1200000 })
+    expect(v).toMatchObject({ contractCents: 51200000, inCents: 28150000, askedCents: 9500000, heldCents: 2850000, notPlacedCents: 1200000 })
     expect(v.changeOrdersToPlace.map((c) => [c.number, c.placeCents])).toEqual([['CO-001', 1200000]])
     await ok(p.job, 'add_lines', { lines: [{ payer_id: p.buyer, kind: 'change_order', label: 'Change order 1', amount_cents: 1200000, change_order_id: v.changeOrdersToPlace[0].id }], key: 'co' })
     v = await plan(p.job)
@@ -223,6 +224,27 @@ it('D7 a copy of a voided draw invoice takes its place on the plan; a second cop
   expect((await plan(job)).otherInvoices.map((i) => i.id)).toEqual([second.id])
 })
 
+it('D7b a copy is not put on a line that was pulled back, changed or taken off since: it stays off the plan and is shown', async () => {
+  const { job } = await planned(300000, { draws: [10000000, 10000000, 10000000] })
+  const id = await draw(job, 'Draw 1')
+  await voidInvoice(admin(), id, 'x')
+  await ok(job, 'pull_back', { line_id: (await line(job, 'Draw 1')).id })
+  const copy = await duplicateInvoiceAsDraft(admin(), id, co.ownerId)
+  let v = await plan(job)
+  expect(v.lines[0]).toMatchObject({ state: 'not_ready', invoice: null })
+  expect(v.otherInvoices.map((i) => i.id)).toEqual([copy.id])
+  await ok(job, 'remove_line', { line_id: v.lines[0].id })
+  const again = await duplicateInvoiceAsDraft(admin(), id, co.ownerId)
+  v = await plan(job)
+  expect(v.otherInvoices.map((i) => i.id).sort()).toEqual([copy.id, again.id].sort())
+  // Copy and Bill at the same moment: one invoice on the line.
+  const two = await draw(job, 'Draw 2')
+  await voidInvoice(admin(), two, 'x')
+  const l = await line(job, 'Draw 2')
+  await Promise.all([duplicateInvoiceAsDraft(admin(), two, co.ownerId), act(job, 'bill', { line_id: l.id })])
+  expect(sql<any>(`select count(*)::int c from job_invoices where funding_line_id='${l.id}' and status<>'void'`)[0].c).toBe(1)
+})
+
 it('D8 the draft invoice is edited: the plan says so, and takes the new amount when told to', async () => {
   const { job } = await planned(200000, { draws: [10000000, 10000000] })
   const one = await line(job, 'Draw 1')
@@ -243,14 +265,29 @@ it('D9 a credit lowers the contract: off a line not billed; when all is billed i
   await signChangeOrder(co, d, { coNumber: 'CO-001', original: 200000, updated: 197000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
   let v = await plan(job)
-  expect(v).toMatchObject({ notPlacedCents: -300000, over: { cents: 300000, canLowerCents: 300000, owedBackCents: 0 }, changeOrdersToPlace: [] })
+  expect(v).toMatchObject({ notPlacedCents: -300000, over: { cents: 300000, lowerCents: 300000, pullBackCents: 0, held: [], owedBackCents: 0 }, changeOrdersToPlace: [] })
   await ok(job, 'edit_line', { line_id: v.lines[1].id, amount_cents: 9700000 })
   await draw(job, 'Draw 2')
   expect((await plan(job)).notPlacedCents).toBe(0)
   await signChangeOrder(co, d, { coNumber: 'CO-002', original: 197000, updated: 196000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
   v = await plan(job)
-  expect(v.over).toEqual({ cents: 100000, canLowerCents: 0, owedBackCents: 100000 })
+  // $196,000 contract, $177,300 billed, $19,700 held: nothing is owed back, $1,000 less will be released.
+  expect(v.over).toMatchObject({ cents: 100000, lowerCents: 0, pullBackCents: 0, held: [{ cents: 100000 }], owedBackCents: 0 })
+  const bank = v.over!.held[0].payerId
+  const billed = () => sql<any>(`select sum(total_cents)::int c from job_invoices where job_id='${job}' and status<>'void'`)[0].c
+  const was = billed()
+  await refused(job, 'lower_held', { payer_id: bank, amount_cents: 100001 }, 'line_changed')
+  const taps = await Promise.all([1, 2, 3].map(() => act(job, 'lower_held', { payer_id: bank, amount_cents: 100000 })))
+  expect(taps.filter((r) => r.ok && !r.duplicate)).toHaveLength(1)
+  v = await plan(job)
+  expect(v).toMatchObject({ over: null, notPlacedCents: 0, heldCents: 1870000 })
+  expect(v.lines.every((l) => l.invoiceDiffCents === 0)).toBe(true)
+  expect(billed()).toBe(was)
+  // More billed than the contract is the only thing owed back.
+  await signChangeOrder(co, d, { coNumber: 'CO-003', original: 196000, updated: 177000 })
+  await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
+  expect((await plan(job)).over).toMatchObject({ cents: 1900000, held: [{ cents: 1870000 }], owedBackCents: 30000 })
 })
 
 it('D10 held money given back early is fine up to what is held; its draw voided after that is flagged, not hidden', async () => {
@@ -455,6 +492,12 @@ it('D21 a change order signed with a payer picked goes on the plan once, and nev
   v = await plan(job)
   expect(v.lines).toHaveLength(1)
   expect(v.changeOrdersToPlace.map((c) => c.id)).toEqual([id])
+  // A person puts it back (two taps, two keys): once.
+  const back = { payer_id: buyer, kind: 'change_order', label: 'Change order CO-001', amount_cents: 500000, change_order_id: id }
+  await Promise.all(['k1', 'k2'].map((key) => ok(job, 'add_lines', { key, lines: [back] })))
+  v = await plan(job)
+  expect(v.lines).toHaveLength(2)
+  expect(v.notPlacedCents).toBe(0)
 })
 
 it('D22 who may: field roles never (even with a money grant), another company never, off = 403 and no change to billing', async () => {
@@ -520,6 +563,71 @@ it('D24 signed-in database users cannot read or write the plan, nor call its fun
   expect(src).toContain("revoke all on function %s from public, anon, authenticated")
 })
 
+it('D29 money already on the job: used only when a person says so, never more than is billed, once, and again after a void that kept it', async () => {
+  const { job } = await planned(200000, { deposit: 2500000, draws: [17500000] })
+  await recordJobPayment(admin(), { orgId: co.id, jobId: job, paidAt: '2026-12-01', amountCents: 3000000, paymentType: 'deposit', method: 'check', payer: 'homeowner', createdBy: co.ownerId })
+  const dep = await line(job, 'Deposit')
+  const made = await ok(job, 'bill', { line_id: dep.id })
+  const state = async () => { const s = await loadFundingPlan({ admin: admin(), orgId: co.id, jobId: job }); if (!s.ready) throw new Error('x'); return s.jobMoney }
+  expect(await state()).toEqual({ cents: 3000000, payers: ['homeowner'] })
+  expect(inv(made.invoiceId!).status).toBe('draft')
+  await refused(job, 'use_job_money', { line_id: dep.id, cents: 2500000 }, 'money_changed')
+  const taps = await Promise.all([1, 2].map(() => act(job, 'use_job_money', { line_id: dep.id, cents: 3000000 })))
+  expect(taps.some((r) => r.ok)).toBe(true)
+  expect(inv(made.invoiceId!)).toMatchObject({ status: 'paid', sent_to_email: null })
+  expect(sql<any>(`select sum(applied_cents)::int c from invoice_payments where invoice_id='${made.invoiceId}'`)[0].c).toBe(2500000)
+  expect(await state()).toEqual({ cents: 500000, payers: ['homeowner'] })
+  expect((await plan(job)).inCents).toBe(3000000)
+  // Voided with its money kept on the job: offered again for the next invoice.
+  await voidInvoice(admin(), made.invoiceId!, 'Wrong name', { releaseCents: 2500000, userId: co.ownerId })
+  expect(await state()).toEqual({ cents: 3000000, payers: ['homeowner'] })
+  const next = await ok(job, 'bill', { line_id: dep.id })
+  await ok(job, 'use_job_money', { line_id: dep.id, cents: 3000000 })
+  expect(inv(next.invoiceId!).status).toBe('paid')
+  expect((await jobCollections(admin(), co.id, [job])).get(job)!.collectedCents).toBe(3000000)
+})
+
+it('D30 who paid: a bank draw is the bank, a bank paying the client is the client, a short draw is whoever owes the rest', async () => {
+  const { job, buyer, bank } = await planned(300000, { draws: [10000000, 10000000] })
+  const who = async (id: string) => (await loadInvoicePayers(admin(), co.id, job, [id])).get(id)?.payer
+  const id = await draw(job, 'Draw 1')
+  expect(await who(id)).toBe('financing')
+  expect((await loadOpenJobInvoices(admin(), co.id, job)).map((i) => i.payer)).toEqual(['financing'])
+  await pay(job, id, 8000000)
+  await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: buyer })
+  expect(await who(id)).toBe('homeowner')
+  await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: null })
+  await ok(job, 'save_payer', { payer_id: bank, pays: 'client' })
+  expect(await who(id)).toBe('homeowner')
+})
+
+it('D31 before the database update: no plan, no Today row, no question on change orders, and invoices and payments work as always', async () => {
+  const d = await house(1000)
+  const flip = (on: boolean) => {
+    const names = [['job_funding_lines', 'zz_lines'], ['job_funding_payers', 'zz_payers']]
+    exec([...names.map(([a, b]) => (on ? `alter table ${a} rename to ${b}` : `alter table ${b} rename to ${a}`)),
+      `alter table job_invoices rename column ${on ? 'funding_line_id to zz_line' : 'zz_line to funding_line_id'}`,
+      `alter table job_change_orders rename column ${on ? 'added_days to zz_days' : 'zz_days to added_days'}`, "notify pgrst, 'reload schema'"].join('; '))
+  }
+  flip(true)
+  try {
+    for (let i = 0; i < 40; i++) { if ((await admin().from('job_funding_payers').select('id').limit(1)).error) break; await new Promise((r) => setTimeout(r, 250)) }
+    expect(await loadFundingPlan({ admin: admin(), orgId: co.id, jobId: d.jobId })).toEqual({ ready: false })
+    expect(await loadDrawsQueue(admin(), co.id)).toMatchObject({ count: 0, items: [] })
+    expect(await changeOrderChoices(admin(), co.id, d.jobId)).toEqual({ addedDays: false, payers: [] })
+    const res = await invoicesPOST(new Request('http://x', { method: 'POST', body: JSON.stringify({ invoice_kind: 'standard' }) }), { params: { id: d.jobId } })
+    const made = (await res.json()).invoice
+    expect(res.status).toBe(200)
+    await send(made.id)
+    expect((await loadInvoicePayers(admin(), co.id, d.jobId, [made.id])).get(made.id)?.payer).toBe('homeowner')
+    await pay(d.jobId, made.id, 100000)
+    expect(inv(made.id).status).toBe('paid')
+  } finally {
+    flip(false)
+    for (let i = 0; i < 40; i++) { if (!(await admin().from('job_funding_payers').select('id').limit(1)).error) break; await new Promise((r) => setTimeout(r, 250)) }
+  }
+})
+
 it('D27 deleting a job takes its plan with it (nothing left behind, nothing blocks it)', async () => {
   const { job } = await planned(200000, { draws: [10000000, 10000000] })
   exec(`delete from production_jobs where id='${job}'`)
@@ -541,7 +649,7 @@ it('D28 Today: draws with no answer for days and approved money not billed, per 
     let q = await loadDrawsQueue(admin(), homes.id, now)
     expect(q.items.map((i) => [i.title, i.detail])).toEqual([
       ['Hart Family, Draw 3', 'First Bank · $9,000 · approved 2 days ago, not billed'],
-      ['Hart Family, Draw 1', 'First Bank · $9,000 · asked 4 days ago, no answer'],
+      ['Hart Family, Draw 1', 'First Bank · $10,000 · asked 4 days ago, no answer'],
     ])
     await send(a.invoiceId!)
     q = await loadDrawsQueue(admin(), homes.id, now)

@@ -17,7 +17,7 @@
 --   * billed / paid are never stored: they are read from the invoice (lib/funding/plan.ts);
 --   * amount billed = the line's amount minus the amount held, in whole cents, so billed + held is always exactly the line;
 --   * the bank approves less: the line becomes the approved amount and the rest becomes its own line (nothing is lost);
---   * held money given back is its own line and can never add up to more than is held;
+--   * held money released is its own line and can never add up to more than is held;
 --   * a cancelled job and a job billed by the hour take no changes;
 --   * sale_amount, commission, payments and paid-in-full are never written here.
 --
@@ -282,7 +282,8 @@ begin
                         and (c.job_id = p_job or (c.job_id is null and c.project_id = v_job.project_id))) then
         raise exception 'change_order_not_found' using errcode = 'P0002';
       end if;
-      if p_first_for_co and exists (select 1 from public.job_funding_lines where change_order_id = v_co) then
+      -- Already on the plan (two tabs, two people): once. Taken off before = a person may put it back, the signing never does.
+      if exists (select 1 from public.job_funding_lines where change_order_id = v_co and (removed_at is null or p_first_for_co)) then
         return jsonb_build_object('line_ids', '[]'::jsonb, 'duplicate', true);
       end if;
     end if;
@@ -352,7 +353,7 @@ begin
   return jsonb_build_object('line_id', v.id, 'duplicate', false);
 end $$;
 
--- Give held money back: its own line, never more than is held and not already on another such line.
+-- Release held money: its own line, never more than is held and not already on another such line.
 create or replace function public.funding_release_held(p_org uuid, p_job uuid, p_user uuid, p_payer uuid, p_amount integer, p_label text, p_key text)
 returns jsonb language plpgsql set search_path = public, pg_temp as $$
 declare
@@ -430,7 +431,7 @@ begin
   v_held := public.funding_held_for(v.kind, v.amount_cents, p.held_bps);
   if v_held >= v.amount_cents then raise exception 'nothing_to_bill' using errcode = 'P0001'; end if;
   update public.job_funding_lines set asked_on = coalesce(p_on, current_date), asked_by = p_user, asked_cents = amount_cents, held_cents = v_held, version = version + 1, updated_at = now() where id = v.id;
-  perform public.funding_log(p_org, p_job, p_user, v.label, 'Not ready', 'Asked ' || p.name || ' for ' || public.funding_money(v.amount_cents - v_held) || case when v_held > 0 then ', ' || public.funding_money(v_held) || ' held' else '' end);
+  perform public.funding_log(p_org, p_job, p_user, v.label, 'Not ready', 'Asked ' || p.name || ' for ' || public.funding_money(v.amount_cents) || case when v_held > 0 then ', ' || public.funding_money(v_held) || ' of it to be held back' else '' end);
   return jsonb_build_object('line_id', v.id, 'duplicate', false);
 end $$;
 
@@ -628,6 +629,72 @@ begin
   update public.job_funding_lines set amount_cents = v_new, version = version + 1, updated_at = now() where id = v.id;
   perform public.funding_log(p_org, p_job, p_user, v.label, public.funding_money(v.amount_cents), public.funding_money(v_new) || ', to match invoice ' || i.invoice_number);
   return jsonb_build_object('line_id', v.id, 'duplicate', false);
+end $$;
+
+-- A copy of a voided plan invoice takes its place on the line, only while the line still waits for exactly that: on the plan, its
+-- held amount still fixed (not pulled back or changed since), approved if a bank pays it, and no other invoice on it. Otherwise the
+-- copy stays off the plan, where the screen shows it as an invoice that is not on the plan.
+create or replace function public.funding_relink_copy(p_org uuid, p_job uuid, p_user uuid, p_from uuid, p_to uuid) returns boolean
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  o public.job_invoices%rowtype;
+  c public.job_invoices%rowtype;
+  v public.job_funding_lines%rowtype;
+  k text;
+begin
+  perform 1 from public.production_jobs where id = p_job and org_id = p_org for update;
+  if not found then raise exception 'job_not_found' using errcode = 'P0002'; end if;
+  select * into o from public.job_invoices where id = p_from and job_id = p_job;
+  select * into c from public.job_invoices where id = p_to and job_id = p_job for update;
+  if o.id is null or c.id is null or o.status <> 'void' or c.status = 'void' or o.funding_line_id is null then return false; end if;
+  if c.funding_line_id is not null then return c.funding_line_id = o.funding_line_id; end if;
+  select * into v from public.job_funding_lines where id = o.funding_line_id and org_id = p_org and job_id = p_job and removed_at is null for update;
+  if not found or v.held_cents is null then return false; end if;
+  select kind into k from public.job_funding_payers where id = v.payer_id;
+  if k = 'own_money' or (k in ('bank', 'investor') and v.approved_on is null and not v.adopted) then return false; end if;
+  if (public.funding_live_invoice(v.id)).id is not null then return false; end if;
+  if v.kind = 'release' and v.amount_cents > public.funding_held_left(p_job, v.held_from_payer_id, v.id) then return false; end if;
+  update public.job_invoices set funding_line_id = v.id where id = c.id;
+  perform public.funding_log(p_org, p_job, p_user, v.label, 'Invoice ' || o.invoice_number || ' void', 'Its copy ' || c.invoice_number || ' took its place');
+  return true;
+end $$;
+
+-- The contract went down and what is left to lower is money a payer holds: take it off what they hold. The invoices stay as they
+-- are; each line and its held amount drop by the same cents, so billed + held is still exactly the line. Never more than the plan
+-- is over the contract, nor more than is held and not already on a release line.
+create or replace function public.funding_lower_held(p_org uuid, p_job uuid, p_user uuid, p_payer uuid, p_amount integer) returns jsonb
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_job public.production_jobs%rowtype;
+  p public.job_funding_payers%rowtype;
+  v_over bigint;
+  v_left bigint;
+  v_rest integer := p_amount;
+  v_take integer;
+  l record;
+begin
+  v_job := public.funding_lock_job(p_org, p_job);
+  p := public.funding_get_payer(p_org, p_job, p_payer);
+  if p_amount is null or p_amount <= 0 then raise exception 'bad_input' using errcode = '22023'; end if;
+  select coalesce(sum(amount_cents), 0) - round(coalesce(v_job.sale_amount, 0) * 100)::bigint into v_over
+    from public.job_funding_lines where job_id = p_job and removed_at is null and kind <> 'release';
+  if v_over <= 0 then return jsonb_build_object('duplicate', true); end if;
+  if p_amount > v_over then raise exception 'line_changed' using errcode = 'P0001'; end if;
+  v_left := public.funding_held_left(p_job, p.id);
+  if p_amount > v_left then raise exception 'more_than_held' using errcode = 'P0001', detail = v_left::text; end if;
+  for l in
+    select f.id, f.held_cents from public.job_funding_lines f
+     where f.job_id = p_job and f.payer_id = p.id and f.removed_at is null and f.kind <> 'release' and f.held_cents > 0
+       and exists (select 1 from public.job_invoices i where i.funding_line_id = f.id and i.status <> 'void')
+     order by f.sort_order desc, f.created_at desc for update
+  loop
+    exit when v_rest <= 0;
+    v_take := least(v_rest, l.held_cents);
+    update public.job_funding_lines set held_cents = held_cents - v_take, amount_cents = amount_cents - v_take, version = version + 1, updated_at = now() where id = l.id;
+    v_rest := v_rest - v_take;
+  end loop;
+  perform public.funding_log(p_org, p_job, p_user, p.name, 'Holds ' || public.funding_money(v_left), 'Holds ' || public.funding_money(v_left - p_amount) || ', the contract went down');
+  return jsonb_build_object('duplicate', false);
 end $$;
 
 do $$

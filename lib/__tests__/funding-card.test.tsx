@@ -39,7 +39,7 @@ const open = async () => {
 
 it('shows the plan of the $512,000 house: totals, payers, and each piece where it stands', async () => {
   await open()
-  expect(screen.getByTestId('funding-totals').textContent).toBe('Contract$512,000In$281,500Asked for$85,500Held back (retainage)$28,500')
+  expect(screen.getByTestId('funding-totals').textContent).toBe('Contract$512,000Received$281,500Asked for$95,000Billed, not paid$12,000Held back (retainage)$28,500')
   expect(screen.getByTestId('funding-payers').textContent).toContain('First Community Bankholds 10%$475,000')
   expect(screen.getByTestId('funding-payers').textContent).toContain('Adds up to the contract')
   const rows = screen.getAllByTestId('funding-line').map((r) => r.textContent)
@@ -88,6 +88,10 @@ it('money nobody is down for, a short payment and an invoice off the plan each s
   fireEvent.click(within(alerts).getAllByRole('button')[0])
   await waitFor(() => expect(posts).toHaveLength(1))
   expect(posts[0]).toMatchObject({ action: 'add_lines', lines: [{ payer_id: 'buyer', kind: 'change_order', amount_cents: 1200000, change_order_id: 'co1' }] })
+  // Taken off and shown again: a new key, or putting it back would be answered as a repeat.
+  fireEvent.click(within(screen.getByTestId('funding-alerts')).getAllByRole('button')[0])
+  await waitFor(() => expect(posts).toHaveLength(2))
+  expect(posts[1].key).not.toBe(posts[0].key)
   fireEvent.click(screen.getByText('Draw 3 Dry-in'))
   const sheet = await screen.findByRole('dialog')
   expect(sheet.textContent).toContain('Who owes the other $3,000?')
@@ -130,10 +134,29 @@ it('five draws from one amount add up to it, the last takes the odd cents', asyn
 it('part approved: the opened row keeps asked, approved, held back, billed and received apart', async () => {
   state = harnessFunding('attention')
   await open()
-  expect(screen.getByText('Part approved')).toBeTruthy()
+  expect(screen.getByText('Part approved').parentElement!.textContent).toBe('Part approved$80,000 of $95,000')
+  expect(screen.getByText('Part paid').parentElement!.textContent).toBe('Part paid$3,000 owed')
   fireEvent.click(screen.getByText('Draw 4 Drywall'))
   const facts = within(await screen.findByRole('dialog')).getByTestId('funding-facts').textContent
   expect(facts).toContain('Planned$80,000Asked for$95,000, Dec 20Approved$80,000, Dec 27Held back− $8,000Billed$72,000, INV-26-0037-d4Received$0')
+})
+
+it('money already on the job is offered before the invoice is sent; saying no sends it', async () => {
+  state = harnessFunding('attention')
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Send invoice' }))
+  let sheet = await screen.findByRole('dialog')
+  expect(sheet.textContent).toContain('$25,000 from the customer is already on this job')
+  expect(sheet.textContent).toContain('The other $47,000 stays to be paid.')
+  fireEvent.click(within(sheet).getByRole('button', { name: 'No, send the invoice' }))
+  expect(await screen.findByText('send i-d4 to draws@bank.test')).toBeTruthy()
+  expect(posts).toEqual([])
+  cleanup()
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Send invoice' }))
+  sheet = await screen.findByRole('dialog')
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Use it' }))
+  await waitFor(() => expect(posts).toEqual([{ action: 'use_job_money', line_id: 'd4', cents: 2500000 }]))
 })
 
 it('a cancelled job shows its plan and offers no change', async () => {

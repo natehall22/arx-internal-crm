@@ -14,13 +14,16 @@ import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { formatCurrency } from '@/lib/job-payments'
 import { loadInvoiceOwed } from '@/lib/invoice-balance'
-import { recalculateInvoiceTotals } from '@/lib/invoices'
+import { applyJobPaymentToOpenInvoices, finalizeAndSendInvoice, recalculateInvoiceTotals } from '@/lib/invoices'
+import { recordJobChanges } from '@/lib/job-changes'
 import { jobCollections } from '@/lib/job-collection-db'
 import { lotPoRefusal } from '@/lib/lot-jobs'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { leftToApply, loadGivenBackCents } from '@/lib/payment-left'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
+import type { PaymentPayer } from '@/lib/types/job-payments'
 import { buildFundingView, LINE_KIND_LABELS, PAYER_KIND_LABELS, type FundingInvoice, type FundingLineRow, type FundingPayer, type FundingStage, type FundingView, type SignedChangeOrder } from './plan'
 
 type Fail = { ok: false; status: number; error: string; code?: string }
@@ -57,6 +60,8 @@ export type FundingState =
       /** Before a plan: what is on the job already, for the start form. */
       start: { contractCents: number; invoices: FundingView['otherInvoices']; customerName: string | null } | null
       stages: FundingStage[]
+      /** Payments on the job with money no invoice holds yet; null = none. The screen offers it before an invoice is sent. */
+      jobMoney: { cents: number; payers: string[] } | null
     }
 
 const PAYER_COLS = 'id, kind, name, contact_name, contact_email, contact_phone, loan_number, held_bps, pays, version'
@@ -79,16 +84,18 @@ export async function loadFundingPlan({ admin, orgId, jobId }: Pick<FundingCtx, 
   const payers = (payersRes.data ?? []) as FundingPayer[]
   const contractCents = Math.round(Number(job.sale_amount ?? 0) * 100)
 
-  const [items, owed, collections, changeOrders, stages] = await Promise.all([
+  const [items, owed, collections, changeOrders, stages, free] = await Promise.all([
     loadItems(admin, rows.map((r) => r.id)),
     loadInvoiceOwed(admin, orgId, rows),
     jobCollections(admin, orgId, [jobId]),
     loadSignedChangeOrders(admin, orgId, jobId, job.project_id),
     loadStageNames(admin, orgId, jobId),
+    unusedPayments(admin, jobId),
   ])
+  const jobMoney = free.length > 0 ? { cents: free.reduce((t, p) => t + p.left, 0), payers: Array.from(new Set(free.map((p) => p.payer))) } : null
   const invoices: FundingInvoice[] = rows.map((r) => ({
     id: r.id, number: r.invoice_number, status: r.status, totalCents: r.total_cents, taxCents: r.tax_cents ?? 0,
-    owedCents: owed.get(r.id)?.balanceCents ?? r.total_cents, dueAt: r.due_at ? String(r.due_at).slice(0, 10) : null, lineId: r.funding_line_id ?? null,
+    owedCents: owed.get(r.id)?.balanceCents ?? r.total_cents, dueAt: r.due_at ? String(r.due_at).slice(0, 10) : null, lineId: r.funding_line_id ?? null, emailed: !!r.sent_to_email,
     description: items.get(r.id)?.description ?? null, extraWork: items.get(r.id)?.extraWork ?? false,
   }))
   const locked = job.status === 'cancelled' ? 'This job is cancelled, so its funding plan is kept as it was.'
@@ -99,8 +106,27 @@ export async function loadFundingPlan({ admin, orgId, jobId }: Pick<FundingCtx, 
   })
   const customer = Array.isArray(job.customer) ? job.customer[0] : job.customer
   return payers.length > 0
-    ? { ready: true, locked, view, start: null, stages }
-    : { ready: true, locked, view: null, start: { contractCents, invoices: view.otherInvoices, customerName: customer?.name ?? null }, stages }
+    ? { ready: true, locked, view, start: null, stages, jobMoney }
+    : { ready: true, locked, view: null, start: { contractCents, invoices: view.otherInvoices, customerName: customer?.name ?? null }, stages, jobMoney }
+}
+
+type FreePayment = { id: string; amount_cents: number; funding_status: string | null; payer: string; left: number }
+
+/** Money in on the job that no invoice holds yet, oldest first (undone and refunded money left out). The job was checked in its company. */
+async function unusedPayments(admin: SupabaseClient, jobId: string): Promise<FreePayment[]> {
+  const { data, error } = await admin.from('job_payments').select('id, amount_cents, funding_status, payer').eq('job_id', jobId).gt('amount_cents', 0).order('paid_at').order('created_at').limit(1000) // org-scope-ok: the job was just read company-scoped
+  if (error) throw new Error(`funding plan: payments: ${error.message}`)
+  const rows = ((data ?? []) as Array<Omit<FreePayment, 'left'>>).filter((p) => p.funding_status !== 'pending')
+  if (rows.length === 0) return []
+  const ids = rows.map((r) => r.id)
+  const [back, apps] = await Promise.all([
+    loadGivenBackCents(admin, jobId, ids),
+    admin.from('invoice_payments').select('job_payment_id, applied_cents').in('job_payment_id', ids), // org-scope-ok: this job's own payments
+  ])
+  if (apps.error) throw new Error(`funding plan: payments on invoices: ${apps.error.message}`)
+  const used = new Map<string, number>()
+  for (const a of (apps.data ?? []) as Array<{ job_payment_id: string; applied_cents: number }>) used.set(a.job_payment_id, (used.get(a.job_payment_id) ?? 0) + a.applied_cents)
+  return rows.map((r) => ({ ...r, left: leftToApply(r.amount_cents, used.get(r.id) ?? 0, back.get(r.id) ?? 0) })).filter((r) => r.left > 0)
 }
 
 async function loadItems(admin: SupabaseClient, invoiceIds: string[]): Promise<Map<string, { description: string; extraWork: boolean }>> {
@@ -179,7 +205,7 @@ const WORDS: Record<string, [number, string]> = {
   no_ask_needed: [409, 'Only a bank or an investor is asked. Bill this one instead.'],
   own_money: [409, 'Our own money is never invoiced.'],
   nothing_to_bill: [400, 'All of it would be held, so there is nothing to bill.'],
-  held_released: [409, 'The money held on this was already given back. Take that line off first.'],
+  held_released: [409, 'The money held on this was already released. Take that line off first.'],
   not_short: [409, 'This invoice is not waiting on money.'],
   not_billed: [409, 'This is not billed yet.'],
   extra_work_invoice: [409, 'That invoice bills extra work on top of the contract, so it stays off the plan.'],
@@ -194,7 +220,7 @@ async function run(ctx: FundingCtx, fn: string, args: Record<string, unknown>): 
   if (error) {
     const code = String(error.message ?? '').trim()
     if (error.code === 'PGRST202' || error.code === '42883') return fail(409, FUNDING_NOT_READY)
-    if (code === 'more_than_held') return fail(409, `Only ${formatCurrency(Math.max(0, Number(error.details) || 0))} is held and not given back yet.`, code)
+    if (code === 'more_than_held') return fail(409, `Only ${formatCurrency(Math.max(0, Number(error.details) || 0))} is held and not released yet.`, code)
     const w = WORDS[code]
     if (w) return fail(w[0], w[1], code)
     if (error.code === '23514' || error.code === '22P02' || error.code === '22003') return fail(400, 'Check what you typed.')
@@ -393,6 +419,49 @@ export async function matchInvoice(ctx: FundingCtx, input: { line_id?: unknown; 
   return lineId ? run(ctx, 'funding_match_invoice', { p_line: lineId, p_version: version(input.version) }) : fail(404, 'Line not found')
 }
 
+/**
+ * "$25,000 is already on this job. Use it for this invoice?" A person said yes to exactly `cents`. The line's invoice is issued (not
+ * emailed) if it was a draft, then takes the money through the ONE apply, never more than it bills. What it cannot take stays on
+ * the job. Safe to tap again: a payment already on the invoice is skipped, so a retry only finishes.
+ */
+export async function applyJobMoney(ctx: FundingCtx, input: { line_id?: unknown; cents?: unknown }): Promise<FundingResult> {
+  const lineId = id(input.line_id)
+  if (!lineId) return fail(404, 'Line not found')
+  const db = orgDb(ctx.admin, ctx.orgId)
+  const [{ data, error }, { data: job, error: jobError }] = await Promise.all([
+    db.from('job_invoices').select('id, status, invoice_number, funding_line_id').eq('job_id', ctx.jobId).eq('funding_line_id', lineId).neq('status', 'void').maybeSingle(),
+    db.from('production_jobs').select('status').eq('id', ctx.jobId).maybeSingle(),
+  ])
+  if (error || jobError) return fail(500, 'Could not read the invoice. Nothing was saved. Try again.')
+  if ((job as { status?: string } | null)?.status === 'cancelled') return fail(409, WORDS.job_cancelled[1], 'job_cancelled')
+  const inv = data as { id: string; status: string; invoice_number: string } | null
+  if (!inv) return fail(409, WORDS.not_billed[1], 'not_billed')
+  if (inv.status === 'paid') return { ok: true, duplicate: true, lineId, invoiceId: inv.id }
+  const free = await unusedPayments(ctx.admin, ctx.jobId)
+  const have = free.reduce((t, p) => t + p.left, 0)
+  if (have !== input.cents) return fail(409, 'The money on this job just changed. Nothing was saved. Look again.', 'money_changed')
+  if (inv.status === 'draft') {
+    try {
+      await finalizeAndSendInvoice(ctx.admin, inv.id, null)
+    } catch (e) {
+      console.error('[funding plan] not issued', inv.id, (e as Error).message)
+      return fail(409, 'This invoice just changed. Nothing was saved. Look again.')
+    }
+  }
+  let applied = 0
+  for (const p of free) applied += await applyJobPaymentToOpenInvoices(ctx.admin, ctx.orgId, ctx.jobId, p, ctx.userId, [inv.id])
+  if (applied <= 0) return fail(409, 'The invoice is ready, but the money could not be put on it. Tap Record payment and use the money already on the job.')
+  await recordJobChanges(ctx.admin, ctx.orgId, ctx.jobId, ctx.userId, 'billing', [{ field: 'funding_plan', label: `Funding: invoice ${inv.invoice_number}`, old: null, new: `${formatCurrency(applied)} already on the job was put on it` }])
+  return { ok: true, lineId, invoiceId: inv.id }
+}
+
+export async function lowerHeld(ctx: FundingCtx, input: { payer_id?: unknown; amount_cents?: unknown }): Promise<FundingResult> {
+  const payerId = id(input.payer_id)
+  const amount = centsOf(input.amount_cents)
+  if (!payerId) return fail(404, 'Payer not found')
+  return amount ? run(ctx, 'funding_lower_held', { p_payer: payerId, p_amount: amount }) : fail(400, 'Enter an amount above zero')
+}
+
 /** Every action by name: the job page's route calls these, and so can the AI connector (after a person approves). */
 export const FUNDING_ACTIONS = {
   start: startPlan,
@@ -409,6 +478,8 @@ export const FUNDING_ACTIONS = {
   adopt_invoice: adoptInvoice,
   mark_short: markShort,
   match_invoice: matchInvoice,
+  use_job_money: applyJobMoney,
+  lower_held: lowerHeld,
 } as const
 export type FundingAction = keyof typeof FUNDING_ACTIONS
 export const isFundingAction = (v: unknown): v is FundingAction => typeof v === 'string' && has(FUNDING_ACTIONS, v)
@@ -449,4 +520,33 @@ export async function placeSignedChangeOrder(admin: SupabaseClient, orgId: strin
   } catch (e) {
     console.error('[funding plan] change order not placed', changeOrderId, (e as Error).message)
   }
+}
+
+/** Who the payments list means by each payer of a plan. The bank paying the client = the client pays us. */
+export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer {
+  if (p.pays === 'client' || p.kind === 'buyer') return 'homeowner'
+  return p.kind === 'bank' ? 'financing' : 'other'
+}
+
+/**
+ * Who pays each invoice that bills a line of a funding plan (whoever was marked for the rest, once it was paid short). Invoices off a
+ * plan are absent. Off, or before the migration: none, without asking for the new column. A failed read throws.
+ */
+export async function fundedInvoicePayers(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, PaymentPayer>> {
+  const out = new Map<string, PaymentPayer>()
+  if (invoiceIds.length === 0 || !(await isOrgFeatureOn(orgId, 'fundingPlan'))) return out
+  const db = orgDb(admin, orgId)
+  const { data: invs, error } = await db.from('job_invoices').select('id, funding_line_id').in('id', [...invoiceIds]).not('funding_line_id', 'is', null)
+  if (isMissingColumn(error, 'funding_line_id')) return out
+  if (error) throw new Error(`who pays an invoice: ${error.message}`)
+  const links = (invs ?? []) as Array<{ id: string; funding_line_id: string }>
+  if (links.length === 0) return out
+  const { data: lines, error: lineError } = await db.from('job_funding_lines').select('id, payer_id, short_payer_id').in('id', links.map((l) => l.funding_line_id))
+  if (lineError) throw new Error(`who pays an invoice: ${lineError.message}`)
+  const payerOf = new Map(((lines ?? []) as Array<{ id: string; payer_id: string; short_payer_id: string | null }>).map((l) => [l.id, l.short_payer_id ?? l.payer_id]))
+  const { data: payers, error: payerError } = await db.from('job_funding_payers').select('id, kind, pays').in('id', Array.from(new Set(payerOf.values())))
+  if (payerError) throw new Error(`who pays an invoice: ${payerError.message}`)
+  const word = new Map(((payers ?? []) as Array<{ id: string; kind: string; pays: string }>).map((p) => [p.id, paymentPayerOf(p)]))
+  for (const l of links) { const w = word.get(payerOf.get(l.funding_line_id) ?? ''); if (w) out.set(l.id, w) }
+  return out
 }

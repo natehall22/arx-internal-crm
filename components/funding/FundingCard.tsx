@@ -12,14 +12,14 @@ import { toast } from '@/components/ui/toast'
 import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 import type { FundingLine, FundingPayer } from '@/lib/funding/plan'
 import type { FundingState } from '@/lib/funding/plan-db'
-import { AddLinesForm, AdoptForm, PayerForm, ReleaseForm, StartForm } from './FundingForms'
+import { AddLinesForm, AdoptForm, JobMoneyForm, PayerForm, ReleaseForm, StartForm } from './FundingForms'
 import LineSheet from './LineSheet'
-import { firstToDo, nextStep, pct, pillOf, usd, waitingOn, type Act, type ReadyState } from './shared'
+import { firstToDo, newKey, nextStep, noteOf, pct, pillOf, usd, waitingOn, type Act, type ReadyState } from './shared'
 
 type Open =
   | { what: 'start' } | { what: 'add' } | { what: 'payer'; payer: FundingPayer | null } | { what: 'release' }
   | { what: 'line'; id: string; step?: boolean } | { what: 'adopt'; invoiceId: string }
-  | { what: 'send'; line: FundingLine } | { what: 'pay'; invoiceId: string }
+  | { what: 'send'; line: FundingLine } | { what: 'money'; line: FundingLine } | { what: 'pay'; invoiceId: string }
 
 /** One grid for the heading and every row (computer). Under that width the same cells stack: name and amount, payer and status, next step. */
 const COLS = 'xl:grid-cols-[minmax(8rem,1.1fr)_minmax(6rem,1fr)_5.75rem_5.75rem_5.25rem_5.75rem_8.75rem_9.25rem]'
@@ -103,10 +103,18 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
   const emailFor = (l: FundingLine) => (l.viaClient || l.payerKind === 'buyer' ? view.payers.find((p) => p.id === l.payerId && p.kind === 'buyer')?.contact_email || customerEmail : view.payers.find((p) => p.id === l.payerId)?.contact_email) || ''
   const releasable = view.payers.filter((p) => p.releasableCents > 0)
   const step = (l: FundingLine) => {
-    if (l.state === 'invoice_draft') setOpen({ what: 'send', line: l })
+    if (l.state === 'invoice_draft') send(l)
     else if ((l.state === 'billed' || l.state === 'part_paid') && l.invoice) setOpen({ what: 'pay', invoiceId: l.invoice.id })
     else setOpen({ what: 'line', id: l.id, step: true })
   }
+  const tiles: Array<[string, number]> = [
+    ['Contract', view.contractCents], ['Received', view.inCents],
+    ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents] as [string, number]] : []),
+    ...(view.billedUnpaidCents > 0 ? [['Billed, not paid', view.billedUnpaidCents] as [string, number]] : []),
+    ['Held back', view.heldCents],
+  ]
+  // Money already on the job is offered before the invoice goes out, so nobody is billed for what they paid.
+  const send = (l: FundingLine) => setOpen({ what: state.jobMoney ? 'money' : 'send', line: l })
   const afterInvoice = () => { close(); void load(); onChanged?.() }
 
   return (
@@ -121,7 +129,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
               icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />}
               items={[
                 { key: 'payer', label: 'Add who pays', onSelect: () => setOpen({ what: 'payer', payer: null }) },
-                ...(releasable.length > 0 ? [{ key: 'release', label: 'Give back held money', onSelect: () => setOpen({ what: 'release' }) }] : []),
+                ...(releasable.length > 0 ? [{ key: 'release', label: 'Release held money', onSelect: () => setOpen({ what: 'release' }) }] : []),
               ]}
             />
           </div>
@@ -129,8 +137,8 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       </div>
       {locked ? <p className="mt-1 text-base text-ink">{locked}</p> : null}
 
-      <dl data-testid="funding-totals" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {([['Contract', view.contractCents], ['In', view.inCents], ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents]] : [['Billed, not paid', view.billedUnpaidCents]]), ['Held back', view.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
+      <dl data-testid="funding-totals" className={`mt-2 grid grid-cols-2 gap-2 ${tiles.length > 4 ? 'sm:grid-cols-5 max-sm:[&>:last-child]:col-span-2' : 'sm:grid-cols-4'}`}>
+        {tiles.map(([label, cents]) => (
           <div key={label} className="min-w-0 rounded-box bg-inset px-3 py-2">
             <dt className="text-ui-sm text-ink">{label}{label === 'Held back' ? <span className="max-sm:sr-only"> (retainage)</span> : null}</dt>
             <dd className="text-lg font-semibold tabular-nums text-ink">{usd(cents)}</dd>
@@ -163,6 +171,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
               const [tone, word] = pillOf(l)
               const next = can ? nextStep(l) : null
               const wait = waitingOn(l)
+              const note = noteOf(l)
               const num = 'hidden text-right tabular-nums xl:block'
               return (
                 <li key={l.id} data-testid="funding-line" className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-base text-ink hover:bg-inset xl:gap-x-2 xl:gap-y-0 xl:px-2 xl:py-1 ${COLS}`}>
@@ -174,7 +183,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
                   <span className={num}>{l.invoice && l.heldCents > 0 ? usd(l.heldCents) : ''}</span>
                   <span className={num}>{l.invoice && l.invoice.paidCents > 0 ? usd(l.invoice.paidCents) : ''}</span>
                   <span className="min-w-0 truncate text-ui-sm xl:hidden">{l.payerName}</span>
-                  <span className="justify-self-end xl:justify-self-start"><Badge tone={tone}>{word}</Badge></span>
+                  <span className="flex flex-col items-end gap-0.5 xl:items-start"><Badge tone={tone}>{word}</Badge>{note ? <span className="text-ui-sm tabular-nums">{note}</span> : null}</span>
                   <span className="min-w-0 max-xl:col-span-2 max-xl:empty:hidden">
                     {next && !wait ? <Button size="sm" variant={l.id === lead ? 'primary' : 'secondary'} className="relative z-10 w-full" onClick={() => step(l)}>{next}</Button> : wait ? <span className="block text-ui-sm">{wait}</span> : null}
                   </span>
@@ -189,7 +198,8 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {open?.what === 'payer' ? <PayerForm payer={open.payer} view={view} act={act} onClose={close} /> : null}
       {open?.what === 'release' ? <ReleaseForm payers={releasable} act={act} onClose={close} /> : null}
       {invoice ? <AdoptForm invoice={invoice} payers={view.payers} act={act} onClose={close} /> : null}
-      {line ? <LineSheet key={line.id} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line })} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
+      {line ? <LineSheet key={line.id} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => send(line)} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
+      {open?.what === 'money' && state.jobMoney ? <JobMoneyForm line={open.line} money={state.jobMoney} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line: open.line })} /> : null}
       {open?.what === 'send' && open.line.invoice ? <SendInvoiceModal invoiceId={open.line.invoice.id} defaultEmail={emailFor(open.line)} onClose={close} onSent={afterInvoice} /> : null}
       {open?.what === 'pay' ? <ApplyPaymentModal invoiceId={open.invoiceId} onClose={close} onApplied={afterInvoice} /> : null}
     </section>
@@ -203,8 +213,8 @@ function Alerts({ view, can, act, onAdd, onAdopt }: { view: NonNullable<ReadySta
   const buyersFirst = [...view.payers].sort((a, b) => Number(b.kind === 'buyer') - Number(a.kind === 'buyer'))
   const left = view.notPlacedCents - view.changeOrdersToPlace.reduce((t, c) => t + c.placeCents, 0)
   const place = async (co: (typeof view.changeOrdersToPlace)[number], payerId: string) => {
-    // One key per change order and payer: a double tap adds it once.
-    const r = await act('add_lines', { key: `co:${co.id}:${view.lines.length}`, lines: [{ payer_id: payerId, kind: 'change_order', label: `Change order ${co.number}`, amount_cents: co.placeCents, change_order_id: co.id }] })
+    // A fresh key each time, so one taken off can be put back. A double tap or two people: the server adds a change order once.
+    const r = await act('add_lines', { key: newKey(), lines: [{ payer_id: payerId, kind: 'change_order', label: `Change order ${co.number}`, amount_cents: co.placeCents, change_order_id: co.id }] })
     setError(r.ok ? null : r.error ?? null)
   }
   return (
@@ -222,14 +232,22 @@ function Alerts({ view, can, act, onAdd, onAdopt }: { view: NonNullable<ReadySta
         </div>
       ) : null}
       {view.over ? (
-        <p className={box}>
-          <strong className="tabular-nums">The plan is {usd(view.over.cents)} more than the contract.</strong>{' '}
-          {view.over.owedBackCents === 0 ? 'Lower a line that is not billed yet.'
-            : view.over.canLowerCents > 0 ? `Lower a line that is not billed yet by ${usd(view.over.canLowerCents)}. The other ${usd(view.over.owedBackCents)} is already billed, so it is owed back.`
-              : 'Everything is already billed, so it is owed back.'}
-        </p>
+        <div className={box}>
+          <p><strong className="tabular-nums">The plan is {usd(view.over.cents)} more than the contract.</strong></p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {view.over.lowerCents > 0 ? <li>Take {usd(view.over.lowerCents)} off a line nobody was asked for yet.</li> : null}
+            {view.over.pullBackCents > 0 ? <li>Pull back {view.over.pullBack.map((l) => l.label).join(' and ')} and lower {view.over.pullBack.length > 1 ? 'them' : 'it'} by {usd(view.over.pullBackCents)}.</li> : null}
+            {view.over.held.map((h) => (
+              <li key={h.payerId} className="flex flex-wrap items-center justify-between gap-2">
+                <span>Release {usd(h.cents)} less of what {h.name} holds.</span>
+                {can ? <Button variant="secondary" size="sm" onClick={() => void act('lower_held', { payer_id: h.payerId, amount_cents: h.cents }, 'Held money lowered').then((r) => setError(r.ok ? null : r.error ?? null))}>Lower it</Button> : null}
+              </li>
+            ))}
+            {view.over.owedBackCents > 0 ? <li>{usd(view.over.owedBackCents)} is already billed, so it is owed back.</li> : null}
+          </ul>
+        </div>
       ) : null}
-      {view.overReleasedCents > 0 ? <p className={box}><strong className="tabular-nums">{usd(view.overReleasedCents)} more was given back than is held.</strong> A draw it came from was voided. Bill that draw again.</p> : null}
+      {view.overReleasedCents > 0 ? <p className={box}><strong className="tabular-nums">{usd(view.overReleasedCents)} more was released than is held.</strong> A draw it came from was voided. Bill that draw again.</p> : null}
       {view.otherInvoices.map((i) => (
         <div key={i.id} className={`${box} flex flex-wrap items-center justify-between gap-2`}>
           <p className="min-w-0"><strong>Invoice {i.number}, {usd(i.cents)},</strong> is not on the plan.</p>

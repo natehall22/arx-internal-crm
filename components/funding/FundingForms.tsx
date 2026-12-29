@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Field, Input, Select } from '@/components/ui/field'
-import { LINE_KIND_LABELS, PAYER_KIND_LABELS, splitEvenly, type FundingPayer, type FundingView, type LineKind, type PayerKind } from '@/lib/funding/plan'
+import { LINE_KIND_LABELS, PAYER_KIND_LABELS, splitEvenly, type FundingLine, type FundingPayer, type FundingView, type LineKind, type PayerKind } from '@/lib/funding/plan'
+import { paymentPayerLabel } from '@/lib/payment-options'
 import { dollarsText, newKey, pct, typedCents, usd, type Act, type ReadyState } from './shared'
 
 /** One sheet with one Save. A double tap saves once; an error stays on the sheet with what was typed. */
@@ -257,7 +258,7 @@ export function ReleaseForm({ payers, act, onClose }: { payers: FundingView['pay
     return r.ok ? null : r.error ?? 'Could not save. Try again.'
   }
   return (
-    <Sheet title="Give back held money" save={save} saveLabel="Add to the plan" onClose={onClose}>
+    <Sheet title="Release held money" save={save} saveLabel="Add to the plan" onClose={onClose}>
       {payers.length > 1 ? <PayerSelect label="Held by" payers={payers} value={payerId} onChange={(v) => { setPayerId(v); const q = payers.find((x) => x.id === v); if (q) setAmount(dollarsText(q.releasableCents)) }} /> : null}
       {p ? <p className="text-ui-base text-ink">{p.name} holds <strong className="tabular-nums">{usd(p.releasableCents)}</strong>.</p> : null}
       <MoneyField label="Amount" value={amount} onChange={setAmount} hint="Paid in two parts? Enter the first part now." />
@@ -285,6 +286,23 @@ export function AdoptForm({ invoice, payers, act, onClose }: { invoice: FundingV
       <PayerSelect payers={choices} value={payerId} onChange={setPayerId} />
       <Field label="Name on the plan">{(f) => <Input {...f} value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} />}</Field>
       {lender ? <MoneyField label={`Held back on top of this invoice${p && p.held_bps ? ` (${pct(p.held_bps)})` : ''}`} value={held} onChange={setHeld} /> : null}
+    </Sheet>
+  )
+}
+
+/** "$25,000 is already on this job. Use it for this invoice?" Two answers; nothing happens without one. */
+export function JobMoneyForm({ line, money, act, onClose, onSend }: { line: FundingLine; money: NonNullable<ReadyState['jobMoney']>; act: Act; onClose: () => void; onSend: () => void }) {
+  const bills = line.invoice?.owedCents ?? line.netCents
+  const from = money.payers.length === 1 ? ` from the ${paymentPayerLabel('home_builder', money.payers[0]).toLowerCase()}` : ''
+  const left = bills - money.cents
+  const save = async () => {
+    const r = await act('use_job_money', { line_id: line.id, cents: money.cents }, left > 0 ? 'Used. Send the invoice for the rest.' : 'Used for this invoice')
+    return r.ok ? null : r.error ?? 'Could not save. Try again.'
+  }
+  return (
+    <Sheet title={line.label} save={save} saveLabel="Use it" onClose={onClose} extra={<Button type="button" variant="secondary" onClick={onSend}>No, send the invoice</Button>}>
+      <p className="text-ui-base text-ink"><strong className="tabular-nums">{usd(money.cents)}</strong>{from} is already on this job and not on an invoice. Use it for this invoice of <strong className="tabular-nums">{usd(bills)}</strong>?</p>
+      <p className="text-ui-base text-ink">{left > 0 ? `The other ${usd(left)} stays to be paid.` : left < 0 ? `The other ${usd(-left)} stays on the job.` : 'It pays the invoice in full.'} Nothing is emailed.</p>
     </Sheet>
   )
 }

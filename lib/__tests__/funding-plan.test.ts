@@ -6,13 +6,13 @@ import { addDaysToSchedule } from '@/lib/job-schedule'
 
 const payer = (id: string, kind: FundingPayer['kind'], held_bps = 0): FundingPayer => ({ id, kind, name: id, contact_name: null, contact_email: null, contact_phone: null, loan_number: null, held_bps, pays: 'us', version: 1 })
 const line = (id: string, payer_id: string, amount_cents: number, more: Partial<FundingLineRow> = {}): FundingLineRow => ({ id, payer_id, kind: 'draw', label: id, amount_cents, held_cents: null, asked_cents: null, approved_cents: null, stage_key: null, change_order_id: null, held_from_payer_id: null, adopted: false, asked_on: null, approved_on: null, short_payer_id: null, sort_order: 0, version: 1, created_at: id, ...more })
-const inv = (lineId: string, totalCents: number, more: Partial<FundingInvoice> = {}): FundingInvoice => ({ id: `i${lineId}`, number: lineId, status: 'sent', totalCents, taxCents: 0, owedCents: totalCents, dueAt: null, lineId, description: null, extraWork: false, ...more })
+const inv = (lineId: string, totalCents: number, more: Partial<FundingInvoice> = {}): FundingInvoice => ({ id: `i${lineId}`, number: lineId, status: 'sent', totalCents, taxCents: 0, owedCents: totalCents, dueAt: null, emailed: true, lineId, description: null, extraWork: false, ...more })
 const view = (o: { contract?: number; lines?: FundingLineRow[]; invoices?: FundingInvoice[]; cos?: number[] }) =>
   buildFundingView({ contractCents: o.contract ?? 100000, inCents: 0, payers: [payer('bank', 'bank', 1000), payer('buyer', 'buyer')], lines: o.lines ?? [], invoices: o.invoices ?? [], changeOrders: (o.cos ?? []).map((deltaCents, i) => ({ id: `c${i}`, number: `CO-${i}`, description: null, deltaCents, payerId: null })), stages: [] })
 
 it('the plan’s own example', () => {
   const s = harnessFunding('full')
-  expect(s.ready && s.view).toMatchObject({ contractCents: 51200000, askedCents: 8550000, heldCents: 2850000, billedUnpaidCents: 1200000, notPlacedCents: 0 })
+  expect(s.ready && s.view).toMatchObject({ contractCents: 51200000, askedCents: 9500000, heldCents: 2850000, billedUnpaidCents: 1200000, notPlacedCents: 0 })
 })
 
 it('billed + held is the line exactly, for every percent and amount', () => {
@@ -41,6 +41,16 @@ it('a lot’s extra-work invoice is never “not on the plan”; another one is'
 it('change orders are offered only while the plan is short, a credit never', () => {
   expect(view({ contract: 100000, lines: [line('a', 'bank', 100000)], cos: [5000] }).changeOrdersToPlace).toEqual([])
   expect(view({ contract: 104000, lines: [line('a', 'bank', 100000)], cos: [-1000, 5000, 5000] }).changeOrdersToPlace.map((c) => [c.id, c.placeCents])).toEqual([['c1', 4000]])
+})
+
+it('too much on the plan: lower, then pull back, then less held; owed back only when more is billed than the contract', () => {
+  const draw = (id: string, more: Partial<FundingLineRow> = {}) => line(id, 'bank', 100000, { held_cents: 10000, asked_on: '2026-01-01', ...more })
+  const ok = { approved_on: '2026-01-02' }
+  // Draw a billed 90,000 and holds 10,000; draw b only asked for.
+  const o = (contract: number) => view({ contract, lines: [draw('a', ok), draw('b')], invoices: [inv('a', 90000)] }).over
+  expect(o(195000)).toMatchObject({ cents: 5000, lowerCents: 0, pullBack: [{ label: 'b' }], pullBackCents: 5000, held: [], owedBackCents: 0 })
+  expect(o(95000)).toMatchObject({ cents: 105000, pullBackCents: 100000, held: [{ payerId: 'bank', cents: 5000 }], owedBackCents: 0 })
+  expect(o(85000)).toMatchObject({ held: [{ cents: 10000 }], owedBackCents: 5000 })
 })
 
 it('held money counts only once its draw is billed, and drops as it is given back', () => {

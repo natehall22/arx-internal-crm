@@ -380,9 +380,14 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
   const { data: orig } = await admin.from('job_payments').select('payment_type, method').eq('id', row.job_payment_id).maybeSingle()
   const o = (orig ?? {}) as { payment_type?: PaymentType; method?: 'card' | 'ach' }
   const method = o.method === 'ach' ? 'ach' : 'card'
-  // What THIS payment put on THIS invoice (its own positive application).
-  const { data: apps } = await admin.from('invoice_payments').select('applied_cents').eq('invoice_id', invoice.id).eq('job_payment_id', row.job_payment_id)
-  const applied = ((apps ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + Number(a.applied_cents), 0)
+  // What THIS payment put on its invoice (its own positive applications).
+  // A job payment can have been moved: its invoice voided with the money kept on the job, then put on another invoice
+  // (lib/invoices.ts voidInvoice). So a job payment is followed to EVERY invoice it is on, not only the one it was paid on.
+  const appsQuery = admin.from('invoice_payments').select('invoice_id, applied_cents').eq('job_payment_id', row.job_payment_id)
+  const { data: apps, error: appsError } = await (invoice.job_id ? appsQuery : appsQuery.eq('invoice_id', invoice.id))
+  if (appsError) throw new Error(`syncReversals: ${appsError.message}`)
+  const paidOn = (apps ?? []) as Array<{ invoice_id: string; applied_cents: number }>
+  const applied = paidOn.reduce((t, a) => t + Number(a.applied_cents), 0)
   // NOT incremental: the target is worked out from ALL reversals of this payment at once, so the order Stripe tells us
   // about them in (or a retry) never changes the answer. Already taken back = this payment's reversal rows already on
   // the invoice; what is still owed back off the invoice is shared over the reversals not yet on it.
@@ -393,8 +398,21 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
     ? // org-scope-ok: the job is this invoice's, found in orgId by findOrgInvoice above
       admin.from('job_payments').select('id, idempotency_key').eq('job_id', invoice.job_id).in('idempotency_key', keys)
     : admin.from('job_payments').select('id, idempotency_key').eq('org_id', orgId).is('job_id', null).in('idempotency_key', keys))).data ?? []) as Array<{ id: string; idempotency_key: string }>
-  const onInvoice = existing.length === 0 ? [] : ((await admin.from('invoice_payments').select('job_payment_id, applied_cents').eq('invoice_id', invoice.id).in('job_payment_id', existing.map((e) => e.id))).data ?? []) as Array<{ job_payment_id: string; applied_cents: number }>
-  const appliedByPayment = new Map(onInvoice.map((x) => [x.job_payment_id, -Number(x.applied_cents)]))
+  const backQuery = admin.from('invoice_payments').select('invoice_id, job_payment_id, applied_cents').in('job_payment_id', existing.map((e) => e.id))
+  const { data: back, error: backError } = existing.length === 0 ? { data: [], error: null } : await (invoice.job_id ? backQuery : backQuery.eq('invoice_id', invoice.id))
+  if (backError) throw new Error(`syncReversals: ${backError.message}`)
+  const onInvoice = (back ?? []) as Array<{ invoice_id: string; job_payment_id: string; applied_cents: number }>
+  const takenBy = (paymentId: string | undefined) => onInvoice.filter((x) => x.job_payment_id === paymentId).reduce((t, x) => t - Number(x.applied_cents), 0)
+  // What each invoice still holds of this payment: a reversal comes off there, the invoice it was paid on first.
+  const holds = paidOn
+    .map((a) => ({ id: a.invoice_id, cents: Number(a.applied_cents) + onInvoice.filter((x) => x.invoice_id === a.invoice_id).reduce((t, x) => t + Number(x.applied_cents), 0) }))
+    .sort((a, b) => Number(b.id === invoice.id) - Number(a.id === invoice.id))
+  // The totals first: from here this money counts as given back (lib/payment-left.ts), so nobody can put it on an invoice while the rows below
+  // are written. They are Stripe's own sums, and nothing below reads them, so a run that stops half-way is simply finished by the retry.
+  await patchRow(admin, orgId, row.id, {
+    refunded_cents: reversals.filter((r) => r.kind === 'refund').reduce((t, r) => t + r.amount, 0),
+    disputed_cents: reversals.filter((r) => r.kind === 'dispute').reduce((t, r) => t + r.amount, 0),
+  })
   const keyToPayment = new Map(existing.map((e) => [e.idempotency_key, e.id]))
   let remaining = Math.max(0, target - onInvoice.reduce((t, x) => t + -Number(x.applied_cents), 0))
   let problems = 0
@@ -403,9 +421,8 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
   const newlyLost: Array<Reversal & { auto: boolean }> = []
   for (const r of reversals) {
     const known = keyToPayment.get(r.key)
-    const alreadyOn = known != null && appliedByPayment.has(known)
-    const take = alreadyOn ? 0 : Math.min(r.amount, remaining)
-    remaining -= take
+    const take = Math.min(r.amount - takenBy(known), remaining)
+    if (!invoice.job_id) remaining -= take
     const paidAt = ymdInZone(new Date(r.created * 1000), tz)
     const note = `${r.kind === 'refund' ? 'Refund' : 'Dispute lost'} (Stripe ${r.key.split(':')[1]})`
     if (invoice.job_id) {
@@ -424,17 +441,22 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
       })
       if (!res.ok) throw new Error(`syncReversals: job reversal not written (${res.error})`)
       if (!res.duplicate && r.kind === 'dispute') newlyLost.push({ ...r, auto: res.commissionFollowsPayments })
-      if (take > 0) await applyRefundToInvoice(admin, orgId, invoice.id, res.payment.id, take)
+      let toTake = take
+      for (const h of holds) {
+        const part = Math.min(toTake, Math.max(0, h.cents))
+        // One line per reversal and invoice (the apply answers a second one as a repeat): already there = go on to the next.
+        if (part <= 0 || onInvoice.some((x) => x.invoice_id === h.id && x.job_payment_id === known)) continue
+        await applyRefundToInvoice(admin, orgId, h.id, res.payment.id, part)
+        h.cents -= part
+        toTake -= part
+        remaining -= part // only what really came off: the rest is the next reversal's to take
+      }
     } else if (!known) {
       const res = await recordCustomerInvoiceRefund(admin, orgId, invoice.id, { amountCents: r.amount, paidAt, method, note, idempotencyKey: r.key, unapplyCents: take })
       if (!res.ok) problems++
       else if (!res.duplicate && r.kind === 'dispute') newlyLost.push({ ...r, auto: false })
     }
   }
-  await patchRow(admin, orgId, row.id, {
-    refunded_cents: reversals.filter((r) => r.kind === 'refund').reduce((t, r) => t + r.amount, 0),
-    disputed_cents: reversals.filter((r) => r.kind === 'dispute').reduce((t, r) => t + r.amount, 0),
-  })
   for (const r of newlyLost) {
     // A job already collected or already in a payroll week: commissions were (or will be) paid on money that is gone.
     const paidOut = invoice.job_id ? await jobAlreadyPaidOut(admin, orgId, invoice.job_id) : null

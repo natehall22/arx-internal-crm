@@ -57,6 +57,8 @@ export type FundingInvoice = {
   taxCents: number
   owedCents: number
   dueAt: string | null
+  /** Went out by email (an invoice paid from money on the job may be issued without one). */
+  emailed: boolean
   lineId: string | null
   /** The invoice's own first line, to tell invoices apart. */
   description: string | null
@@ -96,7 +98,7 @@ export type FundingLine = {
   stageDone: boolean
   changeOrderId: string | null
   adopted: boolean
-  invoice: { id: string; number: string; status: string; billedCents: number; paidCents: number; owedCents: number; dueAt: string | null } | null
+  invoice: { id: string; number: string; status: string; billedCents: number; paidCents: number; owedCents: number; dueAt: string | null; emailed: boolean } | null
   /** Paid short: who owes the rest. */
   shortPayerId: string | null
   /** The invoice no longer bills what the plan says (it was edited): invoice minus plan. */
@@ -109,6 +111,7 @@ export type PayerTotals = { placedCents: number; billedCents: number; paidCents:
 export type FundingView = {
   contractCents: number
   inCents: number
+  /** Asked for and not billed yet, before held money (the same amount every screen calls "Asked for"). */
   askedCents: number
   billedUnpaidCents: number
   heldCents: number
@@ -119,7 +122,18 @@ export type FundingView = {
   /** Signed change orders with no line, while the plan is short. */
   changeOrdersToPlace: Array<SignedChangeOrder & { placeCents: number }>
   /** The lines add up to more than the contract: how much can still come off a line that is not billed; the rest is owed back. */
-  over: { cents: number; canLowerCents: number; owedBackCents: number } | null
+  over: {
+    cents: number
+    /** On lines nobody was asked for or billed yet. */
+    lowerCents: number
+    /** On lines asked for or approved, not billed: pull these back, then lower them. */
+    pullBack: Array<{ id: string; label: string }>
+    pullBackCents: number
+    /** On money still held: that much less is ever released. */
+    held: Array<{ payerId: string; name: string; cents: number }>
+    /** Billed for more than the contract. Never counts held or only-asked money. */
+    owedBackCents: number
+  } | null
   /** Invoices on the job that no line holds. */
   otherInvoices: Array<{ id: string; number: string; cents: number; description: string | null; status: string }>
   /** More held money was given back than is held now (an invoice it came from was voided). */
@@ -178,7 +192,7 @@ export function buildFundingView(input: {
         askedOn: l.asked_on, approvedOn: l.approved_on,
         stageKey: l.stage_key, stageName: s?.name ?? null, stageDone: !!s?.done,
         changeOrderId: l.change_order_id, adopted: l.adopted,
-        invoice: inv ? { id: inv.id, number: inv.number, status: inv.status, billedCents: billed, paidCents: paid, owedCents: inv.owedCents, dueAt: inv.dueAt } : null,
+        invoice: inv ? { id: inv.id, number: inv.number, status: inv.status, billedCents: billed, paidCents: paid, owedCents: inv.owedCents, dueAt: inv.dueAt, emailed: inv.emailed } : null,
         shortPayerId: state === 'part_paid' || state === 'billed' ? l.short_payer_id : null,
         invoiceDiffCents: diff,
         can: {
@@ -229,19 +243,31 @@ export function buildFundingView(input: {
     room -= placeCents
   }
 
-  const canLower = sum(own.filter((l) => l.can.edit), (l) => l.amountCents)
+  // What to lower, in the order that costs the least: not asked yet, then asked, then held. What is left over is already billed.
   const overCents = Math.max(0, -notPlaced)
+  let still = overCents
+  const take = (cents: number) => { const t = Math.min(still, Math.max(0, cents)); still -= t; return t }
+  const lowerCents = take(sum(own.filter((l) => l.can.edit), (l) => l.amountCents))
+  const asked = own.filter((l) => l.state === 'asked' || l.state === 'approved').reverse()
+  const pullBack: Array<{ id: string; label: string }> = []
+  let pullBackCents = 0
+  for (const l of asked) {
+    const t = take(l.amountCents)
+    if (t > 0) { pullBack.push({ id: l.id, label: l.label }); pullBackCents += t }
+  }
+  const held = payers.map((p) => ({ payerId: p.id, name: p.name, cents: take(p.releasableCents) })).filter((h) => h.cents > 0)
+  const billedCents = input.invoices.filter((i) => !i.extraWork).reduce((t, i) => t + i.totalCents - i.taxCents, 0)
   return {
     contractCents: input.contractCents,
     inCents: input.inCents,
-    askedCents: sum(lines.filter((l) => l.state === 'asked' || l.state === 'approved'), (l) => l.netCents),
+    askedCents: sum(lines.filter((l) => l.state === 'asked' || l.state === 'approved'), (l) => l.amountCents),
     billedUnpaidCents: sum(lines.filter((l) => l.invoice && l.state !== 'paid'), (l) => (l.invoice?.status === 'draft' ? l.invoice.billedCents : l.invoice?.owedCents ?? 0)),
     heldCents: payers.reduce((t, p) => t + p.heldCents, 0),
     notPlacedCents: notPlaced,
     payers: payers.map(({ overReleased: _over, ...p }) => p),
     lines,
     changeOrdersToPlace,
-    over: overCents > 0 ? { cents: overCents, canLowerCents: Math.min(overCents, canLower), owedBackCents: Math.max(0, overCents - canLower) } : null,
+    over: overCents > 0 ? { cents: overCents, lowerCents, pullBack, pullBackCents, held, owedBackCents: Math.max(0, billedCents - input.contractCents) } : null,
     otherInvoices: input.invoices.filter((i) => !i.lineId && !i.extraWork).map((i) => ({ id: i.id, number: i.number, cents: i.totalCents - i.taxCents, description: i.description, status: i.status })),
     overReleasedCents: payers.reduce((t, p) => t + p.overReleased, 0),
   }

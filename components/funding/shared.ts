@@ -49,6 +49,13 @@ export function nextStep(l: FundingLine): string | null {
   return null
 }
 
+/** The amounts behind a part answer or a part payment, under the status; null = the status says it all. */
+export function noteOf(l: FundingLine): string | null {
+  if (l.state === 'part_paid' && l.invoice) return `${usd(l.invoice.owedCents)} owed`
+  if (l.partApproved && (l.state === 'invoice_draft' || l.state === 'approved') && l.approvedCents !== null && l.askedCents !== null) return `${usd(l.approvedCents)} of ${usd(l.askedCents)}`
+  return null
+}
+
 /** What a line waits on when there is nothing to do on it yet; null = there is a next step, or it is finished. */
 export function waitingOn(l: FundingLine): string | null {
   return l.state === 'not_ready' && l.stageName && !l.stageDone ? `Waiting on ${l.stageName}` : null
