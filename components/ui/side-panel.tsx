@@ -307,23 +307,33 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
   )
 }
 
+/** A fact's box color, the same on every record: when and who does it blue, money sage, the person stone (gold while nobody has it). The address stays white. */
+function factTint(label: string, empty?: boolean): string {
+  if (/address/i.test(label)) return 'none'
+  if (empty && /owner|closer|crew|scheduled|date/i.test(label)) return 'gold'
+  if (/crew|schedul|date|appointment|visit|next/i.test(label)) return 'blue'
+  if (/price|value|sale|paid|balance|total|amount/i.test(label)) return 'sage'
+  return 'stone'
+}
+
 /**
  * One fact in a panel's Overview. `empty` = nothing there yet: dashed and quiet. `action` = the way to fill it: the whole tile is
  * the link. Pass `action` only to someone who may do it.
  */
 export function PanelFact({ label, children, empty, action, onSelect, href }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void; /** The whole tile is a link to the page or section that holds this fact. */ href?: string }) {
   const box = 'look-plain panel-tile min-w-0 text-ink'
+  const tint = factTint(label, empty)
   const body = (
     <>
       <div className="text-ui-sm text-ink-muted">{label}</div>
       {children ? <div className={`mt-1 break-words ${empty ? 'text-ink-muted' : 'font-medium'}`}>{children}</div> : null}
     </>
   )
-  if (onSelect) return <button type="button" onClick={onSelect} className={`${box} flex min-h-tap flex-col items-start text-left hover:ring-1 hover:ring-accent`}>{body}</button>
-  if (href) return <Link href={href} className={`${box} flex min-h-tap flex-col hover:ring-1 hover:ring-accent`}>{body}</Link>
-  if (!action) return <div className={box}>{body}</div>
+  if (onSelect) return <button type="button" data-tint={tint} onClick={onSelect} className={`${box} flex min-h-tap flex-col items-start text-left hover:ring-1 hover:ring-accent`}>{body}</button>
+  if (href) return <Link href={href} data-tint={tint} className={`${box} flex min-h-tap flex-col hover:ring-1 hover:ring-accent`}>{body}</Link>
+  if (!action) return <div data-tint={tint} className={box}>{body}</div>
   return (
-    <Link href={action.href} className={`${box} flex min-h-tap flex-col`}>
+    <Link href={action.href} data-tint={tint} className={`${box} flex min-h-tap flex-col`}>
       {body}
       <span className="mt-1 inline-flex items-center gap-1 font-semibold [color:var(--theme-accent-ink,var(--theme-heading,#6a6119))]">
         {action.label}
@@ -352,7 +362,7 @@ export function AddressFact({ address, lat, lng }: { address: string | null | un
 /** A titled white card in a panel (scope of work, payments, a list). */
 export function PanelCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title} className="look-plain panel-card flex min-w-0 flex-col gap-2 text-ink">
+    <section aria-label={title} data-tint="none" className="look-plain panel-card flex min-w-0 flex-col gap-2 text-ink">
       <h3 className="text-ui-lg font-semibold">{title}</h3>
       {children}
     </section>

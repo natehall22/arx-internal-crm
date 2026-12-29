@@ -6,6 +6,7 @@ import { FinancialPerformance } from '@/components/today/FinancialPerformance'
 import { AGING_COLORS } from '@/lib/color-code'
 import GoalBar from '@/components/dashboard/GoalBar'
 import GoalCard from '@/components/dashboard/GoalCard'
+import { tintFor } from '@/lib/company-look'
 import MyDayList from '@/components/dashboard/MyDayList'
 import TeamScoreboardCard from '@/components/dashboard/TeamScoreboardCard'
 import WeatherCard from '@/components/weather/WeatherCard'
@@ -95,7 +96,7 @@ function Tile({ t }: { t: TileData }) {
   // Nothing yet: say so instead of "$0", an empty dial and empty bars.
   const empty = t.filtered ? undefined : emptyFor(t.key, t.value, t.previous)
   return (
-    <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key}>
+    <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key} data-tint={tintFor(t.label) ?? undefined}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-ink">{t.label}</p>
         {t.ownersOnly ? <Badge className="shrink-0">Owners only</Badge> : null}
@@ -139,7 +140,7 @@ function Tile({ t }: { t: TileData }) {
 function ListCard({ list }: { list: ListData }) {
   if (list.key === 'my-day') return <MyDayList list={list} />
   return (
-    <section className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card overflow-hidden sm:col-span-2" data-card={list.key}>
+    <section className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card overflow-hidden sm:col-span-2" data-card={list.key} data-tint={tintFor(list.label) ?? undefined}>
       <h2 className="px-4 pt-4 pb-1 text-ui-lg font-semibold text-ink">
         {list.label}
         {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-ink">(<CountTo value={list.count} />)</span> : null}
@@ -183,7 +184,7 @@ function BarList({ lb }: { lb: LeaderboardData }) {
   const format = lb.columns[0]?.format === 'money' ? 'money' : 'count'
   const max = Math.max(0, ...lb.rows.map((r) => r.values[0] ?? 0))
   return (
-    <Card className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={lb.key}>
+    <Card className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={tintFor(lb.label) ?? undefined}>
       <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
       <FilterNote note={lb.filterNote} />
       {lb.failed ? (
@@ -217,7 +218,7 @@ function StackedAging({ lb }: { lb: LeaderboardData }) {
   const count = lb.columns.findIndex((c) => c.format === 'count')
   const total = lb.rows.reduce((t, r) => t + (r.values[amount] ?? 0), 0)
   return (
-    <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key}>
+    <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={tintFor(lb.label) ?? undefined}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
         <p className="text-lg font-semibold tabular-nums text-ink"><Num value={total} format="money" /></p>

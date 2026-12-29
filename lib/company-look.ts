@@ -507,6 +507,7 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
 /** Dark-mode surfaces the accent text sits on (lib/theme-tokens.ts DARK panel / inset / line). */
 const DARK_PANEL = '#151d20'
 const DARK_SURFACES = [DARK_PANEL, '#1b2528', '#263132']
+const DARK_MUTED = '#a4b4b2'
 
 /** The accent as text for any company color: darkened (light mode) or lightened (dark mode) until it reads at 4.5:1. */
 function accentText(v: ThemeVars): Pick<ThemeVars, 'accentInk' | 'accentSoft' | 'accentInkDark' | 'accentSoftDark'> {
@@ -579,11 +580,88 @@ function guardVars(base: ThemeVars, wanted: Partial<ThemeVars>): ThemeVars {
   return v
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Box tints (2026-12-29, Nathan: "very very light colors in the background of the boxes", all over the CRM)
+// ONE table, ONE rule set (`tintRules`, loaded by tailwind.config.ts): shared boxes and hand-made white cards pick it up by
+// themselves. Plain sets no tint variables, so nothing draws; customer, crew and print pages are never tinted.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** [start, end, border] at the middle strength, light and dark. 135deg, the start nearly the card's own white. */
+export const TINTS = {
+  sage: { light: ['#fbfdf9', '#edf5eb', '#dce8d8'], dark: ['#202923', '#29372c', '#3b4d3f'] },
+  blue: { light: ['#fafcfe', '#eaf2f8', '#d8e5ed'], dark: ['#202933', '#263747', '#394b5d'] },
+  rose: { light: ['#fffbfc', '#f9ebed', '#eedadd'], dark: ['#2d2429', '#39292f', '#503840'] },
+  gold: { light: ['#fefdf9', '#f7f0e0', '#e8dfc9'], dark: ['#2d2a23', '#393325', '#514831'] },
+  eucalyptus: { light: ['#fafdfc', '#e9f3ef', '#d7e6df'], dark: ['#202c2a', '#283a34', '#3b5048'] },
+  stone: { light: ['#fcfcfa', '#f2f0eb', '#e5e1d9'], dark: ['#292927', '#32312d', '#43423d'] },
+} as const
+export type TintName = keyof typeof TINTS
+/** How far from white (light) or the dark panel: 1 = the table above; under 1 fainter, over 1 stronger. */
+export const TINT_STRENGTH = 1
+/** Where a box has no meaning of its own, neighbors take these in turn. */
+export const TINT_ORDER: readonly TintName[] = ['blue', 'sage', 'rose', 'gold']
+
+/** A color's steady meaning, read from a box's name. null = none (the box takes its turn in `TINT_ORDER`). */
+export function tintFor(label: string): TintName | null {
+  if (/not (yet )?billed|unbilled|to bill|to schedule|to collect|left to collect|waiting|pending|on hold(?! or)|not assigned|no date/i.test(label)) return 'gold'
+  if (/overdue|unpaid|late\b|stuck|needs you|missed|skipped|failed|cancel|at risk|past due|lost/i.test(label)) return 'rose'
+  if (/collected|\bpaid\b|sold|sales|revenue|profit|margin|price|\bpay\b|money|owed|commission|bonus/i.test(label)) return 'sage'
+  if (/schedul|booked|billed|visit|appointment|jobs?\b|projects?\b|crew|week|today|active|installation/i.test(label)) return 'blue'
+  return null
+}
+
+/** `--tint-<name>-a|b|line` and their `-dark` twins. Every surface is held to 4.5:1 against the look's small gray text. */
+export function tintVars(muted: string, strength = TINT_STRENGTH): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [name, { light, dark }] of Object.entries(TINTS)) {
+    ;(['a', 'b', 'line'] as const).forEach((part, i) => {
+      let l = mix(WHITE, light[i], strength)
+      let d = mix(DARK_PANEL, dark[i], strength)
+      if (part !== 'line') {
+        for (let n = 0; n < 40 && contrast(muted, l) < MIN_CHIP_CONTRAST; n++) l = mix(l, WHITE, 0.1)
+        for (let n = 0; n < 40 && contrast(DARK_MUTED, d) < MIN_CHIP_CONTRAST; n++) d = mix(d, DARK_PANEL, 0.1)
+      }
+      out[`--tint-${name}-${part}`] = l
+      out[`--tint-${name}-${part}-dark`] = d
+    })
+  }
+  return out
+}
+
+/**
+ * The CSS. A box with `data-tint="<name>"` takes that tint; `data-tint="none"` stays the card color. A box nobody named (the shared
+ * Card, or a hand-made white card, matched by its shape) takes its turn in `TINT_ORDER`, unless it is a reading surface: a table, a
+ * form, a list of seven or more, one of seven or more boxes side by side, a menu, a dialog, or a box inside another tinted box.
+ */
+export function tintRules(): Record<string, unknown> {
+  const root = ':root[data-look="themed"]:not(:has([data-light-only], .crew-skin))'
+  const shape = ':is(div, section, article, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui, .rounded-card).border:is(.border-gray-100, .border-surface-line)'
+  const skip = [
+    '[data-tint]', '[data-tint] *', '[data-look="plain"] *', '.look-plain:not(.home-card)', '.home-band', '.look-stat-accent', '.look-card .look-card',
+    '.animate-pulse', '.border-dashed', '.fixed', '.sticky', '.absolute', '.shadow-lg', '[role="menu"]', '[role="listbox"]', '[role="dialog"]',
+    '[role="dialog"] *', '.side-panel *', 'ul *', 'ol *', 'table *', 'form *', '[class*="bg-red-"]', '[class*="bg-amber-"]', '[class*="bg-green-"]', '[class*="bg-blue-"]',
+  ].join(', ')
+  const reading = 'table, input:not([type="checkbox"], [type="radio"]), textarea, select, [role="table"], canvas, li:nth-of-type(7)'
+  const auto = `${root} :is(.look-card, .look-stat, .home-card, ${shape}):not(${skip}):not(:has(${reading})):not(:nth-child(n+7)):not(:has(~ :nth-child(7)))`
+  const use = (name: TintName) => ({ '--tint-a': `var(--tint-${name}-a)`, '--tint-b': `var(--tint-${name}-b)`, '--tint-line': `var(--tint-${name}-line)` })
+  const rules: Record<string, Record<string, string>> = {}
+  TINT_ORDER.forEach((name, i) => { rules[i === 0 ? auto : `${auto}:nth-child(${TINT_ORDER.length}n+${i + 1})`] = use(name) })
+  for (const name of Object.keys(TINTS) as TintName[]) rules[`${root} [data-tint="${name}"]`] = use(name)
+  // Border without !important: a selected tile's accent edge (!border-accent) still wins.
+  rules[`${root} [data-tint]:not([data-tint="none"]), ${auto}`] = { background: 'linear-gradient(135deg, var(--tint-a), var(--tint-b)) !important', 'border-color': 'var(--tint-line)' }
+  const dark: Record<string, string> = {}
+  for (const name of Object.keys(TINTS)) for (const part of ['a', 'b', 'line']) dark[`--tint-${name}-${part}`] = `var(--tint-${name}-${part}-dark) !important`
+  rules[':root[data-theme="dark"][data-look="themed"]'] = dark
+  return { '@media screen': rules }
+}
+
 /** The style to put on <html> (or a preview box): CSS variable → color. Empty for Plain. */
 export function lookStyle(look: CompanyLook): Record<string, string> {
   const v = themeVars(look)
   if (!v) return {}
-  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...lookColors(look)?.palette }
+  // Small gray text on a tint: Pearl & Sage's own muted, else Tailwind's gray-500, the palest the app writes with.
+  const muted = look.preset === 'pearl_sage' ? PEARL_SAGE.muted : '#6b7280'
+  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(muted), ...lookColors(look)?.palette }
 }
 
 /** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
@@ -602,7 +680,8 @@ export function mobileLook(settings: unknown): MobileLook {
 export function plainLookStyle(): Record<string, string> {
   // Palette variables go back to their fallbacks too (a Plain preview inside a page whose look sets them).
   const palette = Object.fromEntries(Object.keys(PEARL_PALETTE).map((k) => [k, 'initial']))
-  return { ...palette, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
+  const tints = Object.fromEntries(Object.keys(tintVars(INK)).map((k) => [k, 'initial']))
+  return { ...palette, ...tints, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
 }
 
 /** A CSS `var()` with the Plain fallback, for inline SVG paint and the Tailwind tokens. */

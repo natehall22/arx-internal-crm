@@ -464,7 +464,7 @@ select.bg-slate-950:-webkit-autofill {
 @media (min-width: 1280px) { html[data-side-panel] body { padding-right: 520px; } }
 /* The panel's one look, for every panel (docs: ui spec 2026-12-23): inset fact tiles, white cards, 44px fields with an accent focus
    ring, a bottom button bar. Company look with the plain look as fallback; dark mode sets the same variables. */
-.panel-tile { border-radius: var(--ui-r-box, 12px); background: var(--ui-inset, var(--theme-page, rgb(var(--p-b-surface-subtle, 246 245 242)))); padding: 12px 16px; }
+.panel-tile { border: 1px solid transparent; border-radius: var(--ui-r-box, 12px); background: var(--ui-inset, var(--theme-page, rgb(var(--p-b-surface-subtle, 246 245 242)))); padding: 12px 16px; }
 .panel-card { border: 1px solid var(--theme-edge, #e3e1db); border-radius: var(--ui-r-card, 16px); background: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); box-shadow: 0 1px 2px rgba(20, 28, 24, 0.04), 0 10px 28px rgba(20, 28, 24, 0.05); padding: 16px; }
 @media (min-width: 640px) { .panel-card { padding: 20px; border-radius: var(--ui-r-card, 19px); } }
 html[data-theme="dark"] .panel-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }

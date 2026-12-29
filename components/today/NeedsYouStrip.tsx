@@ -150,7 +150,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
 function Quiet({ title, body, upcoming, footer }: { title?: string; body?: string; upcoming: NeedsYouRow[]; footer?: React.ReactNode }) {
   return (
     <section aria-label="Needs you">
-      <Card className="p-4 sm:p-5 [&:not(:has(a:not([data-print-tasks]),h2,summary))]:hidden">
+      <Card data-tint="rose" className="p-4 sm:p-5 [&:not(:has(a:not([data-print-tasks]),h2,summary))]:hidden">
         {title ? <h2 className="text-ui-lg font-semibold text-ink">{title}</h2> : null}
         {body ? <p className="text-ui-base text-ink">{body}</p> : null}
         {upcoming.length ? <Upcoming rows={upcoming} /> : null}
@@ -174,7 +174,7 @@ function AllCaughtUp({ quiet, cleared, upcoming, footer }: { quiet: QuietDay; cl
   const did = [cleared > 0 ? `${cleared} cleared` : null, quiet.done ? `${quiet.done} crew ${quiet.done === 1 ? 'job' : 'jobs'} finished` : null].filter(Boolean)
   return (
     <section aria-label="Needs you">
-      <Card className="p-4 sm:p-6">
+      <Card data-tint="rose" className="p-4 sm:p-6">
         <div className="flex items-center gap-3">
           <KindChip icon={CheckCircle2} />
           <div className="min-w-0">
@@ -246,7 +246,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
   const hasMore = all || picked.length > NEEDS_YOU_SHOWN || beyond.length > 0 || (kind === 'all' && (more.length > 0 || hiddenOldAppointments > 0))
   return (
     <section aria-label="Needs you" ref={card}>
-      <Card className="p-4 sm:p-5">
+      <Card data-tint="rose" className="p-4 sm:p-5">
         <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : <><span className="text-ui-value tabular-nums">{total}</span> {total === 1 ? 'thing needs' : 'things need'} you</>}</h2>
         {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Urgent things first.</p> : null}
         {progress}
