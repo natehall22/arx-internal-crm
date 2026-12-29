@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
-import { holdInsideSales, saveCloseAnswer } from '@/lib/close-visit'
+import { closedDealFacts, holdInsideSales, saveCloseAnswer } from '@/lib/close-visit'
 import { derivedUuid } from '@/lib/derived-uuid'
 import { soldDealIds, visitCreditForDeal } from '@/lib/lead-credit-sync'
 import { appointmentStatusForOutcome, normalizeInspectionOutcomeId } from '@/lib/inspection-outcomes'
@@ -187,15 +187,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Scheduled appointment not found' }, { status: 404 })
     }
 
-    // Sold = signed, or work on the books. An approved quote is a yes too: an open answer never takes that back.
+    // Sold = signed, or work on the books.
     const isSold = async () => (await soldDealIds(admin, profile.org_id, [opportunityId])).has(opportunityId)
     const signed = await isSold()
     if (signed && getCloseOutcomeAction(closeOutcomeRows, outcome) === 'lost') {
       return NextResponse.json({ error: 'This deal is signed, so it can’t be marked “Said no”. If the work is not happening, ask the office to cancel the job.' }, { status: 409 })
     }
-    const { data: approved, error: approvedError } = await admin.from('proposals').select('id').eq('org_id', profile.org_id).eq('opportunity_id', opportunityId).eq('status', 'accepted').limit(1)
-    if (approvedError) throw new Error(approvedError.message)
-
     // Every step below may run again: a try that stopped half way is finished by sending the same answer again.
     const saved = await saveCloseAnswer(admin, { orgId: profile.org_id, opportunityId, closeId: closeAppointmentId, visit, outcome, notes, submittedBy: user.id, at: now })
     if ('error' in saved) {
@@ -208,7 +205,7 @@ export async function POST(request: NextRequest) {
     const insideSalesHandoff = getCloseOutcomeInsideSalesHandoff(closeOutcomeRows, outcome)
     const closesAsSold = closeAction === 'won'
     const closesAsLost = closeAction === 'lost'
-    const status = dealStatusAfterCloseAnswer(closeOutcomeRows, outcome, { status: opportunity.status, signed: signed || (closeAction === 'none' && !!approved?.length) })
+    const status = dealStatusAfterCloseAnswer(closeOutcomeRows, outcome, opportunity.status, await closedDealFacts(admin, { orgId: profile.org_id, opportunityId, status: opportunity.status, signed, answerId: saved.id, visit, closeOutcomes: closeOutcomeRows }))
     const statusNow = status ?? opportunity.status
     const opportunityAlreadyFinal = statusNow === 'won' || statusNow === 'lost'
 

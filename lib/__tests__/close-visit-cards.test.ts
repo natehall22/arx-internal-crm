@@ -34,7 +34,7 @@ import { POST as reschedule } from '@/app/api/inspections/reschedule/route'
 import { POST as scheduleClose } from '@/app/api/inspections/schedule-close/route'
 import { POST as inspectionStatus } from '@/app/api/inspections/status/route'
 import { bookVisitHref, feedbackHref } from '@/lib/appointment-outcome'
-import { unbookedNextVisit } from '@/lib/close-visit'
+import { dropCloseClaim, unbookedNextVisit } from '@/lib/close-visit'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { fetchPeriodUnitPayLinesForUser } from '@/lib/comp-plan-period-unit-earnings'
 import { CLOSE_ANSWER_SITS_FROM, fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
@@ -249,6 +249,19 @@ describe('booking the next visit', () => {
     expect((await book()).status).toBe(200)
     expect(mockDb.tables.close_appointments).toHaveLength(1)
   })
+  it('a hold on a time that carries an answer is never taken over or thrown away', async () => {
+    await book()
+    const held = mockDb.tables.close_appointments[0]
+    mockDb.tables.scheduled_appointments = mockDb.tables.scheduled_appointments.filter((v) => v.id === 'insp' || v.id === 'close1')
+    Object.assign(held, { scheduled_appointment_id: null, created_at: past(1), outcome: 'said_no', outcome_submitted_at: past(0.5) })
+    expect((await book()).status).toBe(409)
+    expect(mockDb.tables.close_appointments[0].created_at).toBe(held.created_at)
+    await dropCloseClaim(mockDb.client, ORG, held.id as string)
+    expect(mockDb.tables.close_appointments).toHaveLength(1)
+    Object.assign(mockDb.tables.close_appointments[0], { outcome: null, outcome_submitted_at: null })
+    await dropCloseClaim(mockDb.client, ORG, held.id as string)
+    expect(mockDb.tables.close_appointments).toHaveLength(0)
+  })
   it('inside sales waits until after the booked visit', async () => {
     await answer('needs_another_visit')
     const held = row('opportunities', 'd')
@@ -374,6 +387,63 @@ describe('every answer corrected to every other', () => {
     seed(person('closer'), { deal: { status: 'lost' } })
     await answer('needs_another_visit')
     expect(row('opportunities', 'd')).toMatchObject({ status: 'in_progress', follow_up_at: expect.any(String) })
+  })
+  const HAND = (status: string, closed_at: string | null) => seed(person('closer'), { deal: { status, closed_at } })
+  const OPEN = ['needs_another_visit', 'waiting_on_insurance', 'not_home', 'rescheduled']
+  it.each(['not_home', 'rescheduled'])('%s on a deal the office marked lost after the visit: stays lost; a visit after it was lost opens it', async (o) => {
+    HAND('lost', past(0.5)) // the visit was a day ago
+    await answer(o)
+    expect(row('opportunities', 'd').status).toBe('lost')
+    HAND('lost', past(3))
+    await answer(o)
+    expect(row('opportunities', 'd').status).toBe('in_progress')
+    HAND('lost', null) // no date kept: leave it
+    await answer(o)
+    expect(row('opportunities', 'd').status).toBe('lost')
+  })
+  it('the office marked it lost, the closer said "Said no" too, then "Not home": still the office’s decision', async () => {
+    HAND('lost', past(0.5))
+    await answer('said_no'); await answer('not_home')
+    expect(row('opportunities', 'd').status).toBe('lost')
+  })
+  it.each(OPEN)('%s on a deal won by hand: stays won, before and after the visit', async (o) => {
+    for (const at of [past(0.5), past(3), null]) {
+      HAND('won', at)
+      expect((await answer(o)).status).toBe(200)
+      expect(row('opportunities', 'd').status).toBe('won')
+    }
+  })
+  it.each(OPEN)('%s on a deal whose job was cancelled: left as it is, won or lost', async (o) => {
+    for (const status of ['won', 'lost']) {
+      HAND(status, past(3))
+      mockDb.tables.projects = [{ id: 'pr', org_id: ORG, opportunity_id: 'd' }]
+      mockDb.tables.production_jobs = [{ id: 'j', org_id: ORG, project_id: 'pr', status: 'cancelled' }]
+      await answer(o)
+      expect(row('opportunities', 'd').status).toBe(status)
+    }
+  })
+  it('an approved quote keeps a won deal won, and never holds a deal at lost', async () => {
+    for (const [status, after] of [['won', 'won'], ['lost', 'in_progress']]) {
+      HAND(status, past(0.5))
+      mockDb.tables.proposals = [{ id: 'q', org_id: ORG, opportunity_id: 'd', status: 'accepted' }]
+      await answer('needs_another_visit')
+      expect(row('opportunities', 'd').status).toBe(after)
+    }
+    seed()
+    await answer('said_no')
+    mockDb.tables.proposals = [{ id: 'q', org_id: ORG, opportunity_id: 'd', status: 'accepted' }]
+    await answer('not_home')
+    expect(row('opportunities', 'd').status).toBe('in_progress')
+  })
+  it('this visit’s "Sold" is taken back only while nobody else closed the deal since', async () => {
+    await answer('sold')
+    row('opportunities', 'd').closed_at = new Date().toISOString()
+    await answer('needs_another_visit')
+    expect(row('opportunities', 'd').status).toBe('in_progress')
+    // The office wins it by hand a day later.
+    Object.assign(row('opportunities', 'd'), { status: 'won', closed_at: past(-1) })
+    await answer('not_home')
+    expect(row('opportunities', 'd').status).toBe('won')
   })
   const sign = () => void (mockDb.tables.order_form_contracts = [{ id: 'k', org_id: ORG, opportunity_id: 'd', status: 'completed', agreement_type: 'installation' }])
   it.each(ALL)('signed and won, then %s: stays won', async (b) => {
@@ -512,6 +582,20 @@ describe('sit pay, side by side with main', () => {
     me = person('boss', 'owner')
     expect((await changeVisit(new NextRequest('https://crm.example/api', { method: 'PATCH', headers: cookie, body: JSON.stringify({ status: 'cancelled' }) }) as never, { params: { id: 'close1' } } as never)).status).toBe(200)
     expect(await paid()).toEqual(before)
+  })
+  it('the release time is one constant: a close answer a moment before it pays nothing, as on main, and from it on it pays', async () => {
+    const from = Date.parse(CLOSE_ANSWER_SITS_FROM)
+    const range = { orgId: ORG, startIso: '2020-01-01T00:00:00Z', endIso: '2030-01-01T00:00:00Z', sitOutcomeIdSet: getSitOutcomeNormalizedIdSet(null), eligibilityMode: 'first_qualifying' as const }
+    for (const [ms, sits] of [[from - 1, 0], [from, 1]]) {
+      world('not_home', false)
+      at(new Date(ms).toISOString())
+      expect((await answer('sold')).status).toBe(200)
+      expect(await fetchEffectiveSitOpportunitiesInPeriod(mockDb.client, range)).toHaveLength(sits)
+    }
+    const files = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const text = ['app', 'lib'].flatMap(files).map((f) => [f, readFileSync(join(process.cwd(), f), 'utf8')] as const)
+    expect(text.filter(([, s]) => s.includes('CLOSE_ANSWER_SITS_FROM')).map(([f]) => f)).toEqual(['lib/dashboard-sit-metrics.ts'])
+    expect(text.find(([f]) => f === 'lib/dashboard-sit-metrics.ts')![1].match(/CLOSE_ANSWER_SITS_FROM = '[^']+' \/\/ set at merge/g)).toHaveLength(1)
   })
   it('a failed read of the close answers stops pay instead of paying less', async () => {
     world('not_home', false)

@@ -4,7 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { closeOutcomeNeedsVisit, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
+import { closeOutcomeNeedsVisit, getCloseOutcomeAction, type ClosedDealFacts, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { derivedUuid } from '@/lib/derived-uuid'
 import { DEFAULT_INSIDE_SALES_HANDOFF_DELAY_DAYS, isMovingToCloseOutcomeId } from '@/lib/inspection-outcomes'
@@ -12,6 +12,8 @@ import { isActiveInsideSalesQueueStage, REP_WORKING_HANDOFF_PIPELINE_PREFIX } fr
 import { canViewOrgWideScheduledAppointments, resolveCanReassignAppointment } from '@/lib/permissions'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { selectIn } from '@/lib/supabase-fetch-all-pages'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const sameTime = (a: unknown, b: unknown) => Date.parse(String(a)) === Date.parse(String(b))
@@ -61,6 +63,39 @@ export async function saveCloseAnswer(
     if (updated?.length) return { id: row.id, answeredAt: args.at }
   }
   return { error: 'Could not save the answer. Try again.', status: 409 }
+}
+
+/** The deal closes in the same request as the answer: further apart than this, someone else closed it. */
+const SAME_ACT_MS = 10 * 60_000
+
+/** Why the deal is where it is, for `dealStatusAfterCloseAnswer`. Read after the answer is saved (the earlier ones are then set aside). Throws on a failed read. */
+export async function closedDealFacts(
+  admin: SupabaseClient,
+  args: { orgId: string; opportunityId: string; status: string | null; signed: boolean; answerId: string; visit: { id: string; scheduled_for: string } | null; closeOutcomes: CloseOutcomeConfigRow[] | null | undefined }
+): Promise<ClosedDealFacts> {
+  const closed = args.status === 'won' ? 'won' : args.status === 'lost' ? 'lost' : null
+  if (args.signed || !closed) return { signed: args.signed, approved: false, jobCancelled: false, byThisVisit: false, visitAfterClose: false }
+  const db = orgDb(admin, args.orgId)
+  const [quotes, projects, earlier, stamp] = await Promise.all([
+    db.from('proposals').select('id').eq('opportunity_id', args.opportunityId).eq('status', 'accepted').limit(1),
+    db.from('projects').select('id').eq('opportunity_id', args.opportunityId),
+    args.visit ? db.from('close_appointments').select('outcome, outcome_submitted_at').eq('scheduled_appointment_id', args.visit.id).not('outcome_submitted_at', 'is', null).neq('id', args.answerId) : { data: [], error: null },
+    db.from('opportunities').select('closed_at').eq('id', args.opportunityId).maybeSingle(),
+  ])
+  const failed = quotes.error ?? projects.error ?? earlier.error ?? (stamp.error && !isMissingColumn(stamp.error, 'closed_at') ? stamp.error : null)
+  if (failed) throw new Error(failed.message)
+  const projectIds = ((projects.data ?? []) as Array<{ id: string }>).map((p) => p.id)
+  const jobs = projectIds.length ? await db.from('production_jobs').select('id').in('project_id', projectIds).eq('status', CANCELLED_JOB_STATUS).limit(1) : { data: [], error: null }
+  if (jobs.error) throw new Error(jobs.error.message)
+  const closedAt = Date.parse((stamp.data as { closed_at?: string | null } | null)?.closed_at ?? '')
+  return {
+    signed: false,
+    approved: !!quotes.data?.length,
+    jobCancelled: !!jobs.data?.length,
+    // No date on the deal (closed before dates were kept): the visit's own answer is what is known.
+    byThisVisit: ((earlier.data ?? []) as Array<{ outcome: string; outcome_submitted_at: string }>).some((a) => getCloseOutcomeAction(args.closeOutcomes, a.outcome) === closed && !(Math.abs(closedAt - Date.parse(a.outcome_submitted_at)) > SAME_ACT_MS)),
+    visitAfterClose: !!args.visit && Date.parse(args.visit.scheduled_for) > closedAt,
+  }
 }
 
 type People = { closer_user_id?: string | null; canvasser_user_id?: string | null; owner_user_id?: string | null; setter_user_id?: string | null } | null | undefined
@@ -116,13 +151,13 @@ export async function claimCloseVisit(admin: SupabaseClient, b: Booking): Promis
     return late ? { kind: 'booked', visitId: late.id } : { kind: 'none' }
   }
   // A claim nobody finished (the server died): taken over.
-  const { data: taken } = await db.from('close_appointments').update({ created_at: now }).eq('id', id).is('scheduled_appointment_id', null).lt('created_at', new Date(Date.now() - CLAIM_STALE_MS).toISOString()).select('id')
+  const { data: taken } = await db.from('close_appointments').update({ created_at: now }).eq('id', id).is('scheduled_appointment_id', null).is('outcome_submitted_at', null).lt('created_at', new Date(Date.now() - CLAIM_STALE_MS).toISOString()).select('id')
   return taken?.length ? { kind: 'claimed', id } : { kind: 'busy' }
 }
 
 /** Nothing was booked: the claim goes. */
 export async function dropCloseClaim(admin: SupabaseClient, orgId: string, claimId: string | null): Promise<void> {
-  if (claimId) await orgDb(admin, orgId).from('close_appointments').delete().eq('id', claimId).is('scheduled_appointment_id', null)
+  if (claimId) await orgDb(admin, orgId).from('close_appointments').delete().eq('id', claimId).is('scheduled_appointment_id', null).is('outcome_submitted_at', null)
 }
 
 /** The visit is on the calendar: its row points at it, and an answer that hands the deal to inside sales waits until after the visit. */

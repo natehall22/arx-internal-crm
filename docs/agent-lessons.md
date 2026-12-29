@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · Before an answer reopens a closed record, find out who closed it: undo only what the same answer did, never what the office decided by hand (won by hand, cancelled job).
+- 2026-12-28 · A fact that protects one state (an approved quote keeps a deal won) must be tied to that state, or it also freezes the opposite one (kept it lost).
+- 2026-12-28 · A "counts from the release" date is set in the merge commit, one constant with one test at its edge, never guessed while building.
+- 2026-12-28 · A take-over or clean-up of a half-made row names everything that makes the row real (linked AND answered), not only the first.
 - 2026-12-28 · A form whose answer can be changed: test every answer corrected to every other against main (said no, then needs another visit, left the deal lost).
 - 2026-12-28 · "Already saved" is not "already finished": a retry that skips the later steps leaves them undone for good. Make each step safe to repeat (an id derived from the thing), stop the write at every point in a test, and end the reminder last.
 - 2026-12-28 · Equal counts do not prove the same items (one photo swapped for another). Name the version the copy was made from and compare that before deleting originals.

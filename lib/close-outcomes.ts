@@ -219,16 +219,34 @@ export function closeOutcomeAsInspection(rows: CloseOutcomeConfigRow[] | null | 
   return keys.includes('insurance_follow_up') || keys.includes('waiting_on_insurance') ? 'insurance_follow_up' : null
 }
 
+export type ClosedDealFacts = {
+  /** A signed sale agreement, or a live job. */
+  signed: boolean
+  /** A quote the customer approved. */
+  approved: boolean
+  /** Its job was cancelled. */
+  jobCancelled: boolean
+  /** The deal is won or lost because of an earlier answer of this same visit, not by the office's hand. */
+  byThisVisit: boolean
+  /** The visit was after the deal was closed. */
+  visitAfterClose: boolean
+}
+
 /**
- * The deal's status after a close answer; null = leave it. A sold deal (`signed`) never moves. An open answer takes a deal back from a won
- * or lost nobody signed for, and puts it in progress as the same inspection answer does.
+ * The deal's status after a close answer; null = leave it. A signed deal never moves, and what the office decided stays: a deal won by hand
+ * or by an approved quote, and a deal whose job was cancelled. A correction undoes what this same visit's earlier answer did. On an unsigned
+ * LOST deal "Needs another visit" and the insurance answers open it again (someone is going back); "Not home" and "Rescheduled" only when
+ * this visit had closed it, or came after it was closed.
  */
-export function dealStatusAfterCloseAnswer(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string, deal: { status: string | null; signed: boolean }): 'won' | 'lost' | 'in_progress' | null {
+export function dealStatusAfterCloseAnswer(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string, status: string | null, deal: ClosedDealFacts): 'won' | 'lost' | 'in_progress' | null {
   const said = closeOutcomeAsInspection(rows, outcomeId)
   if (said === 'sale') return 'won'
   if (deal.signed) return null
   if (said === 'said_no') return 'lost'
-  return said || deal.status === 'won' || deal.status === 'lost' ? 'in_progress' : null
+  if (status !== 'won' && status !== 'lost') return said ? 'in_progress' : null
+  if (deal.jobCancelled) return null
+  if (status === 'won') return deal.byThisVisit && !deal.approved ? 'in_progress' : null
+  return said || deal.byThisVisit || deal.visitAfterClose ? 'in_progress' : null
 }
 
 export function getCloseOutcomeInsideSalesHandoff(
