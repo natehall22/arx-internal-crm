@@ -341,6 +341,27 @@ export const PLANS = [
 export const EVERYONE = 'One price for the whole company. Unlimited people on every plan.'
 /** Development is not part of any setup fee. */
 export const CUSTOM_WORK = 'Need something we don’t have? We quote it separately, before any work.'
+/**
+ * The door-to-door section. Each line is something the canvass app does today (proof: CanvassTerritoriesEditor.tsx,
+ * lib/canvass-territories.ts, LeadModal.tsx, canvass/page.tsx, canvass/lib/offlineStore.ts, app/api/canvass/lead/route.ts,
+ * app/api/calendar/data/route.ts, lib/pin-follow-up.ts, lib/reporting/rankings.ts and lib/sisu-contests-db.ts).
+ * The price is the add-on's own row in PLANS, never typed twice.
+ * Offline, only a NEW door is kept and sent later (a change to a saved pin is not queued): say no more than that.
+ */
+export const DOORS = {
+  title: 'From the door to the calendar.',
+  say: 'Assign streets, track every knock and book appointments from the same map.',
+  steps: [
+    { id: 'area', title: 'Assign territory', say: 'Draw an area on the map and give it to a rep or a whole team.' },
+    { id: 'knock', title: 'Log a knock', say: 'Each door gets a result. New doors save even with no signal.' },
+    { id: 'book', title: 'Book appointment', say: 'The rep books it at the door. The office sees it on the calendar.' },
+  ],
+  also: 'Also in the add-on: go-back dates, doors, appointments and sales by rep, and contests.',
+  price: `${PLANS[2].name} add-on, ${PLANS[2].price} a month on either plan`,
+  picture: 'A cul-de-sac on its own piece of land, a pin over each house. The house just booked has the gold pin.',
+  phone: 'The canvass map of the same cul-de-sac on a rep’s phone, with a pin being booked for Tuesday at 10:00 AM',
+} as const
+
 /** Moving from another system: only what the import tools and the team really do (docs/jobber-import.md, docs/signed-documents-import.md, docs/support-access.md). */
 export const MOVING = [
   { title: 'Your data', body: 'We help bring it over, or work with your IT team to get it done. From Jobber, that can include customers, properties, recurring work, your price list and past invoices.' },
