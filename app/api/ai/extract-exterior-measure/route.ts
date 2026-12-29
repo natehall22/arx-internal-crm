@@ -4,6 +4,7 @@ import { runAi } from '@/lib/ai/door'
 import { exteriorScanTask } from '@/lib/ai/tasks'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { stitchElevationPhotos, type ImageBuffer } from '@/lib/stitch-elevation-photos'
 
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
 
       // Download all photos in parallel
       const imageBuffers = await Promise.all(
-        photos.map(async (photo): Promise<ImageBuffer | null> => {
+        photos.filter((photo) => !isCostFile(photo)).map(async (photo): Promise<ImageBuffer | null> => {
           const { data, error } = await supabase.storage.from(FILES_BUCKET).download(photo.storage_path)
           if (error || !data) return null
           const buffer = Buffer.from(await data.arrayBuffer())

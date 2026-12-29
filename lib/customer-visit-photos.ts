@@ -9,6 +9,7 @@
  * walk-around shots (front / back / left / right) taken on one of the job's trades. Job documents are a separate switch
  * (`documents.shared_with_customer`).
  */
+import { isCostFile } from '@/lib/files/cost-files'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
@@ -39,7 +40,7 @@ export async function loadCustomerVisitPhotos(admin: SupabaseClient, orgId: stri
     if (opts.photoId) q = q.eq('id', opts.photoId)
     const { data } = await q.order('created_at', { ascending: false }).limit(limit)
     for (const p of (data ?? []) as VisitPhoto[]) {
-      if (!p.storage_path || (p.mime_type && !p.mime_type.startsWith('image/'))) continue
+      if (!p.storage_path || isCostFile(p) || (p.mime_type && !p.mime_type.startsWith('image/'))) continue
       out.push(p)
     }
   }
@@ -63,7 +64,7 @@ export async function loadCustomerJobPhotos(
   const out = new Map<string, VisitPhoto>()
   const take = (rows: unknown) => {
     for (const p of (rows ?? []) as VisitPhoto[]) {
-      if (!p.storage_path || (p.mime_type && !p.mime_type.startsWith('image/'))) continue
+      if (!p.storage_path || isCostFile(p) || (p.mime_type && !p.mime_type.startsWith('image/'))) continue
       out.set(p.id, p)
     }
   }

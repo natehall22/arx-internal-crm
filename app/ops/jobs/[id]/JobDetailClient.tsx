@@ -418,6 +418,8 @@ interface JobDetailClientProps {
   /** Ops edit access (jobs:edit): may email the run sheet. */
   canEditJobs?: boolean
   canViewJobBilling: boolean
+  /** May attach receipts and bills to a cost line (lib/cost-file-access.ts). */
+  canAttachCostFiles?: boolean
   canEditPayrollAttribution: boolean
   canEditFinancialSource: boolean
   /** Owner flag (lib/super-admin.ts): may close a job with a balance. */
@@ -651,6 +653,7 @@ export default function JobDetailClient({
   canCancelJob = false,
   canEditJobs = false,
   canViewJobBilling,
+  canAttachCostFiles = canViewJobBilling,
   canEditPayrollAttribution,
   canEditFinancialSource,
   isSuperAdmin = false,
@@ -1661,7 +1664,7 @@ export default function JobDetailClient({
       onLedgerChange={setCostSummary}
       ledgerVersion={ledgerVersion}
       onLedgerMutated={bumpLedgerVersion}
-      onAttachReceiptInvoice={canViewJobBilling ? handleAttachReceiptInvoiceShortcut : undefined}
+      onAttachReceiptInvoice={canAttachCostFiles ? handleAttachReceiptInvoiceShortcut : undefined}
     />
   )
 
@@ -2316,7 +2319,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
-                canAddCostFiles={canViewJobBilling}
+                canAddCostFiles={canAttachCostFiles}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 registerOpenCostAttachmentShortcut={registerOpenCostAttachmentShortcut}
@@ -2620,7 +2623,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
-                canAddCostFiles={canViewJobBilling}
+                canAddCostFiles={canAttachCostFiles}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 dealerFeeAmount={job.dealer_fee_amount ?? null}

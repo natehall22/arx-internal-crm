@@ -8,7 +8,7 @@ import { checkStoredUpload } from '@/lib/storage-head'
 import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { isCostFile } from '@/lib/files/cost-files'
-import { mayRecordJobCosts, maySeeCostFiles } from '@/lib/job-cost-record'
+import { mayAttachCostFiles, maySeeCostFiles } from '@/lib/cost-file-access'
 
 export const runtime = 'nodejs'
 
@@ -81,7 +81,7 @@ export async function POST(
     // A supplier cost file: not there for people who may not see costs; a new version needs the permission to add one.
     if (isCostFile(existingDocument)) {
       if (!(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-      if (!(await mayRecordJobCosts(supabase, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      if (!(await mayAttachCostFiles(supabase, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     if (

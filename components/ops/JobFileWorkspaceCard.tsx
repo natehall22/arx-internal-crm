@@ -80,7 +80,7 @@ interface JobFileWorkspaceCardProps {
   userRole: string
   /** When passed from server (`/ops/jobs/[id]`), aligns with jobs:financials:view; otherwise falls back to legacy roles. */
   canSeeJobFinancialAmounts?: boolean
-  /** May attach receipts to a cost line or replace one: the page's `canViewJobBilling`, the routes' own rule (mayRecordJobCosts). */
+  /** May attach receipts to a cost line or replace one: the routes' own rule (lib/cost-file-access.ts mayAttachCostFiles). */
   canAddCostFiles?: boolean
   jobStatus?: string | null
   customerEmail?: string | null

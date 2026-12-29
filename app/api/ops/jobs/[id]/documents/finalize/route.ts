@@ -4,7 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
-import { authorizeJobCost } from '@/lib/job-cost-record'
+import { costFileRefusal } from '@/lib/cost-file-access'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
@@ -59,10 +59,10 @@ export async function POST(
     }
 
     const category = typeof body?.category === 'string' ? body.category : 'misc'
-    // A cost file from the general upload needs the cost line's own permission.
+    // A cost file from the general upload needs the cost files' own permission.
     if (category === COST_FILE_CATEGORY) {
-      const gate = await authorizeJobCost(supabase, profile, jobId)
-      if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status })
+      const refused = await costFileRefusal(supabase, profile)
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
     }
     const title = body?.title != null ? String(body.title) : null
     const description = body?.description != null ? String(body.description) : null

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isCostFile } from '@/lib/files/cost-files'
-import { maySeeCostFiles } from '@/lib/job-cost-record'
+import { maySeeCostFiles } from '@/lib/cost-file-access'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { signStoredDocument } from '@/lib/files/stored-document'
 

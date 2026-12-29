@@ -21,7 +21,7 @@ import { loadCustomerMessageState } from '@/lib/customer-messages-db'
 import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/customer-access'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { withoutCostFiles } from '@/lib/files/cost-files'
-import { maySeeCostFiles } from '@/lib/job-cost-record'
+import { maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { loadPortalAccessState } from '@/lib/portal/invite'
 import { loadCustomerPriceListId, loadPriceLists } from '@/lib/price-list-server'
 import { isReferralManagerRole } from '@/lib/referral-links'
@@ -50,12 +50,12 @@ async function loadTextingCard(viewer: ThreadViewer, customerId: string) {
   return loadCustomerTextingState(admin, viewer.orgId, customerId, access.own)
 }
 
-async function loadTaxExemptionCard(orgId: string, customerId: string, profile: Parameters<typeof maySeeCostFiles>[1]) {
+async function loadTaxExemptionCard(orgId: string, customerId: string, profile: Parameters<typeof maySeeCustomerCostFiles>[1]) {
   const admin = createServiceClient()
   if (!(await loadOrgSalesTax(admin, orgId))) return null
   // This list holds the customer's job files too: supplier cost files only for people who may see them.
   const files = orgDb(admin, orgId).from('documents').select('id, title, filename').eq('customer_id', customerId).is('deleted_at', null)
-  const seesCosts = await maySeeCostFiles(admin, profile)
+  const seesCosts = await maySeeCustomerCostFiles(admin, profile)
   const [initial, { data: docs }] = await Promise.all([
     loadCustomerTaxExemption(admin, orgId, customerId),
     (seesCosts ? files : withoutCostFiles(files)).order('created_at', { ascending: false }).limit(50),

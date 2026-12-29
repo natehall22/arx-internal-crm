@@ -5,7 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { DocumentRole, LinkedRecordType, newDocumentInsert } from '@/lib/files/documents'
 import { COST_FILE_CATEGORY, withoutCostFiles } from '@/lib/files/cost-files'
-import { authorizeJobCost, maySeeCostFiles } from '@/lib/job-cost-record'
+import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
@@ -105,10 +105,10 @@ export async function POST(
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     const category = String(formData.get('category') || 'misc')
-    // A cost file from the general upload needs the cost line's own permission.
+    // A cost file from the general upload needs the cost files' own permission.
     if (category === COST_FILE_CATEGORY) {
-      const gate = await authorizeJobCost(supabase, profile, jobId)
-      if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status })
+      const refused = await costFileRefusal(supabase, profile)
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
     }
     const titleRaw = formData.get('title')
     const descriptionRaw = formData.get('description')

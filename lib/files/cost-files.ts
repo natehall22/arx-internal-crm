@@ -1,6 +1,6 @@
 /**
  * Supplier cost files (receipts and bills attached to a job cost line): which stored files they are. Pure, client-safe.
- * WHO may open or add one is `maySeeCostFiles` / `mayRecordJobCosts` (lib/job-cost-record.ts). Every reader of `documents` that is
+ * WHO may open or add one is `maySeeCostFiles` / `mayAttachCostFiles` (lib/cost-file-access.ts). Every reader of `documents` that is
  * not limited to other categories asks both (docs/rules/access-and-permissions.md, "Supplier cost files").
  */
 export const COST_FILE_CATEGORY = 'cost_attachment'

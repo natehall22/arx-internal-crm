@@ -23,6 +23,8 @@ import { POST as costRegister } from '@/app/api/ops/jobs/[id]/cost-attachments/r
 import { POST as costFinalize } from '@/app/api/ops/jobs/[id]/cost-attachments/finalize/route'
 import { GET as customerDocs } from '@/app/api/customers/[id]/documents/route'
 import { GET as openCustomerDoc } from '@/app/api/customers/[id]/documents/[documentId]/download/route'
+import { GET as openPhoto } from '@/app/api/ops/jobs/[id]/photos/[photoId]/download/route'
+import { loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
 import { PATCH as share } from '@/app/api/portal-sharing/route'
 
 const ORG = 'o1'
@@ -30,10 +32,10 @@ const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const COST = U(1), MISC = U(2), RELABELED = U(3), OLD_COST = U(4), ORPHAN = U(5), CUST_DOC = U(6)
 const NEW_DOC = U(7), NEW_ATT = U(8)
 
-type Who = { id: string; org_id: string; role: string; custom_role_id: string | null; category_limit: null; is_super_admin: boolean }
+type Who = { id: string; org_id: string; role: string; custom_role_id: string | null; category_limit: string[] | null; is_super_admin: boolean }
 const who = (id: string, role: string, over: Partial<Who> = {}): Who => ({ id, org_id: ORG, role, custom_role_id: null, category_limit: null, is_super_admin: false, ...over })
 
-/** sees = opens cost files; adds = attaches and replaces them. */
+/** sees = opens cost files (whoever is shown a cost amount for the job); adds = attaches and replaces them (whoever works its orders and bills). */
 const PEOPLE: Array<{ name: string; p: Who; sees: boolean; adds: boolean }> = [
   { name: 'setter', p: who('setter', 'setter'), sees: false, adds: false },
   { name: 'setter granted every money permission', p: who('setter-granted', 'setter'), sees: false, adds: false },
@@ -46,6 +48,13 @@ const PEOPLE: Array<{ name: string; p: Who; sees: boolean; adds: boolean }> = [
   { name: 'sales manager', p: who('mgr', 'sales_manager'), sees: false, adds: false },
   { name: 'regional manager', p: who('regional', 'regional_manager'), sees: false, adds: false },
   { name: 'operations with money switched off', p: who('ops-off', 'operations'), sees: false, adds: false },
+  { name: 'closer who sold it, given jobs and their orders to edit', p: who('closer-edit', 'closer'), sees: true, adds: true },
+  { name: 'closer who sold it, with the job board and company financials', p: who('closer-fin', 'closer'), sees: false, adds: false },
+  { name: 'office person who edits jobs (sees orders and vendor bills)', p: who('edits', 'custom', { custom_role_id: 'r-edits' }), sees: true, adds: true },
+  { name: 'office person with money switched off', p: who('edits-off', 'custom', { custom_role_id: 'r-edits' }), sees: false, adds: false },
+  { name: 'person with company financials (Job Profit Tracker)', p: who('profit', 'custom', { custom_role_id: 'r-profit' }), sees: true, adds: false },
+  { name: 'person with only the job board', p: who('board', 'custom', { custom_role_id: 'r-board' }), sees: false, adds: false },
+  { name: 'operations limited to roofing work', p: who('ops-roof', 'operations', { category_limit: ['roofing'] }), sees: true, adds: true },
   { name: 'office manager (records costs)', p: who('office', 'custom', { custom_role_id: 'r-office' }), sees: true, adds: true },
   { name: 'accounting', p: who('books', 'custom', { custom_role_id: 'r-books' }), sees: true, adds: true },
   { name: 'operations', p: who('ops', 'operations'), sees: true, adds: true },
@@ -67,19 +76,23 @@ let stored: Record<string, true>
 
 function world(soldBy: string) {
   db = createFakeDb({
-    customers: [{ id: 'c1', org_id: ORG, name: 'Customer' }],
+    customers: [{ id: 'c1', org_id: ORG, name: 'Customer', category: 'roofing' }],
     production_jobs: [{ id: 'j1', org_id: ORG, customer_id: 'c1', project_id: null, salesperson_id: soldBy, job_type: 'roofing', status: 'scheduled' }],
     job_cost_lines: [{ id: 'line1', org_id: ORG, job_id: 'j1' }],
-    custom_roles: [{ id: 'r-books', org_id: ORG, name: 'bookkeeper', display_name: 'Bookkeeper' }, { id: 'r-office', org_id: ORG, name: 'office_manager', display_name: 'Office Manager' }],
+    custom_roles: [{ id: 'r-books', org_id: ORG, name: 'bookkeeper', display_name: 'Bookkeeper' }, { id: 'r-office', org_id: ORG, name: 'office_manager', display_name: 'Office Manager' }, { id: 'r-edits', org_id: ORG, name: 'office', display_name: 'Office' }, { id: 'r-profit', org_id: ORG, name: 'numbers', display_name: 'Numbers' }, { id: 'r-board', org_id: ORG, name: 'board', display_name: 'Board' }],
     role_permissions: [
       ...['money:record', 'reports:financials', 'jobs:view', 'jobs:financials:view', 'customers:view'].map((n) => rolePerm('r-books', n)),
       ...['money:record', 'jobs:view', 'jobs:edit', 'customers:view', 'customers:edit'].map((n) => rolePerm('r-office', n)),
+      ...['jobs:view', 'jobs:edit', 'customers:view', 'customers:edit'].map((n) => rolePerm('r-edits', n)),
+      ...['reports:financials', 'jobs:view', 'customers:view'].map((n) => rolePerm('r-profit', n)),
+      rolePerm('r-board', 'jobs:view'),
     ],
     user_permissions: [
       ...['jobs:view', 'jobs:financials:view', 'money:record', 'admin:full'].map((n) => grant('setter-granted', n)),
       grant('closer-board', 'jobs:view'), grant('closer-costs', 'jobs:view'), grant('closer-costs', 'jobs:financials:view'),
+      grant('closer-edit', 'jobs:view'), grant('closer-edit', 'jobs:edit'), grant('closer-fin', 'jobs:view'), grant('closer-fin', 'reports:financials'),
     ],
-    permission_denials: [{ user_id: 'ops-off', permission_name: 'money:record' }],
+    permission_denials: [{ user_id: 'ops-off', permission_name: 'money:record' }, { user_id: 'edits-off', permission_name: 'money:record' }],
     documents: [
       doc(MISC),
       doc(COST, { category: 'cost_attachment', storage_path: `${ORG}/jobs/j1/costs/${COST}_abc.pdf` }),
@@ -169,7 +182,7 @@ describe.each(PEOPLE)('$name', ({ p, sees, adds }) => {
     put(`${ORG}/jobs/j1/documents/${NEW_DOC}_b.pdf`)
     expect((await replaceFinalize(json({ newDocumentId: NEW_DOC, category: 'misc' }), at(RELABELED))).status).toBe(want)
     if (!adds) return expect(db.writes).toEqual([])
-    expect(db.tables.documents.find((d) => d.parent_document_id === COST)!.category).toBe('cost_attachment')
+    for (const id of [COST, RELABELED]) expect(db.tables.documents.find((d) => d.parent_document_id === id)!.category).toBe('cost_attachment')
     expect((await replaceDoc(form({}), at(MISC))).status).toBe(200)
   })
 
@@ -182,9 +195,11 @@ describe.each(PEOPLE)('$name', ({ p, sees, adds }) => {
   it('a deleted job’s cost file among the customer’s documents', async () => {
     const list = await customerDocs(get(), { params: { id: 'c1' } })
     const open = await openCustomerDoc(get(), { params: { id: 'c1', documentId: ORPHAN } })
+    // No one job says whose it is: never a closer, nor a person limited to some work.
+    const all = sees && p.role !== 'closer' && !p.category_limit
     if (list.status !== 200) return expect([list.status, open.status]).toEqual([404, 404]) // no customer documents for this role at all
-    expect(await ids(list)).toEqual(sees ? [ORPHAN, CUST_DOC].sort() : [CUST_DOC])
-    expect(open.status).toBe(sees ? 302 : 404)
+    expect(await ids(list)).toEqual(all ? [ORPHAN, CUST_DOC].sort() : [CUST_DOC])
+    expect(open.status).toBe(all ? 302 : 404)
     expect((await openCustomerDoc(get(), { params: { id: 'c1', documentId: CUST_DOC } })).status).toBe(302)
   })
 })
@@ -201,6 +216,27 @@ describe('another company', () => {
     expect((await share(json({ id: COST, shared: true }, 'PATCH'))).status).toBe(404)
     expect(db.writes).toEqual([])
   })
+})
+
+it('a closer given costs reaches only their own jobs', async () => {
+  world('someone-else')
+  mockState.profile = who('closer-costs', 'closer')
+  expect((await openDoc(get(), at(COST))).status).toBe(404)
+  expect((await listDocs(get(), job)).status).toBe(404)
+  expect((await costRegister(json({ filename: 'b.pdf', job_cost_line_id: 'line1' }), job)).status).toBe(404)
+})
+
+it('a photo row pointed at a cost file opens nothing, for anyone; a real photo opens', async () => {
+  as(PEOPLE.find((x) => x.name === 'owner')!.p)
+  const photo = (id: string, storage_path: string, over = {}) => ({ id, org_id: ORG, job_id: 'j1', work_order_id: null, storage_path, deleted_at: null, ...over })
+  const costPath = `${ORG}/jobs/j1/costs/${COST}_abc.pdf`
+  db.tables.photos = [photo('p-real', `${ORG}/jobs/j1/photos/p-real_a.jpg`), photo('p-cost', costPath), photo('p-orig', `${ORG}/jobs/j1/photos/p-orig_a.jpg`, { original_path: costPath })]
+  const open = async (photoId: string, q = '') => (await openPhoto(new Request(`http://x/api${q}`), { params: { id: 'j1', photoId } })).status
+  expect(await open('p-real')).toBe(307)
+  expect(await open('p-cost')).toBe(404)
+  expect(await open('p-orig', '?original=1')).toBe(404)
+  db.tables.photos = [photo('v-cost', costPath, { job_id: null, work_order_id: 'v1' }), photo('v-real', `${ORG}/visits/v1/photos/a.jpg`, { job_id: null, work_order_id: 'v1' })]
+  expect((await loadCustomerVisitPhotos(db.client, ORG, ['v1'])).map((x) => x.id)).toEqual(['v-real'])
 })
 
 it('hidden cost files do not use up the 50-row list', async () => {

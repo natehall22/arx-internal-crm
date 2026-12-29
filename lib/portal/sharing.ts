@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { isCostFile } from '@/lib/files/cost-files'
-import { maySeeCostFiles } from '@/lib/job-cost-record'
+import { maySeeCostFiles, maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { seesCompanyJobBoard, type ThreadViewer } from '@/lib/threads/visibility'
 
@@ -22,7 +22,7 @@ export async function setSharedWithCustomer(admin: SupabaseClient, viewer: Threa
   const row = data as { id: string; customer_id: string | null; job_id: string | null; category: string | null; storage_path: string | null } | null
   if (!row) return { ok: false, status: 404, error: 'Not found' }
   // A supplier cost file is shown to (or hidden from) a customer only by someone who may see job costs.
-  if (isCostFile(row) && !(await maySeeCostFiles(admin, profile))) return { ok: false, status: 404, error: 'Not found' }
+  if (isCostFile(row) && !(await (row.job_id ? maySeeCostFiles : maySeeCustomerCostFiles)(admin, profile))) return { ok: false, status: 404, error: 'Not found' }
   if (row.customer_id && !row.job_id) {
     const access = await resolveCustomerAccess(admin, viewer, row.customer_id)
     if (!access?.editDocuments) return { ok: false, status: 404, error: 'Not found' }

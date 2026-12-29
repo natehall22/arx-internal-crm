@@ -7,7 +7,7 @@ import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils
 import { checkStoredUpload } from '@/lib/storage-head'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
 import { newDocumentInsert } from '@/lib/files/documents'
-import { authorizeJobCost } from '@/lib/job-cost-record'
+import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const runtime = 'nodejs'
@@ -22,9 +22,9 @@ export async function POST(
     if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
-    // The same gate as adding the cost line itself.
-    const gate = await authorizeJobCost(supabase, profile, params.id)
-    if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status })
+    // Who may attach a cost file: lib/cost-file-access.ts.
+    const refused = await costFileRefusal(supabase, profile)
+    if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
     const jobId = params.id
 
     const { data: job } = await supabase

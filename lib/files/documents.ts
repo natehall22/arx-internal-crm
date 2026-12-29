@@ -1,3 +1,5 @@
+import { COST_FILE_CATEGORY, isCostFile } from '@/lib/files/cost-files'
+
 export type LinkedRecordType = 'contract' | 'change_order' | null
 
 export type DocumentRole =
@@ -155,7 +157,8 @@ export function createReplacementDocumentVersion(args: {
       filename: args.filename,
       file_size: args.fileSize ?? null,
       mime_type: args.mimeType ?? null,
-      category: args.previous.category,
+      // A cost file stays one, whatever its label was changed to.
+      category: isCostFile(args.previous) ? COST_FILE_CATEGORY : args.previous.category,
       title: args.previous.title,
       description: args.previous.description,
       status: 'active' as DocumentStatus,
