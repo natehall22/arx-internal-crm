@@ -1,3 +1,7 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { orgDb } from '@/lib/supabase/org-db'
+
 /** Where a lead's visit stands, for the lead page's next step. A cancelled visit is not a visit: nothing to log on it, its time is not "booked". */
 export function leadVisitState<A extends { id: string; status: string; appointment_type?: string | null; scheduled_for?: string | null }>(
   appointments: A[] | null | undefined,
@@ -14,4 +18,20 @@ export function leadVisitState<A extends { id: string; status: string; appointme
     /** The visit whose answer is logged from here (its type decides which cards open). */
     logVisit: live[0] ?? null,
   }
+}
+
+/**
+ * An inspection was moved (`to`) or cancelled (`to` null): the time shown on its lead goes with it. Only a lead that still shows THIS
+ * visit's time is touched, so a lead that follows another visit or a closed deal stays as it is. The closer stays on the lead: a
+ * cancelled visit does not take the lead off its rep. Never fails the move or the cancel.
+ */
+export async function moveLeadVisitTime(
+  admin: SupabaseClient,
+  orgId: string,
+  visit: { lead_id?: string | null; appointment_type?: string | null; scheduled_for?: string | null },
+  to: string | null
+): Promise<void> {
+  if (!visit.lead_id || !visit.scheduled_for || (visit.appointment_type && visit.appointment_type !== 'inspection')) return
+  const { error } = await orgDb(admin, orgId).from('leads').update({ inspection_scheduled_for: to }).eq('id', visit.lead_id).eq('inspection_scheduled_for', visit.scheduled_for)
+  if (error) console.error('[lead-visit] time on the lead not updated', visit.lead_id, error.message)
 }

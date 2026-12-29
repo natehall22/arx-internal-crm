@@ -480,10 +480,7 @@ export async function POST(request: Request) {
       homeowner_name: body.homeowner_name,
     })
 
-    const leadPayload: Record<string, any> = {
-      closer_user_id: closerUserId,
-      inspection_scheduled_for: inspectionScheduledFor,
-    }
+    const leadPayload: Record<string, any> = {}
 
     const patchLeadFieldIfPresent = (key: string, value: unknown) => {
       if (Object.prototype.hasOwnProperty.call(body, key)) {
@@ -506,6 +503,17 @@ export async function POST(request: Request) {
     patchLeadFieldIfPresent('lng', body.lng ?? null)
     patchLeadFieldIfPresent('source', body.source || null)
 
+    // The booking on the lead (who runs the visit, and when). A plain edit of a pin says nothing about it, so it must not touch it:
+    // writing null here took a booked visit's closer off the lead on every edit (2026-12-28). Outside a booking only a field the
+    // caller names is written, and naming it with null is how a caller takes it off.
+    if (scheduleInspection) {
+      leadPayload.closer_user_id = closerUserId
+      leadPayload.inspection_scheduled_for = inspectionScheduledFor
+    } else {
+      if (!teamIdForRoundRobin) patchLeadFieldIfPresent('closer_user_id', closerUserId)
+      patchLeadFieldIfPresent('inspection_scheduled_for', inspectionScheduledFor)
+    }
+
     if (scheduleInspection) {
       leadPayload.status = 'inspection'
       // Note: We don't change canvass_disposition here - the frontend map uses lead.status
@@ -515,9 +523,6 @@ export async function POST(request: Request) {
       // The lead owner stays as the setter (who knocked the door)
       // The closer is tracked in lead.closer_user_id and opportunity.owner_user_id
       // This ensures the setter gets credit for door knocks in stats
-      if (closerUserId) {
-        leadPayload.closer_user_id = closerUserId
-      }
     }
 
     // Booking for ONE deal on this lead (a deal-page booking): validate it here and pin everything to it below. When the lead already has a
@@ -603,17 +608,15 @@ export async function POST(request: Request) {
       }
 
       if (queuedEdit && existingLead) {
-        // Someone may have booked this house while the change waited: a result or a note never touches the booking.
-        delete leadPayload.closer_user_id
-        delete leadPayload.inspection_scheduled_for
         const settled = resolveQueuedEdit(leadPayload, existingLead, queuedEdit)
         keptNewer = settled.kept
         for (const key of Object.keys(leadPayload)) delete leadPayload[key]
-        // `updated_at`: "nothing changed" is still a visit, and an update needs at least one column.
-        Object.assign(leadPayload, settled.patch, { updated_at: new Date().toISOString() })
+        Object.assign(leadPayload, settled.patch)
       }
 
       const updatePayload = {
+        // "Nothing changed" is still a visit, and an update needs at least one column (the database stamps this one anyway).
+        updated_at: new Date().toISOString(),
         ...leadPayload,
         ...ownershipPatch,
         // Only set rep geo on update if not already captured (first-touch wins)
