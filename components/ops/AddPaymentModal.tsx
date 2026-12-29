@@ -187,7 +187,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
                       checked={picked.includes(inv.id)}
                       onChange={(e) => pick(e.target.checked ? [...picked, inv.id] : picked.filter((id) => id !== inv.id))}
                     />
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 text-ink">
                       <span className="flex items-start justify-between gap-3 text-base">
                         <span className="min-w-0 break-words">{inv.what ?? inv.number}</span>
                         <span className="shrink-0 font-semibold tabular-nums">{formatCents(inv.openCents)}</span>
