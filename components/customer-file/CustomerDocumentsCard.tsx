@@ -15,6 +15,7 @@ export type CustomerDocumentItem = {
   category: string
   property_id: string | null
   shared_with_customer?: boolean
+  cost_file?: boolean
   import_source?: string | null
   created_at: string
 }
@@ -117,7 +118,7 @@ export default function CustomerDocumentsCard({
                   </p>
                   {d.import_source ? <p className="text-ui-sm text-ink">{signedOutsideLabel(d.import_source)}</p> : null}
                 </div>
-                {portalOn && canUpload ? (
+                {portalOn && canUpload && !d.cost_file ? (
                   <label className="flex min-h-tap items-center gap-2 text-ui-sm font-semibold text-ink">
                     <input type="checkbox" className="h-5 w-5" checked={d.shared_with_customer === true} onChange={(e) => void toggleShared(d.id, e.target.checked)} />
                     Show to customer

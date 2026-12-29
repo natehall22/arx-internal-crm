@@ -79,7 +79,7 @@ describe('the plans', () => {
 
   const table: Array<[string, PlanChoice, Partial<Record<OrgFeature, boolean>>]> = [
     ['Essentials', { plan: 'essentials', doorToDoor: false }, { payroll: false, jobCosts: false, fullReports: false, timeTracking: false, inventory: false, equipment: false, hourlyBilling: false, canvassing: false, incentives: false, stormAlerts: false, softWash: false, servicePlans: true, quickbooks: true, aiConnector: true, customerPortal: true }],
-    ['Growth', { plan: 'growth', doorToDoor: false }, { payroll: true, jobCosts: true, fullReports: true, timeTracking: true, inventory: true, equipment: true, hourlyBilling: true, canvassing: false, incentives: false, servicePlans: true }],
+    ['Growth', { plan: 'growth', doorToDoor: false }, { payroll: true, jobCosts: true, fullReports: true, timeTracking: true, inventory: true, equipment: true, hourlyBilling: true, tradePapers: true, tradeBills: true, canvassing: false, incentives: false, servicePlans: true }],
     ['Essentials + door', { plan: 'essentials', doorToDoor: true }, { payroll: false, jobCosts: false, fullReports: false, canvassing: true, canvassRoofAge: true, canvassSolar: true, canvassWeather: true, stormAlerts: true, incentives: true, softWash: true }],
     ['Growth + door', { plan: 'growth', doorToDoor: true }, { payroll: true, jobCosts: true, canvassing: true, incentives: true }],
   ]
@@ -89,6 +89,22 @@ describe('the plans', () => {
       expect(f).toMatchObject(expected)
       for (const k of OUTSIDE_PLANS) expect(k in f).toBe(false)
     }
+  })
+
+  it('trade bills: Growth allows them, and only a home builder gets them switched on', () => {
+    const growth: PlanChoice = { plan: 'growth', doorToDoor: false }
+    const on = (p: IndustryProfileId, plan: OrgFeatures) => resolveOrgFeatures({ profile: { id: p }, features: {} }, plan).tradeBills
+    for (const p of Object.keys(INDUSTRY_PROFILES) as IndustryProfileId[]) {
+      const plan = apply(only(['projectTools']), growth, p)
+      expect([p, plan.tradeBills, on(p, plan)]).toEqual([p, true, p === 'home_builder'])
+      const down = apply(plan, { plan: 'essentials', doorToDoor: false }, p)
+      expect([p, down.tradeBills, on(p, down)]).toEqual([p, false, false])
+    }
+    // Project tools is decided per company, and trade bills need it.
+    expect(on('home_builder', apply(only([]), growth, 'home_builder'))).toBe(false)
+    // The original company stores no profile (roofing); a lawn company with Project tools switched on still has no trade bills.
+    expect(resolveOrgFeatures({}, apply(only(['projectTools']), growth, 'roofing')).tradeBills).toBe(false)
+    expect(resolveOrgFeatures({ profile: { id: 'lawn_landscape' }, features: { projectTools: true } }, apply(only(['projectTools']), growth, 'lawn_landscape'))).toMatchObject({ projectTools: true, tradeBills: false })
   })
 
   it('measuring tools follow the trade, and one a company already has is never taken away', () => {
@@ -159,6 +175,15 @@ describe('saving a plan', () => {
       expect(one.state.calls).toHaveLength(rows)
       expect(one.state.plan?.payroll).toBe(false)
     }
+  })
+
+  it('putting a lawn company on Growth allows trade bills and switches nothing on', async () => {
+    const { state, admin } = fakeAdmin({ quoteApproval: true })
+    const growth = { plan: 'growth', doorToDoor: false } as const
+    const r = await applyPlanPreset(admin, { orgId: 'o1', staffUserId: 's1', ...growth, preview: planChanges(resolveOrgEntitlements(state.plan), growth, 'lawn_landscape') })
+    expect(r.ok).toBe(true)
+    expect(state.calls).toContainEqual(['tradeBills', true])
+    expect(resolveOrgFeatures({ profile: { id: 'lawn_landscape' }, features: {} }, state.plan).tradeBills).toBe(false)
   })
 
   it('refuses when the plan is no longer the one previewed, and a bad request', async () => {

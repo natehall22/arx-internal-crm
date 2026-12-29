@@ -25,6 +25,7 @@ import { GET as customerDocs } from '@/app/api/customers/[id]/documents/route'
 import { GET as openCustomerDoc } from '@/app/api/customers/[id]/documents/[documentId]/download/route'
 import { GET as openPhoto } from '@/app/api/ops/jobs/[id]/photos/[photoId]/download/route'
 import { loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
+import { getExistingCompletionCertificate } from '@/lib/completion-certificate'
 import { PATCH as share } from '@/app/api/portal-sharing/route'
 
 const ORG = 'o1'
@@ -186,10 +187,21 @@ describe.each(PEOPLE)('$name', ({ p, sees, adds }) => {
     expect((await replaceDoc(form({}), at(MISC))).status).toBe(200)
   })
 
-  it('showing one to the customer', async () => {
-    const res = await share(json({ id: COST, shared: true }, 'PATCH'))
-    expect(res.status).toBe(sees && !p.role.startsWith('closer') ? 200 : 404)
-    expect(db.tables.documents.find((d) => d.id === COST)!.shared_with_customer).toBe(res.status === 200)
+  it('nobody can show one to the customer; whoever sees costs can turn an old yes off; other files are shared as before', async () => {
+    const mark = (id: string) => db.tables.documents.find((d) => d.id === id)!.shared_with_customer
+    const may = sees && !p.role.startsWith('closer')
+    for (const id of [COST, RELABELED, ORPHAN]) {
+      const res = await share(json({ id, shared: true }, 'PATCH'))
+      expect([404, 409]).toContain(res.status)
+      if (may && id !== ORPHAN) expect([res.status, (await res.json()).error]).toEqual([409, 'A supplier receipt or bill is never shown to a customer.'])
+      expect(mark(id)).toBe(false)
+    }
+    db.tables.documents.find((d) => d.id === COST)!.shared_with_customer = true
+    expect((await share(json({ id: COST, shared: false }, 'PATCH'))).status).toBe(may ? 200 : 404)
+    expect(mark(COST)).toBe(!may)
+    const other = await share(json({ id: MISC, shared: true }, 'PATCH'))
+    expect(mark(MISC)).toBe(other.status === 200)
+    if (may) expect(other.status).toBe(200)
   })
 
   it('a deleted job’s cost file among the customer’s documents', async () => {
@@ -237,6 +249,45 @@ it('a photo row pointed at a cost file opens nothing, for anyone; a real photo o
   expect(await open('p-orig', '?original=1')).toBe(404)
   db.tables.photos = [photo('v-cost', costPath, { job_id: null, work_order_id: 'v1' }), photo('v-real', `${ORG}/visits/v1/photos/a.jpg`, { job_id: null, work_order_id: 'v1' })]
   expect((await loadCustomerVisitPhotos(db.client, ORG, ['v1'])).map((x) => x.id)).toEqual(['v-real'])
+})
+
+it('the job file list says which files have no "Show to customer", and never sends the stored path', async () => {
+  as(PEOPLE.find((x) => x.name === 'owner')!.p)
+  const rows = (await (await listDocs(get(), job)).json()).documents as Array<Record<string, unknown>>
+  expect(rows.filter((r) => r.cost_file).map((r) => r.id).sort()).toEqual([COST, RELABELED, OLD_COST].sort())
+  for (const r of rows) expect('storage_path' in r).toBe(false)
+  const mine = (await (await customerDocs(get(), { params: { id: 'c1' } })).json()).documents as Array<Record<string, unknown>>
+  expect(mine.filter((r) => r.cost_file).map((r) => r.id)).toEqual([ORPHAN])
+})
+
+it('a new version of a cost file shared before the rule is not marked shared; an ordinary file keeps its mark', async () => {
+  as(PEOPLE.find((x) => x.name === 'owner')!.p)
+  for (const id of [COST, MISC]) {
+    db.tables.documents.find((d) => d.id === id)!.shared_with_customer = true
+    expect((await replaceDoc(form({}), at(id))).status).toBe(200)
+  }
+  const next = (id: string) => db.tables.documents.find((d) => d.parent_document_id === id)!.shared_with_customer
+  expect([next(COST) === true, next(MISC)]).toEqual([false, true])
+})
+
+it('a photo row whose file is a cost file cannot be shown to the customer either', async () => {
+  as(PEOPLE.find((x) => x.name === 'owner')!.p)
+  const photo = (id: string, storage_path: string) => ({ id, org_id: ORG, job_id: 'j1', storage_path, deleted_at: null, shared_with_customer: false })
+  db.tables.photos = [photo(U(50), `${ORG}/jobs/j1/costs/${COST}_abc.jpg`), photo(U(51), `${ORG}/jobs/j1/photos/a.jpg`)]
+  expect((await share(json({ photoId: U(50), shared: true }, 'PATCH'))).status).toBe(409)
+  expect((await share(json({ photoId: U(50), shared: false }, 'PATCH'))).status).toBe(200)
+  expect((await share(json({ photoId: U(51), shared: true }, 'PATCH'))).status).toBe(200)
+  expect(db.tables.photos.map((x) => x.shared_with_customer)).toEqual([false, true])
+})
+
+it('a cost file labelled as the completion certificate is not what gets emailed', async () => {
+  as(PEOPLE.find((x) => x.name === 'owner')!.p)
+  const label = (id: string) => { db.tables.documents.find((d) => d.id === id)!.category = 'completion_certificate' }
+  label(RELABELED)
+  expect(await getExistingCompletionCertificate(db.client, { orgId: ORG, jobId: 'j1' })).toBeNull()
+  db.tables.documents = db.tables.documents.filter((d) => d.id !== RELABELED)
+  label(MISC)
+  expect(await getExistingCompletionCertificate(db.client, { orgId: ORG, jobId: 'j1' })).toMatchObject({ id: MISC })
 })
 
 it('hidden cost files do not use up the 50-row list', async () => {

@@ -27,6 +27,8 @@ export type CustomerDocument = {
   property_id: string | null
   /** Shown to the customer in their portal (migration 202611120060). */
   shared_with_customer: boolean
+  /** A supplier's receipt or bill (lib/files/cost-files.ts): never shown to a customer, so no switch. */
+  cost_file?: boolean
   /** Set on a contract signed in another tool and imported (Move signed documents, migration 202611190010): read-only, never re-rendered. */
   import_source: string | null
   created_at: string
@@ -75,6 +77,7 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
     file_size: typeof r.file_size === 'number' ? r.file_size : null,
     property_id: (r.property_id as string | null) ?? null,
     shared_with_customer: r.shared_with_customer === true,
+    ...(isCostFile(r) ? { cost_file: true } : {}),
     import_source: (r.import_source as string | null) ?? null,
     created_at: String(r.created_at ?? ''),
   }))

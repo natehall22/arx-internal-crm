@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A question that comes back as the answer to a save (409 "money is on it") is lost if the dialog can be closed while it saves: the person thinks it is done. Hold the dialog until the answer, and test closing it mid-save.
+- 2026-12-29 · "Staff can't share it any more" leaves the old yes in the data. Test the customer's list AND link with the row still marked shared, and with enough hidden rows to fill the list limit.
 - 2026-12-29 · An error from a write is not proof that nothing was saved: the answer can be lost after the save. Before undoing the step in front of it, read the row again; and make the "already done" path finish what the first try may have left. Test the lost answer, then the retry.
 - 2026-12-29 · A box filled from the record once keeps the old value after a "someone changed this" refusal, and saving on leaving it puts the old value back. Reset the box when the record's version changes; and a button disabled by the box's own save loses the tap that left the box.
 - 2026-12-29 · "Nothing changes when a bill is paid" is proved by reading every money number before and after through the app's own readers (job page, board, reports, commission, QuickBooks) and comparing the whole thing, not by checking the one field you thought of.

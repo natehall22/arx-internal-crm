@@ -168,8 +168,8 @@ export function createReplacementDocumentVersion(args: {
       version_note: args.versionNote ?? null,
       uploaded_by: args.uploadedBy,
       // A new version of a shared file stays shared (the portal lists only the active version). Sent only when true, so the
-      // insert never names the column before the portal migration is applied.
-      ...(args.previous.shared_with_customer === true ? { shared_with_customer: true } : {}),
+      // insert never names the column before the portal migration is applied. Never on a supplier cost file.
+      ...(args.previous.shared_with_customer === true && !isCostFile(args.previous) ? { shared_with_customer: true } : {}),
     },
     previousDocumentUpdate: {
       status: 'superseded' as DocumentStatus,

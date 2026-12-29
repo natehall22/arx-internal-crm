@@ -49,6 +49,8 @@ type DocumentRow = {
   updated_at: string
   /** Customer portal: staff chose to show this document to the customer. */
   shared_with_customer?: boolean
+  /** A supplier's receipt or bill: never shown to a customer, so no switch. */
+  cost_file?: boolean
   /** The version this one replaced (Replace Version), and its revision date + note (Drawings: lib/files/drawings.ts). */
   parent_document_id?: string | null
   version_note?: string | null
@@ -1310,7 +1312,7 @@ export default function JobFileWorkspaceCard({
                     </p>
                     {revisionLine(doc)}
                     <div className="flex flex-wrap items-center gap-4">
-                      {portalShare?.canShare && (
+                      {portalShare?.canShare && !doc.cost_file && (
                         <label className="inline-flex min-h-[44px] items-center gap-2 text-gray-900">
                           <input type="checkbox" className="h-5 w-5" checked={doc.shared_with_customer === true} onChange={(e) => void toggleShared(doc.id, e.target.checked)} />
                           Show to customer
@@ -1364,10 +1366,12 @@ export default function JobFileWorkspaceCard({
                         <td className="px-3 py-2 text-gray-700">{formatDate(doc.updated_at || doc.created_at)}</td>
                         {portalShare?.canShare && (
                           <td className="px-3 py-2 text-gray-700">
+                            {doc.cost_file ? 'Never' : (
                             <label className="inline-flex min-h-[44px] items-center gap-2 text-sm">
                               <input type="checkbox" className="h-5 w-5" checked={doc.shared_with_customer === true} onChange={(e) => void toggleShared(doc.id, e.target.checked)} />
                               Show to customer
                             </label>
+                            )}
                           </td>
                         )}
                         <td className="px-3 py-2 text-gray-700">
