@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { formatCurrency } from '@/lib/job-payments'
-import { PAYMENT_TYPE_LABELS, PAYMENT_METHOD_LABELS } from '@/lib/types/job-payments'
+import { PAYMENT_TYPE_LABELS, PAYMENT_METHOD_LABELS, type PaymentPayer } from '@/lib/types/job-payments'
+import { paymentPayerLabel, type PaymentOptions } from '@/lib/payment-options'
 import { toast } from '@/components/ui/toast'
 import { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from '@/lib/invoice-lines'
 import { todayYmd } from '@/lib/timezone'
@@ -40,6 +41,9 @@ export default function ApplyPaymentModal({
   const [recDay, setRecDay] = useState(todayYmd(timeZone))
   const [recMethod, setRecMethod] = useState<CustomerPaymentMethod>('check')
   const [recNote, setRecNote] = useState('')
+  // Who paid (job invoices): starts from what the invoice knows, blank when it doesn't, so nobody is assumed.
+  const [options, setOptions] = useState<PaymentOptions | null>(null)
+  const [recPayer, setRecPayer] = useState<PaymentPayer | ''>('')
   const [recKey] = useState(() => Math.random().toString(36).slice(2) + Date.now().toString(36))
   const [recording, setRecording] = useState(false)
 
@@ -51,6 +55,8 @@ export default function ApplyPaymentModal({
           const data = await response.json()
           setAvailablePayments(data.available_payments || [])
           setBalance(data.balance)
+          setOptions(data.payment_options ?? null)
+          setRecPayer(data.payer ?? '')
           setRecAmount(((data.balance?.balance_cents ?? 0) / 100).toFixed(2))
         }
       } catch (error) {
@@ -120,12 +126,13 @@ export default function ApplyPaymentModal({
     const cents = Math.round(parseFloat(recAmount) * 100)
     if (!Number.isFinite(cents) || cents <= 0) return toast.error('Enter the amount paid')
     if (cents > balance.balance_cents) return toast.error(`That is more than the invoice balance of ${formatCurrency(balance.balance_cents)}`)
+    if (options && !recPayer) return toast.error('Pick who paid')
     setRecording(true)
     try {
       const response = await fetch(`/api/invoices/${invoiceId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'record_payment', amount_cents: cents, paid_at: recDay, method: recMethod, note: recNote || null, idempotency_key: recKey }),
+        body: JSON.stringify({ action: 'record_payment', amount_cents: cents, paid_at: recDay, method: recMethod, ...(options ? { payer: recPayer } : {}), note: recNote || null, idempotency_key: recKey }),
       })
       const body = await response.json().catch(() => ({}))
       if (response.ok) {
@@ -134,6 +141,9 @@ export default function ApplyPaymentModal({
       } else {
         toast.error(body.error || 'Could not save the payment')
       }
+    } catch {
+      // Same key on the next tap, so trying again never saves it twice.
+      toast.error('No connection. Tap Save payment again.')
     } finally {
       setRecording(false)
     }
@@ -155,7 +165,8 @@ export default function ApplyPaymentModal({
           <h3 className="text-lg font-bold text-gray-900">Record Payment</h3>
           <button
             onClick={onClose}
-            className="text-gray-600 hover:text-gray-900"
+            aria-label="Close"
+            className="flex h-11 w-11 items-center justify-center text-gray-900"
           >
             ✕
           </button>
@@ -168,16 +179,16 @@ export default function ApplyPaymentModal({
             <div className="bg-gray-50 rounded-lg p-4 mb-6">
               <div className="grid grid-cols-3 gap-4 text-sm">
                 <div>
-                  <div className="text-gray-700">Invoice Total</div>
-                  <div className="font-semibold">{formatCurrency(balance.total_cents)}</div>
+                  <div className="text-gray-900">Invoice Total</div>
+                  <div className="font-semibold text-gray-900">{formatCurrency(balance.total_cents)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-700">Applied</div>
-                  <div className="font-semibold text-green-600">{formatCurrency(balance.applied_cents)}</div>
+                  <div className="text-gray-900">Applied</div>
+                  <div className="font-semibold text-gray-900">{formatCurrency(balance.applied_cents)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-700">Balance Due</div>
-                  <div className="font-semibold text-amber-600">{formatCurrency(balance.balance_cents)}</div>
+                  <div className="text-gray-900">Balance Due</div>
+                  <div className="font-semibold text-gray-900">{formatCurrency(balance.balance_cents)}</div>
                 </div>
               </div>
             </div>
@@ -194,6 +205,15 @@ export default function ApplyPaymentModal({
                     <input type="date" value={recDay} onChange={(e) => setRecDay(e.target.value)} className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-gray-900" required />
                   </label>
                 </div>
+                {options ? (
+                  <label className="block text-sm font-medium text-gray-900">
+                    Who paid
+                    <select value={recPayer} required onChange={(e) => setRecPayer(e.target.value as PaymentPayer)} className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-ui text-base text-gray-900">
+                      {recPayer ? null : <option value="">Pick who paid</option>}
+                      {options.payers.map((p) => <option key={p} value={p}>{paymentPayerLabel(options.profileId, p)}</option>)}
+                    </select>
+                  </label>
+                ) : null}
                 <label className="block text-sm font-medium text-gray-900">
                   How paid
                   <select value={recMethod} onChange={(e) => setRecMethod(e.target.value as CustomerPaymentMethod)} className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-gray-900">
@@ -266,7 +286,7 @@ export default function ApplyPaymentModal({
                       max={(selectedPaymentData?.remaining_cents || 0) / 100}
                       value={applyAmount}
                       onChange={(e) => setApplyAmount(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-gray-900"
                       required
                     />
                     <p className="text-xs text-gray-700 mt-1">
@@ -280,14 +300,14 @@ export default function ApplyPaymentModal({
                     type="button"
                     onClick={onClose}
                     disabled={applying}
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                    className="flex-1 min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={applying || !selectedPayment}
-                    className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                    className="flex-1 min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     {applying ? 'Applying...' : 'Apply Payment'}
                   </button>

@@ -85,6 +85,7 @@ import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
+import ApplyPaymentModal from '@/components/ops/ApplyPaymentModal'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import SuppliersClient from '@/app/admin/suppliers/SuppliersClient'
 import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningForm'
@@ -804,6 +805,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="p-3"><PurchaseOrdersCard jobId="job-1" /></div>
     case 'purchase-orders-sold':
       return <div className="p-3"><PurchaseOrdersCard jobId="job-sold" /></div>
+    case 'invoice-payment':
+      return <ApplyPaymentModal invoiceId="inv-1" onClose={() => {}} onApplied={() => {}} />
     case 'job-payments':
       return <div className="p-3"><JobPaymentsCard jobId="job-1" saleAmount={16325} /></div>
     case 'pay-banners': {

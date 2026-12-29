@@ -43,6 +43,20 @@ export interface JobPayment {
   idempotency_key?: string | null
 }
 
+/** One sent, not fully paid invoice of a job, as Add Payment offers it (lib/job-open-invoices.ts). */
+export type OpenJobInvoice = {
+  id: string
+  number: string
+  kind: string | null
+  /** The invoice's first line, to tell two invoices apart. */
+  what: string | null
+  dueAt: string | null
+  /** What this invoice can still take. */
+  openCents: number
+  /** Who pays it, from what the invoice already knows. */
+  payer: PaymentPayer
+}
+
 export interface JobPaymentSummary {
   payments: JobPayment[]
   collected_cents: number
@@ -58,9 +72,11 @@ export interface JobPaymentSummary {
   /** A time & materials job still being billed (draft invoice / clocked days not approved): not paid yet. */
   tm_pending?: boolean | null
   payment_count: number
-  /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */
+  /** The invoices a payment can go on, oldest due first (the payments API). Two or more = the person picks. */
+  open_invoices?: OpenJobInvoice[]
   /** The unpaid invoice due soonest, and what it still owes (the payments API). Null = no invoice is waiting. */
   invoice_due?: { cents: number; kind: string | null } | null
+  /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */
   payment_options?: { profileId: string; types: PaymentType[]; payers: PaymentPayer[]; defaultType: PaymentType }
   /** lib/job-collection.ts: payments within $0.05 of the sale amount, or super-admin forced. */
   paid_in_full?: boolean

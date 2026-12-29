@@ -4,6 +4,8 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { applyPaymentToInvoice, computeInvoiceBalance, findOrgInvoice } from '@/lib/invoices'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { loadInvoicePayers } from '@/lib/job-open-invoices'
+import { loadPaymentOptions } from '@/lib/payment-options-server'
 
 // GET - Get invoice balance and applied payments
 export async function GET(
@@ -74,10 +76,16 @@ export async function GET(
       }
     }
 
+    // Who paid (a job invoice only): the company's payers, starting from what the invoice knows. Null = the person must pick.
+    const options = invoiceCheck.job_id ? await loadPaymentOptions(adminClient, profile.org_id) : null
+    const known = options ? (await loadInvoicePayers(adminClient, profile.org_id, [params.invoiceId]).catch(() => null))?.get(params.invoiceId) : undefined
+
     return NextResponse.json({
       balance,
       applications: applications || [],
       available_payments: availablePayments,
+      payment_options: options,
+      payer: known && options?.payers.includes(known) ? known : null,
     })
 
   } catch (error) {

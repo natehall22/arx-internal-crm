@@ -10,11 +10,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { applyPaymentToInvoice, computeInvoiceBalance, CUSTOMER_PAYMENT_METHODS, type CustomerPaymentMethod } from '@/lib/invoices'
 import { sendPaymentReceipt } from '@/lib/payment-receipt'
 import { recordJobPayment } from '@/lib/job-payment-record'
+import type { PaymentPayer } from '@/lib/types/job-payments'
 
 export type JobInvoicePaymentInput = {
   amountCents: number
   paidAt: string
   method: CustomerPaymentMethod
+  /** Who really paid. Only the customer ('homeowner') is ever sent a receipt. */
+  payer: PaymentPayer
   note?: string | null
   createdBy: string | null
   idempotencyKey?: string | null
@@ -38,6 +41,17 @@ export async function recordJobInvoicePayment(
   if (invoice.status === 'draft') return { ok: false, status: 409, error: 'Email the invoice (or mark it sent) before recording a payment' }
   if (invoice.status === 'void') return { ok: false, status: 409, error: 'This invoice is void' }
 
+  // The same tap again (answer lost, double tap): the payment is already saved, so finish it instead of refusing it as "more
+  // than the balance". The apply does nothing when it is already on the invoice.
+  const key = p.idempotencyKey?.trim()
+  if (key) {
+    // org-scope-ok: invoice.job_id is the job of an invoice the caller found in this company (findOrgInvoice)
+    const { data: first, error } = await admin.from('job_payments').select('id, amount_cents').eq('job_id', invoice.job_id).eq('idempotency_key', key).maybeSingle()
+    if (error) return { ok: false, status: 500, error: 'Could not check the payment. Nothing was saved. Try again.' }
+    const saved = first as { id: string; amount_cents: number } | null
+    if (saved) return finish(admin, orgId, invoice.id, saved.id, saved.amount_cents, p.createdBy)
+  }
+
   const before = await computeInvoiceBalance(admin, invoice.id)
   if (before.balance_cents <= 0) return { ok: false, status: 409, error: 'This invoice is already paid' }
   if (p.amountCents > before.balance_cents) return { ok: false, status: 400, error: 'That is more than the invoice balance' }
@@ -53,7 +67,7 @@ export async function recordJobInvoicePayment(
     amountCents: p.amountCents,
     paymentType,
     method: p.method,
-    payer: 'homeowner',
+    payer: p.payer,
     note: p.note?.trim().slice(0, 500) || null,
     createdBy: p.createdBy,
     idempotencyKey: p.idempotencyKey ?? null,
@@ -61,13 +75,20 @@ export async function recordJobInvoicePayment(
     applyToInvoices: false, // applied to THIS invoice just below
   })
   if (!rec.ok) return { ok: false, status: rec.status, error: rec.error }
+  const done = await finish(admin, orgId, invoice.id, rec.payment.id, p.amountCents, p.createdBy)
+  if (!done.ok) return done
+  if (!rec.duplicate && p.sendReceipt !== false) await sendPaymentReceipt(admin, orgId, { paymentId: rec.payment.id, payer: p.payer, amountCents: p.amountCents, paidAt: p.paidAt, method: p.method, invoiceId: invoice.id })
+  return done
+}
+
+/** Put a saved payment on the invoice (nothing when it already is) and read what is left. */
+async function finish(admin: SupabaseClient, orgId: string, invoiceId: string, paymentId: string, cents: number, createdBy: string | null): Promise<JobInvoicePaymentResult> {
   try {
-    await applyPaymentToInvoice(admin, orgId, invoice.id, rec.payment.id, p.amountCents, p.createdBy)
+    await applyPaymentToInvoice(admin, orgId, invoiceId, paymentId, cents, createdBy)
   } catch (e) {
-    console.error('job invoice payment: saved but not applied', invoice.id, (e as Error).message)
+    console.error('job invoice payment: saved but not applied', invoiceId, (e as Error).message)
     return { ok: false, status: 500, error: 'The payment was saved on the job but could not be applied to this invoice. Apply it from the invoice.' }
   }
-  const after = await computeInvoiceBalance(admin, invoice.id)
-  if (!rec.duplicate && p.sendReceipt !== false) await sendPaymentReceipt(admin, orgId, { paymentId: rec.payment.id, payer: 'homeowner', amountCents: p.amountCents, paidAt: p.paidAt, method: p.method, invoiceId: invoice.id })
-  return { ok: true, paymentId: rec.payment.id, balanceCents: after.balance_cents }
+  const after = await computeInvoiceBalance(admin, invoiceId)
+  return { ok: true, paymentId, balanceCents: after.balance_cents }
 }

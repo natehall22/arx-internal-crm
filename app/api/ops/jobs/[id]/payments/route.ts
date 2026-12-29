@@ -11,6 +11,7 @@ import { buildJobPaymentSummary } from '@/lib/job-payments'
 import { recordJobPayment } from '@/lib/job-payment-record'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { loadInvoiceDue } from '@/lib/invoice-balance'
+import { loadOpenJobInvoices } from '@/lib/job-open-invoices'
 
 // GET - Get all payments for a job with summary
 export async function GET(
@@ -64,6 +65,11 @@ export async function GET(
 
     summary.payment_options = await loadPaymentOptions(adminClient, profile.org_id)
     summary.invoice_due = await loadInvoiceDue(adminClient, profile.org_id, params.id)
+    // Left out when it can't be read: the form then asks nothing, and saving a payment (below) asks when there are two or more.
+    summary.open_invoices = await loadOpenJobInvoices(adminClient, profile.org_id, params.id).catch((e) => {
+      console.error('open invoices not read', params.id, (e as Error).message)
+      return undefined
+    })
     return NextResponse.json(summary)
 
   } catch (error) {
@@ -108,6 +114,30 @@ export async function POST(
       return NextResponse.json({ error: 'That payment type or payer is not available for this company' }, { status: 400 })
     }
 
+    // Per form opening (AddPaymentModal), namespaced to this job: a double tap or retry records once.
+    const idempotencyKey = typeof body.idempotency_key === 'string' && body.idempotency_key.trim() ? `office-pay:${params.id}:${body.idempotency_key.trim()}`.slice(0, 120) : null
+
+    // Where the money goes. One open invoice (or none): it goes there, as always. Two or more: the person picks, never the app.
+    // `invoice_ids` = their pick; an empty list = no invoice yet, the money stays on the job.
+    if (body.invoice_ids !== undefined && !(Array.isArray(body.invoice_ids) && body.invoice_ids.every((x: unknown) => typeof x === 'string'))) {
+      return NextResponse.json({ error: 'Pick which invoice this payment goes to' }, { status: 400 })
+    }
+    const picked: string[] | undefined = body.invoice_ids
+    if (Number(amount_cents) > 0) {
+      // A retry of a payment already saved skips the check: its own invoices may be paid by now. The writer only finishes it.
+      // org-scope-ok: jobHiddenFrom checked the job above and recordJobPayment refuses another company's; this only looks for this job's own key
+      const { data: saved } = idempotencyKey ? await adminClient.from('job_payments').select('id').eq('job_id', params.id).eq('idempotency_key', idempotencyKey).maybeSingle() : { data: null }
+      if (!saved) {
+        const open = await loadOpenJobInvoices(adminClient, profile.org_id, params.id)
+        if (!picked && open.length > 1) {
+          return NextResponse.json({ error: 'This job has more than one open invoice. Pick which one this payment goes to.', open_invoices: open }, { status: 409 })
+        }
+        if (picked?.some((x) => !open.some((o) => o.id === x))) {
+          return NextResponse.json({ error: 'One of those invoices was just paid or changed. Nothing was saved. Pick again.', open_invoices: open }, { status: 409 })
+        }
+      }
+    }
+
     // The one job payment writer (append-only; outbox, payment email and the time & materials commission sync inside). It checks the job is this company's.
     const result = await recordJobPayment(adminClient, {
       orgId: profile.org_id,
@@ -119,16 +149,30 @@ export async function POST(
       payer,
       note: note || null,
       createdBy: profile.id,
-      // Per form opening (AddPaymentModal), namespaced to this job: a double tap or retry records once.
-      idempotencyKey: typeof body.idempotency_key === 'string' && body.idempotency_key.trim() ? `office-pay:${params.id}:${body.idempotency_key.trim()}`.slice(0, 120) : null,
+      idempotencyKey,
+      ...(picked ? { applyToInvoiceIds: picked } : {}),
     })
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
     const payment = result.payment
 
-    return NextResponse.json({ success: true, payment })
+    // The payment is saved even when an invoice could not take it (someone else paid it a moment ago): say so, never stay silent.
+    const notice = picked?.length ? await pickedInvoiceMissed(adminClient, profile.org_id, params.id, payment, picked) : null
+    return NextResponse.json({ success: true, payment, ...(notice ? { notice } : {}) })
 
   } catch (error) {
     console.error('Error in POST /api/ops/jobs/[id]/payments:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
+}
+
+const MISSED = 'The payment is saved on the job, but not all of it reached the invoice you picked. Open that invoice, tap Record payment and use the money already on the job.'
+
+/** A picked invoice still has room while this payment has money left = it did not get what it should have. */
+async function pickedInvoiceMissed(admin: ReturnType<typeof createServiceClient>, orgId: string, jobId: string, payment: JobPayment, picked: string[]): Promise<string | null> {
+  const { data, error } = await admin.from('invoice_payments').select('applied_cents').eq('job_payment_id', payment.id)
+  if (error) return MISSED
+  const left = payment.amount_cents - ((data ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + a.applied_cents, 0)
+  if (left <= 0) return null
+  const open = await loadOpenJobInvoices(admin, orgId, jobId).catch(() => null)
+  return !open || open.some((o) => picked.includes(o.id)) ? MISSED : null
 }

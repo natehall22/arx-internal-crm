@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A default that names a person ("the homeowner paid", "the oldest invoice") is a guess saved as a fact. Start from what the record knows, leave it blank when the read fails, and have the server refuse instead of filling it in.
 - 2026-12-28 · Before an answer reopens a closed record, find out who closed it: undo only what the same answer did, never what the office decided by hand (won by hand, cancelled job).
 - 2026-12-28 · A fact that protects one state (an approved quote keeps a deal won) must be tied to that state, or it also freezes the opposite one (kept it lost).
 - 2026-12-28 · A "counts from the release" date is set in the merge commit, one constant with one test at its edge, never guessed while building.
