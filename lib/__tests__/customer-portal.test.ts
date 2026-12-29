@@ -443,6 +443,25 @@ describe('isolation: customer a2 sees only a2', () => {
     expect(await findPortalFile(admin(), s, 'document', 'doc-a2-job')).toMatchObject({ storagePath: `${A}/j.pdf` })
     expect(await findPortalFile(admin(), s, 'photo', 'ph-a2')).toMatchObject({ storagePath: `${A}/x.jpg` })
   })
+  test('a supplier cost file marked shared is in no list and opens by no link, by its label or by its folder', async () => {
+    const cost = (id: string, over: Record<string, unknown>) => ({ id, org_id: A, customer_id: 'a2', job_id: null, title: 'SUPPLIER-RECEIPT', filename: `${id}.pdf`, category: 'misc', storage_path: `${A}/${id}.pdf`, shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(0), ...over })
+    db.tables.documents.push(
+      cost('cost-label', { category: 'cost_attachment' }),
+      cost('cost-job', { category: 'cost_attachment', customer_id: null, job_id: 'job-a2' }),
+      cost('cost-folder', { storage_path: `${A}/jobs/job-a2/costs/x.pdf` }),
+      // Enough of them to fill the list: the customer's real papers still show.
+      ...Array.from({ length: 120 }, (_, i) => cost(`cost-${i}`, { category: 'cost_attachment' }))
+    )
+    db.tables.photos.push({ id: 'ph-cost', org_id: A, job_id: 'job-a2', work_order_id: 'wo-a2-done', caption: 'SUPPLIER-RECEIPT', filename: 'c.jpg', mime_type: 'image/jpeg', storage_path: `${A}/jobs/job-a2/costs/c.jpg`, shared_with_customer: true, deleted_at: null, created_at: iso(0) })
+    const s = await sessionFor(A, 'a2')
+    const home = (await loadPortalHome(admin(), s))!
+    expect(JSON.stringify(home)).not.toContain('SUPPLIER-RECEIPT')
+    expect(home.documents.map((d) => d.id)).toEqual(expect.arrayContaining(['doc-a2', 'doc-a2-job', 'ph-a2']))
+    for (const [kind, id] of [['document', 'cost-label'], ['document', 'cost-job'], ['document', 'cost-folder'], ['photo', 'ph-cost']]) {
+      const r = await filesGET(new Request(`https://${A}.crm.test/api/portal/files/${kind}/${id}`), { params: { kind, id } })
+      expect([id, r.status]).toEqual([id, 404])
+    }
+  })
   test('routes: pay / files for another customer’s id are 404; signed out is 401; cross-site is 403', async () => {
     const s = await sessionFor(A, 'a2')
     void s

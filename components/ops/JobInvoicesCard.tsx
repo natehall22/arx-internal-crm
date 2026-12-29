@@ -16,8 +16,8 @@ import SendInvoiceModal from './SendInvoiceModal'
 import ApplyPaymentModal from './ApplyPaymentModal'
 import InvoiceDetailModal from './InvoiceDetailModal'
 import CreateInvoiceModal from './CreateInvoiceModal'
+import VoidInvoiceSheet from './VoidInvoiceSheet'
 import { toast } from '@/components/ui/toast'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 
 interface JobInvoicesCardProps {
@@ -57,6 +57,7 @@ export default function JobInvoicesCard({
   const [showDetailModal, setShowDetailModal] = useState<string | null>(null)
   // A fully paid invoice can be voided on a fixed-price job (the money stays on the job); the API says.
   const [canVoidPaid, setCanVoidPaid] = useState(false)
+  const [voiding, setVoiding] = useState<JobInvoice | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [customerPo, setCustomerPo] = useState('')
   const [savedPo, setSavedPo] = useState('')
@@ -128,39 +129,10 @@ export default function JobInvoicesCard({
     loadData()
   }
 
-  const handleVoidInvoice = async (invoiceId: string) => {
-    const reason = prompt('Enter reason for voiding this invoice:')
-    if (!reason) return
-
-    const send = (extra: { release_cents?: number } = {}) =>
-      fetch(`/api/invoices/${invoiceId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'void', reason, ...extra }),
-      })
-    try {
-      let response = await send()
-      if (response.status === 409) {
-        // Money is on it: say how much and where it goes, then void only on a yes (for exactly that amount).
-        const ask = await response.clone().json().catch(() => ({}))
-        if (ask.confirm_release_cents) {
-          if (!(await confirmDialog({ title: 'Void this invoice?', description: ask.error, confirmLabel: 'Void it, keep the money', destructive: true }))) return
-          response = await send({ release_cents: ask.confirm_release_cents })
-        }
-      }
-
-      if (response.ok) {
-        loadData()
-        router.refresh()
-        onInvoiceChange?.()
-      } else {
-        const error = await response.json()
-        toast.error(error.error || 'Failed to void invoice')
-      }
-    } catch (error) {
-      console.error('Error voiding invoice:', error)
-      toast.error('Failed to void invoice')
-    }
+  const handleVoided = async () => {
+    await loadData()
+    router.refresh()
+    onInvoiceChange?.()
   }
 
   const handleViewPdf = async (invoiceId: string) => {
@@ -314,7 +286,7 @@ export default function JobInvoicesCard({
 
                 {invoice.status !== 'void' && (invoice.status !== 'paid' || canVoidPaid) && (
                   <button
-                    onClick={() => handleVoidInvoice(invoice.id)}
+                    onClick={() => setVoiding(invoice)}
                     className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 text-red-600 border border-red-300 rounded hover:bg-red-50"
                   >
                     Void
@@ -375,6 +347,16 @@ export default function JobInvoicesCard({
         <InvoiceDetailModal
           invoiceId={showDetailModal}
           onClose={handleDetailClose}
+        />
+      )}
+
+      {voiding && (
+        <VoidInvoiceSheet
+          invoiceId={voiding.id}
+          invoiceNumber={voiding.invoice_number}
+          onChanged={handleVoided}
+          onRefused={() => void loadData()}
+          onClose={() => setVoiding(null)}
         />
       )}
 

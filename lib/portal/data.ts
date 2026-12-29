@@ -31,6 +31,7 @@ import { hideStaleContracts } from '@/lib/portal/contract-display'
 import { loadPortalSettings } from '@/lib/portal/settings'
 import { loadPortalThread } from '@/lib/threads/portal-thread'
 import { loadPhotoUrls } from '@/lib/entity-photo'
+import { isCostFile, withoutCostFiles } from '@/lib/files/cost-files'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { PortalSession } from '@/lib/portal/server'
 
@@ -206,7 +207,8 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   const documents: PortalDocument[] = []
   {
     const docCols = 'id, title, filename, created_at'
-    const base = () => db.from('documents').select(docCols).eq('shared_with_customer', true).eq('status', 'active').is('deleted_at', null).order('created_at', { ascending: false }).limit(MAX.documents)
+    // Never a supplier cost file, whatever its mark says.
+    const base = () => withoutCostFiles(db.from('documents').select(docCols).eq('shared_with_customer', true)).eq('status', 'active').is('deleted_at', null).order('created_at', { ascending: false }).limit(MAX.documents)
     type DocRow = { id: string; title: string | null; filename: string; created_at: string }
     for (const r of await soft<DocRow>('customer documents', () => base().eq('customer_id', customerId))) documents.push({ id: r.id, title: r.title || r.filename, kind: 'document', date: r.created_at })
     for (const part of chunk(ids.openJobIds)) {
@@ -333,9 +335,9 @@ export async function findPortalFile(admin: SupabaseClient, s: PortalSession, ki
   if (kind === 'document') {
     const db = orgDb(admin, s.orgId)
     const ids = await ownIds(admin, s.orgId, s.customerId)
-    const { data } = await db.from('documents').select('storage_path, filename, customer_id, job_id').eq('id', id).eq('shared_with_customer', true).eq('status', 'active').is('deleted_at', null).maybeSingle()
-    const d = data as { storage_path: string; filename: string; customer_id: string | null; job_id: string | null } | null
-    if (!d || !(d.customer_id === s.customerId || (d.job_id && ids.openJobIds.includes(d.job_id)))) return null
+    const { data } = await db.from('documents').select('storage_path, filename, category, customer_id, job_id').eq('id', id).eq('shared_with_customer', true).eq('status', 'active').is('deleted_at', null).maybeSingle()
+    const d = data as { storage_path: string; filename: string; category: string | null; customer_id: string | null; job_id: string | null } | null
+    if (!d || isCostFile(d) || !(d.customer_id === s.customerId || (d.job_id && ids.openJobIds.includes(d.job_id)))) return null
     return { storagePath: d.storage_path, filename: d.filename }
   }
   const [p] = await loadCustomerVisitPhotos(admin, s.orgId, await customerVisitIds(admin, s.orgId, s.customerId), { limit: 1, photoId: id })

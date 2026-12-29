@@ -7,6 +7,7 @@ import { drawLogo } from '@/lib/pdf/logo-fit'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { settleFailedSave } from '@/lib/files/finalize-once'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
+import { isCostFile } from '@/lib/files/cost-files'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { formatPhoneDashed } from '@/lib/format'
 import { getOrgBrand, usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
@@ -225,7 +226,7 @@ export async function getExistingCompletionCertificate(
 ) {
   const { data } = await supabase
     .from('documents')
-    .select('id, title, filename, storage_path, updated_at')
+    .select('id, title, filename, category, storage_path, updated_at')
     .eq('org_id', args.orgId)
     .eq('job_id', args.jobId)
     .eq('category', COMPLETION_CERTIFICATE_CATEGORY)
@@ -235,7 +236,8 @@ export async function getExistingCompletionCertificate(
     .limit(1)
     .maybeSingle()
 
-  return data || null
+  // Emailed to the customer and the carrier: a supplier's receipt given this label is not a certificate.
+  return data && !isCostFile(data) ? data : null
 }
 
 export async function generateCompletionCertificateDocument(
