@@ -49,8 +49,10 @@ export function nextStep(l: FundingLine): string | null {
   return null
 }
 
-/** The amounts behind a part answer or a part payment, under the status; null = the status says it all. */
-export function noteOf(l: FundingLine): string | null {
+/** The amounts behind a part answer, a part payment or held money, under the status; null = the status says it all. */
+export function noteOf(l: FundingLine, view: FundingView): string | null {
+  // A paid draw they still hold money on. Once any is given back, which draw it came from is not known: the payer and totals say it.
+  if (l.state === 'paid' && l.heldCents > 0 && view.payers.find((p) => p.id === l.payerId)?.givenBackCents === 0) return `${usd(l.heldCents)} held`
   if (l.state === 'part_paid' && l.invoice) return `${usd(l.invoice.owedCents)} owed`
   if (l.partApproved && (l.state === 'invoice_draft' || l.state === 'approved') && l.approvedCents !== null && l.askedCents !== null) return `${usd(l.approvedCents)} of ${usd(l.askedCents)}`
   return null

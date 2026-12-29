@@ -264,7 +264,7 @@ describe('voiding an invoice with money on it', () => {
     await add({ amount_cents: 5000, invoice_ids: ['co1'] })
     const before = facts()
     const first = await ask()
-    expect(first).toEqual({ status: 409, body: { error: '$50.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 5000 } })
+    expect(first).toEqual({ status: 409, body: { error: 'The $50.00 paid stays on this job as a credit. Nothing is refunded and the customer isn\'t emailed.', confirm_release_cents: 5000 } })
     expect([status('co1'), onInvoice('co1')]).toEqual(['partially_paid', 5000])
     expect((await ask({ release_cents: 5000 })).status).toBe(200)
     expect([status('co1'), onInvoice('co1')]).toEqual(['void', 0])

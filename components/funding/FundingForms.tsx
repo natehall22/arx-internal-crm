@@ -190,7 +190,7 @@ export function AddLinesForm({ state, act, onClose, onAddPayer }: { state: Ready
     return r.ok ? null : r.error ?? 'Could not save. Try again.'
   }
   return (
-    <Sheet title="Add to the plan" save={save} saveLabel={n > 1 ? `Add ${n} draws` : 'Add'} onClose={onClose} extra={<Button type="button" variant="ghost" onClick={onAddPayer}>Add who pays</Button>}>
+    <Sheet title="Add to plan" save={save} saveLabel={n > 1 ? `Add ${n} draws` : 'Add'} onClose={onClose} extra={<Button type="button" variant="ghost" onClick={onAddPayer}>Add who pays</Button>}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="What">{(f) => <Select {...f} value={kind} onChange={(e) => pickKind(e.target.value as Exclude<LineKind, 'release'>)}>{Object.entries(LINE_KIND_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>}</Field>
         {kind === 'draw' ? <Field label="How many draws">{(f) => <Input {...f} type="number" min={1} max={MAX_DRAWS} inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} />}</Field> : null}
@@ -225,7 +225,7 @@ export function ReleaseForm({ payers, act, onClose }: { payers: FundingView['pay
     return r.ok ? null : r.error ?? 'Could not save. Try again.'
   }
   return (
-    <Sheet title="Release held money" save={save} saveLabel="Add to the plan" onClose={onClose}>
+    <Sheet title="Release held money" save={save} saveLabel="Add to plan" onClose={onClose}>
       {payers.length > 1 ? <PayerSelect label="Held by" payers={payers} value={payerId} onChange={(v) => { setPayerId(v); const q = payers.find((x) => x.id === v); if (q) setAmount(dollarsText(q.releasableCents)) }} /> : null}
       {p ? <p className="text-ui-base text-ink">{p.name} holds <strong className="tabular-nums">{usd(p.releasableCents)}</strong>.</p> : null}
       <MoneyField label="Amount" value={amount} onChange={setAmount} hint="Paid in two parts? Enter the first part now." />
@@ -248,7 +248,7 @@ export function AdoptForm({ invoice, payers, act, onClose }: { invoice: FundingV
     return r.ok ? null : r.error ?? 'Could not save. Try again.'
   }
   return (
-    <Sheet title={`Invoice ${invoice.number}`} save={save} saveLabel="Put it on the plan" onClose={onClose}>
+    <Sheet title={`Invoice ${invoice.number}`} save={save} saveLabel="Add to plan" onClose={onClose}>
       <p className="text-ui-base text-ink">Bills <strong className="tabular-nums">{usd(invoice.cents)}</strong>. The invoice does not change.</p>
       <PayerSelect payers={choices} value={payerId} onChange={setPayerId} />
       <Field label="Name on the plan">{(f) => <Input {...f} value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} />}</Field>

@@ -58,7 +58,7 @@ it('several permits: a row each, no old buttons, and the thing that needs somebo
   payload = list([permit({ status: 'approved' }), permit({ id: 'p2', type: 'Electrical', number: 'E-2', status: 'denied', inspections: [{ id: 'i', type: 'Rough-in', date: '2026-12-20', result: 'failed', note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: '' }] })])
   show()
   const rows = await screen.findByTestId('permit-list')
-  expect(rows).toHaveTextContent(/^Electrical #E-2Rough-in permit inspection Dec 20\.FailedBuilding #B-1Approved$/)
+  expect(rows).toHaveTextContent(/^Electrical #E-2Rough-in permit inspection Dec 20\.Inspection failedBuilding #B-1Approved$/)
   expect(screen.queryByText('Permit approved')).toBeNull()
   expect(screen.getByRole('button', { name: 'Add permit' })).toBeInTheDocument()
 })
@@ -162,7 +162,7 @@ it('a re-inspection fee goes to costs the same way; "No permit needed" says a co
   fireEvent.click(await screen.findByText('Building', { exact: false, selector: 'span.font-semibold' }))
   expect(await screen.findByText('$210.00 in job costs')).toBeInTheDocument()
   // The panel's badge is the problem, never a green "Approved" over it.
-  expect(screen.getAllByText('Failed').length).toBeGreaterThan(1)
+  expect(screen.getAllByText('Inspection failed').length).toBeGreaterThan(1)
   fireEvent.click(screen.getByRole('button', { name: 'Add $75.00 to job costs' }))
   await waitFor(() => expect(sent).toEqual([{ url: '/api/ops/jobs/j1/permits/cost', method: 'POST', body: { permitId: 'p1', inspectionId: 'i1' } }]))
   mockConfirm.mockResolvedValueOnce(false)

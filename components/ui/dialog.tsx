@@ -44,8 +44,8 @@ export const DialogContent = React.forwardRef<
     >
       {showClose ? (
         <div className="flex items-center justify-between gap-3">
-          <DialogPrimitive.Title className={cn('text-ui-lg font-semibold', titleClassName)}>{title}</DialogPrimitive.Title>
-          <DialogPrimitive.Close className="inline-flex min-h-tap min-w-tap items-center justify-center gap-1 rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink">
+          <DialogPrimitive.Title className={cn('min-w-0 break-words text-ui-lg font-semibold', titleClassName)}>{title}</DialogPrimitive.Title>
+          <DialogPrimitive.Close className="inline-flex shrink-0 min-h-tap min-w-tap items-center justify-center gap-1 rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink">
             {/* The × as big as the word beside it. */}
             <svg aria-hidden="true" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />

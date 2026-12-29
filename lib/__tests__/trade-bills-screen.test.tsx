@@ -90,6 +90,18 @@ it('Record payment: filled with what can be paid now, says it sends no money, on
   expect(posts).toHaveLength(1)
   expect(posts[0].body).toMatchObject({ action: 'record_payment', bill_id: 'b2', amount: '8640.00', paid_on: '2026-12-28', method: 'check', check_number: '1050', key: expect.stringMatching(/.{8,}/) })
 })
+it('says where the bill stands after this payment, from the typed amount; nothing for too much', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  fireEvent.click(within(screen.getAllByTestId('bill-row')[1]).getByText('Record payment'))
+  const d = await screen.findByRole('dialog')
+  const after = () => within(d).queryByTestId('bill-after')?.textContent ?? null
+  const type = (v: string) => fireEvent.change(within(d).getByLabelText('Amount'), { target: { value: v } })
+  expect(after()).toBe('After this: $0 due now, $960 held')
+  type('8,000')
+  expect(after()).toBe('After this: $640 due now, $960 held')
+  for (const bad of ['9000', '', '0', 'abc']) { type(bad); expect(after()).toBeNull() }
+})
 it('too much: says how much can be recorded and keeps what was typed; a retry keeps the same key', async () => {
   await show()
   await screen.findByTestId('bills-card')

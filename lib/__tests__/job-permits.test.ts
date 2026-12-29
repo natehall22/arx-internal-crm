@@ -56,7 +56,7 @@ describe('what the failure holds up', () => {
 it('the badge is the problem when there is one, else the permit\u2019s own status', () => {
   const failed = [insp('1', 'Final', '2026-12-20', 'failed')]
   const b = (over: Partial<JobPermit>) => { const { label, tone } = permitBadge(permit(over), TODAY); return `${label}/${tone}` }
-  expect([b({ inspections: failed }), b({ status: 'denied' }), b({ expiresOn: '2027-01-14' }), b({ expiresOn: '2026-12-03' }), b({}), b({ status: 'pending' })]).toEqual(['Failed/danger', 'Denied/danger', 'Expires Jan 14/warning', 'Expired Dec 3/danger', 'Approved/success', 'Waiting on approval/warning'])
+  expect([b({ inspections: failed }), b({ status: 'denied' }), b({ expiresOn: '2027-01-14' }), b({ expiresOn: '2026-12-03' }), b({}), b({ status: 'pending' })]).toEqual(['Inspection failed/danger', 'Denied/danger', 'Expires Jan 14/warning', 'Expired Dec 3/danger', 'Approved/success', 'Waiting on approval/warning'])
 })
 
 describe('a permit about to expire', () => {

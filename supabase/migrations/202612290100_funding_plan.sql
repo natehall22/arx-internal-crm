@@ -1,4 +1,4 @@
--- Funding plan: who pays for a job, and in what pieces (home builders). NOT APPLIED: the owner approves it first.
+-- Funding plan: who pays for a job, and in what pieces (home builders). APPLIED on live 2026-12-29.
 --
 -- IN PLAIN WORDS. Adds two new, empty lists to the database:
 --   1. job_funding_payers: who pays on one job (buyer, bank, investor, the company's own money), the loan number, the percent

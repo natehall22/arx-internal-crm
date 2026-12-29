@@ -22,7 +22,8 @@ const STATES: Record<string, Record<string, unknown>> = {
   paid: { status: 'collected', completed_at: '2026-10-21T20:00:00Z', collected_cents: 1632500 },
   lot: { opportunity_id: null, project_id: null, project: null, installation_agreement: null, roof_report: null },
   cancelled: { status: 'cancelled', cancelled_at: '2026-10-12T12:00:00Z', cancellation_reason: 'financing_denied' },
-  build: { status: 'in_progress', sale_amount: 1450000, roof_work: false, roof_report: null },
+  // The $512,000 house of e2e/funding-fixtures.ts, so the header and Funding agree. ?big=1 = seven-digit money, for the fit test.
+  build: { status: 'in_progress', sale_amount: 512000, roof_work: false, roof_report: null },
 }
 
 /** What the server would give the file header for each state (lib/customer-file/job-next.ts). */
@@ -43,11 +44,13 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
   const s = q.s && STATES[q.s] ? q.s : 'scheduled'
   const builder = s === 'build'
   const org = resolveOrgProfile(builder ? { profile: { id: 'home_builder' } } : {})
-  const job = { ...HARNESS_JOB_0037, ...STATES[s] }
+  const big = builder && q.big === '1'
+  const job = { ...HARNESS_JOB_0037, ...STATES[s], ...(big ? { sale_amount: 1450000 } : {}) }
+  const price = job.sale_amount as number
   const embedded = q.embed === '1'
   const next = q.next === 'complete' ? { label: 'Mark done', tab: 'job', act: 'complete' } : q.next === 'collect' ? { label: 'Mark collected', tab: 'job', act: 'collect' } : NEXT[s]
-  const sale = builder ? 145000000 : 1632500
-  const got = builder ? 64500000 : s === 'paid' ? 1632500 : s === 'sold' ? 0 : 163250
+  const sale = builder ? price * 100 : 1632500
+  const got = builder ? (big ? 64500000 : 28150000) : s === 'paid' ? 1632500 : s === 'sold' ? 0 : 163250
   const money = q.money === '0' ? null : { label: 'Owed', owedCents: s === 'cancelled' ? 0 : sale - got, paidCents: got, totalCents: sale, closedShortCents: 0, due: '', invoiceId: null, owingJobId: job.id }
   const page = (
     <JobDetailClient
@@ -74,7 +77,7 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
       canEditFinancialSource={false}
       isSuperAdmin
       financialSourceProposalOptions={[]}
-      changeOrdersSection={{ projectId: 'p1', projectAddress: '12 Elm Street', customerName: 'Pat Customer', customerEmail: 'pat@example.test', originalContractAmount: job.sale_amount as number, originalContractDate: '2026-10-01', originalContractId: 'k1', paymentMethod: 'cash', amountCollected: 1632.5, jobId: job.id, repName: 'Dana', changeOrders: builder ? [changeOrder('co-1', 'completed', 1450000, 1488500), changeOrder('co-2', 'sent', 1488500, 1492000)] : [] }}
+      changeOrdersSection={{ projectId: 'p1', projectAddress: '12 Elm Street', customerName: 'Pat Customer', customerEmail: 'pat@example.test', originalContractAmount: builder ? price - 12000 : price, originalContractDate: '2026-10-01', originalContractId: 'k1', paymentMethod: 'cash', amountCollected: 1632.5, jobId: job.id, repName: 'Dana', changeOrders: builder ? [changeOrder('co-1', 'completed', price - 12000, price), changeOrder('co-2', 'sent', price, price + 3500)] : [] }}
     />
   )
   if (q.follow) {

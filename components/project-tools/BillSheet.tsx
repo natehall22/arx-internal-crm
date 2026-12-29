@@ -11,6 +11,7 @@ import { Field, Input, Select } from '@/components/ui/field'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { formatDate, formatDateShort } from '@/lib/format'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import { dollarsToCents } from '@/lib/purchase-orders'
 import { BILL_PAY_METHOD_LABEL, BILL_PAY_METHODS, billPill, creditLeftCents, owedCents, payableCents, type BillPayMethod, type TradeBill } from '@/lib/trade-bills'
 import type { BillsView } from '@/lib/trade-bills-db'
 import { usd, type BillAct } from './VendorBillsCard'
@@ -109,7 +110,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
               <>
                 <PapersWarning note={b.papers} />
                 <div className="flex gap-2">
-                  <Button className="flex-1" loading={busy} onClick={() => void save('ok_to_pay', { ok: true }, 'Marked OK to pay').then((ok) => ok && setAskOk(false))}>OK to pay anyway</Button>
+                  <Button variant="secondary" className="flex-1" loading={busy} onClick={() => void save('ok_to_pay', { ok: true }, 'Marked OK to pay').then((ok) => ok && setAskOk(false))}>OK to pay anyway</Button>
                   <Button variant="secondary" onClick={() => setAskOk(false)}>Not yet</Button>
                 </div>
               </>
@@ -201,6 +202,10 @@ function PaymentForm({ bill: b, view, act, onBack, onDone }: { bill: TradeBill; 
   const key = useRef(crypto.randomUUID()) // one per open form: a double tap or a retry records once
   const going = useRef(false)
   const credit = how.startsWith('credit:') ? how.slice(7) : null
+  // Where the bill stands once this is saved. Nothing shows for an amount that would be refused.
+  const paying = dollarsToCents(amount)
+  const most = credit ? Math.min(payableCents(b), creditLeftCents(credits.find((c) => c.id === credit) ?? b)) : payableCents(b)
+  const after = paying !== null && paying > 0 && paying <= most ? { ...b, settledCents: b.settledCents + paying } : null
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -246,6 +251,7 @@ function PaymentForm({ bill: b, view, act, onBack, onDone }: { bill: TradeBill; 
           {how === 'check' ? <Field label="Check number">{(f) => <Input {...f} inputMode="numeric" maxLength={40} value={check} onChange={(e) => setCheck(e.target.value)} />}</Field> : null}
           <Field label="Note (optional)">{(f) => <Input {...f} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
+          {after ? <p data-testid="bill-after" className="text-ui-base font-semibold tabular-nums text-ink">After this: {usd(payableCents(after))} due now{owedCents(after) > payableCents(after) ? `, ${usd(owedCents(after) - payableCents(after))} held` : ''}</p> : null}
           <DialogFooter><Button type="submit" loading={busy}>{credit ? 'Use the credit' : 'Record payment'}</Button></DialogFooter>
         </form>
       </DialogContent>

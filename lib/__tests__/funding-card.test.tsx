@@ -43,19 +43,27 @@ it('shows the plan of the $512,000 house: totals, payers, and each piece where i
   expect(screen.getByTestId('funding-payers').textContent).toContain('First Community Bankholds 10%$475,000')
   expect(screen.getByTestId('funding-payers').textContent).toContain('Adds up to the contract')
   const rows = screen.getAllByTestId('funding-line').map((r) => r.textContent)
-  expect(rows[1]).toContain('Paid')
+  expect(rows[1]).toContain('Paid$9,500 held')
   expect(rows[4]).toContain('Asked Dec 20')
   expect(rows[4]).toBe('Draw 4 DrywallFirst Community Bank$95,000First Community BankAsked Dec 20Bank’s answer')
   expect(rows[5]).toContain('Waiting on Interior finishes')
   expect(rows[6]).toContain('Billed')
 })
 
+it('held money on a paid draw stops showing once any of it is given back', async () => {
+  const s = harnessFunding('full')
+  if (s.ready && s.view) s.view.payers = s.view.payers.map((p) => (p.id === 'bank' ? { ...p, givenBackCents: 950000 } : p))
+  state = s
+  await open()
+  expect(screen.getAllByTestId('funding-line').map((r) => r.textContent).join(' ')).not.toMatch(/\$9,500 held/)
+})
+
 it('the bank’s answer: less than asked says what is billed, asks who pays the rest, and sends it once on a double tap', async () => {
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Bank’s answer' }))
   const sheet = await screen.findByRole('dialog')
-  fireEvent.change(within(sheet).getByLabelText('Approved'), { target: { value: '80,000' } })
-  expect(within(sheet).getByTestId('funding-will-bill').textContent).toBe('Makes an invoice for $72,000.')
+  fireEvent.change(within(sheet).getByLabelText('Approved, before held back'), { target: { value: '80,000' } })
+  expect(within(sheet).getByTestId('funding-will-bill').textContent).toBe('Invoice amount$72,000Not approved$15,000')
   fireEvent.change(within(sheet).getByLabelText('Who pays the rest'), { target: { value: 'buyer' } })
   let release = () => {}
   hold = new Promise((r) => { release = r })
@@ -71,10 +79,10 @@ it('a refusal stays on the sheet with what was typed', async () => {
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Bank’s answer' }))
   const sheet = await screen.findByRole('dialog')
-  fireEvent.change(within(sheet).getByLabelText('Approved'), { target: { value: '90000' } })
+  fireEvent.change(within(sheet).getByLabelText('Approved, before held back'), { target: { value: '90000' } })
   fireEvent.click(within(sheet).getByRole('button', { name: 'Make the invoice' }))
   expect((await within(sheet).findByRole('alert')).textContent).toContain('Someone just changed this')
-  expect((within(sheet).getByLabelText('Approved') as HTMLInputElement).value).toBe('90000')
+  expect((within(sheet).getByLabelText('Approved, before held back') as HTMLInputElement).value).toBe('90000')
 })
 
 it('money nobody is down for, a short payment and an invoice off the plan each show with their fix', async () => {
@@ -120,7 +128,7 @@ it('no plan yet: one row; setting up brings the invoices already on the job, eac
 
 it('five draws from one amount add up to it, the last takes the odd cents', async () => {
   await open()
-  fireEvent.click(screen.getByRole('button', { name: '+ Add' }))
+  fireEvent.click(screen.getByRole('button', { name: '+ Add line' }))
   const sheet = await screen.findByRole('dialog')
   fireEvent.change(within(sheet).getByLabelText('What'), { target: { value: 'draw' } })
   fireEvent.change(within(sheet).getByLabelText('How many draws'), { target: { value: '3' } })
@@ -200,7 +208,7 @@ it('the client is marked but only the customer has paid: it says to check who pa
 it('a cancelled job shows its plan and offers no change', async () => {
   state = { ...(harnessFunding('full') as object), locked: 'This job is cancelled, so its funding plan is kept as it was.' }
   await open()
-  expect(screen.queryByRole('button', { name: '+ Add' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '+ Add line' })).toBeNull()
   fireEvent.click(screen.getByText('Draw 4 Drywall'))
   const sheet = await screen.findByRole('dialog')
   expect(within(sheet).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Close'])
