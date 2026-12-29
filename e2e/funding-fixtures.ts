@@ -4,9 +4,9 @@ import type { FundingState } from '../lib/funding/plan-db'
 /** The plan's own $512,000 house, worked out by the real engine: three draws paid, the fourth asked for, one change order billed. */
 const payer = (p: Partial<FundingPayer> & Pick<FundingPayer, 'id' | 'kind' | 'name'>): FundingPayer => ({ contact_name: null, contact_email: null, contact_phone: null, loan_number: null, held_bps: 0, pays: 'us', version: 1, ...p })
 const PAYERS = [payer({ id: 'bank', kind: 'bank', name: 'First Community Bank', held_bps: 1000, loan_number: '40-118822', contact_email: 'draws@bank.test' }), payer({ id: 'buyer', kind: 'buyer', name: 'Daniel and Christine Hartwell' })]
-const line = (id: string, label: string, payer_id: string, amount_cents: number, more: Partial<FundingLineRow> = {}): FundingLineRow => ({ id, payer_id, kind: payer_id === 'bank' ? 'draw' : 'other', label, amount_cents, held_cents: null, stage_key: null, change_order_id: null, held_from_payer_id: null, adopted: false, asked_on: null, approved_on: null, short_payer_id: null, sort_order: 0, version: 1, created_at: '2026-09-01T00:00:00Z', ...more })
+const line = (id: string, label: string, payer_id: string, amount_cents: number, more: Partial<FundingLineRow> = {}): FundingLineRow => ({ id, payer_id, kind: payer_id === 'bank' ? 'draw' : 'other', label, amount_cents, held_cents: null, asked_cents: null, approved_cents: null, stage_key: null, change_order_id: null, held_from_payer_id: null, adopted: false, asked_on: null, approved_on: null, short_payer_id: null, sort_order: 0, version: 1, created_at: '2026-09-01T00:00:00Z', ...more })
 const inv = (lineId: string, totalCents: number, owedCents: number, status: string): FundingInvoice => ({ id: `i-${lineId}`, number: `INV-26-0037-${lineId}`, status, totalCents, taxCents: 0, owedCents, dueAt: '2026-12-15', lineId, description: null, extraWork: false })
-const done = { held_cents: 950000, asked_on: '2026-10-02', approved_on: '2026-10-09' }
+const done = { held_cents: 950000, asked_cents: 9500000, approved_cents: 9500000, asked_on: '2026-10-02', approved_on: '2026-10-09' }
 
 export function harnessFunding(which: 'full' | 'attention' | 'empty' | 'none'): FundingState {
   const stages = [{ key: 'foundation', name: 'Foundation', done: true }, { key: 'drywall', name: 'Insulation and drywall', done: true }, { key: 'finishes', name: 'Interior finishes', done: false }]
@@ -16,12 +16,12 @@ export function harnessFunding(which: 'full' | 'attention' | 'empty' | 'none'): 
     line('d1', 'Draw 1 Foundation', 'bank', 9500000, { ...done, sort_order: 2 }),
     line('d2', 'Draw 2 Framing', 'bank', 9500000, { ...done, sort_order: 3 }),
     line('d3', 'Draw 3 Dry-in', 'bank', 9500000, { ...done, sort_order: 4 }),
-    line('d4', 'Draw 4 Drywall', 'bank', 9500000, { held_cents: 950000, asked_on: '2026-12-20', stage_key: 'drywall', sort_order: 5 }),
-    line('d5', 'Draw 5 Finishes', 'bank', 9500000, { stage_key: 'finishes', sort_order: 6 }),
-    ...(which === 'full' ? [line('co', 'Change order CO-001', 'buyer', 1200000, { kind: 'change_order', sort_order: 7 })] : []),
+    ...(which === 'attention' ? [line('d4', 'Draw 4 Drywall', 'bank', 8000000, { held_cents: 800000, asked_cents: 9500000, approved_cents: 8000000, asked_on: '2026-12-20', approved_on: '2026-12-27', stage_key: 'drywall', sort_order: 5 }), line('d4r', 'Draw 4 Drywall (rest)', 'bank', 1500000, { sort_order: 6 })] : [line('d4', 'Draw 4 Drywall', 'bank', 9500000, { held_cents: 950000, asked_cents: 9500000, asked_on: '2026-12-20', stage_key: 'drywall', sort_order: 5 })]),
+    line('d5', 'Draw 5 Finishes', 'bank', 9500000, { stage_key: 'finishes', sort_order: 7 }),
+    ...(which === 'full' ? [line('co', 'Change order CO-001', 'buyer', 1200000, { kind: 'change_order', sort_order: 8 })] : []),
   ]
   const attention = which === 'attention'
-  const invoices = which === 'empty' ? [] : [inv('dep', 2500000, 0, 'paid'), inv('d1', 8550000, 0, 'paid'), inv('d2', 8550000, 0, 'paid'), attention ? inv('d3', 8550000, 300000, 'partially_paid') : inv('d3', 8550000, 0, 'paid'), ...(attention ? [{ ...inv('x', 150000, 150000, 'sent'), lineId: null, description: 'Survey' }] : [inv('co', 1200000, 1200000, 'sent')])]
+  const invoices = which === 'empty' ? [] : [inv('dep', 2500000, 0, 'paid'), inv('d1', 8550000, 0, 'paid'), inv('d2', 8550000, 0, 'paid'), attention ? inv('d3', 8550000, 300000, 'partially_paid') : inv('d3', 8550000, 0, 'paid'), ...(attention ? [inv('d4', 7200000, 7200000, 'draft'), { ...inv('x', 150000, 150000, 'sent'), lineId: null, description: 'Survey' }] : [inv('co', 1200000, 1200000, 'sent')])]
   return {
     ready: true, locked: null, start: null, stages,
     view: buildFundingView({ contractCents: 51200000, inCents: which === 'empty' ? 0 : attention ? 27850000 : 28150000, payers: PAYERS, lines, invoices, stages, changeOrders: attention ? [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: 1200000, payerId: null }] : [] }),

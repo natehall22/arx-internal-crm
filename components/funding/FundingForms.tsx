@@ -229,7 +229,7 @@ export function AddLinesForm({ state, act, onClose, onAddPayer }: { state: Ready
       </div>
       <PayerSelect payers={view.payers} value={payerId} onChange={setPayerId} />
       <MoneyField label={n > 1 ? 'Amount for all of them' : 'Amount'} value={amount} onChange={setAmount} hint={pieces ? `${usd(pieces[0])} each${pieces[n - 1] !== pieces[0] ? `, the last ${usd(pieces[n - 1])}` : ''}. Change any of them after.` : undefined} />
-      {view.notPlacedCents > 0 && cents !== view.notPlacedCents ? <button type="button" onClick={() => setAmount(dollarsText(view.notPlacedCents))} className="min-h-tap self-start text-left text-ui-base font-semibold text-ink underline">Use what is not placed yet, {usd(view.notPlacedCents)}</button> : null}
+      {view.notPlacedCents > 0 && cents !== view.notPlacedCents ? <button type="button" onClick={() => setAmount(dollarsText(view.notPlacedCents))} className="min-h-tap self-start text-left text-ui-base font-semibold text-ink underline">Use what has no payer yet, {usd(view.notPlacedCents)}</button> : null}
       {n === 1 ? <Field label="Name">{(f) => <Input {...f} value={label} maxLength={120} placeholder={named} onChange={(e) => setLabel(e.target.value)} />}</Field> : null}
       {n === 1 && state.stages.length > 0 ? <StageSelect stages={state.stages} value={stage} onChange={setStage} /> : null}
     </Sheet>

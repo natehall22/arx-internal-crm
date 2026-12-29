@@ -33,6 +33,9 @@ export type FundingLineRow = {
   label: string
   amount_cents: number
   held_cents: number | null
+  /** Before held money, as they were said. amount_cents is the plan. */
+  asked_cents: number | null
+  approved_cents: number | null
   stage_key: string | null
   change_order_id: string | null
   held_from_payer_id: string | null
@@ -78,6 +81,11 @@ export type FundingLine = {
   viaClient: boolean
   amountCents: number
   heldCents: number
+  /** Asked for and approved, before held money; null = not yet. */
+  askedCents: number | null
+  approvedCents: number | null
+  /** The bank approved less than was asked; the rest is its own line. */
+  partApproved: boolean
   /** What is asked for / billed: the amount less what is held. */
   netCents: number
   state: LineState
@@ -166,6 +174,7 @@ export function buildFundingView(input: {
         id: l.id, version: l.version, label: l.label, kind: l.kind,
         payerId: l.payer_id, payerName: p?.name ?? 'Unknown', payerKind: kind, viaClient: p?.pays === 'client' && needsApproval(kind),
         amountCents: l.amount_cents, heldCents: held, netCents: net, state,
+        askedCents: l.asked_cents, approvedCents: l.approved_cents, partApproved: l.approved_cents !== null && l.asked_cents !== null && l.approved_cents < l.asked_cents,
         askedOn: l.asked_on, approvedOn: l.approved_on,
         stageKey: l.stage_key, stageName: s?.name ?? null, stageDone: !!s?.done,
         changeOrderId: l.change_order_id, adopted: l.adopted,

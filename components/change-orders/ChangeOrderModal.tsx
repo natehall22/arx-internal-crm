@@ -494,7 +494,7 @@ export default function ChangeOrderModal({
                 {choicesFailed ? <p role="alert" className="text-base text-ink">Added days and who pays could not be loaded. Close this and open it again to fill them in.</p> : null}
                 {choices?.addedDays ? (
                   <div data-testid="change-order-plan" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label="Work days added" hint="Printed on the change order. Moves the schedule once it is signed.">
+                    <Field label="Work days added" hint="Printed on the change order. Once it is signed, you confirm the new finish date on the schedule.">
                       {(f) => <Input {...f} type="number" inputMode="numeric" min={0} max={365} step={1} value={addedDays} onChange={(e) => setAddedDays(e.target.value)} placeholder="0" />}
                     </Field>
                     {choices.payers.length > 0 && updatedTotalNum > originalContractAmount ? (

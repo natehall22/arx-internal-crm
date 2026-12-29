@@ -79,6 +79,9 @@ create table if not exists public.job_funding_lines (
   split_from_id uuid null references public.job_funding_lines(id) on delete set null,
   -- Made from an invoice that existed before the plan: may be taken off the plan again (the invoice stays).
   adopted boolean not null default false,
+  -- What was asked for and what was approved, before held money. Kept as they were said: amount_cents is the plan and may change.
+  asked_cents integer null check (asked_cents is null or asked_cents > 0),
+  approved_cents integer null check (approved_cents is null or approved_cents > 0),
   asked_on date null,
   asked_by uuid null references public.users(id) on delete set null,
   approved_on date null,
@@ -426,7 +429,7 @@ begin
   end if;
   v_held := public.funding_held_for(v.kind, v.amount_cents, p.held_bps);
   if v_held >= v.amount_cents then raise exception 'nothing_to_bill' using errcode = 'P0001'; end if;
-  update public.job_funding_lines set asked_on = coalesce(p_on, current_date), asked_by = p_user, held_cents = v_held, version = version + 1, updated_at = now() where id = v.id;
+  update public.job_funding_lines set asked_on = coalesce(p_on, current_date), asked_by = p_user, asked_cents = amount_cents, held_cents = v_held, version = version + 1, updated_at = now() where id = v.id;
   perform public.funding_log(p_org, p_job, p_user, v.label, 'Not ready', 'Asked ' || p.name || ' for ' || public.funding_money(v.amount_cents - v_held) || case when v_held > 0 then ', ' || public.funding_money(v_held) || ' held' else '' end);
   return jsonb_build_object('line_id', v.id, 'duplicate', false);
 end $$;
@@ -441,7 +444,7 @@ begin
   if v.asked_on is null then return jsonb_build_object('line_id', v.id, 'duplicate', true); end if;
   if p_version is not null and v.version <> p_version then raise exception 'line_changed' using errcode = 'P0001'; end if;
   if (public.funding_live_invoice(v.id)).id is not null then raise exception 'line_billed' using errcode = 'P0001'; end if;
-  update public.job_funding_lines set asked_on = null, asked_by = null, approved_on = null, approved_by = null, held_cents = null, version = version + 1, updated_at = now() where id = v.id;
+  update public.job_funding_lines set asked_on = null, asked_by = null, asked_cents = null, approved_on = null, approved_by = null, approved_cents = null, held_cents = null, version = version + 1, updated_at = now() where id = v.id;
   perform public.funding_log(p_org, p_job, p_user, v.label, case when v.approved_on is null then 'Asked for' else 'Approved' end, 'Pulled back' || coalesce(': ' || nullif(btrim(p_reason), ''), ''));
   return jsonb_build_object('line_id', v.id, 'duplicate', false);
 end $$;
@@ -486,7 +489,7 @@ begin
   if v_held >= p_approved then raise exception 'nothing_to_bill' using errcode = 'P0001'; end if;
   v_rest := v.amount_cents - p_approved;
   v_asked := v.amount_cents;
-  update public.job_funding_lines set amount_cents = p_approved, held_cents = v_held, approved_on = coalesce(p_on, current_date), approved_by = p_user, version = version + 1, updated_at = now()
+  update public.job_funding_lines set amount_cents = p_approved, approved_cents = p_approved, held_cents = v_held, approved_on = coalesce(p_on, current_date), approved_by = p_user, version = version + 1, updated_at = now()
    where id = v.id returning * into v;
   if v_rest > 0 then
     rp := public.funding_get_payer(p_org, p_job, coalesce(p_rest_payer, v.payer_id));

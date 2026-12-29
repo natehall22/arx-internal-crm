@@ -7,7 +7,7 @@
 import { admin, cents, exec, makeCompany, makeUser, must, sql, type Company } from './world'
 import { seedSignedRoofingJob, signChangeOrder, type RoofingDeal } from './roofing'
 import { signInAs } from './auth-mock'
-import { addedDaysOf, afterChangeOrderSigned, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
+import { addedDaysOf, afterChangeOrderSigned, confirmAddedDays, waitingAddedDays, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
 import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChangeOrder } from '@/lib/funding/plan-db'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
@@ -178,6 +178,9 @@ it('D5 the bank approves less: invoice for that, the rest is its own line, for t
   let v = await plan(job)
   expect(v.lines.map((l) => [l.label, l.amountCents, l.payerId, l.state])).toEqual([['Draw 1', 8000000, bank, 'invoice_draft'], ['Draw 1 (rest)', 2000000, bank, 'not_ready'], ['Draw 2', 10000000, bank, 'not_ready']])
   expect(v.notPlacedCents).toBe(0)
+  // What was asked and what was approved stay on the line, apart from the plan.
+  expect(v.lines[0]).toMatchObject({ askedCents: 10000000, approvedCents: 8000000, heldCents: 800000, partApproved: true, invoice: expect.objectContaining({ billedCents: 7200000 }) })
+  expect(v.lines[1]).toMatchObject({ askedCents: null, approvedCents: null, partApproved: false })
   const two = await line(job, 'Draw 2')
   await ok(job, 'ask', { line_id: two.id })
   await refused(job, 'approve', { line_id: two.id, approved_cents: 10000001 }, 'more_than_asked')
@@ -528,7 +531,7 @@ describe('change orders: added days and who pays', () => {
     const row = (stage_key: string, start_date: string, done_at: string | null, sort_order: number) => ({ org_id: co.id, job_id: job, stage_key, name: stage_key, start_date, workdays: 5, done_at, sort_order })
     await must(admin().from('job_stages').insert([row('done', '2027-03-01', '2027-03-05T12:00:00Z', 0), row('started', '2020-01-06', null, 1), row('next', '2027-03-04', null, 2), row('last', '2027-03-12', null, 3)]).select('id'), 'stages')
   }
-  it('D25 signed days move the steps not started, over weekends, once, however many times it runs', async () => {
+  it('D25 signed days wait for a person, then move the steps not started, over weekends, once', async () => {
     const { job, d, buyer } = await planned(200000, { draws: [20000000] })
     await withStages(job)
     const picked = await changeOrderExtraColumns(admin(), co.id, job, { addedDays: 3, fundingPayerId: buyer })
@@ -541,6 +544,16 @@ describe('change orders: added days and who pays', () => {
     await admin().from('job_change_orders').update({ status: 'completed' }).eq('id', id)
     await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
     await Promise.all([1, 2, 3].map(() => afterChangeOrderSigned(admin(), co.id, id)))
+    // Signing only suggests the days. A person confirms, and may lower them.
+    expect(stageDates(job).next).toBe('2027-03-04')
+    const ctx = { orgId: co.id, userId: co.ownerId, job: { id: job, project_id: d.projectId } }
+    expect(await waitingAddedDays(admin(), co.id, ctx.job)).toEqual([{ id, number: 'CO-001', days: 3 }])
+    const other = await planned(1000)
+    expect(await confirmAddedDays(admin(), { ...ctx, job: { id: other.job, project_id: other.d.projectId } }, { changeOrderId: id, days: 3 })).toMatchObject({ status: 404 })
+    expect(await confirmAddedDays(admin(), ctx, { changeOrderId: id, days: -1 })).toMatchObject({ status: 400 })
+    const taps = await Promise.all([1, 2, 3].map(() => confirmAddedDays(admin(), ctx, { changeOrderId: id, days: 3 })))
+    expect(taps.filter((r) => 'ok' in r && !r.already)).toHaveLength(1)
+    expect(await waitingAddedDays(admin(), co.id, ctx.job)).toEqual([])
     // Thu Mar 4 + 3 work days = Tue Mar 9; Fri Mar 12 + 3 = Wed Mar 17.
     expect(stageDates(job)).toEqual({ done: '2027-03-01', started: '2020-01-06', next: '2027-03-09', last: '2027-03-17' })
     expect(await plan(job)).toMatchObject({ notPlacedCents: 0, lines: [{}, { amountCents: 500000, payerId: buyer }] })

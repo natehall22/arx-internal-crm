@@ -60,7 +60,7 @@ export type FundingState =
     }
 
 const PAYER_COLS = 'id, kind, name, contact_name, contact_email, contact_phone, loan_number, held_bps, pays, version'
-const LINE_COLS = 'id, payer_id, kind, label, amount_cents, held_cents, stage_key, change_order_id, held_from_payer_id, adopted, asked_on, approved_on, short_payer_id, sort_order, version, created_at'
+const LINE_COLS = 'id, payer_id, kind, label, amount_cents, held_cents, asked_cents, approved_cents, stage_key, change_order_id, held_from_payer_id, adopted, asked_on, approved_on, short_payer_id, sort_order, version, created_at'
 
 /** Every read that fails throws (a plan missing a payment or a line is a wrong plan); only "the tables are not there yet" is quiet. */
 export async function loadFundingPlan({ admin, orgId, jobId }: Pick<FundingCtx, 'admin' | 'orgId' | 'jobId'>): Promise<FundingState> {

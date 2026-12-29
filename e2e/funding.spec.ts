@@ -23,7 +23,7 @@ for (const which of ['full', 'attention', 'empty', 'none'] as const) {
 test('the bank approves less: the sheet says what will be billed and who pays the rest', async ({ page }) => {
   await mockJobTabs(page, 'build')
   await page.goto('/dev-harness/job-tabs?s=build&tab=money')
-  await page.getByTestId('funding-card').getByRole('button', { name: /Bank’s answer/ }).filter({ visible: true }).click()
+  await page.getByTestId('funding-card').getByRole('button', { name: 'Bank’s answer' }).click()
   const sheet = page.getByRole('dialog')
   await sheet.getByLabel('Approved').fill('80000')
   await expect(sheet.getByTestId('funding-will-bill')).toHaveText('Makes an invoice for $72,000.')

@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronRight, MoreHorizontal } from 'lucide-react'
+import { MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import ApplyPaymentModal from '@/components/ops/ApplyPaymentModal'
@@ -14,12 +14,15 @@ import type { FundingLine, FundingPayer } from '@/lib/funding/plan'
 import type { FundingState } from '@/lib/funding/plan-db'
 import { AddLinesForm, AdoptForm, PayerForm, ReleaseForm, StartForm } from './FundingForms'
 import LineSheet from './LineSheet'
-import { firstToDo, nextStep, pct, pillOf, usd, type Act, type ReadyState } from './shared'
+import { firstToDo, nextStep, pct, pillOf, usd, waitingOn, type Act, type ReadyState } from './shared'
 
 type Open =
   | { what: 'start' } | { what: 'add' } | { what: 'payer'; payer: FundingPayer | null } | { what: 'release' }
   | { what: 'line'; id: string; step?: boolean } | { what: 'adopt'; invoiceId: string }
   | { what: 'send'; line: FundingLine } | { what: 'pay'; invoiceId: string }
+
+/** One grid for the heading and every row (computer). Under that width the same cells stack: name and amount, payer and status, next step. */
+const COLS = 'xl:grid-cols-[minmax(8rem,1.4fr)_minmax(6rem,1fr)_5.75rem_5.75rem_5.25rem_5.75rem_8.75rem_9.25rem]'
 
 /**
  * Funding: who pays for this job, in what pieces, and where each piece stands (home builders; feature `fundingPlan`). One row per
@@ -127,7 +130,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {locked ? <p className="mt-1 text-base text-ink">{locked}</p> : null}
 
       <dl data-testid="funding-totals" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {([['Contract', view.contractCents], ['In', view.inCents], ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents]] : [['Billed, not paid', view.billedUnpaidCents]]), ['Held', view.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
+        {([['Contract', view.contractCents], ['In', view.inCents], ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents]] : [['Billed, not paid', view.billedUnpaidCents]]), ['Held back (retainage)', view.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
           <div key={label} className="min-w-0 rounded-box bg-inset px-3 py-2">
             <dt className="text-ui-sm text-ink">{label}</dt>
             <dd className="text-lg font-semibold tabular-nums text-ink">{usd(cents)}</dd>
@@ -150,31 +153,36 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       <Alerts view={view} can={can} act={act} onAdd={() => setOpen({ what: 'add' })} onAdopt={(id) => setOpen({ what: 'adopt', invoiceId: id })} />
 
       {view.lines.length === 0 ? <p className="mt-3 text-base text-ink">No payments on the plan yet. Add the deposit and the draws.</p> : (
-        <ul data-testid="funding-lines" className="mt-3 divide-y divide-surface-line border-t border-surface-line">
-          {view.lines.map((l) => {
-            const [tone, word] = pillOf(l)
-            const next = can ? nextStep(l) : null
-            return (
-              <li key={l.id} className="flex items-center gap-2 py-1">
-                <button type="button" data-testid="funding-line" onClick={() => setOpen({ what: 'line', id: l.id })} className="flex min-h-[52px] min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-ui py-1 text-left text-base text-ink hover:bg-inset sm:flex-nowrap sm:px-2">
-                  <span className="min-w-0 flex-1 basis-40 truncate font-semibold">{l.label}</span>
-                  <span className="order-2 shrink-0 font-semibold tabular-nums sm:order-3 sm:w-28 sm:text-right">{usd(l.amountCents)}</span>
-                  <span className="order-3 min-w-0 flex-1 basis-32 truncate text-ui-sm sm:order-2 sm:w-52 sm:flex-none">{l.payerName}{l.heldCents > 0 ? `, ${usd(l.heldCents)} held` : ''}</span>
-                  <span className="order-4 shrink-0 sm:w-40"><Badge tone={tone}>{word}</Badge></span>
-                </button>
-                {next && l.id === lead ? <Button size="sm" className="shrink-0 max-sm:hidden" onClick={() => step(l)}>{next}</Button> : null}
-                <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
-              </li>
-            )
-          })}
-        </ul>
+        <div className="mt-3">
+          <div aria-hidden="true" className={`hidden border-b border-surface-line px-2 pb-1 text-ui-sm text-ink xl:grid ${COLS}`}>
+            <span>Draw</span><span>Who pays</span><span className="text-right">Planned</span><span className="text-right">Approved</span><span className="text-right">Held back</span><span className="text-right">Received</span><span>Status</span><span>Next step</span>
+          </div>
+          <ul data-testid="funding-lines" className="divide-y divide-surface-line max-xl:border-t max-xl:border-surface-line">
+            {view.lines.map((l) => {
+              const [tone, word] = pillOf(l)
+              const next = can ? nextStep(l) : null
+              const wait = waitingOn(l)
+              const num = 'hidden text-right tabular-nums xl:block'
+              return (
+                <li key={l.id} data-testid="funding-line" className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-base text-ink hover:bg-inset xl:gap-x-2 xl:gap-y-0 xl:px-2 xl:py-1 ${COLS}`}>
+                  {/* The name opens the row; its tap area is the whole row (the next step's button sits above it). */}
+                  <button type="button" onClick={() => setOpen({ what: 'line', id: l.id })} className="min-h-tap truncate text-left font-semibold after:absolute after:inset-0 max-xl:-my-2">{l.label}</button>
+                  <span className="hidden min-w-0 truncate xl:block">{l.payerName}</span>
+                  <span className="text-right font-semibold tabular-nums">{usd(l.amountCents)}</span>
+                  <span className={num}>{l.approvedCents === null ? '' : usd(l.approvedCents)}</span>
+                  <span className={num}>{l.heldCents > 0 ? usd(l.heldCents) : ''}</span>
+                  <span className={num}>{l.invoice && l.invoice.paidCents > 0 ? usd(l.invoice.paidCents) : ''}</span>
+                  <span className="min-w-0 truncate text-ui-sm xl:hidden">{l.payerName}</span>
+                  <span className="justify-self-end xl:justify-self-start"><Badge tone={tone}>{word}</Badge></span>
+                  <span className="min-w-0 max-xl:col-span-2 max-xl:empty:hidden">
+                    {next && !wait ? <Button size="sm" variant={l.id === lead ? 'primary' : 'secondary'} className="relative z-10 w-full" onClick={() => step(l)}>{next}</Button> : wait ? <span className="block text-ui-sm">{wait}</span> : null}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
-      {(() => {
-        // Phone: the one next thing, full width under the list, so a row never has to share its line with a button.
-        const l = view.lines.find((x) => x.id === lead)
-        const next = l ? nextStep(l) : null
-        return l && next ? <Button className="mt-3 w-full sm:hidden" onClick={() => step(l)}>{next}: {l.label}</Button> : null
-      })()}
 
       {open?.what === 'add' ? <AddLinesForm state={state as ReadyState} act={act} onClose={close} onAddPayer={() => setOpen({ what: 'payer', payer: null })} /> : null}
       {open?.what === 'payer' ? <PayerForm payer={open.payer} view={view} act={act} onClose={close} /> : null}
@@ -202,13 +210,13 @@ function Alerts({ view, can, act, onAdd, onAdopt }: { view: NonNullable<ReadySta
     <div data-testid="funding-alerts">
       {view.changeOrdersToPlace.map((co) => (
         <div key={co.id} className={box}>
-          <p><strong className="tabular-nums">Not placed {usd(co.placeCents)}.</strong> Change order {co.number}: who pays?</p>
+          <p><strong className="tabular-nums">{usd(co.placeCents)} has no payer yet.</strong> Change order {co.number}: who pays?</p>
           {can ? <div className="mt-1 flex flex-wrap gap-2">{buyersFirst.map((p) => <Button key={p.id} variant="secondary" size="sm" className={`max-w-full ${co.payerId === p.id ? 'ring-2 ring-accent' : ''}`} onClick={() => void place(co, p.id)}><span className="truncate">{p.name}</span></Button>)}</div> : null}
         </div>
       ))}
       {view.lines.length > 0 && left > 0 ? (
         <div className={`${box} flex flex-wrap items-center justify-between gap-2`}>
-          <p><strong className="tabular-nums">Not placed {usd(left)}.</strong> Nobody is down to pay this part of the contract yet.</p>
+          <p><strong className="tabular-nums">{usd(left)} of the contract has no payer yet.</strong></p>
           {can ? <Button variant="secondary" size="sm" onClick={onAdd}>Add it</Button> : null}
         </div>
       ) : null}

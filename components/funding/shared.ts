@@ -26,11 +26,12 @@ export const PILL: Record<LineState, [StatusTone, string]> = {
   approved: ['warning', 'Needs its invoice'],
   invoice_draft: ['warning', 'Invoice not sent'],
   billed: ['info', 'Billed'],
-  part_paid: ['warning', 'Paid short'],
+  part_paid: ['warning', 'Part paid'],
   paid: ['success', 'Paid'],
 }
 
 export function pillOf(l: FundingLine): [StatusTone, string] {
+  if (l.partApproved && (l.state === 'invoice_draft' || l.state === 'approved')) return ['warning', 'Part approved']
   if (l.state === 'asked' && l.askedOn) return ['warning', `Asked ${ymdLabel(l.askedOn)}`]
   if (l.state === 'not_ready' && l.can.ask && l.stageDone) return ['info', 'Ready to ask']
   if (l.state === 'not_ready' && l.can.bill && !l.can.ask) return ['neutral', 'Not billed']
@@ -48,11 +49,16 @@ export function nextStep(l: FundingLine): string | null {
   return null
 }
 
+/** What a line waits on when there is nothing to do on it yet; null = there is a next step, or it is finished. */
+export function waitingOn(l: FundingLine): string | null {
+  return l.state === 'not_ready' && l.stageName && !l.stageDone ? `Waiting on ${l.stageName}` : null
+}
+
 /** The line to act on first: the only one whose button is filled in. */
 export function firstToDo(v: FundingView): string | null {
   const at = (f: (l: FundingLine) => boolean) => v.lines.find(f)?.id
   return at((l) => l.state === 'invoice_draft') ?? at((l) => l.state === 'approved') ?? at((l) => l.state === 'asked') ?? at((l) => l.state === 'part_paid')
-    ?? at((l) => l.stageDone && l.can.ask) ?? at((l) => l.can.ask || l.can.bill) ?? null
+    ?? at((l) => l.stageDone && l.can.ask) ?? at((l) => (l.can.ask || l.can.bill) && !waitingOn(l)) ?? null
 }
 
 export const newKey = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)

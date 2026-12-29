@@ -43,13 +43,13 @@ export default function LineSheet({ line: l, view, stages, can, startAtStep, act
   const [tone, word] = pillOf(l)
   const facts: Array<[string, string]> = [
     ['Who pays', l.viaClient ? `${l.payerName}, through the client` : l.payerName],
-    ['Amount', usd(l.amountCents)],
-    ...(l.heldCents > 0 ? [['Held back', usd(l.heldCents)], [l.invoice ? 'Billed' : 'To bill', usd(l.invoice?.billedCents ?? l.netCents)]] as Array<[string, string]> : []),
+    ['Planned', usd(l.amountCents)],
+    ...(l.askedCents !== null ? [['Asked for', `${usd(l.askedCents)}${l.askedOn ? `, ${ymdLabel(l.askedOn)}` : ''}`]] as Array<[string, string]> : []),
+    ...(l.approvedCents !== null ? [['Approved', `${usd(l.approvedCents)}${l.approvedOn ? `, ${ymdLabel(l.approvedOn)}` : ''}`]] as Array<[string, string]> : []),
+    ...(l.heldCents > 0 ? [['Held back', `− ${usd(l.heldCents)}`]] as Array<[string, string]> : []),
+    ...(l.invoice ? [['Billed', `${usd(l.invoice.billedCents)}, ${l.invoice.number}`]] as Array<[string, string]> : l.heldCents > 0 ? [['To bill', usd(l.netCents)]] as Array<[string, string]> : []),
+    ...(l.invoice ? [['Received', usd(l.invoice.paidCents)]] as Array<[string, string]> : []),
     ...(l.stageName ? [['After', `${l.stageName}${l.stageDone ? ', done' : ', not done yet'}`]] as Array<[string, string]> : []),
-    ...(l.askedOn ? [['Asked', ymdLabel(l.askedOn)]] as Array<[string, string]> : []),
-    ...(l.approvedOn ? [['Approved', ymdLabel(l.approvedOn)]] as Array<[string, string]> : []),
-    ...(l.invoice ? [['Invoice', l.invoice.number]] as Array<[string, string]> : []),
-    ...(l.invoice && l.invoice.paidCents > 0 ? [['Paid', usd(l.invoice.paidCents)]] as Array<[string, string]> : []),
     ...(l.state === 'part_paid' && l.invoice ? [['Still owed', usd(l.invoice.owedCents)]] as Array<[string, string]> : []),
   ]
   const remove = async () => {
