@@ -5,9 +5,6 @@
  * as before. What the batch adds is presentation (this document, one email, one portal page) and a payment split (one
  * payment divided over the job invoices by the existing writers; lib/invoice-batch-db.ts).
  */
-import { escapeHtml } from '@/lib/html'
-import { formatCurrency } from '@/lib/job-payments'
-import { invoiceItemDateLabel } from '@/lib/invoice-lines'
 import { allocateCollection } from '@/lib/visit-collections'
 
 /** The most jobs one master invoice takes (keeps the document, the email and the payment split small). */
@@ -83,64 +80,6 @@ export type BatchDocument = {
   issued: boolean
   billTo: { name: string; email: string | null }
   company: { legalName: string; address: string; phone: string; email: string }
-}
-
-const money = formatCurrency
-
-/** Pure: the master invoice email (subject, HTML, plain text). `portalUrl` = the one portal page for the whole thing. */
-export function renderBatchEmail(doc: BatchDocument, opts: { portalUrl?: string | null } = {}): { subject: string; html: string; text: string } {
-  const { company, billTo } = doc
-  const showCommunity = !doc.development
-  const subject = `Invoice ${doc.batch.number}${doc.development ? ` — ${doc.development}` : ''}${company.legalName ? ` from ${company.legalName}` : ''}`
-  const td = 'padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#111827;'
-  const tdr = `${td}text-align:right;white-space:nowrap;`
-  const rows = doc.lines
-    .map((l) => {
-      const sub = [`Job ${l.jobNumber}`, l.customerPo ? `PO ${l.customerPo}` : ''].filter(Boolean).join(' · ')
-      return `<tr><td style="${td}">${escapeHtml(batchLineWhere(l, showCommunity) || `Job ${l.jobNumber}`)}<div style="font-size:12px;color:#4b5563;">${escapeHtml(sub)}</div></td><td style="${tdr}">${escapeHtml(money(l.amountCents))}</td></tr>`
-    })
-    .join('')
-  const total = (label: string, value: string, strong = false) =>
-    `<tr><td style="padding:6px 8px;font-size:14px;color:#111827;${strong ? 'font-weight:700;' : ''}">${escapeHtml(label)}</td><td style="padding:6px 8px;font-size:14px;color:#111827;text-align:right;${strong ? 'font-weight:700;' : ''}">${escapeHtml(value)}</td></tr>`
-  const totals = [
-    ...(doc.taxCents > 0 ? [total('Includes sales tax', money(doc.taxCents))] : []),
-    total('Total', money(doc.totalCents), true),
-    ...(doc.paidCents > 0 ? [total('Paid', `(${money(doc.paidCents)})`)] : []),
-    total('Balance due', doc.balanceCents <= 0 ? 'Paid — thank you' : money(doc.balanceCents), true),
-  ].join('')
-  const contact = [company.phone, company.email].filter(Boolean).map((v) => escapeHtml(v)).join(' · ')
-  const portal = opts.portalUrl ? `<p style="margin:20px 0;"><a href="${escapeHtml(opts.portalUrl)}" style="display:inline-block;background:#111827;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;">View this invoice online</a></p>` : ''
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;padding:20px;color:#111827;">
-  <div style="font-size:20px;font-weight:700;">${escapeHtml(company.legalName)}</div>
-  ${company.address ? `<div style="font-size:13px;color:#374151;white-space:pre-line;">${escapeHtml(company.address)}</div>` : ''}
-  ${contact ? `<div style="font-size:13px;color:#374151;">${contact}</div>` : ''}
-  <h1 style="font-size:22px;margin:24px 0 4px;">Invoice ${escapeHtml(doc.batch.number)}</h1>
-  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${doc.development ? ` · ${escapeHtml(doc.development)}` : ''}</div>
-  <div style="font-size:14px;color:#374151;margin-bottom:16px;">${doc.lines.length} job${doc.lines.length === 1 ? '' : 's'}${doc.dueAt ? ` · due ${escapeHtml(invoiceItemDateLabel(doc.dueAt))}` : ''}</div>
-  ${portal}
-  <table role="presentation" style="width:100%;border-collapse:collapse;margin:8px 0 16px;">
-    <tr><th style="text-align:left;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">House</th><th style="text-align:right;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">Amount</th></tr>
-    ${rows}
-  </table>
-  <table role="presentation" style="width:100%;max-width:320px;margin-left:auto;border-collapse:collapse;">${totals}</table>
-  ${doc.batch.publicNote ? `<p style="font-size:14px;color:#111827;white-space:pre-line;margin-top:20px;">${escapeHtml(doc.batch.publicNote)}</p>` : ''}
-  <p style="font-size:14px;color:#374151;margin-top:24px;">Questions about this invoice? Reply to this email${company.phone ? ` or call ${escapeHtml(company.phone)}` : ''}.</p>
-</div>`
-  const text = [
-    company.legalName,
-    `Invoice ${doc.batch.number}${doc.development ? ` — ${doc.development}` : ''}`,
-    billTo.name,
-    '',
-    ...doc.lines.map((l) => `${batchLineWhere(l, showCommunity) || `Job ${l.jobNumber}`} (job ${l.jobNumber}${l.customerPo ? `, PO ${l.customerPo}` : ''}): ${money(l.amountCents)}`),
-    '',
-    `Total ${money(doc.totalCents)}`,
-    `Balance due ${doc.balanceCents <= 0 ? 'Paid — thank you' : money(doc.balanceCents)}`,
-    ...(opts.portalUrl ? ['', `View online: ${opts.portalUrl}`] : []),
-    ...(doc.batch.publicNote ? ['', doc.batch.publicNote] : []),
-    '',
-    `Questions? Reply to this email${company.phone ? ` or call ${company.phone}` : ''}.`,
-  ].join('\n')
-  return { subject, html, text }
 }
 
 /** The ONE reading of a typed PO number (job and invoice): trimmed, blank = none, up to 60 characters. */

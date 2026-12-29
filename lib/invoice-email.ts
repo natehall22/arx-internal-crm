@@ -8,10 +8,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { buyerEmailsOf } from '@/lib/funding/invoice-payer'
-import { escapeHtml } from '@/lib/html'
 import { formatCurrency } from '@/lib/job-payments'
 import { lotPoRefusal } from '@/lib/lot-jobs'
 import { finalizeAndSendInvoice, issueDatesFor } from '@/lib/invoices'
+import { invoicePaper } from '@/lib/invoice-paper'
+import { invoiceEmailHtml, type EmailFace } from '@/lib/invoice-paper-email'
+import { quoteColor, settingsOfRow } from '@/lib/company-look'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
 import { isUsableCustomerEmail, loadInvoiceDocument, type InvoiceDocument } from '@/lib/invoice-document'
 import { dueLabel } from '@/lib/payment-terms'
@@ -36,51 +38,17 @@ function dateLabel(ymd: string | null | undefined): string {
 }
 
 /** Pure: subject + HTML + plain text for one invoice. `payUrl` is the hook for online payment (null today). */
-export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string | null } = {}): { subject: string; html: string; text: string } {
+export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string | null } & EmailFace = {}): { subject: string; html: string; text: string } {
   const { invoice, company, billTo } = doc
   const from = company.legalName || 'us'
   const subject = `Invoice ${invoice.invoice_number}${company.legalName ? ` from ${company.legalName}` : ''}`
-  const td = 'padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#111827;'
-  const tdr = `${td}text-align:right;white-space:nowrap;`
-  const rows = doc.items
-    .map((it) => {
-      const day = dateLabel(it.service_date)
-      return `<tr><td style="${td}">${escapeHtml(it.description)}${day ? `<div style="font-size:12px;color:#4b5563;">${escapeHtml(day)}</div>` : ''}</td>`
-        + `<td style="${tdr}">${escapeHtml(invoiceItemQtyLabel(it))}</td><td style="${tdr}">${escapeHtml(invoiceItemPriceLabel(it))}</td>`
-        + `<td style="${tdr}">${escapeHtml(money(it.line_total_cents))}</td></tr>`
-    })
-    .join('')
-  const totalRow = (label: string, value: string, strong = false) =>
-    `<tr><td style="padding:6px 8px;font-size:14px;color:#111827;${strong ? 'font-weight:700;' : ''}">${escapeHtml(label)}</td><td style="padding:6px 8px;font-size:14px;color:#111827;text-align:right;${strong ? 'font-weight:700;' : ''}">${escapeHtml(value)}</td></tr>`
-  const totals = [
-    totalRow('Subtotal', money(invoice.subtotal_cents)),
-    ...doc.taxRows.map((r) => totalRow(r.label, money(r.amountCents))),
-    totalRow('Total', money(invoice.total_cents), true),
-    ...(doc.appliedCents > 0 ? [totalRow('Paid', `(${money(doc.appliedCents)})`)] : []),
-    totalRow('Balance due', doc.isPaid ? 'Paid — thank you' : money(doc.balanceCents), true),
-  ].join('')
-  const contact = [company.phone, company.email].filter(Boolean).map((v) => escapeHtml(v)).join(' · ')
   const due = dueLabel(invoice.issued_at, invoice.due_at, dateLabel)
-  const pay = opts.payUrl
-    ? `<p style="margin:20px 0;"><a href="${escapeHtml(opts.payUrl)}" style="display:inline-block;background:#111827;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;">Pay ${escapeHtml(money(doc.balanceCents))}</a></p>`
-    : ''
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;padding:20px;color:#111827;">
-  <div style="font-size:20px;font-weight:700;">${escapeHtml(company.legalName)}</div>
-  ${company.address ? `<div style="font-size:13px;color:#374151;white-space:pre-line;">${escapeHtml(company.address)}</div>` : ''}
-  ${contact ? `<div style="font-size:13px;color:#374151;">${contact}</div>` : ''}
-  <h1 style="font-size:22px;margin:24px 0 4px;">Invoice ${escapeHtml(invoice.invoice_number)}</h1>
-  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${billTo.address ? ` · ${escapeHtml(billTo.address)}` : ''}</div>${(billTo.reference ?? []).map((l) => `<div style="font-size:14px;color:#374151;">${escapeHtml(l)}</div>`).join('')}
-  ${invoice.customer_po ? `<div style="font-size:14px;color:#111827;font-weight:700;">PO # ${escapeHtml(invoice.customer_po)}</div>` : ''}
-  <div style="font-size:14px;color:#374151;margin-bottom:16px;">${escapeHtml(due)}</div>
-  ${pay}
-  <table role="presentation" style="width:100%;border-collapse:collapse;margin:8px 0 16px;">
-    <tr><th style="text-align:left;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">Description</th><th style="text-align:right;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">Qty</th><th style="text-align:right;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">Price</th><th style="text-align:right;padding:8px;font-size:12px;color:#374151;border-bottom:2px solid #111827;">Amount</th></tr>
-    ${rows}
-  </table>
-  <table role="presentation" style="width:100%;max-width:320px;margin-left:auto;border-collapse:collapse;">${totals}</table>
-  ${invoice.public_note ? `<p style="font-size:14px;color:#111827;white-space:pre-line;margin-top:20px;">${escapeHtml(invoice.public_note)}</p>` : ''}
-  <p style="font-size:14px;color:#374151;margin-top:24px;">Questions about this invoice? Reply to this email${company.phone ? ` or call ${escapeHtml(company.phone)}` : ''}.</p>
-</div>`
+  const view = invoicePaper(doc)
+  const html = invoiceEmailHtml(
+    // The old office-only notes field stays off the email, as before; so do the customer's own phone and email.
+    { ...view, note: invoice.public_note ? view.note : null, billTo: { name: billTo.name, lines: [...(billTo.reference ?? []), billTo.address].filter(Boolean) } },
+    { ...opts, due: doc.isPaid ? '' : due, button: opts.payUrl ? { label: `Pay ${money(doc.balanceCents)}`, href: opts.payUrl } : null }
+  )
   const text = [
     company.legalName,
     `Invoice ${invoice.invoice_number} — ${due}`,
@@ -102,7 +70,7 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
   return { subject, html, text }
 }
 
-type InvoiceSender = { ok: true; from: string; replyTo: string; company: EmailCompany } | { ok: false; status: 400 | 409 | 503; error: string }
+type InvoiceSender = { ok: true; from: string; replyTo: string; company: EmailCompany; /** Its logo and paper color, for the invoice email. */ face: EmailFace } | { ok: false; status: 400 | 409 | 503; error: string }
 
 /**
  * Who an invoice email comes from and whether it may go: the SAME rules as customer messages (lib/customer-messages-db.ts) —
@@ -111,7 +79,7 @@ type InvoiceSender = { ok: true; from: string; replyTo: string; company: EmailCo
  */
 export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string, address: string): Promise<InvoiceSender> {
   if (!process.env.SMTP_HOST) return { ok: false, status: 503, error: 'Email is not set up for this company yet' }
-  const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings').eq('id', orgId).maybeSingle()
+  const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings, logo_url').eq('id', orgId).maybeSingle()
   if (!org) return { ok: false, status: 503, error: 'Email is not set up for this company yet' }
   const id = companyIdentity(org as Parameters<typeof companyIdentity>[0], null)
   if (id.missing.includes('missing_company_email') || id.missing.includes('missing_company_name')) {
@@ -124,7 +92,8 @@ export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string,
     if (!error && (data ?? []).length > 0) return { ok: false, status: 409, error: 'This customer turned off email, so the invoice was not sent. Send it another way.' }
     if (error && !isMissingColumn(error, 'messages_off_at')) throw new Error(`invoice email: ${error.message}`)
   }
-  return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company: companyIdentity(org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo')).company }
+  const { company } = companyIdentity(org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo'))
+  return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company, face: { logoUrl: company.logoUrl, color: quoteColor(settingsOfRow(org)) } }
 }
 
 /** The job's own customer, or the buyer on its funding plan, has this email address. A failed read throws: nothing is sent on a guess. */
@@ -173,7 +142,7 @@ export async function sendCustomerInvoice(
   if (!sender.ok) return sender
   // A draft is issued AFTER the email goes out: render the issue / due day it is about to get, so the first email names the terms.
   const dates = invoice.status === 'draft' ? await issueDatesFor(admin, doc.invoice) : null
-  const mail = renderInvoiceEmail(dates ? { ...doc, invoice: { ...doc.invoice, issued_at: dates.issuedAt, due_at: dates.dueAt } } : doc, { payUrl: doc.isPaid || outside ? null : opts.payUrl ?? null })
+  const mail = renderInvoiceEmail(dates ? { ...doc, invoice: { ...doc.invoice, issued_at: dates.issuedAt, due_at: dates.dueAt } } : doc, { ...sender.face, payUrl: doc.isPaid || outside ? null : opts.payUrl ?? null })
   await getMailTransport(orgId).sendMail({
     from: sender.from,
     to: address,
@@ -217,7 +186,7 @@ export async function emailInvoicePayLink(
   if (!isUsableCustomerEmail(address)) return { ok: false, status: 400, error: 'This customer has no email address' }
   const sender = await resolveInvoiceSender(admin, orgId, address)
   if (!sender.ok) return sender
-  const mail = renderInvoiceEmail(doc, { payUrl })
+  const mail = renderInvoiceEmail(doc, { ...sender.face, payUrl })
   await getMailTransport(orgId).sendMail({
     from: sender.from,
     to: address,

@@ -22,7 +22,8 @@ import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-
 import { formatCurrency } from '@/lib/job-payments'
 import { isUsableCustomerEmail, loadInvoiceDocument } from '@/lib/invoice-document'
 import { resolveInvoiceSender } from '@/lib/invoice-email'
-import { batchDevelopment, batchNumberFor, batchTotals, MAX_BATCH_JOBS, nextBatchSeq, renderBatchEmail, splitBatchPayment, type BatchDocument, type BatchLine } from '@/lib/invoice-batch'
+import { batchDevelopment, batchNumberFor, batchTotals, MAX_BATCH_JOBS, nextBatchSeq, splitBatchPayment, type BatchDocument, type BatchLine } from '@/lib/invoice-batch'
+import { renderBatchEmail } from '@/lib/invoice-paper-email'
 import { sendPaymentReceipt } from '@/lib/payment-receipt'
 import { getMailTransport } from '@/lib/setter-email'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
@@ -304,7 +305,7 @@ export async function sendInvoiceBatch(admin: SupabaseClient, orgId: string, bat
   }
   const dueAfter = Array.from(datesById.values()).map((d) => d.dueAt).sort().pop() ?? doc.dueAt
   const portalBase = await tryOrgAppUrl(orgId, 'master invoice portal link')
-  const mail = renderBatchEmail({ ...doc, dueAt: dueAfter }, { portalUrl: portalBase ? `${portalBase}/portal/batches/${batch.id}` : null })
+  const mail = renderBatchEmail({ ...doc, dueAt: dueAfter }, { ...sender.face, portalUrl: portalBase ? `${portalBase}/portal/batches/${batch.id}` : null })
   try {
     await getMailTransport(orgId).sendMail({ from: sender.from, to: address, replyTo: sender.replyTo, subject: mail.subject, html: mail.html, text: mail.text })
   } catch (e) {
