@@ -12,6 +12,7 @@ import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
 import BookLink from './BookLink'
+import Doors from './Doors'
 import HeroArt from './HeroArt'
 import Record from './Record'
 import RouteCard from './RouteCard'
@@ -193,6 +194,8 @@ export default function FrontPage() {
           </ByTrade>
         </div>
       </section>
+
+      <Doors />
 
       <section className={s.asking}>
         <div className={s.wide} data-rise="">
