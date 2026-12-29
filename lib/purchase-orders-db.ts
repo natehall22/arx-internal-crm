@@ -106,6 +106,8 @@ export type PoBillRow = {
   costLineId: string | null
   createdAt: string
   notes: string | null
+  /** Matched to a cost already on the job: voiding puts that cost back, it does not come off. */
+  tied: boolean
 }
 
 export type PurchaseOrder = {
@@ -247,6 +249,7 @@ async function assemble(admin: SupabaseClient, orgId: string, rows: OrderRow[], 
       costLineId: s(b.cost_line_id),
       createdAt: String(b.created_at),
       notes: s(b.notes),
+      tied: !!b.tied_cost,
     })
     billsBy.set(String(b.supplier_order_id), list)
   }
@@ -1212,10 +1215,26 @@ export async function recordPoBill(
   return { ok: true, billId, costLineId, status, warning }
 }
 
-export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: string, poId: string, billId: string): Promise<{ ok: boolean; status?: PoStatus | null; message?: string }> {
-  const { data } = await admin.from('purchase_order_bills').select('id, status, cost_line_id').eq('org_id', orgId).eq('supplier_order_id', poId).eq('id', billId).maybeSingle()
+const PAY_FIRST = 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).'
+
+/** Voids a bill. `onOrder` = only if it is on that order (the order's own route); null = the caller has checked the bill. */
+export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: string, onOrder: string | null, billId: string): Promise<{ ok: boolean; status?: PoStatus | null; message?: string }> {
+  // Every column: `tied_cost` is there only once migration 202612290520 has run.
+  const { data } = await admin.from('purchase_order_bills').select('*').eq('org_id', orgId).eq('id', billId).maybeSingle()
   const b = data as OrderRow | null
-  if (!b) return { ok: false, message: 'Bill not found.' }
+  if (!b || (onOrder && b.supplier_order_id !== onOrder)) return { ok: false, message: 'Bill not found.' }
+  const poId = s(b.supplier_order_id)
+  if (!poId || b.tied_cost) {
+    // Entered with no order, or matched to a cost that was already there: one database step voids it and puts the cost right.
+    const { error } = await admin.rpc('void_vendor_bill', { p_org: orgId, p_user: userId, p_bill: billId })
+    if (error) {
+      if (/bill_has_payments/.test(error.message)) return { ok: false, message: PAY_FIRST }
+      console.error('[purchase-orders] void', billId, error.message)
+      return { ok: false, message: 'Could not void the bill. Try again.' }
+    }
+    await enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+    return { ok: true, status: poId ? await refreshPoStatus(admin, orgId, poId) : null }
+  }
   // Same soft delete the cost list uses: drops out of every total. A line already off keeps its own day.
   const costOff = async (): Promise<boolean> => {
     if (!b.cost_line_id) return true
@@ -1237,7 +1256,7 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
   // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
   const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
   if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
-  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
+  if (paid.data?.length) return { ok: false, message: PAY_FIRST }
   if (!(await costOff())) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
   const { error } = await admin.from('purchase_order_bills').update({ status: 'void', voided_at: new Date().toISOString(), voided_by: userId }).eq('org_id', orgId).eq('id', billId)
   if (error) {

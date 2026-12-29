@@ -240,6 +240,7 @@ export function buildBillBody(b: CrmBill, ctx: { settings: QbSettings; vendorRef
     body: {
       VendorRef: { value: ctx.vendorRef },
       TxnDate: b.billDate,
+      ...(b.dueDate && !b.isCredit ? { DueDate: b.dueDate } : {}),
       // QuickBooks' DocNumber is at most 21 characters; a longer vendor number goes in the memo instead of being cut.
       ...(b.billNumber && b.billNumber.length <= 21 ? { DocNumber: b.billNumber } : {}),
       PrivateNote: clip(`${crmMarker(b.isCredit ? 'cred' : 'bill', b.id)}${b.billNumber && b.billNumber.length > 21 ? ` vendor no. ${b.billNumber}` : ''}`, 4000),

@@ -250,8 +250,8 @@ export function dominantCostType(lines: Pick<PoLineInput, 'quantity' | 'unitCost
 }
 
 /** The cost line description a bill produces, readable in the job's cost list. */
-export function billCostDescription(poNumber: string, vendorName: string, billNumber: string | null): string {
-  return `Vendor bill – ${vendorName}${billNumber ? ` #${billNumber}` : ''} (PO ${poNumber})`.slice(0, 200)
+export function billCostDescription(poNumber: string | null, vendorName: string, billNumber: string | null): string {
+  return `Vendor bill – ${vendorName}${billNumber ? ` #${billNumber}` : ''}${poNumber ? ` (PO ${poNumber})` : ''}`.slice(0, 200)
 }
 
 /** Another card on the job page asking the Purchase orders card to open a new order (detail: { jobId }). preventDefault = opened. */

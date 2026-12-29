@@ -5,7 +5,7 @@ import { codeForLine, slugifyCostCode, type CostCode } from '@/lib/cost-codes'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadCostCodes } from '@/lib/project-tools/budget-db'
 import { isYmd } from '@/lib/service-plans'
-import { isMissingTable } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** On for this company (the switch needs job costs, lib/org-features.ts) and the database update has run. A read that fails for any other reason throws. */
@@ -14,6 +14,15 @@ export async function tradeBillsReady(admin: SupabaseClient, orgId: string): Pro
   const { error } = await orgDb(admin, orgId).from('vendor_bill_payments').select('id').limit(1)
   if (isMissingTable(error)) return false
   if (error) throw new Error(`trade bills: ${error.message}`)
+  return true
+}
+
+/** Trade bills, and the Supplier bills page too (migration 202612290520). Until it has run, bills are added on their purchase order only. */
+export async function billsPageReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  if (!(await tradeBillsReady(admin, orgId))) return false
+  const { error } = await orgDb(admin, orgId).from('purchase_order_bills').select('tied_cost').limit(1)
+  if (isMissingColumn(error, 'tied_cost')) return false
+  if (error) throw new Error(`supplier bills: ${error.message}`)
   return true
 }
 

@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import WhereBillsDialog, { readWhereBills, type WhereBills } from '@/components/admin/WhereBillsDialog'
 import { planWarnings } from '@/lib/plan-presets'
 import { coerceOrgFeatures, featurePlatformOnly, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, PLAN_UNREAD_MESSAGE, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
@@ -18,9 +19,18 @@ const ASK_FIRST: readonly OrgFeature[] = ['payroll', 'jobCosts', 'fullReports']
 export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFeatures; /** null = the plan could not be read. */ entitled?: OrgFeatures | null }) {
   const [features, setFeatures] = useState<OrgFeatures>(initial)
   const [saving, setSaving] = useState<OrgFeature | null>(null)
+  const [whereBills, setWhereBills] = useState<WhereBills | null>(null)
 
-  async function toggle(key: OrgFeature) {
+  async function toggle(key: OrgFeature, asked = false) {
     const next = !features[key]
+    // Bills typed in two places would be in the books twice: a company on QuickBooks says which one, once.
+    if (key === 'tradeBills' && next && !asked) {
+      setSaving(key)
+      const ask = await readWhereBills()
+      setSaving(null)
+      if (ask === 'failed') return toast.error('Could not check QuickBooks. Try again.')
+      if (ask !== 'no') return setWhereBills(ask)
+    }
     if (!next && ASK_FIRST.includes(key)) {
       const ok = await confirmDialog({ title: `Turn off ${ORG_FEATURE_DEFS[key].label}?`, description: [...planWarnings([key]), 'Nothing is deleted.'].join('\n'), confirmLabel: 'Turn off' })
       if (!ok) return
@@ -114,6 +124,11 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
           })}
         </ul>
       </CardContent>
+      {whereBills ? (
+        <WhereBillsDialog ask={whereBills} onClose={() => setWhereBills(null)}
+          onHere={async () => { await toggle('tradeBills', true); setWhereBills(null) }}
+          onQuickBooks={() => { setWhereBills(null); toast.success('Trade bills stays off. Keep entering bills in QuickBooks.') }} />
+      ) : null}
     </Card>
   )
 }

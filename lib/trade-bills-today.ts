@@ -10,6 +10,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import type { Queue } from '@/lib/today'
 import { BILL_DUE_SOON_DAYS } from '@/lib/trade-bills'
 import { loadDraws } from '@/lib/trade-bills-draws'
+import { billsPageReady } from '@/lib/trade-bills-ready'
 
 export const BILLS_DUE_TITLE = 'Vendor bills due'
 
@@ -34,6 +35,8 @@ export async function loadBillsDueQueue(admin: SupabaseClient, orgId: string, no
   if (error) throw new Error(`bills due: ${error.message}`)
   const rows = (data ?? []) as Row[]
   const shown = rows.slice(0, listCap(8))
+  // Each line opens its bill on the Supplier bills page; before that page's database update, on its job.
+  const page = rows.length > 0 && (await billsPageReady(admin, orgId))
   const waiting = await stillWaiting(admin, orgId, shown.filter((r) => r.waits_on_draw))
   return {
     ...none,
@@ -43,7 +46,7 @@ export async function loadBillsDueQueue(admin: SupabaseClient, orgId: string, no
       const when = days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} late` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days} days`
       const note = [formatPrice(r.open_cents / 100), when, r.ok_to_pay ? 'OK to pay' : 'not OK’d yet', waiting.has(r.id) ? 'waits on a draw' : null].filter(Boolean).join(' · ')
       const who = r.customer_name ?? r.address_text ?? 'Job'
-      return { id: r.id, title: `${r.vendor_name ?? 'Vendor'}${r.bill_number ? ` #${r.bill_number}` : ''}, ${who}`, detail: note, href: `/ops/jobs/${r.job_id}?tab=money#job-bills`, ref: r.job_number ? `Job ${r.job_number}` : 'Job', note, jobId: r.job_id }
+      return { id: r.id, title: `${r.vendor_name ?? 'Vendor'}${r.bill_number ? ` #${r.bill_number}` : ''}, ${who}`, detail: note, href: page ? `/ops/bills?bill=${r.id}` : `/ops/jobs/${r.job_id}?tab=money#job-bills`, ref: r.job_number ? `Job ${r.job_number}` : 'Job', note, jobId: r.job_id }
     }),
   }
 }

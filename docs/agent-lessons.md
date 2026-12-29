@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A retry after a lost answer must send the SAME answers as the first try: the form cleared "yes, it is that cost" on any error, so the retry looked like another bill. Keep the answers on no answer or a 5xx, and test the second send with the first one saved.
 - 2026-12-29 · A switch read with `useOrgFeatures()` inside a card starts at its default: a default-off part pops in late, and never comes when that read fails. On a page whose server already resolved the switches, pass them down; test the card with the permissions read answering 503.
 - 2026-12-29 · A default Playwright run reuses whatever already answers on port 3111, which may be another worktree's server: you test the wrong app. Start your own server on another port with a temporary config, and check the process's folder first.
 - 2026-12-29 · A button that turns into a different question in the same spot is answered by the second half of a slow double tap. Ignore taps for a moment after it changes, and test a tap right after.

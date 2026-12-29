@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +13,7 @@ import type { BillsView } from '@/lib/trade-bills-db'
 import BillSheet from './BillSheet'
 import { api, Card } from './ui'
 
-const TONE: Record<BillState, StatusTone> = { credit: 'info', paid: 'success', held: 'success', overdue: 'danger', due_soon: 'warning', open: 'neutral' }
+export const BILL_TONE: Record<BillState, StatusTone> = { credit: 'info', paid: 'success', held: 'success', overdue: 'danger', due_soon: 'warning', open: 'neutral' }
 export const usd = (cents: number): string => formatPrice(cents / 100)
 export type BillAct = (action: string, input: Record<string, unknown>, done?: string) => Promise<{ ok: boolean; error?: string; openCents?: number; needsConfirm?: boolean }>
 
@@ -26,31 +27,28 @@ function facts(b: TradeBill): string {
   ].filter(Boolean).join(' · ')
 }
 
-/**
- * Bills: every supplier and sub bill on the job, one line each, with its next step (switch `tradeBills`, any contractor). It is a record: the
- * CRM pays nobody. A bill is added on its purchase order; its cost counted once, then. Hidden while off or before the database update.
- */
-export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobId: string; /** A payment, a hold or a code changed: the budget reads again. */ onChanged?: () => void; refreshKey?: number }) {
+/** The bills behind one address (a job's, or one bill's own): read, and changed one save after another. Used by the card and the Supplier bills page. */
+export function useBills(url: string, { onChanged, refreshKey }: { onChanged?: () => void; refreshKey?: number } = {}) {
   const [view, setView] = useState<BillsView | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
-  const [open, setOpen] = useState<{ id: string; pay: boolean } | null>(null)
+  /** Not there for this person (any more). */
+  const [gone, setGone] = useState(false)
   /** The bill on screen right now: a save that fails after its sheet closed is said on the page instead. */
   const onScreen = useRef<string | null>(null)
-  useEffect(() => { onScreen.current = open?.id ?? null }, [open])
-  const [showPaid, setShowPaid] = useState(false)
   /** Saves run one after another: a tap during a save waits its turn, it is never dropped. */
   const line = useRef<Promise<unknown>>(Promise.resolve())
   /** "bill:version" before one of our own saves → the version after it, so a waiting save goes in with the bill as we just left it. */
   const ours = useRef(new Map<string, number>())
   const reads = useRef(0)
-  const url = `/api/ops/jobs/${jobId}/bills`
 
   const load = useCallback(async () => {
     const mine = ++reads.current
     const r = await api<BillsView>(url, { cache: 'no-store' })
     if (mine !== reads.current) return
+    const none = r.status === 403 || r.status === 404
+    setGone(none)
     if (r.ok) { setView(r.data); setFailed(null) }
-    else setFailed(r.status === 403 || r.status === 404 ? null : r.data.error ?? 'Could not load the bills. Try again.')
+    else setFailed(none ? null : r.data.error ?? 'Could not load the bills. Try again.')
   }, [url])
   useEffect(() => void load(), [load, refreshKey])
 
@@ -76,6 +74,19 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
     onChanged?.()
     return { ok: true }
   }
+  const isOurs = (id: string, version: number) => Array.from(ours.current).some(([k, v]) => v === version && k.startsWith(`${id}:`))
+  return { view, failed, gone, load, act, isOurs, onScreen }
+}
+
+/**
+ * Bills: every supplier and sub bill on the job, one line each, with its next step (switch `tradeBills`, any contractor). It is a record: the
+ * CRM pays nobody. A bill's cost counted once, when it was entered. Hidden while off or before the database update.
+ */
+export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobId: string; /** A payment, a hold or a code changed: the budget reads again. */ onChanged?: () => void; refreshKey?: number }) {
+  const { view, failed, load, act, isOurs, onScreen } = useBills(`/api/ops/jobs/${jobId}/bills`, { onChanged, refreshKey })
+  const [open, setOpen] = useState<{ id: string; pay: boolean } | null>(null)
+  useEffect(() => { onScreen.current = open?.id ?? null }, [open, onScreen])
+  const [showPaid, setShowPaid] = useState(false)
 
   if (failed) return <Card title="Bills" testId="bills-card"><p role="alert" className="text-base text-ink">{failed} <button type="button" className="min-h-tap font-semibold underline" onClick={() => void load()}>Try again</button></p></Card>
   if (!view?.ready) return null
@@ -88,7 +99,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
   const lead = live.find((b) => b.okToPay && payableCents(b) > 0)?.id ?? null
 
   return (
-    <Card title="Bills" testId="bills-card" subtitle={view.bills.length ? undefined : 'No vendor bills yet. Add one on its purchase order, under Materials & POs.'}>
+    <Card title="Bills" testId="bills-card" subtitle={view.bills.length ? undefined : view.canAdd ? 'No supplier bills on this job yet.' : 'No vendor bills yet. Add one on its purchase order, under Materials & POs.'} action={view.canAdd ? <Button asChild size="sm" variant="secondary"><Link href={`/ops/bills?add=1&job=${jobId}`}>+ Add bill</Link></Button> : undefined}>
       {view.bills.length ? (
         <>
           <dl data-testid="bill-totals" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -110,7 +121,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
                 </span>
                 <span className="order-2 text-right font-semibold tabular-nums sm:order-none">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owedCents(b) || b.amountCents)}</span>
                 <span className="order-4 col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
-                  <span className="justify-self-start"><Badge tone={TONE[billState(b, view.today)]} className="whitespace-nowrap">{billPill(b, view.today)}</Badge></span>
+                  <span className="justify-self-start"><Badge tone={BILL_TONE[billState(b, view.today)]} className="whitespace-nowrap">{billPill(b, view.today)}</Badge></span>
                   <span className="empty:hidden sm:w-full">
                     {view.canEdit && payableCents(b) > 0 ? <Button size="sm" variant={b.id === lead ? 'primary' : 'secondary'} className="relative z-10 sm:w-full" onClick={() => setOpen({ id: b.id, pay: true })}>Record payment</Button> : null}
                   </span>
@@ -121,7 +132,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
           {done.length ? <button type="button" className="mt-1 min-h-tap text-base font-semibold text-ink underline" aria-expanded={showPaid} onClick={() => setShowPaid((s) => !s)}>{showPaid ? 'Hide' : 'Show'} {done.length} paid</button> : null}
         </>
       ) : null}
-      {bill && open ? <BillSheet key={`${bill.id}:${open.pay}`} jobId={jobId} bill={bill} view={view} startWithPayment={open.pay} act={act} reload={load} isOurs={(version) => Array.from(ours.current).some(([k, v]) => v === version && k.startsWith(`${bill.id}:`))} onClose={() => setOpen(null)} /> : null}
+      {bill && open ? <BillSheet key={`${bill.id}:${open.pay}`} jobId={jobId} bill={bill} view={view} startWithPayment={open.pay} act={act} reload={load} isOurs={(version) => isOurs(bill.id, version)} onClose={() => setOpen(null)} /> : null}
     </Card>
   )
 }

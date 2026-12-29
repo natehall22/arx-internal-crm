@@ -18,7 +18,8 @@ export type BillFile = { documentId: string; filename: string }
 
 export type TradeBill = {
   id: string
-  poId: string
+  /** Null = it was entered with no purchase order. */
+  poId: string | null
   poLabel: string
   vendorId: string
   vendorName: string
@@ -34,6 +35,8 @@ export type TradeBill = {
   costCode: string | null
   costType: string
   costLineId: string | null
+  /** It was matched to a cost already on the job; that cost as it was before, which voiding brings back. */
+  tiedCostCents?: number | null
   waitsOn: { id: string; label: string; /** Nothing to wait for any more: the draw was paid, or taken off the plan. */ over: 'paid' | 'removed' | null } | null
   waiver: BillFile | null
   files: BillFile[]

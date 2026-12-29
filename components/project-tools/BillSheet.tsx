@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRef, useState } from 'react'
 
 import PapersWarning from '@/components/subs/PapersWarning'
@@ -19,7 +20,7 @@ type Ready = Extract<BillsView, { ready: true }>
 const typed = (cents: number) => (cents / 100).toFixed(2)
 
 /** One bill: what it is and where it stands, then each fact on its own. Every change saves by itself. */
-export default function BillSheet({ jobId, bill: b, view, startWithPayment, act, reload, isOurs, onClose }: { jobId: string; bill: TradeBill; view: Ready; startWithPayment: boolean; act: BillAct; reload: () => Promise<void>; /** Did one of this person's own saves make this version? */ isOurs: (version: number) => boolean; onClose: () => void }) {
+export default function BillSheet({ jobId, job, bill: b, view, startWithPayment, act, reload, isOurs, onClose }: { /** Null = a bill on a visit's order: no job, so no files. */ jobId: string | null; /** Said on the sheet, with a link, when it is opened away from the job. */ job?: { label: string; href: string | null }; bill: TradeBill; view: Ready; startWithPayment: boolean; act: BillAct; reload: () => Promise<void>; /** Did one of this person's own saves make this version? */ isOurs: (version: number) => boolean; onClose: () => void }) {
   const [paying, setPaying] = useState(startWithPayment)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -75,6 +76,12 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
     if (waiver && !again) await save('set_waiver', { document_id: json.document.id }, 'Waiver added')
     else await reload()
   }
+  const voidIt = async () => {
+    if (b.payments.length) return setError('A payment is recorded on this bill. Take the payment off first.')
+    const cost = !b.costLineId ? '' : b.tiedCostCents == null ? 'Its cost comes off the job.' : `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${usd(b.tiedCostCents)}.`}`
+    if (!(await confirmDialog({ title: 'Void this bill?', description: `Do this only if it was entered by mistake. ${cost}`, confirmLabel: 'Void bill', destructive: true }))) return
+    if (await save('void', {}, 'Bill voided')) onClose()
+  }
   const link = (d: { documentId: string; filename: string }) => <a key={d.documentId} href={`/api/ops/jobs/${jobId}/documents/${d.documentId}/download`} target="_blank" rel="noreferrer" className="flex min-h-tap items-center break-all text-ui-base font-semibold text-ink underline">{d.filename}</a>
 
   if (paying && can) return <PaymentForm bill={b} view={view} act={act} onBack={startWithPayment ? onClose : () => setPaying(false)} onDone={onClose} />
@@ -85,7 +92,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
     ...(b.isCredit ? [['Left to use', usd(creditLeftCents(b))] as [string, string]] : [['Still owed', usd(owedCents(b))] as [string, string]]),
     ...(b.billNumber ? [['Their invoice number', b.billNumber] as [string, string]] : []),
     ...(b.billDate ? [['Bill date', formatDate(b.billDate)] as [string, string]] : []),
-    ['Purchase order', b.poLabel],
+    ...(b.poLabel ? [['Purchase order', b.poLabel] as [string, string]] : []),
   ]
   const heldChanged = held.trim() !== (b.heldCents ? typed(b.heldCents) : '')
   const open = !b.isCredit && owedCents(b) > 0
@@ -94,6 +101,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
       <DialogContent title={b.vendorName} showClose>
         <div className="flex flex-wrap gap-2"><Badge tone="neutral">{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn && b.waitsOn.over !== 'removed' ? <Badge tone={b.waitsOn.over ? 'success' : 'warning'}>{b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`}</Badge> : null}</div>
         <dl data-testid="bill-facts" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-ui-base text-ink">
+          {job ? <div className="contents"><dt className="self-center">For</dt><dd className="min-w-0 break-words text-right font-semibold">{job.href ? <Link href={job.href} className="inline-flex min-h-tap items-center underline">{job.label}</Link> : job.label}</dd></div> : null}
           {rows.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd className="min-w-0 break-words text-right font-semibold tabular-nums">{v}</dd></div>)}
         </dl>
         {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
@@ -183,6 +191,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
             {canAttach ? <FileDropZone compact multiple={false} disabled={busy} accept="application/pdf,image/*" label={b.waiver ? 'Replace the waiver' : 'Drop the waiver here or tap to choose'} onFiles={(f) => void upload(f, true)} /> : b.waiver ? null : <p className="text-ui-base text-ink">No waiver yet.</p>}
           </div>
         )}
+        {can ? <Button variant="secondary" className="self-start" disabled={busy} onClick={() => void voidIt()}>Void this bill</Button> : null}
       </DialogContent>
     </Dialog>
   )
@@ -222,7 +231,7 @@ function PaymentForm({ bill: b, view, act, onBack, onDone }: { bill: TradeBill; 
   }
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onBack() }}>
-      <DialogContent title="Record payment" description={`${b.vendorName}${b.billNumber ? ` #${b.billNumber}` : ''}. This writes down what you paid. It does not send money.`} showClose>
+      <DialogContent title="Record payment" description={`${b.vendorName}${b.billNumber ? ` #${b.billNumber}` : ''}. This writes down what you paid. It does not send money${view.quickBooks ? ' or mark it paid in QuickBooks' : ''}.`} showClose>
         <form noValidate onSubmit={submit} className="flex flex-col gap-3">
           {b.okToPay ? null : <p className="text-ui-base font-semibold text-ink">This bill is not marked OK to pay.</p>}
           {b.waitsOn && !b.waitsOn.over ? <p className="text-ui-base font-semibold text-ink">It waits on {b.waitsOn.label}.</p> : null}

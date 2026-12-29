@@ -28,7 +28,7 @@ async function loadLine(
 ) {
   const { data } = await supabase
     .from('job_cost_lines')
-    .select('id, job_id, org_id, description, amount, cost_type, approved, source')
+    .select('id, job_id, org_id, description, amount, cost_type, approved, source, purchase_order_bill_id')
     .eq('id', costLineId)
     .eq('job_id', jobId)
     .eq('org_id', orgId)
@@ -36,12 +36,12 @@ async function loadLine(
     .is('deleted_at', null)
     .maybeSingle()
   return data as
-    | { id: string; description: string; amount: number; cost_type: string; approved: boolean; source: string | null }
+    | { id: string; description: string; amount: number; cost_type: string; approved: boolean; source: string | null; purchase_order_bill_id: string | null }
     | null
 }
 
 /** Crew time lines are written by the time clock feed (lib/time-tracking-db.ts); a hand edit would be overwritten. */
-const VENDOR_BILL_LOCKED = 'This cost comes from a vendor bill on a purchase order. Change or void the bill on the order, not here.'
+const VENDOR_BILL_LOCKED = 'This cost has a supplier bill on it. Change or void the bill (under Bills or on its purchase order), not here.'
 const TIME_CLOCK_LOCKED = 'This line comes from the crew time clock. Fix the time in Time (it updates this line), not here.'
 
 const DEALER_FEE_LOCKED =
@@ -121,7 +121,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     if (existing.source === 'time_entries') {
       return NextResponse.json({ error: TIME_CLOCK_LOCKED }, { status: 409 })
     }
-    if (existing.source === 'vendor_bill') {
+    if (existing.source === 'vendor_bill' || existing.purchase_order_bill_id) {
       return NextResponse.json({ error: VENDOR_BILL_LOCKED }, { status: 409 })
     }
 
@@ -184,8 +184,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       .update(patch)
       .eq('id', costLineId)
       .eq('org_id', profile.org_id)
+      // A supplier bill matched to it a moment ago owns its amount now.
+      .is('purchase_order_bill_id', null)
       .select('id, description, amount, cost_type, status, approved')
-      .single()
+      .maybeSingle()
+    if (!error && !row) return NextResponse.json({ error: VENDOR_BILL_LOCKED }, { status: 409 })
     if (error) {
       if (patch.cost_code !== undefined && isMissingProjectToolsSchema(error)) return NextResponse.json({ error: PROJECT_TOOLS_NOT_READY }, { status: 409 })
       return NextResponse.json({ error: error.message }, { status: 500 })
@@ -227,17 +230,20 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
     if (existing.source === 'time_entries') {
       return NextResponse.json({ error: TIME_CLOCK_LOCKED }, { status: 409 })
     }
-    if (existing.source === 'vendor_bill') {
+    if (existing.source === 'vendor_bill' || existing.purchase_order_bill_id) {
       return NextResponse.json({ error: VENDOR_BILL_LOCKED }, { status: 409 })
     }
-    const { error } = await supabase
+    const { data: gone, error } = await supabase
       .from('job_cost_lines')
       .update({ status: 'archived', deleted_at: new Date().toISOString(), deleted_by: profile.id })
       .eq('id', params.costLineId)
       .eq('org_id', profile.org_id)
+      .is('purchase_order_bill_id', null)
+      .select('id')
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
+    if (!gone?.length) return NextResponse.json({ error: VENDOR_BILL_LOCKED }, { status: 409 })
     return NextResponse.json({ success: true })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Internal server error'
