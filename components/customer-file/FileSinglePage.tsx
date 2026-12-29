@@ -100,10 +100,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       const pdf = filesDocHref(null, a.pdf_url)
       // Not signed yet: opened where it can be resent or voided.
       const to = contractsInSales ? 'sales#contract-section' : 'files#sec-files'
-      if (pdf) return { href: pdf, action: 'PDF', newTab: true }
-      // This deal's papers are on its job's Files tab; another deal's address opens whatever that file is.
-      const onJob = !contractsInSales && inJob && !!ctx.job && (a.opportunity_id ?? dealId) === dealId
-      return { href: onJob ? `${base}/job?tab=files` : `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=${to}`, action: 'Open' }
+      return pdf ? { href: pdf, action: 'PDF', newTab: true } : { href: `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=${to}`, action: 'Open' }
     },
   })
   const property = !!extras && !builder

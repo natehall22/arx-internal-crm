@@ -121,6 +121,12 @@ it('final photos: a first read that fails is not "none yet"', async () => {
   render(<FinalPhotosCard jobId="job-0037" trades={[]} roofing roofWork onSummary={told} />)
   await waitFor(() => expect(told).toHaveBeenCalledWith('Couldn’t load'))
   expect(told).not.toHaveBeenCalledWith('None yet')
+  // The row itself, and the card it opens into.
+  expect(screen.getByTestId('final-photos-empty').textContent).toContain('Couldn’t load')
+  expect(screen.queryByText(/None yet/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add photos' }))
+  expect(screen.getByText('Couldn’t load')).toBeTruthy()
+  expect(screen.queryByText(/No final photos yet/)).toBeNull()
 })
 
 it('"Settled outside the CRM" is said in the header, only with payroll', async () => {

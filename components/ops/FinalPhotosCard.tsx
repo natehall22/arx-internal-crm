@@ -183,7 +183,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white px-4 py-2 shadow-sm" onDragEnter={() => setOpened(true)} data-testid="final-photos-empty">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a] max-sm:flex-1">Final Photos</h2>
-        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{anyRequired ? 'None yet · 4 per crew' : 'None yet'}</p>
+        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{failed ? 'Couldn’t load' : anyRequired ? 'None yet · 4 per crew' : 'None yet'}</p>
         <button type="button" onClick={() => setOpened(true)} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50">Add photos</button>
       </div>
     )
@@ -355,7 +355,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
         </>
       ) : (
         <p className="text-sm text-[#57574f] text-center py-4">
-          No final photos yet. Crews add them from the photo link in their calendar invite.
+          {failed ? 'Couldn’t load' : 'No final photos yet. Crews add them from the photo link in their calendar invite.'}
         </p>
       )}
     </div>
