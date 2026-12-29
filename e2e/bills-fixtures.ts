@@ -11,13 +11,13 @@ const ok = { day: '2026-12-20', by: 'Dana Cole' }
 const draw4 = { id: 'dr4', label: 'Draw 4 Drywall' }
 
 export const harnessBills = (canEdit = true): Extract<BillsView, { ready: true }> => ({
-  ready: true, today: '2026-12-28', canEdit,
+  ready: true, today: '2026-12-28', canEdit, files: { see: true, attach: canEdit },
   codes: HARNESS_BUDGET.codes,
   draws: [draw4, { id: 'dr5', label: 'Draw 5 Interior finishes' }],
   bills: [
     { ...base, id: 'b1', vendorId: 'v1', vendorName: 'Tri-County Framing', billNumber: 'TC-1182', amountCents: 1840000, settledCents: 1000000, dueDate: '2026-12-22', okToPay: ok, files: [{ documentId: 'd1', filename: 'TC-1182.pdf' }], payments: [{ id: 'p1', amountCents: 1000000, paidOn: '2026-12-10', method: 'check', checkNumber: '1041', note: null, by: 'Dana Cole' }] },
     { ...base, id: 'b2', vendorId: 'v2', vendorName: 'Blue Ridge Plumbing and Gas Company', billNumber: '30-771', amountCents: 960000, heldCents: 96000, dueDate: '2026-12-30', okToPay: ok },
-    { ...base, id: 'b3', vendorId: 'v3', vendorName: 'Carolina Drywall', billNumber: '5520', amountCents: 1475050, dueDate: '2027-01-15', waitsOn: draw4, papers: 'Carolina Drywall’s insurance is only good to Dec 12, 2026. No W-9 on file for Carolina Drywall' },
+    { ...base, id: 'b3', vendorId: 'v3', vendorName: 'Carolina Drywall', billNumber: '5520', amountCents: 1475050, dueDate: '2027-01-15', waitsOn: { ...draw4, over: null }, papers: 'Carolina Drywall’s insurance is only good to Dec 12, 2026. No W-9 on file for Carolina Drywall' },
     { ...base, id: 'b4', vendorId: 'v1', vendorName: 'Tri-County Framing', billNumber: 'CR-20', amountCents: 45000, isCredit: true },
     { ...base, id: 'b5', vendorId: 'v5', vendorName: 'Piedmont Concrete', billNumber: '889', amountCents: 2100000, settledCents: 2100000, okToPay: ok, waiver: { documentId: 'd5', filename: 'Piedmont waiver.pdf' } },
   ],

@@ -9,6 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { jobHiddenFrom } from '@/lib/category-scope'
+import { resolveCostFileAccess } from '@/lib/cost-file-access'
+import { currentVersions } from '@/lib/files/replace-version'
 import { isCostCodeSlug, type CostCode } from '@/lib/cost-codes'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { proposalByJob } from '@/lib/job-materials-need'
@@ -28,6 +30,7 @@ import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { houseByCode, isBillPayMethod, sortBills, type BidLine, type BillPayment, type HouseCode, type TradeBill } from '@/lib/trade-bills'
 import { ymdInZone } from '@/lib/timezone'
+import { loadDraws } from '@/lib/trade-bills-draws'
 import { knownCode, tradeBillsReady } from '@/lib/trade-bills-ready'
 import { papersNote } from '@/lib/trade-papers'
 import { crewPapers } from '@/lib/trade-papers-db'
@@ -35,7 +38,7 @@ import type { User } from '@/lib/types/database'
 
 export type BillsProfile = Pick<User, 'id' | 'org_id' | 'role'> & Partial<User>
 export type BillsFail = { ok: false; status: number; error: string; /** What can be paid now, when a payment was more than that. */ openCents?: number; /** The person may say yes and send it again. */ needsConfirm?: true }
-export type BillsCtx = { admin: SupabaseClient; orgId: string; userId: string; jobId: string; canEdit: boolean }
+export type BillsCtx = { admin: SupabaseClient; orgId: string; userId: string; jobId: string; canEdit: boolean; /** Supplier files (their invoice, the waiver): who opens and who adds is lib/cost-file-access.ts, the same as everywhere. */ files: { see: boolean; attach: boolean } }
 const fail = (status: number, error: string): BillsFail => ({ ok: false, status, error })
 const cents = (v: unknown): number => Math.round((Number(v) || 0) * 100)
 
@@ -49,7 +52,7 @@ export async function billsAccess(admin: SupabaseClient, profile: BillsProfile, 
   const { data: job, error } = await orgDb(admin, profile.org_id).from('production_jobs').select('id').eq('id', jobId).maybeSingle()
   if (error) return fail(503, 'Could not read the job. Try again.')
   if (!job || (await jobHiddenFrom(admin, profile as User, jobId))) return fail(404, 'Job not found')
-  return { ok: true, ctx: { admin, orgId: profile.org_id, userId: profile.id, jobId, canEdit: access.canBill } }
+  return { ok: true, ctx: { admin, orgId: profile.org_id, userId: profile.id, jobId, canEdit: access.canBill, files: await resolveCostFileAccess(admin, profile as User) } }
 }
 
 /* ---- Reading --------------------------------------------------------------------------------------------------------------------- */
@@ -60,15 +63,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : nul
 export type DrawChoice = { id: string; label: string }
 export type BillsView =
   | { ready: false }
-  | { ready: true; today: string; canEdit: boolean; bills: TradeBill[]; codes: CostCode[]; /** The house's draws, for "Waits on". Empty = no funding plan. */ draws: DrawChoice[] }
-
-/** The house's draws (funding plan, migration 202612290100). The table not being there = none. */
-async function loadDraws(admin: SupabaseClient, orgId: string, jobId: string): Promise<Map<string, { label: string; onPlan: boolean }>> {
-  const { data, error } = await orgDb(admin, orgId).from('job_funding_lines').select('id, label, removed_at').eq('job_id', jobId).order('sort_order').order('created_at')
-  if (isMissingTable(error)) return new Map()
-  if (error) throw new Error(`draws: ${error.message}`)
-  return new Map(((data ?? []) as Row[]).map((r) => [String(r.id), { label: String(r.label), onPlan: !r.removed_at }]))
-}
+  | { ready: true; today: string; canEdit: boolean; files: BillsCtx['files']; bills: TradeBill[]; codes: CostCode[]; /** The house's draws, for "Waits on". Empty = no funding plan. */ draws: DrawChoice[] }
 
 const MISSING_W9 = (name: string) => `No W-9 on file for ${name}`
 
@@ -93,25 +88,27 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
   const { admin, orgId, jobId } = ctx
   if (!(await tradeBillsReady(admin, orgId))) return { ready: false }
   const db = orgDb(admin, orgId)
-  const [zone, today, codes, draws, rows] = await Promise.all([
+  const [zone, today, codes, rows] = await Promise.all([
     loadOrgTimeZone(admin, orgId),
     orgTodayYmd(admin, orgId),
     loadCostCodes(admin, orgId),
-    loadDraws(admin, orgId, jobId),
     fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, supplier_order_id, vendor_id, bill_number, bill_date, due_date, amount, is_credit, held_amount, cost_code, cost_type, cost_line_id, ok_to_pay_at, ok_to_pay_by, waits_on_line_id, waiver_document_id, version').eq('job_id', jobId).eq('status', 'active').order('created_at').order('id').range(from, to)),
   ])
   const ids = rows.map((r) => String(r.id))
   const uniq = (k: string) => Array.from(new Set(rows.map((r) => str(r[k])).filter(Boolean))) as string[]
-  const [payments, vendors, orders, attached] = await Promise.all([
+  const [draws, payments, vendors, orders, attached] = await Promise.all([
+    loadDraws(admin, orgId, jobId, uniq('waits_on_line_id')),
     selectIn<Row>(ids, (chunk, from, to) => db.from('vendor_bill_payments').select('id, bill_id, credit_bill_id, amount, paid_on, method, check_number, note, created_by').is('voided_at', null).in('bill_id', chunk).order('paid_on').order('created_at').order('id').range(from, to)),
     selectIn<Row>(uniq('vendor_id'), (chunk, from, to) => db.from('vendors').select('id, name, sub_contractor_id').in('id', chunk).order('id').range(from, to)),
     selectIn<Row>(uniq('supplier_order_id'), (chunk, from, to) => db.from('supplier_orders').select('id, po_number').in('id', chunk).order('id').range(from, to)),
-    selectIn<Row>(uniq('cost_line_id'), (chunk, from, to) => db.from('cost_attachments').select('job_cost_line_id, document_id').is('deleted_at', null).in('job_cost_line_id', chunk).order('created_at').order('id').range(from, to)),
+    selectIn<Row>(ctx.files.see ? uniq('cost_line_id') : [], (chunk, from, to) => db.from('cost_attachments').select('job_cost_line_id, document_id').is('deleted_at', null).in('job_cost_line_id', chunk).order('created_at').order('id').range(from, to)),
   ])
-  const docIds = Array.from(new Set([...attached.map((a) => String(a.document_id)), ...uniq('waiver_document_id')]))
+  // A file somebody replaced under Files is shown as the version that counts now.
+  const now = await currentVersions(admin, orgId, ctx.files.see ? [...attached.map((a) => String(a.document_id)), ...uniq('waiver_document_id')] : [])
+  const docIds = Array.from(new Set(Array.from(now.values())))
   const people = Array.from(new Set([...payments.map((p) => str(p.created_by)), ...uniq('ok_to_pay_by')].filter(Boolean))) as string[]
   const [docs, names] = await Promise.all([
-    selectIn<Row>(docIds, (chunk, from, to) => db.from('documents').select('id, filename, status').in('id', chunk).order('id').range(from, to)),
+    selectIn<Row>(docIds, (chunk, from, to) => db.from('documents').select('id, filename, status').is('deleted_at', null).in('id', chunk).order('id').range(from, to)),
     selectIn<Row>(people, (chunk, from, to) => db.from('users').select('id, full_name').in('id', chunk).order('id').range(from, to)),
   ])
   const docOf = new Map(docs.filter((d) => d.status !== 'archived' && d.status !== 'deleted').map((d) => [String(d.id), { documentId: String(d.id), filename: String(d.filename ?? 'File') }]))
@@ -122,7 +119,7 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
 
   const bills = rows.map((r): TradeBill => {
     const id = String(r.id)
-    const waiver = str(r.waiver_document_id)
+    const waiver = now.get(String(r.waiver_document_id)) ?? null
     const waits = str(r.waits_on_line_id)
     const draw = waits ? draws.get(waits) : undefined
     return {
@@ -142,15 +139,15 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
       costCode: str(r.cost_code),
       costType: String(r.cost_type),
       costLineId: str(r.cost_line_id),
-      waitsOn: waits ? { id: waits, label: draw ? (draw.onPlan ? draw.label : `${draw.label} (off the plan)`) : 'A draw taken off the plan' } : null,
+      waitsOn: waits ? { id: waits, label: draw?.label ?? 'A draw', over: draw ? draw.over : 'removed' } : null,
       waiver: waiver ? docOf.get(waiver) ?? null : null,
-      files: attached.filter((a) => a.job_cost_line_id === r.cost_line_id && a.document_id !== waiver).map((a) => docOf.get(String(a.document_id))).filter((d): d is NonNullable<typeof d> => !!d),
+      files: Array.from(new Set(attached.filter((a) => a.job_cost_line_id === r.cost_line_id).map((a) => now.get(String(a.document_id)) ?? ''))).filter((d) => d !== waiver).map((d) => docOf.get(d)).filter((d): d is NonNullable<typeof d> => !!d),
       payments: payments.filter((p) => p.bill_id === id).map((p): BillPayment => ({ id: String(p.id), amountCents: cents(p.amount), paidOn: String(p.paid_on), method: p.method as BillPayment['method'], checkNumber: str(p.check_number), note: str(p.note), by: nameOf(p.created_by) })),
       papers: r.is_credit === true ? null : papers.get(String(r.vendor_id)) ?? null,
       version: Number(r.version),
     }
   })
-  return { ready: true, today, canEdit: ctx.canEdit, bills: sortBills(bills, today), codes, draws: Array.from(draws).filter(([, d]) => d.onPlan).map(([id, d]) => ({ id, label: d.label })) }
+  return { ready: true, today, canEdit: ctx.canEdit, files: ctx.files, bills: sortBills(bills, today), codes, draws: Array.from(draws).filter(([, d]) => !d.over).map(([id, d]) => ({ id, label: d.label })) }
 }
 
 /** Ordered, billed, paid and still to come per cost code, for the budget card. Null = the switch is off or the update has not run. */
@@ -251,11 +248,13 @@ export const BILL_ACTIONS = {
   },
   /** { line_id: funding line | null } */
   waits_on: async (ctx: BillsCtx, i: Input) => {
-    const draws = await loadDraws(ctx.admin, ctx.orgId, ctx.jobId)
-    const next = i.line_id ? draws.get(String(i.line_id)) : null
-    if (i.line_id && !next?.onPlan) return fail(400, 'Pick a draw on this house’s funding plan.')
     const { data } = await orgDb(ctx.admin, ctx.orgId).from('purchase_order_bills').select('waits_on_line_id').eq('id', String(i.bill_id)).maybeSingle()
-    const was = draws.get(String((data as Row | null)?.waits_on_line_id))?.label ?? null
+    const had = str((data as Row | null)?.waits_on_line_id)
+    const draws = await loadDraws(ctx.admin, ctx.orgId, ctx.jobId, had ? [had] : [])
+    const next = i.line_id ? draws.get(String(i.line_id)) : null
+    if (i.line_id && next?.over === 'paid') return fail(409, 'That draw is already paid, so there is nothing to wait for.')
+    if (i.line_id && (!next || next.over)) return fail(400, 'Pick a draw on this house’s funding plan.')
+    const was = had ? draws.get(had)?.label ?? null : null
     return patch(ctx, i, { waits_on_line_id: i.line_id || null, waits_on_label: next?.label ?? null, waits_on_was: was })
   },
   /** { document_id: a file already on this bill | null } */

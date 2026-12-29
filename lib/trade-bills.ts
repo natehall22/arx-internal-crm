@@ -34,7 +34,7 @@ export type TradeBill = {
   costCode: string | null
   costType: string
   costLineId: string | null
-  waitsOn: { id: string; label: string } | null
+  waitsOn: { id: string; label: string; /** Nothing to wait for any more: the draw was paid, or taken off the plan. */ over: 'paid' | 'removed' | null } | null
   waiver: BillFile | null
   files: BillFile[]
   payments: BillPayment[]

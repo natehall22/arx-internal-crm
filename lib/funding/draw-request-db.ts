@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { isCostFile } from '@/lib/files/cost-files'
+import { currentVersions } from '@/lib/files/replace-version'
 import { currentContractTotal } from '@/lib/job-commission-base'
 import type { PermitInspection } from '@/lib/job-permits'
 import { loadJobPermits } from '@/lib/job-permits-db'
@@ -98,7 +99,9 @@ async function readWaivers(admin: SupabaseClient, orgId: string, jobId: string, 
   const forms = (isMissingTable(formsRes.error) ? [] : rowsOf<{ id: string; title: string; status: string; completed_at: string | null }>(formsRes)).filter((f) => isLienWaiver(f.title))
   const signers = forms.length === 0 ? [] : rowsOf<{ request_id: string; name: string; is_company: boolean }>(await db.from('signature_request_signers').select('request_id, name, is_company').in('request_id', forms.map((f) => f.id)).order('order_index'))
   const by = (id: string) => signers.filter((s) => s.request_id === id && !s.is_company).map((s) => s.name).join(', ') || null
-  const marked = isMissingColumn(billsRes.error, 'waiver_document_id') || isMissingTable(billsRes.error) ? [] : rowsOf<{ waiver_document_id: string }>(billsRes).map((b) => b.waiver_document_id)
+  // The mark stays on the file it was put on; a file replaced since counts as its newest version.
+  const marks = isMissingColumn(billsRes.error, 'waiver_document_id') || isMissingTable(billsRes.error) ? [] : rowsOf<{ waiver_document_id: string }>(billsRes).map((b) => b.waiver_document_id)
+  const marked = Array.from(new Set(Array.from((await currentVersions(admin, orgId, marks)).values())))
   const docs = rowsOf<{ id: string; title: string | null; filename: string; created_at: string; category: string | null; storage_path: string }>(
     await db.from('documents').select('id, title, filename, created_at, category, storage_path').eq('job_id', jobId).eq('status', 'active').is('deleted_at', null)
       .or(['title.ilike.%waiver%', 'filename.ilike.%waiver%', ...(marked.length ? [`id.in.(${marked.join(',')})`] : [])].join(',')).order('created_at'),

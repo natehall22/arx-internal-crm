@@ -232,7 +232,7 @@ Booked only in `CloseScheduleModal` through `POST /api/inspections/schedule-clos
 
 ## Trade partner papers (2026-12-28, Nathan)
 
-Insurance, workers' comp, license and W-9 per crew / subcontractor, with a copy of each. Switch `tradePapers` (lib/org-features.ts): on for the original company, roofing and home builders, off for lawn, cleaning and service trades. **Growth plan only (Nathan)**: in `GROWTH_FEATURES`, never Essentials; a saved plan with no answer for it = off until support adds it. Migration `202612290300_trade_partner_papers.sql` (NOT applied): until it runs the papers screen, the warnings and the vendor link stay hidden and scheduling is as before (`papersReady`).
+Insurance, workers' comp, license and W-9 per crew / subcontractor, with a copy of each. Switch `tradePapers` (lib/org-features.ts): on for the original company, roofing and home builders, off for lawn, cleaning and service trades. **Growth plan only (Nathan)**: in `GROWTH_FEATURES`, never Essentials; a saved plan with no answer for it = off until support adds it. Migration `202612290300_trade_partner_papers.sql` (applied 2026-12-29): where it has not run the papers screen, the warnings and the vendor link stay hidden and scheduling is as before (`papersReady`).
 
 - **ONE reader / writer** `lib/trade-papers-db.ts`, rules `lib/trade-papers.ts`, routes `/api/admin/subs/papers` and `/api/admin/subs/[id]/papers`. Gate = `SUBS_ADMIN_ROLES`, asked inside each action; every change has a history row (`ai_audit_log`, tools `trade_papers.*`).
 - **A date is the last good day.** Out of date from the day after; "soon" = within 30 days; days are the company's calendar days. Our own crews (`tracks_time`) are never asked for papers.

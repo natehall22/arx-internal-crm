@@ -16,6 +16,7 @@ import { isCostFile } from '@/lib/files/cost-files'
 import { loadReplaceSource, type DocumentRowForVersioning } from '@/lib/files/documents'
 import { settleFailedSave, type SavedUpload } from '@/lib/files/finalize-once'
 import { isRefusedWrite } from '@/lib/supabase/errors'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const NEWER = 'A newer version was just uploaded. Refresh to see it.'
@@ -53,6 +54,22 @@ export async function followsVersion(admin: SupabaseClient, orgId: string, row: 
     parent = (await rowById(admin, orgId, parent))?.parent_document_id as string | null | undefined
   }
   return false
+}
+
+/** For each of these documents, the version that counts now: itself, or the newest one that replaced it. Throws when it cannot be read. */
+export async function currentVersions(admin: SupabaseClient, orgId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const now = new Map(ids.map((id) => [id, id]))
+  let look = Array.from(now.keys())
+  for (let i = 0; look.length > 0 && i < 20; i++) {
+    const next = await selectIn<{ id: string; parent_document_id: string; status: string; created_at: string | null }>(look, (chunk, from, to) =>
+      orgDb(admin, orgId).from('documents').select('id, parent_document_id, status, created_at').in('parent_document_id', chunk).in('status', ['active', 'superseded']).is('deleted_at', null).order('id').range(from, to))
+    // Of several versions after one: the current one, else the newest.
+    next.sort((a, b) => Number(a.status === 'active') - Number(b.status === 'active') || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) || a.id.localeCompare(b.id))
+    const after = new Map(next.map((d) => [d.parent_document_id, d.id]))
+    for (const [id, at] of Array.from(now)) now.set(id, after.get(at) ?? at)
+    look = Array.from(new Set(after.values()))
+  }
+  return now
 }
 
 /**

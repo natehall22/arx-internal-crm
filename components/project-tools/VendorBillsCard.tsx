@@ -21,7 +21,7 @@ function facts(b: TradeBill): string {
   return [
     b.billNumber ? `#${b.billNumber}` : null,
     owedCents(b) === 0 ? null : b.okToPay ? 'OK to pay' : 'Not OK’d',
-    b.waitsOn && owedCents(b) > 0 ? `Waits on ${b.waitsOn.label}` : null,
+    b.waitsOn && b.waitsOn.over !== 'removed' && owedCents(b) > 0 ? (b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`) : null,
     b.heldCents > 0 && owedCents(b) > 0 ? `${usd(b.heldCents)} held` : null,
   ].filter(Boolean).join(' · ')
 }

@@ -27,6 +27,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
   const [held, setHeld] = useState(b.heldCents ? typed(b.heldCents) : '')
   const [askOk, setAskOk] = useState(false)
   const can = view.canEdit
+  const canAttach = can && view.files.attach && !!b.costLineId
   // The boxes follow the bill. Someone else changed it: both show what is there now, so an old date is never saved over a newer one.
   // Our own save of one thing keeps what is being typed in the other.
   const [seen, setSeen] = useState({ version: b.version, due: b.dueDate, held: b.heldCents })
@@ -61,11 +62,13 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
     const fd = new FormData()
     fd.append('file', await shrinkFileForUpload(files[0]))
     fd.append('job_cost_line_id', b.costLineId)
-    const res = await fetch(`/api/ops/jobs/${jobId}/cost-attachments`, { method: 'POST', body: fd }).catch(() => null)
+    // Another copy of the waiver is a new version of that file: the mark and the bank's draw request follow it.
+    const again = waiver && b.waiver ? `/documents/${b.waiver.documentId}/replace` : null
+    const res = await fetch(`/api/ops/jobs/${jobId}${again ?? '/cost-attachments'}`, { method: 'POST', body: fd }).catch(() => null)
     const json = (await res?.json().catch(() => null)) as { error?: string; document?: { id: string } } | null
     setBusy(false)
     if (!res?.ok || !json?.document) return setError(json?.error ?? 'The file did not upload. Try again.')
-    if (waiver) await save('set_waiver', { document_id: json.document.id }, 'Waiver added')
+    if (waiver && !again) await save('set_waiver', { document_id: json.document.id }, 'Waiver added')
     else await reload()
   }
   const link = (d: { documentId: string; filename: string }) => <a key={d.documentId} href={`/api/ops/jobs/${jobId}/documents/${d.documentId}/download`} target="_blank" rel="noreferrer" className="flex min-h-tap items-center break-all text-ui-base font-semibold text-ink underline">{d.filename}</a>
@@ -85,7 +88,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
   return (
     <Dialog open onOpenChange={(o) => { if (!o) { saveDue(); onClose() } }}>
       <DialogContent title={b.vendorName} showClose>
-        <div className="flex flex-wrap gap-2"><Badge tone="neutral">{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn ? <Badge tone="warning">Waits on {b.waitsOn.label}</Badge> : null}</div>
+        <div className="flex flex-wrap gap-2"><Badge tone="neutral">{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn && b.waitsOn.over !== 'removed' ? <Badge tone={b.waitsOn.over ? 'success' : 'warning'}>{b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`}</Badge> : null}</div>
         <dl data-testid="bill-facts" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-ui-base text-ink">
           {rows.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd className="min-w-0 break-words text-right font-semibold tabular-nums">{v}</dd></div>)}
         </dl>
@@ -135,7 +138,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
                     {(f) => (
                       <Select {...f} value={b.waitsOn?.id ?? ''} disabled={busy} onChange={(e) => void save('waits_on', { line_id: e.target.value || null }, 'Saved')}>
                         <option value="">Nothing</option>
-                        {b.waitsOn && !view.draws.some((d) => d.id === b.waitsOn?.id) ? <option value={b.waitsOn.id}>{b.waitsOn.label}</option> : null}
+                        {b.waitsOn && !view.draws.some((d) => d.id === b.waitsOn?.id) ? <option value={b.waitsOn.id}>{b.waitsOn.label}{b.waitsOn.over === 'paid' ? ' (paid)' : ' (off the plan)'}</option> : null}
                         {view.draws.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
                       </Select>
                     )}
@@ -164,16 +167,16 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
           </div>
         ) : null}
 
-        <div>
+        {view.files.see ? <div>
           <h3 className="text-ui-base font-semibold text-ink">Their invoice</h3>
           {b.files.map(link)}
-          {can && b.costLineId ? <FileDropZone compact multiple={false} disabled={busy} accept="application/pdf,image/*" label={b.files.length ? 'Add another file' : 'Drop their invoice here or tap to choose'} onFiles={(f) => void upload(f, false)} /> : b.files.length ? null : <p className="text-ui-base text-ink">No file yet.</p>}
-        </div>
-        {b.isCredit ? null : (
+          {canAttach ? <FileDropZone compact multiple={false} disabled={busy} accept="application/pdf,image/*" label={b.files.length ? 'Add another file' : 'Drop their invoice here or tap to choose'} onFiles={(f) => void upload(f, false)} /> : b.files.length ? null : <p className="text-ui-base text-ink">No file yet.</p>}
+        </div> : null}
+        {b.isCredit || !view.files.see ? null : (
           <div>
             <h3 className="text-ui-base font-semibold text-ink">Signed lien waiver</h3>
             {b.waiver ? link(b.waiver) : null}
-            {can && b.costLineId ? <FileDropZone compact multiple={false} disabled={busy} accept="application/pdf,image/*" label={b.waiver ? 'Replace the waiver' : 'Drop the waiver here or tap to choose'} onFiles={(f) => void upload(f, true)} /> : b.waiver ? null : <p className="text-ui-base text-ink">No waiver yet.</p>}
+            {canAttach ? <FileDropZone compact multiple={false} disabled={busy} accept="application/pdf,image/*" label={b.waiver ? 'Replace the waiver' : 'Drop the waiver here or tap to choose'} onFiles={(f) => void upload(f, true)} /> : b.waiver ? null : <p className="text-ui-base text-ink">No waiver yet.</p>}
           </div>
         )}
       </DialogContent>
@@ -218,7 +221,7 @@ function PaymentForm({ bill: b, view, act, onBack, onDone }: { bill: TradeBill; 
       <DialogContent title="Record payment" description={`${b.vendorName}${b.billNumber ? ` #${b.billNumber}` : ''}. This writes down what you paid. It does not send money.`} showClose>
         <form noValidate onSubmit={submit} className="flex flex-col gap-3">
           {b.okToPay ? null : <p className="text-ui-base font-semibold text-ink">This bill is not marked OK to pay.</p>}
-          {b.waitsOn ? <p className="text-ui-base font-semibold text-ink">It waits on {b.waitsOn.label}.</p> : null}
+          {b.waitsOn && !b.waitsOn.over ? <p className="text-ui-base font-semibold text-ink">It waits on {b.waitsOn.label}.</p> : null}
           <Field label="Amount" hint={b.heldCents ? `${usd(payableCents(b))} can be paid now. ${usd(b.heldCents)} is held back.` : `${usd(owedCents(b))} is owed. Part of it is fine.`}>
             {(f) => <Input {...f} inputMode="decimal" autoComplete="off" className="tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} />}
           </Field>
