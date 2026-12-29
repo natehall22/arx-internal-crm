@@ -8,8 +8,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { EmailLogo } from '@/lib/customer-email-layout'
-import { orgLogoHref, orgLogoPath, signFilesObject, storedOrgLogo } from '@/lib/files/files-object'
-import { fetchImageBytes } from '@/lib/org-logo-serve'
+import { orgLogoHref, storedOrgLogo } from '@/lib/files/files-object'
+import { fetchImageBytes, signedOrgImage } from '@/lib/org-logo-serve'
 import { fitLogo } from '@/lib/pdf/logo-fit'
 
 export const EMAIL_LOGO_BOX = { width: 240, height: 60 } as const
@@ -55,10 +55,11 @@ const kept = new Map<string, { size: Size | null; until: number }>()
 /** Tests only. */
 export const forgetEmailLogos = () => kept.clear()
 
-async function readSize(admin: SupabaseClient, path: string, signal: AbortSignal): Promise<Size | null> {
-  const url = await signFilesObject(admin, path, 60)
-  if (!url || signal.aborted) return null
-  const image = await fetchImageBytes(url, signal)
+/** `href` = the link the email carries: its `?v=` goes along, so a new logo is never measured by the old file still in a cache. */
+async function readSize(admin: SupabaseClient, orgId: string, href: string, signal: AbortSignal): Promise<Size | null> {
+  const file = await signedOrgImage(admin, orgId, 'main', new URL(href).searchParams.get('v'))
+  if (!file || signal.aborted) return null
+  const image = await fetchImageBytes(file.url, signal)
   return image ? emailLogoSize(new Uint8Array(image.bytes), image.type) : null
 }
 
@@ -68,14 +69,13 @@ export async function loadEmailLogo(admin: SupabaseClient, org: OrgLogoRow, appU
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     if (!appUrl) return null
-    const path = orgLogoPath(org.id, org)
     const url = orgLogoHref(org.id, org, { appUrl })
-    if (!path || !url) return null
+    if (!url) return null
     const key = `${org.id}|${storedOrgLogo(org)}`
     const have = kept.get(key)
     if (have && have.until > Date.now()) return have.size ? { url, ...have.size } : null
     const late = new Promise<null>((done) => { timer = setTimeout(() => { stop.abort(); done(null) }, EMAIL_LOGO_WAIT_MS) })
-    const size = await Promise.race([readSize(admin, path, stop.signal).catch(() => null), late])
+    const size = await Promise.race([readSize(admin, org.id, url, stop.signal).catch(() => null), late])
     if (kept.size >= MAX_KEPT) kept.clear()
     kept.set(key, { size, until: Date.now() + (size ? KEEP_MS : KEEP_MISS_MS) })
     return size ? { url, ...size } : null

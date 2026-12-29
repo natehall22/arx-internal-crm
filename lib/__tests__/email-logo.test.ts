@@ -7,7 +7,9 @@ import { emailLogoSize, EMAIL_LOGO_WAIT_MS, emailBox, forgetEmailLogos, loadEmai
 const APP = 'https://acme.crm.test'
 const org = (name = 'logo.png') => ({ id: 'org-a', logo_url: `org/org-a/${name}?v=1` })
 const png = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#b08d3c' } }).png().toBuffer()
-const admin = { storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'https://files.test/x' }, error: null }) }) } } as never
+const row = { value: org() as { logo_url?: string } }
+const orgs = { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row.value, error: null }) }) }) }
+const admin = { from: () => orgs, storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'https://files.test/x' }, error: null }) }) } } as never
 const fetchMock = jest.fn()
 const serve = (bytes: Buffer, type: string) => fetchMock.mockImplementation(async () => new Response(new Uint8Array(bytes), { headers: { 'content-type': type } }))
 
@@ -45,13 +47,25 @@ it('gives the link and box, reads the file once, and has no logo for a company o
   expect(await loadEmailLogo(admin, org(), null)).toBeNull()
 })
 
+it('measures the same version the link shows, refuses a redirect, and does not download a huge file', async () => {
+  serve(await png(100, 50), 'image/png')
+  const logo = (await loadEmailLogo(admin, org(), APP))!
+  const v = new URL(logo.url).searchParams.get('v')
+  expect(fetchMock.mock.calls[0]).toEqual([`https://files.test/x?v=${v}`, expect.objectContaining({ redirect: 'error' })])
+  forgetEmailLogos()
+  const read = jest.fn()
+  fetchMock.mockResolvedValue({ ok: true, headers: new Headers({ 'content-type': 'image/png', 'content-length': String(3 * 1024 * 1024) }), arrayBuffer: read, body: { cancel: async () => undefined } })
+  expect(await loadEmailLogo(admin, org(), APP)).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+})
+
 it('missing, broken or cut short: no logo, no throw', async () => {
   fetchMock.mockRejectedValueOnce(new Error('down'))
   expect(await loadEmailLogo(admin, org(), APP)).toBeNull()
   forgetEmailLogos()
   serve(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]), 'image/png')
   expect(await loadEmailLogo(admin, org(), APP)).toBeNull()
-  expect(await loadEmailLogo({ storage: { from: () => { throw new Error('no storage') } } } as never, org('logo.jpg'), APP)).toBeNull()
+  expect(await loadEmailLogo({ from: () => orgs, storage: { from: () => { throw new Error('no storage') } } } as never, org('logo.jpg'), APP)).toBeNull()
 })
 
 it('a logo that never answers is given up on, and the next email does not wait again', async () => {

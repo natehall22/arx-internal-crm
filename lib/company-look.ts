@@ -655,7 +655,7 @@ export function toneClass(tone: UiTone, key: keyof typeof LOOK_CLASS, plain: str
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Customer pages (quote, signing, change order, portal, pay): never the staff look. Near-black ink, or the one button color the
-// company picks at orgs.settings.look.customerButton.
+// company picks at orgs.settings.look.customerButton. The pay page alone takes the invoice's color (paperColorOf), like the email's Pay button.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /** Buttons and accents on customer pages when the company picked nothing: goes with any logo. */
@@ -700,7 +700,7 @@ export function quoteColor(settings: unknown): string {
 
 /**
  * The color on the company's invoices (paper and email): the one it chose (its customer button color, or a look), as a quote starts in.
- * Nothing chosen = near-black like its pay page, never the default look's gold.
+ * Its pay page uses this too, so the email's Pay button and the page it opens match. Nothing chosen = near-black, never the default look's gold.
  */
 export function paperColorOf(settings: unknown): string {
   const look = (settings as Record<string, unknown> | null | undefined)?.[LOOK_SETTINGS_KEY] as Record<string, unknown> | null | undefined

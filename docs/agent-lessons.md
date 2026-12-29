@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · "Undo payment" is a second, negative row dated the day of the undo. Anything that adds payments up BY DAY must drop the pair first (`undoKey`), or the wrong day comes back; test wrong day / undo / right day.
 - 2026-12-29 · An email picture sized with max-width / max-height shows full size in classic Outlook, and SVG or WebP shows nothing in Gmail. Write real width and height from the file itself, and test a huge one, a wrong type and one that never loads.
 - 2026-12-29 · A default look ("nothing chosen = Pearl & Sage") leaked its gold onto customer paper. Test every color reader with settings `{}` as well as with a chosen color.
 - 2026-12-29 · React escapes the quotes inside a `<style>` child on the server, so a font rule with a quoted name is dropped and the page takes whatever font is around it (a test file saved with no app styles even showed Times). A style with quotes goes in as raw HTML, with anything a person typed coded first (`cssString`).

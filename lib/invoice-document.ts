@@ -198,6 +198,8 @@ export function restDocument(doc: InvoiceDocument, rest: ClientRest): InvoiceDoc
     appliedCents: rest.totalCents - Math.max(0, balanceCents),
     balanceCents,
     isPaid: balanceCents <= 0,
+    // The day belongs to the whole draw, bank money included, not to what the client paid.
+    paidOn: null,
   }
 }
 
