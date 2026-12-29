@@ -36,6 +36,8 @@ interface FinalPhotosCardProps {
   roofing: boolean
   /** The job has roof work (`loadJobRoofWork`): decides the list while the job has no crew rows. */
   roofWork: boolean
+  /** A short line for the row that holds this card while it is closed. */
+  onSummary?: (text: string) => void
 }
 
 /** Photos not tied to a crew (uploaded before trades existed, or by ops without picking one). */
@@ -46,8 +48,11 @@ const JOB_LEVEL = 'job'
  * their calendar invite; ops can add or fill gaps here. The 4 required angles
  * are required for each trade — the siding crew shows the siding.
  */
-export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork }: FinalPhotosCardProps) {
+export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork, onSummary }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
+  /** The first read failed: the row must not say there are none. */
+  const [failed, setFailed] = useState(false)
+  const readOnce = useRef(false)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [required, setRequired] = useState(true)
   const [portal, setPortal] = useState<{ on: boolean; canShare: boolean; crewPhotos: boolean } | null>(null)
@@ -79,9 +84,12 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
       setPhotos((data.photos || []) as FinalPhoto[])
       setRequired(data.photosRequired !== false)
       setPortal((data.portal ?? null) as { on: boolean; canShare: boolean; crewPhotos: boolean } | null)
+      readOnce.current = true
+      setFailed(false)
     } catch (err) {
       console.error('Load photos error:', err)
       setPhotos([])
+      if (!readOnce.current) setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -105,6 +113,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
 
   // Every job photo stays visible here, as before; only the checklist counts final tags.
   const finalPhotos = photos
+  const told = loading ? null : failed ? 'Couldn’t load' : finalPhotos.length === 0 ? 'None yet' : `${finalPhotos.length} ${finalPhotos.length === 1 ? 'photo' : 'photos'}`
+  useEffect(() => {
+    if (told) onSummary?.(told)
+  }, [told, onSummary])
 
   const lightboxEntries = useMemo(
     () =>
@@ -171,7 +183,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white px-4 py-2 shadow-sm" onDragEnter={() => setOpened(true)} data-testid="final-photos-empty">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a] max-sm:flex-1">Final Photos</h2>
-        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{anyRequired ? 'None yet · 4 per crew' : 'None yet'}</p>
+        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{failed ? 'Couldn’t load' : anyRequired ? 'None yet · 4 per crew' : 'None yet'}</p>
         <button type="button" onClick={() => setOpened(true)} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50">Add photos</button>
       </div>
     )
@@ -343,7 +355,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
         </>
       ) : (
         <p className="text-sm text-[#57574f] text-center py-4">
-          No final photos yet. Crews add them from the photo link in their calendar invite.
+          {failed ? 'Couldn’t load' : 'No final photos yet. Crews add them from the photo link in their calendar invite.'}
         </p>
       )}
     </div>

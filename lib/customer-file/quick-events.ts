@@ -66,9 +66,11 @@ export type JobAction = 'schedule' | 'complete'
 export const JOB_ACTION_EVENT = 'file:job-action'
 const ASK_LASTS_MS = 30_000
 let asked: { jobId: string; action: JobAction; at: number } | null = null
-export function askJobAction(jobId: string, action: JobAction): void {
+/** True = the section was already on screen and has taken it: the caller must not navigate (that remounts the page and loses it). */
+export function askJobAction(jobId: string, action: JobAction): boolean {
   asked = { jobId, action, at: Date.now() }
   window.dispatchEvent(new Event(JOB_ACTION_EVENT))
+  return asked === null
 }
 /** The ask for this job, once. */
 export function takeJobAction(jobId: string): JobAction | null {

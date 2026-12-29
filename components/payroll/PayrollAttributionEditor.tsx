@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { toast } from '@/components/ui/toast'
 
 type OrgUser = { id: string; full_name: string }
@@ -29,6 +30,8 @@ export default function PayrollAttributionEditor({
   onSaved,
 }: Props) {
   const router = useRouter()
+  // Without payroll the same names are the sale's credit.
+  const payrollOn = useOrgFeatures().payroll
   const [orgUsers, setOrgUsers] = useState<OrgUser[]>([])
   const [saving, setSaving] = useState(false)
   const [setterEditId, setSetterEditId] = useState('')
@@ -138,7 +141,7 @@ export default function PayrollAttributionEditor({
   return (
     <details ref={rowRef} className="bg-white rounded-xl shadow-sm border px-4 py-1">
       <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3">
-        <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payroll attribution</h2>
+        <h2 className="text-base sm:text-lg font-semibold text-gray-900">{payrollOn ? 'Payroll attribution' : 'Sale credit'}</h2>
         {/* Phone: the names get their own full line under the title and "Change". */}
         <span className="order-last min-w-0 basis-full text-sm text-gray-900 sm:order-none sm:flex-1 sm:basis-0">
           {/* roofing-ok: the card's own two role names, as on its fields below */}

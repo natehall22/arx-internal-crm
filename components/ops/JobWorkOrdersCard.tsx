@@ -40,6 +40,8 @@ const typeLabels: Record<string, string> = {
 }
 
 interface JobWorkOrdersCardProps {
+  /** A short line for the row that holds this card while it is closed. */
+  onSummary?: (text: string) => void
   jobId: string
   projectId?: string
 }
@@ -60,7 +62,7 @@ function getAssigneeName(wo: WorkOrder): string | null {
   return null
 }
 
-export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCardProps) {
+export default function JobWorkOrdersCard({ jobId, projectId, onSummary }: JobWorkOrdersCardProps) {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -91,6 +93,10 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
   const openWorkOrders = workOrders.filter(wo => !['completed', 'cancelled'].includes(wo.status))
   const completedWorkOrders = workOrders.filter(wo => wo.status === 'completed')
   const [showCompleted, setShowCompleted] = useState(false)
+  const told = loading ? null : loadError ? 'Couldn’t load' : workOrders.length === 0 ? 'None yet' : `${openWorkOrders.length} open, ${completedWorkOrders.length} done`
+  useEffect(() => {
+    if (told) onSummary?.(told)
+  }, [told, onSummary])
   
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   // storage_path carries its bucket ("files/…" or "work-order-photos/…"). `files` objects go only through the signed-read

@@ -12,7 +12,7 @@ const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', curren
  * The job page's Labor block (time clock on): who was on the job and for how long, from the crews' Start job / Stop job taps.
  * The server decides what each person may see: dollars only come back for reports:financials.
  */
-export default function JobLaborCard({ jobId }: { jobId: string }) {
+export default function JobLaborCard({ jobId, onSummary }: { jobId: string; onSummary?: (text: string) => void }) {
   const [data, setData] = React.useState<JobLaborView | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   React.useEffect(() => {
@@ -29,6 +29,10 @@ export default function JobLaborCard({ jobId }: { jobId: string }) {
       live = false
     }
   }, [jobId])
+  const told = error ? 'Couldn’t load' : data?.ready ? (data.people.length === 0 ? 'No job time yet' : `${h(data.crewHours)} crew hours`) : null
+  React.useEffect(() => {
+    if (told) onSummary?.(told)
+  }, [told, onSummary])
 
   if (error) return <Card data-testid="job-labor-card"><CardContent className="pt-4 text-ink">{error}</CardContent></Card>
   if (!data || !data.ready) return null

@@ -1,53 +1,10 @@
 'use client'
 
-import { ChevronDown, ChevronRight, MapPin, StickyNote } from 'lucide-react'
+import { MapPin, StickyNote } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { boardColumnStatuses, JOB_STATUS_CONFIG, type JobStatus } from '@/lib/job-status'
-import { JOB_SECTION_TITLES, type JobNext, type JobTab } from '@/lib/job-tabs'
-
-/**
- * The job page is one scroll of four cards. Each card is its header (title, one line about it while closed, a dot + word
- * when it needs somebody) and its rows, 1px apart (`.job-rows` in globals.css). Rows stay mounted while closed.
- */
-export function JobSection({
-  tab,
-  shown,
-  open,
-  summary,
-  aside,
-  needsAttention,
-  onToggle,
-  children,
-}: {
-  tab: Exclude<JobTab, 'notes'>
-  /** false = this person has no header for it (its rows hide themselves). */
-  shown: boolean
-  open: boolean
-  summary: string | null
-  /** Always shown at the right ("1/2 done"). */
-  aside?: string | null
-  needsAttention: boolean
-  onToggle: (tab: JobTab) => void
-  children: React.ReactNode
-}) {
-  const Chevron = open ? ChevronDown : ChevronRight
-  return (
-    <div className={shown ? 'look-card overflow-hidden rounded-[16px] border border-surface-line bg-surface text-ink shadow-card sm:rounded-[19px]' : 'hidden'}>
-      <div id={`job-section-${tab}`} className="scroll-mt-20">
-        <button type="button" aria-expanded={open} onClick={() => onToggle(tab)} className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left">
-          <span className="text-base font-semibold text-ink">{JOB_SECTION_TITLES[tab]}</span>
-          {needsAttention ? <Badge tone="warning" className="font-semibold">Needs you</Badge> : null}
-          {!open && summary ? <span className={`min-w-0 flex-1 ${tab === 'money' && summary.includes('sold') ? '' : 'truncate '}text-base text-ink`}>{summary}</span> : <span className="flex-1" />}
-          {open && aside ? <span className="text-base tabular-nums text-ink">{aside}</span> : null}
-          <Chevron aria-hidden="true" className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
-        </button>
-      </div>
-      <div className="job-rows">{children}</div>
-    </div>
-  )
-}
+import type { JobNext } from '@/lib/job-tabs'
 
 /**
  * The ONE stage control and the ONE next step, inside the job's header card. The stages are the board's statuses (same words,
@@ -59,10 +16,12 @@ export function JobProgressNext({
   stages,
   next,
   action,
-  onNotes,
+  hideStrip = false,
   shortLabels = false,
   'data-fix': dataFix,
 }: {
+  /** The page above already shows the steps (the Customer File header). */
+  hideStrip?: boolean
   /** A narrow column (the Customer File): "Materials" for the materials step, so no label is cut off. */
   shortLabels?: boolean
   /** The "Fix it" keys the next-step line answers. */
@@ -75,8 +34,6 @@ export function JobProgressNext({
   /** null = nothing to say (a cancelled job). */
   next: JobNext | null
   action?: React.ReactNode
-  /** Between a phone and a wide desktop there is no bottom bar and no side panel: Notes opens from here. */
-  onNotes?: () => void
 }) {
   const steps = [...boardColumnStatuses(materialsStep), 'collected'] as JobStatus[]
   const raw = steps.indexOf(status as JobStatus)
@@ -85,7 +42,7 @@ export function JobProgressNext({
   const at = stages ? stages.index : raw >= 0 ? raw : status === 'materials' ? 0 : -1
   return (
     <div className="flex flex-col gap-4 max-md:gap-2">
-      {at >= 0 ? (
+      {at >= 0 && !hideStrip ? (
         <div data-testid="job-progress">
           <ol className="flex gap-1.5" aria-label="Job progress">
             {labels.map((label, i) => (
@@ -109,11 +66,6 @@ export function JobProgressNext({
           </p>
         ) : <span className="flex-1" />}
         {action}
-        {onNotes ? (
-          <Button type="button" variant="secondary" onClick={onNotes} className="hidden md:inline-flex lg:hidden">
-            Notes
-          </Button>
-        ) : null}
       </div>
     </div>
   )
