@@ -46,7 +46,7 @@ export default function LineSheet({ line: l, view, stages, can, startAtStep, act
     ['Planned', usd(l.amountCents)],
     ...(l.askedCents !== null ? [['Asked for', `${usd(l.askedCents)}${l.askedOn ? `, ${ymdLabel(l.askedOn)}` : ''}`]] as Array<[string, string]> : []),
     ...(l.approvedCents !== null ? [['Approved', `${usd(l.approvedCents)}${l.approvedOn ? `, ${ymdLabel(l.approvedOn)}` : ''}`]] as Array<[string, string]> : []),
-    ...(l.heldCents > 0 ? [['Held back', `− ${usd(l.heldCents)}`]] as Array<[string, string]> : []),
+    ...(l.heldCents > 0 ? [[l.invoice ? 'Held back' : 'Will be held back', `− ${usd(l.heldCents)}`]] as Array<[string, string]> : []),
     ...(l.invoice ? [['Billed', `${usd(l.invoice.billedCents)}, ${l.invoice.number}`]] as Array<[string, string]> : l.heldCents > 0 ? [['To bill', usd(l.netCents)]] as Array<[string, string]> : []),
     ...(l.invoice ? [['Received', usd(l.invoice.paidCents)]] as Array<[string, string]> : []),
     ...(l.stageName ? [['After', `${l.stageName}${l.stageDone ? ', done' : ', not done yet'}`]] as Array<[string, string]> : []),
@@ -147,7 +147,8 @@ function AnswerForm({ line: l, view, act, onClose, onDone }: FormProps & { view:
     return r.ok ? fin.saved() : r.error ?? 'Could not save. Try again.'
   }
   return (
-    <Sheet title={`${l.payerName}: ${l.label}`} save={save} saveLabel="Make the invoice" onClose={fin.close}>
+    <Sheet title={l.label} save={save} saveLabel="Make the invoice" onClose={fin.close}>
+      <p className="text-ui-base text-ink">What {l.payerName} approved. Asked for <strong className="tabular-nums">{usd(l.askedCents ?? l.amountCents)}</strong>.</p>
       <div className="grid grid-cols-2 gap-3">
         <MoneyField label="Approved" value={approved} onChange={setApproved} />
         {l.kind === 'release' ? null : <MoneyField label="Held back" value={typedHeld ?? (usual === null ? '' : dollarsText(usual))} onChange={setTypedHeld} />}

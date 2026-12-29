@@ -171,7 +171,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
                   <span className="hidden min-w-0 truncate xl:block">{l.payerName}</span>
                   <span className="text-right font-semibold tabular-nums">{usd(l.amountCents)}</span>
                   <span className={num}>{l.approvedCents === null ? '' : usd(l.approvedCents)}</span>
-                  <span className={num}>{l.heldCents > 0 ? usd(l.heldCents) : ''}</span>
+                  <span className={num}>{l.invoice && l.heldCents > 0 ? usd(l.heldCents) : ''}</span>
                   <span className={num}>{l.invoice && l.invoice.paidCents > 0 ? usd(l.invoice.paidCents) : ''}</span>
                   <span className="min-w-0 truncate text-ui-sm xl:hidden">{l.payerName}</span>
                   <span className="justify-self-end xl:justify-self-start"><Badge tone={tone}>{word}</Badge></span>

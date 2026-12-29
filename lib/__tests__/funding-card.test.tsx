@@ -45,7 +45,7 @@ it('shows the plan of the $512,000 house: totals, payers, and each piece where i
   const rows = screen.getAllByTestId('funding-line').map((r) => r.textContent)
   expect(rows[1]).toContain('Paid')
   expect(rows[4]).toContain('Asked Dec 20')
-  expect(rows[4]).toBe('Draw 4 DrywallFirst Community Bank$95,000$9,500First Community BankAsked Dec 20Bank’s answer')
+  expect(rows[4]).toBe('Draw 4 DrywallFirst Community Bank$95,000First Community BankAsked Dec 20Bank’s answer')
   expect(rows[5]).toContain('Waiting on Interior finishes')
   expect(rows[6]).toContain('Billed')
 })
