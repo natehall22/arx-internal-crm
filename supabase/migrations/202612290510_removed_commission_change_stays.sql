@@ -8,9 +8,33 @@
 --   Also: "the base changed meanwhile" is answered as PT409, not 40001. The API in front of Postgres (PostgREST) repeats a call that
 --   failed with 40001 by itself, with the same numbers, so two syncs at once never got an answer and never recomputed.
 --   (The app before this one does not know PT409: it marks the job for the morning retry, which writes the line.)
--- One function replaced (same signature, search_path and grants); no table, column or row touched.
--- Rollback: run the payroll_add_commission_changes block of 202611120030_hourly_billing.sql again.
+--   And payroll_adjustments.removed_at: when a line was removed. "Raise and its take-back both removed" and "raise removed, then a real drop
+--   removed" are the same two rows, and owe different money when the base drops again; the time a line was removed says whether it still
+--   stood when the next one was written, and so which part of the base that one covered. The database fills it (a trigger, its own
+--   clock, the same one as created_at), so every version of the app does. Lines removed before this have none and behave as before.
+-- One nullable column, one trigger, one function replaced (same signature, search_path and grants); no row touched.
+-- Rollback: drop trigger trg_payroll_adjustment_removed_at on payroll_adjustments; drop function payroll_adjustment_removed_at();
+--   alter table payroll_adjustments drop column removed_at; run the payroll_add_commission_changes block of 202611120030_hourly_billing.sql again.
 begin;
+
+alter table public.payroll_adjustments add column if not exists removed_at timestamptz null;
+comment on column public.payroll_adjustments.removed_at is 'When the line was removed (status void). Filled by the database; null = not removed, or removed before 202612290510.';
+
+create or replace function public.payroll_adjustment_removed_at() returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if new.status <> 'void' then new.removed_at := null;
+  elsif old.status <> 'void' then new.removed_at := now();
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.payroll_adjustment_removed_at() from public, anon, authenticated;
+drop trigger if exists trg_payroll_adjustment_removed_at on public.payroll_adjustments;
+create trigger trg_payroll_adjustment_removed_at before update of status on public.payroll_adjustments
+  for each row execute function public.payroll_adjustment_removed_at();
 
 -- p_lines: [{ user_id, amount, base_delta, reason, expected_prior, expected_covered }] — what the app read when it figured the line, as sums
 -- of base_delta over this person's commission_change lines on the job: expected_prior = the live lines, expected_covered = all of them,

@@ -450,6 +450,30 @@ describe('the base moving inside or past what a removed line covered', () => {
     ['a raise paid, then its take-back removed: the raise is kept', [{ to: 24000, write: 4000 }, { to: 20000, write: -4000, remove: true }, { to: 24000, write: 0 }, { to: 25000, write: 1000 }, { to: 19000, write: -2000 }]],
   ])('%s', (_name, steps) => { run(steps) })
 
+  describe('when each line was removed', () => {
+    const t = (n: number) => `2026-11-${10 + n}T12:00:00+00:00`
+    type L = [delta: number, writtenAt: number, removedAt?: number]
+    const writes = (lines: L[], to: number) =>
+      planCommissionChanges({ jobNumber: '1', currentBase: to, paid: [planLine(7, 20000)], prior: new Map([[CLOSER, lines.map(([baseDelta, w, r]) => ({ baseDelta, removed: r != null, writtenAt: t(w), removedAt: r == null ? null : t(r) }))]]) })[0]?.amount ?? 0
+
+    it.each<[string, L[], Array<[number, number]>]>([
+      ['raise and its take-back both removed', [[4000, 1, 3], [-4000, 2, 3]], [[20000, 0], [17000, -210], [24000, 280]]],
+      ['... the take-back first', [[4000, 1, 4], [-4000, 2, 3]], [[20000, 0], [17000, -210]]],
+      ['... a week apart', [[4000, 1, 3], [-4000, 2, 10]], [[20000, 0], [17000, -210]]],
+      ['the look-alike: raise removed, then a real drop to 16,000 removed: forgiven', [[4000, 1, 2], [-4000, 3, 4]], [[16000, 0], [17000, 0], [20000, 0], [24000, 0], [15000, -70], [25000, 70]]],
+      ['the mirror: drop and its return both removed', [[-3000, 1, 3], [3000, 2, 3]], [[20000, 0], [23000, 210], [17000, -210]]],
+      ['the mirror look-alike: drop removed, then a real raise removed: stays refused', [[-3000, 1, 2], [3000, 3, 4]], [[23000, 0], [20000, 0], [17000, 0], [24000, 70]]],
+      ['only part of the raise taken back, both removed: the rest stays refused', [[4000, 1, 3], [-2000, 2, 3]], [[22000, 0], [20000, 0], [19000, -70], [24000, 140]]],
+      ['up, back, up again; the first two removed: the raise left in place is kept', [[4000, 1, 4], [-4000, 2, 4], [4000, 3]], [[24000, 0], [20000, -280], [25000, 70]]],
+      ['up, back, up again; all removed, any order', [[4000, 1, 5], [-4000, 2, 6], [4000, 3, 4]], [[24000, 0], [20000, 0], [19000, -70]]],
+      ['removed, a sync wrote the cancelling line, then the second one removed: the cancelling line is taken back', [[4000, 1, 3], [-4000, 2, 5], [4000, 4]], [[20000, -280]]],
+      ['... and after that a real drop', [[4000, 1, 3], [-4000, 2, 5], [4000, 4], [-4000, 6]], [[20000, 0], [17000, -210]]],
+      ['the cancelling line itself removed: it stays removed', [[4000, 1, 3], [-4000, 2], [4000, 4, 5]], [[20000, 0]]],
+    ])('%s', (_name, lines, want) => {
+      expect(want.map(([to]) => [to, writes(lines, to)])).toEqual(want)
+    })
+  })
+
   it('two lines pending on one week, the first removed: the second is cancelled, never left as money taken for a raise not paid', () => {
     const lines = [{ baseDelta: 4000, removed: true }, { baseDelta: -4000, removed: false }]
     expect(planCommissionChanges({ jobNumber: '1', currentBase: 20000, paid: [planLine(7, 20000)], prior: new Map([[CLOSER, lines]]) })[0]).toMatchObject({ baseDelta: 4000, amount: 280 })
@@ -465,28 +489,68 @@ describe('the base moving inside or past what a removed line covered', () => {
     expect(run([down, { to: 17000, write: -1000 }])).toBe('Commission change, job 1: paid base $20,000.00 → $17,000.00 (−$3,000.00), less −$2,000.00 removed earlier = −$1,000.00 × 7.0000% = −$70.00')
   })
 
-  it('any order of moves and removals: settles at once, a removed line stays away, and pay never leaves what the base has been', () => {
+  // An independent model: 41 separate steps of the base. The model sees every move and every removal as it happens; the code only gets the rows.
+  it('random moves and removals of any line at any time, against a step-by-step model that follows them in order', () => {
     let seed = 7
-    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
-    for (let i = 0; i < 3000; i++) {
-      const lines: Array<{ baseDelta: number; removed: boolean }> = []
-      let [low, high] = [20000, 20000]
-      const mode = i % 3 // 0 = only raises are removed, 1 = only drops, 2 = both
-      for (let k = 0; k < 8; k++) {
-        const to = 15000 + rnd(11) * 1000 + rnd(100) / 100
-        low = Math.min(low, to)
-        high = Math.max(high, to)
-        const stood = () => Math.round((20000 + lines.filter((l) => !l.removed).reduce((t, l) => t + l.baseDelta, 0)) * 100) / 100
-        const want = () => Math.round((payBaseAfterRemovals(20000, lines, to) - stood()) * 100) / 100
-        const w = want()
-        if (w === 0) continue
-        lines.push({ baseDelta: w, removed: false })
-        expect(want()).toBe(0)
-        if (rnd(2) && (mode === 2 || (mode === 0 ? w > 0 : w < 0))) lines[lines.length - 1].removed = true
-        expect(want()).toBe(0)
-        if (mode === 0) expect(stood() >= low && stood() <= to).toBe(true) // never below the lowest the base ever was, never above today's
-        if (mode === 1) expect(stood() <= high && stood() >= to).toBe(true)
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    let removedOlder = 0
+    for (let i = 0; i < 6000; i++) {
+      let clock = 0
+      const count: number[] = Array(41).fill(0) // per step: removed raises − removed drops
+      const pay = (base: number) => count.reduce((t, c, u) => t + (c > 0 ? 0 : c < 0 ? 1 : u < base ? 1 : 0), 0)
+      const rows: Array<{ baseDelta: number; removed: boolean; writtenAt: string; removedAt: string | null; steps: number[]; base: number }> = []
+      const stood = () => rows.reduce((t, r) => (r.removed ? t : t + r.baseDelta), 20)
+      const now = () => String(++clock).padStart(4, '0')
+      const sync = (base: number) => {
+        expect(payBaseAfterRemovals(20, rows, base)).toBe(pay(base))
+        const d = pay(base) - stood()
+        if (!d) return
+        // The steps this line pays or takes back: the free ones next to the base, below it for a raise and above it for a drop.
+        const free = count.map((c, u) => (c === 0 ? u : -1)).filter((u) => u >= 0 && (d > 0 ? u < base : u >= base))
+        const steps = d > 0 ? free.slice(-d) : free.slice(0, -d)
+        if (steps.length !== Math.abs(d)) return // ran off the 41 steps
+        rows.push({ baseDelta: d, removed: false, writtenAt: now(), removedAt: null, steps, base })
+        expect(payBaseAfterRemovals(20, rows, base)).toBe(stood())
       }
+      let base = 20
+      for (let k = 0; k < 14; k++) {
+        const live = rows.filter((r) => !r.removed)
+        if (rnd(3) === 0 && live.length) {
+          const r = live[rnd(live.length)]
+          const newest = r === rows[rows.length - 1]
+          if (!newest) removedOlder++
+          const untouched = newest && r.base === base && !rows.some((x) => x.removedAt && x.removedAt > r.writtenAt)
+          r.removed = true
+          r.removedAt = now()
+          r.steps.forEach((u) => (count[u] += Math.sign(r.baseDelta)))
+          if (untouched) expect(payBaseAfterRemovals(20, rows, base)).toBe(stood()) // it does not come back
+        } else {
+          base = rnd(41)
+          if (rnd(4)) sync(base) // sometimes two removals land with no sync between, sometimes the base moves unseen
+        }
+      }
+      sync(base)
+    }
+    expect(removedOlder).toBeGreaterThan(3000)
+  })
+
+  it('removed lines without a time: exactly the rule from before the column (one fold per line, oldest first)', () => {
+    let seed = 11
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const before = (lines: Array<{ baseDelta: number; removed: boolean }>, current: number) => {
+      let [base, at] = [current, 2000000]
+      for (const l of lines) {
+        const d = Math.round(l.baseDelta * 100)
+        if (!l.removed) at += d
+        else if (d > 0 && base > at) base = Math.max(at, base - d)
+        else if (d < 0 && base < at) base = Math.min(at, base - d)
+      }
+      return base / 100
+    }
+    for (let i = 0; i < 20000; i++) {
+      const lines = Array.from({ length: rnd(7) }, (_, k) => ({ baseDelta: ((rnd(2) ? 1 : -1) * (1 + rnd(400000))) / 100, removed: !!rnd(2), writtenAt: String(k) }))
+      const to = 1000000 + rnd(2000000)
+      expect(payBaseAfterRemovals(20000, lines, to / 100)).toBe(before(lines, to))
     }
   })
 })

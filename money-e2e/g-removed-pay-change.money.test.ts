@@ -201,6 +201,86 @@ describe.each([['before the migration', BEFORE], ['after the migration', AFTER]]
   })
 })
 
+describe('a raise and its take-back both removed (needs removed_at, so after the migration)', () => {
+  beforeAll(() => exec(AFTER))
+  const voidOrders = async (job: string) => {
+    exec(`update job_change_orders set status = 'voided' where job_id = '${job}'`)
+    await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
+  }
+  const removeOne = async (job: string, i: number) => expect(await voidAdjustment(admin(), co.id, rows(job)[i].id)).toEqual({ ok: true })
+  const both = async () => {
+    const j = await fixed()
+    await j.change('1', 20000, 24000)
+    await pay(j.jobId, 400000)
+    await voidOrders(j.jobId)
+    expect(lines(j.jobId)).toEqual([[280, 'pending'], [-280, 'pending']])
+    return j
+  }
+
+  it.each([[[0, 1]], [[1, 0]]])('removed in the order %j: nothing comes back, and a real drop is taken in full', async (order) => {
+    const j = await both()
+    for (const i of order) await removeOne(j.jobId, i)
+    await pay(j.jobId, 1000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'void']])
+    await j.change('2', 20000, 17000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'void'], [-210, 'pending']])
+  })
+
+  it('removed a week apart, with a sync between: the cancelling line is taken back too, then the real drop', async () => {
+    const j = await both()
+    await removeOne(j.jobId, 0)
+    await pay(j.jobId, 1000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'pending'], [280, 'pending']])
+    exec(`alter table payroll_adjustments disable trigger user; update payroll_adjustments set created_at = created_at - interval '7 days', removed_at = removed_at - interval '7 days' where job_id = '${j.jobId}'; alter table payroll_adjustments enable trigger user`)
+    await removeOne(j.jobId, 1)
+    await pay(j.jobId, 1000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'void'], [280, 'pending'], [-280, 'pending']])
+    await j.change('2', 20000, 17000)
+    expect(lines(j.jobId).slice(4)).toEqual([[-210, 'pending']])
+  })
+
+  it('the same two rows, but the raise was removed before a real drop to 16,000 was written: the drop stays forgiven', async () => {
+    const j = await fixed()
+    await j.change('1', 20000, 24000)
+    await pay(j.jobId, 400000)
+    await remove(j.jobId)
+    exec(`update job_change_orders set status = 'voided' where job_id = '${j.jobId}'`)
+    await j.change('2', 20000, 16000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'pending']])
+    await remove(j.jobId)
+    await j.change('3', 16000, 17000)
+    await pay(j.jobId, 1000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-280, 'void']])
+  })
+
+  it('the mirror: a drop and its return both removed, then a paid raise', async () => {
+    const j = await fixed()
+    await j.change('1', 20000, 17000)
+    await voidOrders(j.jobId)
+    expect(lines(j.jobId)).toEqual([[-210, 'pending'], [210, 'pending']])
+    await remove(j.jobId)
+    await j.change('2', 20000, 23000)
+    await pay(j.jobId, 300000)
+    expect(lines(j.jobId)).toEqual([[-210, 'void'], [210, 'void'], [210, 'pending']])
+  })
+
+  it('a database without the column yet: the app still reads, writes and keeps a removed line away', async () => {
+    exec(`${BEFORE} drop trigger trg_payroll_adjustment_removed_at on payroll_adjustments; alter table payroll_adjustments drop column removed_at; notify pgrst, 'reload schema'`)
+    try {
+      await new Promise((r) => setTimeout(r, 1500))
+      const j = await fixed()
+      await j.change('1', 20000, 18000)
+      await remove(j.jobId)
+      await pay(j.jobId, 1000)
+      await j.change('2', 18000, 17000)
+      expect(lines(j.jobId)).toEqual([[-140, 'void'], [-70, 'pending']])
+    } finally {
+      exec(`${readFileSync(join(DIR, readdirSync(DIR).find((f) => f.endsWith('_removed_commission_change_stays.sql'))!), 'utf8')} notify pgrst, 'reload schema'`)
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  })
+})
+
 describe('an approval taking the week while the owner taps Remove', () => {
   beforeAll(() => exec(AFTER))
   const claim = (period: string) => exec(`update payroll_periods set lock_claim_token = gen_random_uuid(), lock_claimed_at = now() where id = '${period}'`)

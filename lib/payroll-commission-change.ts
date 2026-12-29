@@ -38,6 +38,7 @@ import { roundMoney } from '@/lib/money'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { orgTimeZone } from '@/lib/timezone'
+import { isChangedMeanwhile } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** A paid payout line as payroll stored it (payroll_payout_lines + the job snapshot's base). */
@@ -96,24 +97,57 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${fmt(n)}`
  */
 export const FIXED_PRICE_CHANGES_FROM = '2026-10-22'
 
-/** One commission change line already on the job, oldest first. */
-export type PriorChange = { baseDelta: number; removed: boolean }
+/** One commission change line already on the job. `removedAt` / `writtenAt`: database times as read (same format, so they compare as text). */
+export type PriorChange = { baseDelta: number; removed: boolean; writtenAt?: string | null; removedAt?: string | null }
+
+/** A piece of the base, in cents. `n` = removed raises minus removed drops that crossed it: above 0 it is never paid, below 0 never taken back. */
+type Stretch = { from: number; to: number; n: number }
+
+/** Lay the removed lines' stretches over each other: sorted pieces that do not overlap, with their counts added up. */
+function layOver(stretches: readonly Stretch[]): Stretch[] {
+  const points = Array.from(new Set(stretches.flatMap((s) => [s.from, s.to]))).sort((a, b) => a - b)
+  return points.slice(1).map((to, i) => ({ from: points[i], to, n: stretches.reduce((t, s) => (s.from <= points[i] && s.to >= to ? t + s.n : t), 0) }))
+}
+
+/** Where pay stands for a base: the base, less the never-paid pieces below it, plus the never-taken-back pieces above it. */
+function payAt(pieces: readonly Stretch[], base: number): number {
+  return pieces.reduce((t, p) => (p.n > 0 ? t - Math.max(0, Math.min(base, p.to) - p.from) : p.n < 0 ? t + Math.max(0, p.to - Math.max(base, p.from)) : t), base)
+}
+
+/** The pieces of the base that make pay go from `low` to `high`. */
+function stretchesBetween(pieces: readonly Stretch[], low: number, high: number, n: number): Stretch[] {
+  const ends = [-Infinity, ...pieces.flatMap((p) => (p.n === 0 ? [] : [p.from, p.to])), Infinity]
+  const out: Stretch[] = []
+  for (let i = 0; i < ends.length; i += 2) {
+    if (!(ends[i] < ends[i + 1])) continue
+    const inside = Number.isFinite(ends[i]) ? ends[i] : Number.isFinite(ends[i + 1]) ? ends[i + 1] : 0
+    const shift = payAt(pieces, inside) - inside
+    const from = Math.max(ends[i], low - shift)
+    const to = Math.min(ends[i + 1], high - shift)
+    if (from < to) out.push({ from, to, n })
+  }
+  return out
+}
 
 /**
- * Pure: the base a person's pay should stand on when the job's base is `current`, given the lines a person removed. A removed line
- * folds its own stretch away: a removed raise 20,000 → 24,000 keeps pay at 20,000 anywhere in between, at 21,000 for 25,000, and at
- * 19,000 for 19,000 (a removed drop is the mirror image). Taken line by line, oldest first, each from where pay stood before it: sums
- * alone cannot tell "a raise removed, then +1,000 paid" from "+1,000 paid, then a raise removed", and those owe different money.
+ * Pure: the base a person's pay should stand on when the job's base is `current`, given the lines a person removed (`lines` oldest first).
+ * A removed raise 20,000 → 24,000 keeps pay at 20,000 anywhere in between, at 21,000 for 25,000, and at 19,000 for 19,000; a removed drop
+ * is the mirror image. A raise AND the drop that took it back, both removed, cancel: as if neither was ever written.
+ * Which piece of the base a line covered depends on what was already removed when it was written: −4,000 after a raise that still stood
+ * is 24,000 → 20,000, after a raise already removed it is 20,000 → 16,000. That is what `removedAt` settles; a removed line without it
+ * (removed before migration 202612290510) counts as removed right after it was written.
  */
 export function payBaseAfterRemovals(paidBase: number, lines: readonly PriorChange[], current: number): number {
-  let base = current
-  let stood = paidBase
-  for (const l of lines) {
-    if (!l.removed) stood = roundMoney(stood + l.baseDelta)
-    else if (l.baseDelta > 0 && base > stood) base = Math.max(stood, roundMoney(base - l.baseDelta))
-    else if (l.baseDelta < 0 && base < stood) base = Math.min(stood, roundMoney(base - l.baseDelta))
+  const cents = (n: number) => Math.round(n * 100)
+  const covered: Stretch[][] = []
+  for (const [i, line] of Array.from(lines.entries())) {
+    const goneBefore = (k: PriorChange) => k.removed && (!k.removedAt || !line.writtenAt || k.removedAt < line.writtenAt)
+    const pieces = layOver(covered.slice(0, i).filter((_, k) => goneBefore(lines[k])).flat())
+    const stood = lines.slice(0, i).reduce((t, k) => (goneBefore(k) ? t : t + cents(k.baseDelta)), cents(paidBase))
+    const then = stood + cents(line.baseDelta)
+    covered.push(stretchesBetween(pieces, Math.min(stood, then), Math.max(stood, then), Math.sign(line.baseDelta)))
   }
-  return base
+  return payAt(layOver(covered.filter((_, i) => lines[i].removed).flat()), cents(current)) / 100
 }
 
 /**
@@ -182,11 +216,11 @@ async function loadPaidJobLines(admin: SupabaseClient, orgId: string, jobId: str
 
 /** Every commission change line on the job per person, oldest first, removed ones too. */
 async function loadPrior(admin: SupabaseClient, orgId: string, jobId: string): Promise<Map<string, PriorChange[]>> {
-  const { data, error } = await orgDb(admin, orgId).from('payroll_adjustments').select('user_id, base_delta, status, created_at').eq('job_id', jobId).eq('kind', 'commission_change').order('created_at', { ascending: true }).limit(5000)
+  const { data, error } = await orgDb(admin, orgId).from('payroll_adjustments').select('*').eq('job_id', jobId).eq('kind', 'commission_change').order('created_at', { ascending: true }).limit(5000)
   if (error) throw new Error(`commission change lines: ${error.message}`) // a failed read is not "no lines": it would bring removed lines back
-  const out = new Map<string, PriorChange[]>()
-  for (const r of (data ?? []) as Array<{ user_id: string; base_delta: number | string | null; status: string }>) {
-    out.set(r.user_id, [...(out.get(r.user_id) ?? []), { baseDelta: Number(r.base_delta) || 0, removed: r.status === 'void' }])
+  const out = new Map<string, PriorChange[]>() // '*': removed_at is only there since migration 202612290510
+  for (const r of (data ?? []) as Array<{ user_id: string; base_delta: number | string | null; status: string; created_at?: string | null; removed_at?: string | null }>) {
+    out.set(r.user_id, [...(out.get(r.user_id) ?? []), { baseDelta: Number(r.base_delta) || 0, removed: r.status === 'void', writtenAt: r.created_at, removedAt: r.removed_at }])
   }
   return out
 }
@@ -330,8 +364,7 @@ async function syncCommissionChangesOnce(admin: SupabaseClient, orgId: string, j
       if (wasDue) await markDue(admin, orgId, jobId, null)
       return { added: Number(data) || lines.length, periodId: target.id, lines, waiting: null }
     }
-    // PT409 since migration 202612290510 (40001 before it): somebody wrote meanwhile, figure the lines again.
-    if ((error.code === 'PT409' || error.code === '40001') && attempt === 0) continue
+    if (isChangedMeanwhile(error) && attempt === 0) continue // somebody wrote meanwhile: figure the lines again
     // An approval holds the week (or it closed under us): keep it waiting; the next retry puts it on the next open week.
     if (error.code === '55006') {
       await markDue(admin, orgId, jobId, 'approval_running')

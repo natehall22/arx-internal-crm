@@ -219,6 +219,7 @@ BEGIN
     ASSERT (SELECT sum(amount) FROM payroll_adjustments WHERE user_id = u1 AND kind = 'commission_change') = 0, 'T10 clawback';
     -- 202612290510: a removed line still counts when the app says what it read; an app from before (no key) keeps the live-lines check
     UPDATE payroll_adjustments SET status = 'void' WHERE user_id = u2 AND kind = 'commission_change';
+    ASSERT (SELECT bool_and(removed_at IS NOT NULL) FROM payroll_adjustments WHERE user_id = u2 AND status = 'void') AND NOT EXISTS (SELECT 1 FROM payroll_adjustments WHERE status <> 'void' AND removed_at IS NOT NULL), 'T10 removal time';
     ok := false; BEGIN PERFORM payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u2, 'amount', 150, 'base_delta', 3000, 'reason', 'x', 'expected_prior', 0, 'expected_covered', 0))); EXCEPTION WHEN SQLSTATE 'PT409' THEN ok := true; END; ASSERT ok, 'T10 removed line counts';
     n := payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u2, 'amount', 50, 'base_delta', 1000, 'reason', 'x', 'expected_prior', 0, 'expected_covered', 3000)));
     ASSERT n = 1, 'T10 only the new difference';

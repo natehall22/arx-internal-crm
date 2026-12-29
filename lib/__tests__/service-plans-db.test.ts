@@ -499,6 +499,16 @@ describe('review fixes', () => {
     expect(JSON.stringify(db.tables.work_orders)).toBe(snapshot)
   })
 
+  it.each(['PT409', '40001'])('a stale save answered %s: "someone just changed this plan"', async (code) => {
+    const db = seed()
+    const r = await createServicePlan(db.client, ORG, 'u1', 'c1', weekly, NOW)
+    if (!r.ok) throw new Error(r.error)
+    const spy = jest.spyOn(fakeServicePlanRpc, 'service_plan_save').mockImplementation(() => { throw Object.assign(new Error('service plan changed'), { code }) })
+    const late = await updateServicePlan(db.client, ORG, 'u1', r.plan.id, { price: 50 }, null, NOW)
+    spy.mockRestore()
+    expect(late).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('changed this plan') })
+  })
+
   it('a template push updates the plans it can and lists the one it could not', async () => {
     const db = seed()
     const t = await saveTemplate(db.client, ORG, 'u1', null, { name: 'Lawn', trade: 'lawn', seasons: [{ from: '01-01', to: '12-31', frequency: 'weekly' }], billing_basis: 'per_visit', pricing: { fields: [], tiers: [], allowCustom: true }, steps: [] })
