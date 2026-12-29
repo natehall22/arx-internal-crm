@@ -156,10 +156,12 @@ export type RankArgs = {
 }
 
 /** Custom-role names for the people who have one (inside sales is a custom role at most companies). */
-async function loadCustomRoleNames(admin: SupabaseClient, orgId: string, people: OrgPerson[]) {
+export async function loadCustomRoleNames(admin: SupabaseClient, orgId: string, people: OrgPerson[]) {
   const names = new Map<string, { name: string | null; display_name: string | null }>()
   if (!people.some((p) => p.custom_role_id)) return names
-  const { data } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId)
+  const { data, error } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId)
+  // Without the names an inside sales person lands in the closer lane (and loses the sits they booked) or on no board at all.
+  if (error) throw new Error(`rankings: custom roles not readable: ${error.message}`)
   for (const r of (data ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) names.set(r.id, r)
   return names
 }
@@ -173,6 +175,8 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
       : fetchPeriodMetricRows(admin, { orgId: args.orgId, startIso: args.period.start.toISOString(), endIso: args.period.end.toISOString() }),
     admin.from('orgs').select('settings').eq('id', args.orgId).maybeSingle(),
   ])
+  // Contests place and pay on this: without the company's own contact list the default one could name another winner.
+  if (orgRow.error) throw new Error(`rankings: company settings not readable: ${orgRow.error.message}`)
   const contactDispositionIdSet = getContactDispositionIdSet(
     ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
   )

@@ -5,6 +5,7 @@ import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-me
 import { doorRepeatMinutes, loadBoardDoors, type DoorTimeBasis } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadTestAccountIds } from '@/lib/test-accounts'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /**
@@ -83,7 +84,9 @@ export async function fetchPeriodMetricRows(
     )
 
   // The company's repeat window and contact dispositions (a return visit that made contact keeps the visit a contact).
-  const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  // Unreadable = an error, like any other read here: heats and contests pay on these doors, never on a guessed repeat window.
+  const { data: orgRow, error: orgError } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  if (orgError) throw new Error(`period metrics: company settings not readable: ${orgError.message}`)
   const settings = (orgRow as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings
   const contactIds = getContactDispositionIdSet(settings?.canvass_dispositions as never)
 
@@ -227,12 +230,14 @@ export function withoutSoftWashSales(rows: PeriodMetricRows): PeriodMetricRows {
 
 /**
  * Does this heat / contest count door soft wash sales? `counts_soft_wash` (migration 202612210100: true for new ones, false for
- * those already started when it ran). Any read error (column not there yet = no soft wash rows exist) = false: the old definition.
+ * those already started when it ran). Column not there yet (no soft wash rows exist) = false: the old definition. Any other read
+ * error throws: heats and contests pay on this.
  */
 export async function loadCountsSoftWash(admin: SupabaseClient, orgId: string, table: 'spiff_programs' | 'sisu_contests', id: string): Promise<boolean> {
   const { data, error } = await orgDb(admin, orgId).from(table).select('counts_soft_wash').eq('id', id).maybeSingle()
-  if (error || !data) return false
-  return (data as { counts_soft_wash?: unknown }).counts_soft_wash === true
+  if (isMissingColumn(error, 'counts_soft_wash')) return false
+  if (error) throw new Error(`counts_soft_wash not readable: ${error.message}`)
+  return (data as { counts_soft_wash?: unknown } | null)?.counts_soft_wash === true
 }
 
 /**

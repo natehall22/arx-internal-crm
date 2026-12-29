@@ -23,12 +23,16 @@ const MAX_GOAL = 1_000_000_000
 export async function GET() {
   try {
     const { profile } = await requireAuthApi()
-    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    const supabase = createServiceClient()
+    // The plan and the permissions are asked for together and answered in the same order as ever. No figures are read before all three pass.
+    const wholeCompany = seesEveryRecord(recordScopeOf(profile))
+    const [planOff, permissions] = await Promise.all([
+      orgFeatureOffResponse(profile.org_id, 'fullReports'),
+      wholeCompany ? resolveEffectivePermissionNames(supabase, profile.id, profile) : null,
+    ])
     if (planOff) return planOff
     // Company-wide totals: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
-    if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const supabase = createServiceClient()
-    const permissions = await resolveEffectivePermissionNames(supabase, profile.id, profile)
+    if (!permissions) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     // Sold dollars and deal values: reports:financials only.
     if (!canAccessReportsFromPermissionNames(permissions) || !hasFinancials(permissions)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 

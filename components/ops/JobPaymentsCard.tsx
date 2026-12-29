@@ -16,6 +16,7 @@ import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
 import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
 import { undoRefusal, undoKey } from '@/lib/job-payment-undo-rules'
+import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 
 interface JobPaymentsCardProps {
   jobId: string
@@ -49,6 +50,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
   useEffect(() => {
     loadPayments()
   }, [loadPayments])
+  // Paid from the file header's invoice window.
+  useInvoicesChanged(() => void loadPayments())
 
   const handlePaymentAdded = () => {
     setShowModal(false)

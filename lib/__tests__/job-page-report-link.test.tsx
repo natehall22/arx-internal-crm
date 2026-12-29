@@ -21,6 +21,7 @@ const page = (settings: unknown, job: unknown = HARNESS_JOB_0037) =>
   renderToStaticMarkup(
     <JobDetailClient
       initialJob={job as never}
+      initialTab="files"
       orgProfile={clientOrgProfile(resolveOrgProfile(settings))}
       paymentMethod="finance"
       userRole="admin"
@@ -39,11 +40,11 @@ describe('job page Related card: inspection report link', () => {
   // Same words as the side panel's Quick links (JobQuickLinks): "Roof report" / "Report".
   it('lawn says "Report", never "Roof"', () => {
     const html = related(page({ profile: { id: 'lawn_landscape', version: 8 } }))
-    const link = html.match(/<a href="\/api\/inspection-reports\/rr1\/pdf\?redirect=1"[^>]*>([^<]*)<\/a>/)
+    const link = html.match(/<a [^>]*href="\/api\/inspection-reports\/rr1\/pdf\?redirect=1"[^>]*>([^<]*?) <span/)
     expect(link?.[1]).toBe('Report')
   })
   it('roofing keeps "Roof report"', () => {
-    expect(related(page({})).match(/<a href="\/api\/inspection-reports\/rr1\/pdf\?redirect=1"[^>]*>([^<]*)<\/a>/)?.[1]).toBe('Roof report')
+    expect(related(page({})).match(/<a [^>]*href="\/api\/inspection-reports\/rr1\/pdf\?redirect=1"[^>]*>([^<]*?) <span/)?.[1]).toBe('Roof report')
   })
   it('no generated report, no link', () => {
     const html = related(page({}, { ...HARNESS_JOB_0037, roof_report: { id: 'rr1', pdf_generated_at: null } }))

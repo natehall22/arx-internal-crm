@@ -105,14 +105,15 @@ function attainmentPct(value: number, goal: number | null): number | null {
   return Math.round((value / goal) * 1000) / 10
 }
 
-export async function loadSitOutcomeSet(
+async function loadSitOutcomeSet(
   supabase: SupabaseClient,
   orgId: string
 ): Promise<Set<string>> {
   const { data: org } = await supabase.from('orgs').select('settings').eq('id', orgId).single()
-  const settings = (org?.settings || {}) as { inspection_outcomes?: InspectionOutcomeConfigRow[] }
-  return getSitOutcomeNormalizedIdSet(settings.inspection_outcomes)
+  return sitOutcomesOf(org?.settings)
 }
+/** The outcomes that count as a sit, from settings already read. */
+export const sitOutcomesOf = (settings: unknown): Set<string> => getSitOutcomeNormalizedIdSet(((settings || {}) as { inspection_outcomes?: InspectionOutcomeConfigRow[] }).inspection_outcomes)
 
 /**
  * Org-wide doors in a period: the board-door rule (lib/door-counts.ts `loadBoardDoors` — a pinned knock, bulk imports
@@ -181,7 +182,12 @@ export async function fetchSignedContracts(
 
 /** Two years of sold rows on the company's own calendar: the ONE history the likely finish rests on (Reports -> Forecast and Settings -> Goals). */
 export async function loadSoldRows(supabase: SupabaseClient, orgId: string, timeZone: string, now: Date): Promise<SoldRow[]> {
-  const rows = await fetchSignedContracts(supabase, orgId, new Date(now.getTime() - 730 * 86_400_000).toISOString(), now.toISOString())
+  return soldRowsOf(await fetchSignedContracts(supabase, orgId, new Date(now.getTime() - SOLD_HISTORY_MS).toISOString(), now.toISOString()), timeZone)
+}
+export const SOLD_HISTORY_MS = 730 * 86_400_000
+export type SignedRow = Awaited<ReturnType<typeof fetchSignedContracts>>[number]
+/** `rpt_sales` rows as the likely finish reads them. */
+export function soldRowsOf(rows: SignedRow[], timeZone: string): SoldRow[] {
   return rows.map((r) => ({ day: ymdInZone(new Date(r.customer_signed_at), timeZone), amount: Number(r.project_cost || 0), sale: !isChangeOrderSaleRow(r) }))
 }
 
@@ -621,76 +627,89 @@ export async function upsertOrgMonthlyGoal(
   return full
 }
 
+type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null }
+type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
+type OutcomeUpdate = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at?: string | null }
+/**
+ * What a caller has already asked for, so it is not read twice (Reports -> Forecast reads every deal, visit, result and sale of the
+ * company for its open-deal rows). May hold MORE than the history's window: it is cut to it here. Left out = read here.
+ */
+export type HistoryReads = {
+  doors: Promise<string[]>
+  visits: Promise<SetRow[]>
+  deals: Promise<DealBits[]>
+  updates: Promise<OutcomeUpdate[]>
+  contracts: Promise<SignedRow[]>
+}
+
 export async function buildForecastHistory(
   supabase: SupabaseClient,
   orgId: string,
   historyStartIso: string,
   historyEndIso: string,
   sitOutcomeIdSet: Set<string>,
-  opts: { payments?: boolean } = {}
+  opts: { payments?: boolean; reads?: HistoryReads } = {}
 ): Promise<ForecastHistory> {
-  const [doors, setRows, sitRows, contracts] = await Promise.all([
-    fetchAllDoorTimes(supabase, orgId, historyStartIso, historyEndIso),
-    fetchSupabaseAllPages<{
-      id: string
-      scheduled_for: string
-      opportunity_id: string | null
-      lead_id: string | null
-      appointment_type: string | null
-      status: string | null
-    }>(async (from, to) =>
-      supabase
-        .from('scheduled_appointments')
-        .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status')
-        .eq('org_id', orgId)
-        .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-        .gte('scheduled_for', historyStartIso)
-        .lt('scheduled_for', historyEndIso)
-        .order('scheduled_for', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to)
-    ),
-    sitOutcomeIdSet.size === 0
-      ? Promise.resolve([])
-      : fetchEffectiveSitOpportunitiesInPeriod(supabase, {
-          orgId,
-          startIso: historyStartIso,
-          endIso: historyEndIso,
-          sitOutcomeIdSet,
-        }),
-    fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
-  ])
+  const { reads } = opts
+  const ids = (list: (string | null)[]) => Array.from(new Set(list.filter((id): id is string => !!id)))
+  const startMs = Date.parse(historyStartIso)
+  const endMs = Date.parse(historyEndIso)
+  const inWindow = (at: string) => { const t = Date.parse(at); return t >= startMs && t < endMs }
 
+  const setRowsRead = reads
+    ? reads.visits.then((rows) => rows.filter((r) => inWindow(r.scheduled_for)).sort((x, y) => Date.parse(x.scheduled_for) - Date.parse(y.scheduled_for) || (x.id < y.id ? -1 : 1)))
+    : fetchSupabaseAllPages<SetRow>(async (from, to) =>
+        supabase
+          .from('scheduled_appointments')
+          .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status')
+          .eq('org_id', orgId)
+          .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
+          .gte('scheduled_for', historyStartIso)
+          .lt('scheduled_for', historyEndIso)
+          .order('scheduled_for', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
   // What is known about each set: did a door bring it, and did anyone save what happened? Looked for everywhere a result can be
   // saved: the visit's own update, the deal, and the lead (updates saved with no deal on them; a set with no deal: the lead's deals).
-  const setRowsCounted = setRows.filter(countsAsInspectionSet)
-  const ids = (list: (string | null)[]) => Array.from(new Set(list.filter((id): id is string => !!id)))
-  const setDeals = ids(setRowsCounted.map((r) => r.opportunity_id))
-  const setLeads = ids(setRowsCounted.filter((r) => !r.opportunity_id).map((r) => r.lead_id))
-  type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
-  type Update = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null }
-  const [dealsById, dealsByLead, updates] = await Promise.all([
-    selectIn<DealBits>(setDeals, (part) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('id', part)),
-    selectIn<DealBits>(setLeads, (part, from, to) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('lead_id', part).order('id').range(from, to)),
-    fetchSupabaseAllPages<Update>((from, to) => supabase.from('inspection_status_updates').select('id, appointment_id, opportunity_id, lead_id, outcome').eq('org_id', orgId).gte('created_at', historyStartIso).order('id').range(from, to)),
+  const setsRead = setRowsRead.then((rows) => rows.filter(countsAsInspectionSet))
+  const dealsRead = reads?.deals ?? setsRead.then(async (sets) => (await Promise.all([
+    selectIn<DealBits>(ids(sets.map((r) => r.opportunity_id)), (part) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('id', part)),
+    selectIn<DealBits>(ids(sets.filter((r) => !r.opportunity_id).map((r) => r.lead_id)), (part, from, to) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('lead_id', part).order('id').range(from, to)),
+  ])).flat())
+  const leadOfDealRead = dealsRead.then((deals) => new Map(deals.map((o) => [o.id, o.lead_id])))
+  const leadIn = (leadOfDeal: Map<string, string | null>, r: { opportunity_id: string | null; lead_id: string | null }) => r.lead_id ?? (r.opportunity_id ? leadOfDeal.get(r.opportunity_id) ?? null : null)
+  // Everything is asked for at once; a read waits only for the one whose ids it needs.
+  const [doors, setRowsCounted, deals, leadOfDeal, leads, updates, sitRows, contracts] = await Promise.all([
+    reads?.doors ?? fetchAllDoorTimes(supabase, orgId, historyStartIso, historyEndIso),
+    setsRead,
+    dealsRead,
+    leadOfDealRead,
+    Promise.all([setsRead, leadOfDealRead]).then(([sets, leadOfDeal]) => fetchLeadMap(supabase, orgId, ids(sets.map((r) => leadIn(leadOfDeal, r))))),
+    reads
+      ? reads.updates.then((rows) => rows.filter((u) => !!u.created_at && Date.parse(u.created_at) >= startMs))
+      : fetchSupabaseAllPages<OutcomeUpdate>((from, to) => supabase.from('inspection_status_updates').select('id, appointment_id, opportunity_id, lead_id, outcome').eq('org_id', orgId).gte('created_at', historyStartIso).order('id').range(from, to)),
+    sitOutcomeIdSet.size === 0
+      ? Promise.resolve([])
+      : fetchEffectiveSitOpportunitiesInPeriod(supabase, { orgId, startIso: historyStartIso, endIso: historyEndIso, sitOutcomeIdSet }),
+    reads ? reads.contracts.then((rows) => rows.filter((c) => inWindow(c.customer_signed_at))) : fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
   ])
+
   // "Rescheduled" says the visit moved, not how it went.
   const isResult = (outcome: string | null) => !!outcome?.trim() && !isRescheduledOutcomeId(outcome)
   const results = updates.filter((u) => isResult(u.outcome))
   const knownVisits = new Set(results.map((u) => u.appointment_id))
-  const knownDeals = new Set<string | null>([...sitRows.map((r) => r.id), ...dealsById.filter((o) => isResult(o.inspection_outcome)).map((o) => o.id), ...results.map((u) => u.opportunity_id)])
+  const knownDeals = new Set<string | null>([...sitRows.map((r) => r.id), ...deals.filter((o) => isResult(o.inspection_outcome)).map((o) => o.id), ...results.map((u) => u.opportunity_id)])
   // An update tied to another deal of the same lead is about that deal, never this one.
   const orphanLeads = new Set(results.filter((u) => !u.opportunity_id).map((u) => u.lead_id))
-  const knownLeads = new Set<string | null>([...sitRows.map((r) => r.lead_id), ...dealsByLead.filter((o) => isResult(o.inspection_outcome)).map((o) => o.lead_id), ...results.map((u) => u.lead_id)])
-  const leadOfDeal = new Map(dealsById.map((o) => [o.id, o.lead_id]))
-  const leadOf = (r: { opportunity_id: string | null; lead_id: string | null }) => r.lead_id ?? (r.opportunity_id ? leadOfDeal.get(r.opportunity_id) ?? null : null)
+  const knownLeads = new Set<string | null>([...sitRows.map((r) => r.lead_id), ...deals.filter((o) => isResult(o.inspection_outcome)).map((o) => o.lead_id), ...results.map((u) => u.lead_id)])
+  const leadOf = (r: { opportunity_id: string | null; lead_id: string | null }) => leadIn(leadOfDeal, r)
   // A no-show is a result.
   const resultSaved = (r: { id: string; opportunity_id: string | null; lead_id: string | null; status: string | null }) => {
     if (r.status === 'no_show' || knownVisits.has(r.id)) return true
     const lead = leadOf(r)
     return r.opportunity_id ? knownDeals.has(r.opportunity_id) || (!!lead && orphanLeads.has(lead)) : !!lead && knownLeads.has(lead)
   }
-  const leads = await fetchLeadMap(supabase, orgId, ids(setRowsCounted.map(leadOf)))
   const fromDoor = (r: { opportunity_id: string | null; lead_id: string | null }) => { const lead = leads.get(leadOf(r) ?? ''); return !!lead && resolveLeadChannel(lead) === 'canvass' }
 
   // Conversion rates join on the pipeline record, so every stage has to carry its

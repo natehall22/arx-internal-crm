@@ -6,20 +6,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadContractedValue } from '@/lib/dashboard-role-loaders'
-import { liveRows, loadForecastRows, quietRows, saidNoRow, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
+import { buildForecastRows, liveRows, loadForecastDealList, quietRows, saidNoRow, startForecastReads, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
 import { workdays, type Pace, type StageKey } from '@/lib/forecast-plan'
 import { learnFunnel, learnQuotes, type LearnedFunnel, type LearnedStep, type NamedSpan } from '@/lib/goals-forecast'
-import { buildForecastHistory, fetchMonthlyGoalRows, loadSavedGoals, loadSitOutcomeSet, loadSoldRows } from '@/lib/goals-scorecard'
+import { SOLD_HISTORY_MS, buildForecastHistory, fetchMonthlyGoalRows, loadSavedGoals, sitOutcomesOf, soldRowsOf } from '@/lib/goals-scorecard'
 import { addGoalMonths } from '@/lib/goals-period'
 import { readOrgFeatureSettings } from '@/lib/org-features'
-import { loadBoardDoors } from '@/lib/door-counts'
+import { doorRepeatMinutes, loadBoardDoors } from '@/lib/door-counts'
 import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { resolveOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
 import { goalDollars, goalFor, lastDayOf as lastDay, monthName, periodSpan, readSavedGoals, type Goal, type PeriodKey, type SavedGoals } from '@/lib/revenue-goal'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
 import { loadServicePlans } from '@/lib/service-plans-db'
 import { lookBack, soldOutlook, type LookBack, type SoldOutlook, type SoldRow } from '@/lib/sold-outlook'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
 
@@ -108,46 +107,73 @@ export async function loadForecastGoals(admin: SupabaseClient, orgId: string, to
   return goalsOf(today, rows, saved)
 }
 
+/** The door times of the last year, read when first asked for and once. */
+function yearOfDoors(admin: SupabaseClient, orgId: string, now: Date, repeatMinutes?: number): () => Promise<string[]> {
+  let read: Promise<string[]> | null = null
+  return () => (read ??= loadBoardDoors(admin, orgId, { start: new Date(now.getTime() - 365 * DAY), end: now }, { repeatMinutes }).then((doors) => doors.map((d) => d.at).sort()))
+}
+
 /** How this company sells. A roofer: doors and inspections. Anyone else: by quote, unless they really knock doors AND book inspections. */
-export async function loadForecastShape(admin: SupabaseClient, orgId: string, profile: Pick<ResolvedOrgProfile, 'id' | 'features'>, now: Date): Promise<ForecastShape> {
+export async function loadForecastShape(admin: SupabaseClient, orgId: string, profile: Pick<ResolvedOrgProfile, 'id' | 'features'>, now: Date, yearOfDoors: () => Promise<unknown[]>): Promise<ForecastShape> {
   if (profile.id === 'roofing') return 'field'
   if (!profile.features.canvassing) return 'quotes'
   const from = new Date(now.getTime() - 365 * DAY).toISOString()
   const { count, error } = await orgDb(admin, orgId).from('scheduled_appointments').select('id', { count: 'exact', head: true }).or(INSPECTION_SET_APPOINTMENT_TYPE_OR).neq('status', 'cancelled').gte('scheduled_for', from)
   if (error) throw error
   if ((count ?? 0) < MIN_SETS) return 'quotes'
-  return (await loadBoardDoors(admin, orgId, { start: from, end: now.toISOString() })).length >= MIN_DOORS ? 'field' : 'quotes'
+  return (await yearOfDoors()).length >= MIN_DOORS ? 'field' : 'quotes'
+}
+
+/** The company's own row: its settings and its clock. */
+async function readCompany(admin: SupabaseClient, orgId: string): Promise<{ settings: Record<string, unknown>; timezone: unknown }> {
+  const { data, error } = await admin.from('orgs').select('settings, timezone').eq('id', orgId).single()
+  if (error) throw error
+  return { settings: (data?.settings ?? {}) as Record<string, unknown>, timezone: data?.timezone }
 }
 
 /** The open deals alone (the list a row opens): the same shape and the same rows as the page, without the rest of it. */
 export async function loadForecastDeals(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ForecastPage['deals']> {
-  const features = await readOrgFeatureSettings(admin, orgId)
-  const shape = await loadForecastShape(admin, orgId, resolveOrgProfile(features, features.entitlements), now)
-  const rows = await loadForecastRows(admin, orgId, { shape, viewerId, averageSale: null, now })
+  const settings = readCompany(admin, orgId).then((c) => c.settings)
+  const deals = loadForecastDealList(admin, orgId, startForecastReads(admin, orgId), viewerId, now.getTime(), settings)
+  const shapeRead = readOrgFeatureSettings(admin, orgId).then((f) => loadForecastShape(admin, orgId, resolveOrgProfile(f, f.entitlements), now, yearOfDoors(admin, orgId, now)))
+  const [list, shape] = await Promise.all([deals, shapeRead])
+  const rows = buildForecastRows(list, { shape, now: now.getTime(), averageSale: null })
   return { live: liveRows(rows), quiet: quietRows(rows), saidNo: saidNoRow(rows) }
 }
 
 export async function loadForecastPage(admin: SupabaseClient, orgId: string, viewer: { id: string; canSaveGoal: boolean }, now = new Date()): Promise<ForecastPage> {
+  // The deal reads need nothing first, so they go out with the company's own row; every wait below runs beside them.
+  const reads = startForecastReads(admin, orgId)
+  const companyRead = readCompany(admin, orgId)
+  const dealsRead = loadForecastDealList(admin, orgId, reads, viewer.id, now.getTime(), companyRead.then((c) => c.settings))
+  dealsRead.catch(() => undefined)
   // The one plan and profile reader; it throws, and so does this: a guess at the kind of company would draw the wrong page.
-  const [{ data: org, error }, features] = await Promise.all([admin.from('orgs').select('settings, timezone').eq('id', orgId).single(), readOrgFeatureSettings(admin, orgId)])
-  if (error) throw error
-  const settings = (org?.settings ?? {}) as Record<string, unknown>
+  const [{ settings, timezone }, features] = await Promise.all([companyRead, readOrgFeatureSettings(admin, orgId)])
   const profile = resolveOrgProfile(features, features.entitlements)
-  const zone = orgTimeZone(org?.timezone)
+  const zone = orgTimeZone(timezone)
   const today = ymdInZone(now, zone)
   const nowIso = now.toISOString()
   const yearAgo = new Date(now.getTime() - 365 * DAY).toISOString()
 
   const months = { month: periodSpan('month', today), quarter: periodSpan('quarter', today), year: periodSpan('year', today) }
   const nextMonth = addGoalMonths(months.month.months[0], 1)
-  const shape = await loadForecastShape(admin, orgId, profile, now)
-  const [rows, history, quoteRows, goalRows, plans] = await Promise.all([
-    loadSoldRows(admin, orgId, zone, now),
-    shape === 'field' ? loadSitOutcomeSet(admin, orgId).then((ids) => buildForecastHistory(admin, orgId, yearAgo, nowIso, ids, { payments: false })) : null,
-    fetchSupabaseAllPages<{ id: string; status: string | null; sent_at: string | null; accepted_at: string | null }>((a, b) => orgDb(admin, orgId).from('proposals').select('id, status, sent_at, accepted_at').order('id').range(a, b)),
+  const doors = yearOfDoors(admin, orgId, now, doorRepeatMinutes(settings))
+  const shape = await loadForecastShape(admin, orgId, profile, now, doors)
+  const soldFrom = now.getTime() - SOLD_HISTORY_MS
+  // The Contracted recurring revenue card's own number: the next 12 months, as a month.
+  const recurringRead = async () => {
+    const plans = profile.features.servicePlans ? await loadServicePlans(admin, orgId) : null
+    return plans?.ready && plans.plans.some((p) => p.status === 'active') ? loadContractedValue(admin, orgId, plans.plans, today, addDaysYmd(today, 364), zone) : null
+  }
+  const [sales, history, quoteRows, goalRows, recurring, deals] = await Promise.all([
+    reads.sales,
+    shape === 'field' ? buildForecastHistory(admin, orgId, yearAgo, nowIso, sitOutcomesOf(settings), { payments: false, reads: { doors: doors(), visits: reads.visits, deals: reads.deals, updates: reads.results, contracts: reads.sales } }) : null,
+    reads.quotes,
     fetchMonthlyGoalRows(admin, orgId, goalMonths(today)),
-    profile.features.servicePlans ? loadServicePlans(admin, orgId) : null,
+    recurringRead(),
+    dealsRead,
   ])
+  const rows = soldRowsOf(sales.filter((r) => { const t = Date.parse(r.customer_signed_at); return t >= soldFrom && t < now.getTime() }), zone)
 
   const sent = quoteRows.flatMap((q) => {
     const at = q.sent_at ?? q.accepted_at
@@ -198,15 +224,13 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
 
   const learned = shape === 'field' ? learnFunnel(history!, now, quarters) : { steps: [learnQuotes(sent, now, quarters)], signDays: { now: null, before: null } }
   const average = averageSale(rows, today, quarters)
-  const dealRows = await loadForecastRows(admin, orgId, { shape, viewerId: viewer.id, averageSale: average.value, now })
+  const dealRows = buildForecastRows(deals, { shape, now: now.getTime(), averageSale: average.value })
 
   // A result is often saved a few days late: the last week is "not in yet", never "never saved".
   const weekAgo = new Date(now.getTime() - 7 * DAY).toISOString()
   const visits = shape === 'field' ? history!.sets.filter((s) => s.at < nowIso) : []
   const past = visits.filter((s) => s.at < weekAgo)
   const satDeals = new Set(shape === 'field' ? history!.sits.map((s) => s.opportunityId) : [])
-  // The Contracted recurring revenue card's own number: the next 12 months, as a month.
-  const recurring = plans?.ready && plans.plans.some((p) => p.status === 'active') ? await loadContractedValue(admin, orgId, plans.plans, today, addDaysYmd(today, 364), zone) : null
 
   return {
     shape,

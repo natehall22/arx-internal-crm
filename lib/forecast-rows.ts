@@ -1,6 +1,6 @@
 /**
  * Reports -> Forecast: the ONE definition of every open-deal row. The page (counts and money) and the list a row opens
- * (`GET /api/reports/forecast/ids`, read by the Opportunities list) both read {@link loadForecastRows} through lib/forecast-page.ts, so a row can never count one
+ * (`GET /api/reports/forecast/ids`, read by the Opportunities list) both read {@link loadForecastDealList} through lib/forecast-page.ts, so a row can never count one
  * set of deals and open another.
  *
  *  - Open = status open / in progress, with nothing signed and no live job. A deal with either is already a sale.
@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { closeOutcomeAsInspection, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
 import { loadLastContacts } from '@/lib/customer-last-contact'
 import { LIVE_ROW_KEYS, QUIET_DAYS, QUIET_ROW_KEYS, SAID_NO_KEY, type LiveRowKey, type QuietRowKey } from '@/lib/forecast-row-keys'
+import { fetchSignedContracts, type SignedRow } from '@/lib/goals-scorecard'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { dealIsOpen } from '@/lib/pipeline-stage'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -108,46 +109,69 @@ export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape:
 const time = (v: unknown): number | null => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null }
 const latest = (map: Map<string, number>, id: string | null | undefined, t: number | null) => { if (id && t !== null && t > (map.get(id) ?? -Infinity)) map.set(id, t) }
 
-/** Every deal of the company with what happened on it. `viewerId` = who is looking: a contact they may not read is not counted as a touch. */
-export async function loadForecastRows(
-  admin: SupabaseClient,
-  orgId: string,
-  opts: { shape: ForecastShape; viewerId: string; averageSale: number | null; now?: Date }
-): Promise<Map<DealRowKey, ForecastRow>> {
+type DealRead = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; insurance_stage: string | null; estimated_value: number | string | null; inspection_outcome: string | null; inspection_outcome_at: string | null; created_at: string; updated_at: string | null }
+export type ForecastReads = {
+  deals: Promise<DealRead[]>
+  sits: Promise<{ opportunity_id: string; sat_at: string | null }[]>
+  sales: Promise<SignedRow[]>
+  jobs: Promise<{ id: string; status: string | null; project_id: string | null }[]>
+  visits: Promise<{ id: string; opportunity_id: string | null; lead_id: string | null; scheduled_for: string; status: string | null; created_at: string | null; appointment_type: string | null }[]>
+  results: Promise<{ id: string; appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at: string | null }[]>
+  quotes: Promise<{ id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_at: string | null; updated_at: string | null }[]>
+  closes: Promise<{ opportunity_id: string; outcome: string | null; outcome_submitted_at: string | null }[]>
+}
+
+/**
+ * Asks for the company's deals and everything that happened on them, all at once, and waits for none of it. The page's history reads
+ * the same answers (`HistoryReads`), so each table is asked for once.
+ */
+export function startForecastReads(admin: SupabaseClient, orgId: string): ForecastReads {
   const db = orgDb(admin, orgId)
-  const now = (opts.now ?? new Date()).getTime()
   const all = <T>(table: string, cols: string, id = 'id') => fetchSupabaseAllPages<T>((a, b) => db.from(table).select(cols).order(id).range(a, b))
-  type Deal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; insurance_stage: string | null; estimated_value: number | string | null; inspection_outcome: string | null; inspection_outcome_at: string | null; created_at: string; updated_at: string | null }
-  const [deals, sits, sales, jobs, visits, results, quotes, closes, org] = await Promise.all([
-    all<Deal>('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, inspection_outcome_at, created_at, updated_at'),
-    all<{ opportunity_id: string; sat_at: string | null }>('rpt_sits', 'opportunity_id, sat_at', 'opportunity_id'),
-    all<{ opportunity_id: string | null; signed_at: string; is_change_order?: boolean | null; agreement_type: string | null }>('rpt_sales', 'contract_id, opportunity_id, signed_at, agreement_type', 'contract_id'),
-    all<{ id: string; status: string | null; project_id: string | null }>('production_jobs', 'id, status, project_id'),
-    all<{ id: string; opportunity_id: string | null; lead_id: string | null; scheduled_for: string; status: string | null; created_at: string | null }>('scheduled_appointments', 'id, opportunity_id, lead_id, scheduled_for, status, created_at'),
-    all<{ id: string; opportunity_id: string | null; lead_id: string | null; created_at: string | null }>('inspection_status_updates', 'id, opportunity_id, lead_id, created_at'),
-    all<{ id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_at: string | null; updated_at: string | null }>('proposals', 'id, opportunity_id, status, sent_at, accepted_at, created_at, updated_at'),
-    all<{ opportunity_id: string; outcome: string | null; outcome_submitted_at: string | null }>('close_appointments', 'id, opportunity_id, outcome, outcome_submitted_at'),
-    admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(),
-  ])
-  if (org.error) throw new Error(org.error.message)
-  // The last result of a deal is its newest answer, inspection or close visit.
-  const closeRows = (org.data?.settings as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes
+  const reads: ForecastReads = {
+    deals: all('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, inspection_outcome_at, created_at, updated_at'),
+    sits: all('rpt_sits', 'opportunity_id, sat_at', 'opportunity_id'),
+    sales: fetchSignedContracts(admin, orgId, '1970-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
+    jobs: all('production_jobs', 'id, status, project_id'),
+    visits: all('scheduled_appointments', 'id, opportunity_id, lead_id, scheduled_for, status, created_at, appointment_type'),
+    results: all('inspection_status_updates', 'id, appointment_id, opportunity_id, lead_id, outcome, created_at'),
+    quotes: all('proposals', 'id, opportunity_id, status, sent_at, accepted_at, created_at, updated_at'),
+    closes: all('close_appointments', 'id, opportunity_id, outcome, outcome_submitted_at'),
+  }
+  // Whoever uses a read sees its error; one that nobody reaches (another failed first) must not crash the server.
+  for (const read of Object.values(reads)) (read as Promise<unknown>).catch(() => undefined)
+  return reads
+}
+
+/** Every deal with what happened on it. `viewerId` = who is looking: a contact they may not read is not counted as a touch. `settings` = the company's own. */
+export async function loadForecastDealList(admin: SupabaseClient, orgId: string, reads: ForecastReads, viewerId: string, now: number, settings: Promise<unknown>): Promise<ForecastDeal[]> {
+  const db = orgDb(admin, orgId)
+  // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is open work again.
+  const withJobRead = reads.jobs.then(async (jobs) => {
+    const live = Array.from(new Set(jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS && j.project_id).map((j) => j.project_id as string)))
+    return new Set((await selectIn<{ id: string; opportunity_id: string | null }>(live, (part) => db.from('projects').select('id, opportunity_id').in('id', part))).map((p) => p.opportunity_id))
+  })
+  const contactsRead = reads.deals.then((deals): Promise<Map<string, { at: string }>> | Map<string, { at: string }> => {
+    const openCustomers = deals.filter((d) => dealIsOpen(d.status) && d.customer_id).map((d) => d.customer_id as string)
+    return openCustomers.length ? loadLastContacts(admin, orgId, viewerId, openCustomers) : new Map()
+  })
+  const [deals, sits, sales, visits, results, quotes, closes, withJob, contacts, company] = await Promise.all([reads.deals, reads.sits, reads.sales, reads.visits, reads.results, reads.quotes, reads.closes, withJobRead, contactsRead, settings])
+  // The last result of a deal is its newest answer, inspection or close visit. Only these rows use it: the shared deals keep the
+  // inspection's own outcome, which the rates read.
+  const closeRows = (company as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes
   const lastClose = new Map<string, { at: number; outcome: string }>()
   for (const c of closes) {
     const at = time(c.outcome_submitted_at)
     if (c.outcome && at !== null && at > (lastClose.get(c.opportunity_id)?.at ?? -Infinity)) lastClose.set(c.opportunity_id, { at, outcome: closeOutcomeAsInspection(closeRows, c.outcome) ?? c.outcome })
   }
-  const lastResult = (d: Deal) => { const c = lastClose.get(d.id); return c && c.at > (time(d.inspection_outcome_at) ?? -Infinity) ? c.outcome : d.inspection_outcome }
+  const lastResult = (d: DealRead) => { const c = lastClose.get(d.id); return c && c.at > (time(d.inspection_outcome_at) ?? -Infinity) ? c.outcome : d.inspection_outcome }
 
   const soldAt = new Map<string, number>()
   for (const s of sales) {
-    const t = time(s.signed_at)
+    const t = time(s.customer_signed_at)
     if (s.agreement_type === 'change_order' || !s.opportunity_id || t === null) continue
     soldAt.set(s.opportunity_id, Math.min(t, soldAt.get(s.opportunity_id) ?? Infinity))
   }
-  // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is open work again.
-  const liveProjects = Array.from(new Set(jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS && j.project_id).map((j) => j.project_id as string)))
-  const withJob = new Set((await selectIn<{ id: string; opportunity_id: string | null }>(liveProjects, (part) => db.from('projects').select('id, opportunity_id').in('id', part))).map((p) => p.opportunity_id))
   const sat = new Map(sits.map((s) => [s.opportunity_id, time(s.sat_at)]))
 
   const touched = new Map<string, number>()
@@ -166,26 +190,20 @@ export async function loadForecastRows(
     latest(touched, q.opportunity_id, time(q.updated_at) ?? time(q.created_at))
     if (q.status !== 'draft') latest(quotedAt, q.opportunity_id, time(q.sent_at) ?? time(q.accepted_at) ?? time(q.created_at))
   }
-  const openCustomers = deals.filter((d) => dealIsOpen(d.status) && d.customer_id).map((d) => d.customer_id as string)
-  const contacts = openCustomers.length ? await loadLastContacts(admin, orgId, opts.viewerId, openCustomers) : new Map<string, { at: string }>()
-
-  return buildForecastRows(
-    deals.map((d) => ({
-      id: d.id,
-      open: dealIsOpen(d.status),
-      sold: soldAt.has(d.id) || withJob.has(d.id),
-      soldAt: soldAt.get(d.id) ?? null,
-      createdAt: time(d.created_at) ?? now,
-      satAt: sat.get(d.id) ?? null,
-      quotedAt: quotedAt.get(d.id) ?? null,
-      bookedAhead: booked.has(d.id),
-      claimStage: d.insurance_stage,
-      outcome: lastResult(d),
-      value: d.estimated_value === null ? null : Number(d.estimated_value),
-      touchedAt: Math.max(...[time(d.created_at), time(d.updated_at), touched.get(d.id) ?? null, d.lead_id ? touchedLead.get(d.lead_id) ?? null : null, d.customer_id ? time(contacts.get(d.customer_id)?.at) : null].map((t) => t ?? 0)),
-    })),
-    { shape: opts.shape, now, averageSale: opts.averageSale }
-  )
+  return deals.map((d) => ({
+    id: d.id,
+    open: dealIsOpen(d.status),
+    sold: soldAt.has(d.id) || withJob.has(d.id),
+    soldAt: soldAt.get(d.id) ?? null,
+    createdAt: time(d.created_at) ?? now,
+    satAt: sat.get(d.id) ?? null,
+    quotedAt: quotedAt.get(d.id) ?? null,
+    bookedAhead: booked.has(d.id),
+    claimStage: d.insurance_stage,
+    outcome: lastResult(d),
+    value: d.estimated_value === null ? null : Number(d.estimated_value),
+    touchedAt: Math.max(...[time(d.created_at), time(d.updated_at), touched.get(d.id) ?? null, d.lead_id ? touchedLead.get(d.lead_id) ?? null : null, d.customer_id ? time(contacts.get(d.customer_id)?.at) : null].map((t) => t ?? 0)),
+  }))
 }
 
 /** The rows the page draws, in their fixed order. */

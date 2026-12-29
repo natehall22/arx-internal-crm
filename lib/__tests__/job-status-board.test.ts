@@ -14,7 +14,7 @@ describe('board columns without a materials-ordering step', () => {
 })
 
 import { buildJobStages } from '@/lib/portal/job-stages'
-import { pickDefaultJobTab, tabsNeedingAttention } from '@/lib/job-tabs'
+import { jobNextStep, tabsNeedingAttention } from '@/lib/job-tabs'
 
 describe('materialsStep off is respected by the portal stages and the job page tabs', () => {
   it('portal: no "Materials ordered" stage without the step; the rest is unchanged', () => {
@@ -24,10 +24,10 @@ describe('materialsStep off is respected by the portal stages and the job page t
     expect(off.map((s) => s.key)).toEqual(['sold', 'scheduled', 'installed', 'complete'])
     expect(off.find((s) => s.key === 'scheduled')?.state).toBe('current')
   })
-  it('job page: Materials is neither the default tab nor a needs-you dot when off', () => {
+  it('job page: Materials is neither the next step nor a needs-you dot when off', () => {
     const i = { jobStatus: 'sold', materialsKey: 'not_ordered' as const, trades: [], todayYmd: '2026-11-17', balanceOwedCents: null, allowed: ['crews', 'materials'] as never }
-    expect(pickDefaultJobTab(i)).toBe('materials')
-    expect(pickDefaultJobTab({ ...i, materialsStep: false })).toBe('crews')
+    expect(jobNextStep(i).tab).toBe('materials')
+    expect(jobNextStep({ ...i, materialsStep: false }).tab).toBe('crews')
     expect(tabsNeedingAttention(i)).toContain('materials')
     expect(tabsNeedingAttention({ ...i, materialsStep: false })).not.toContain('materials')
   })

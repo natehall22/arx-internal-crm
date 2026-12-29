@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 
@@ -11,6 +12,7 @@ import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import WhenSeen from '@/components/customer-file/WhenSeen'
 import { Skeleton } from '@/components/ui'
+import { isJobTab, JOB_TAB_LABELS, type JobTab } from '@/lib/job-tabs'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { contractsLiveInSales, isFileTab, type FileTab } from '@/lib/customer-file/access'
@@ -59,7 +61,7 @@ function summaryFor(ctx: FileContext, t: SectionTab): string {
  * rendered only while open), with the timeline on the side (desktop rail) or as a Notes block (phone). Old tab URLs render this
  * page and scroll to their section.
  */
-export default async function FileSinglePage({ customerId, dealId, focus = null, jobTab = null, openParam }: { customerId: string; dealId: string; focus?: string | null; jobTab?: string | null; openParam?: string | string[] }) {
+export default async function FileSinglePage({ customerId, dealId, focus = null, jobTab = null, openParam, tabParam }: { customerId: string; dealId: string; focus?: string | null; jobTab?: string | null; openParam?: string | string[]; /** ?tab= on the job page. */ tabParam?: string | string[] }) {
   if (focus != null && !isFileTab(focus)) notFound()
   const ctx = await loadFile(customerId, dealId)
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
@@ -121,6 +123,91 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const named = target ?? (urlPart ? 'job' : null)
   const urlOpen = asked(parseOpenParam(openParam))
   const surface = surfaceOfSection(stageSection)
+  // The job page: a file with a job is its tabbed job, unless the address asks for the sales side or the customer's details.
+  // Having a job is not seeing it: without the job tab this is the classic file.
+  const asksElsewhere = focus === 'sales' || focus === 'overview' || (!focus && !!urlOpen?.some((t) => t === 'sales' || t === 'overview'))
+  const tabbedJob = inJob && !!ctx.job && !asksElsewhere
+  const documents = (
+    <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+      <Documents ctx={ctx} customerId={customerId} known={extras?.access ?? null} allHref={inJob && ctx.job ? `${base}/job?tab=files` : `${base}?open=${Array.from(new Set([...open, 'files'])).join(',')}#sec-files`} />
+    </Suspense>
+  )
+  const people = (
+    <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+      <People ctx={ctx} companyType={orgProfile.id} closerWord={creditLaneWords(orgProfile.features.canvassing ?? false).closer} />
+    </Suspense>
+  )
+  const records_ = (
+    <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} empty="Nothing on file yet.">
+      {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
+      {notes && !tabbedJob ? (
+        <div className="lg:hidden" data-job-tab="notes">
+          <DesktopOnly below>
+            <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
+          </DesktopOnly>
+        </div>
+      ) : null}
+    </FileRecords>
+  )
+
+  if (tabbedJob && ctx.job) {
+    const fromQuery = typeof tabParam === 'string' && isJobTab(tabParam) ? tabParam : null
+    const part = (jobTab && isJobTab(jobTab) ? jobTab : focus && isJobTab(focus) ? focus : urlPart && isJobTab(urlPart) ? urlPart : fromQuery) as JobTab | null
+    const elsewhere = [
+      ...(ctx.tabs.includes('sales') ? [{ href: `${base}?open=sales`, label: ctx.tabLabels.sales, detail: summaryFor(ctx, 'sales') }] : []),
+      ...(ctx.tabs.includes('overview') ? [{ href: `${base}/overview`, label: 'Customer details', detail: summaryFor(ctx, 'overview') }] : []),
+    ]
+    return (
+      <div id="sec-job" className="mx-auto max-w-5xl">
+        <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+          <TabBody
+            customerId={customerId}
+            dealId={dealId}
+            tab="job"
+            jobTab={part}
+            jobView={{
+              // Log call, Add note, Remind and Send a form: on the tab the file opens on.
+              overviewSlot: (
+                <>
+                  {needsDoing}
+                  <QuickActionBox remindTarget={{ jobId: ctx.job.id, customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
+                </>
+              ),
+              overviewEndSlot: (
+                <div className="flex flex-col gap-3" data-testid="rest-of-file">
+                  <nav aria-label="The rest of this file" className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card empty:hidden">
+                    {elsewhere.map((l) => (
+                      <Link key={l.href} href={l.href} className="flex min-h-[52px] items-center justify-between gap-3 px-4 py-2 text-ink">
+                        <span className="min-w-0">
+                          <span className="block text-ui-base font-semibold">{l.label}</span>
+                          <span className="block break-words text-ui-sm">{l.detail}</span>
+                        </span>
+                        <span aria-hidden="true">›</span>
+                      </Link>
+                    ))}
+                  </nav>
+                  <details className="group" data-testid="all-records">
+                    <summary className="look-card flex min-h-[52px] cursor-pointer items-center rounded-card border border-surface-line bg-surface px-4 text-ui-base font-semibold text-ink shadow-card">All records for {ctx.customer.name || 'this customer'}</summary>
+                    <div className="mt-3 space-y-3">{records_}</div>
+                  </details>
+                  <details data-testid="property-people">
+                    <summary className="look-card flex min-h-[52px] cursor-pointer items-center rounded-card border border-surface-line bg-surface px-4 text-ui-base font-semibold text-ink shadow-card">Property and people</summary>
+                    <div className="mt-3 space-y-3">
+                      <PropertyCard properties={extras?.properties ?? []} add={headerAdds} />
+                      {people}
+                    </div>
+                  </details>
+                </div>
+              ),
+              notesSlot: notes ? <ThreadPanel customerId={customerId} dealId={dealId} variant="page" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} /> : null,
+              // Money for all of this customer's work is its own figure; for one deal the page header already says it.
+              money: moneyRead.title === 'Money' ? null : <MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyRead.title} />,
+            }}
+          />
+        </Suspense>
+      </div>
+    )
+  }
   return (
     <FileGrid
       money={<MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyRead.title} />}
@@ -135,12 +222,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       more={
         <PhoneFold label="Property, people and files">
           <PropertyCard properties={extras?.properties ?? []} add={headerAdds} />
-          <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-            <People ctx={ctx} companyType={orgProfile.id} closerWord={creditLaneWords(orgProfile.features.canvassing ?? false).closer} />
-          </Suspense>
-          <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-            <Documents ctx={ctx} customerId={customerId} known={extras?.access ?? null} allHref={`${base}?open=${Array.from(new Set([...open, inJob ? 'job' : 'files'])).join(',')}#sec-${inJob ? 'job' : 'files'}`} />
-          </Suspense>
+          {people}
+          {documents}
         </PhoneFold>
       }
     >
@@ -150,17 +233,22 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
         {inJob ? <FoldedHash base={base} /> : null}
         {needsDoing}
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
-        <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} empty="Nothing on file yet.">
-          {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
-          {notes ? (
-            <div className="lg:hidden" data-job-tab="notes">
-              <DesktopOnly below>
-                <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
-              </DesktopOnly>
-            </div>
-          ) : null}
-        </FileRecords>
+        {records_}
         {allowed.map((t) => {
+          // The job is its own tabbed page: here it is one row that opens it.
+          if (t === 'job' && ctx.job) {
+            return (
+              <section key={t} id="sec-job" className="scroll-mt-14">
+                <Link href={`${base}/job`} className="look-card flex min-h-[52px] items-center justify-between gap-3 rounded-card border border-surface-line bg-surface px-4 py-2 text-ink shadow-card">
+                  <span className="min-w-0">
+                    <span className="block text-ui-section font-semibold">{ctx.tabLabels[t]}</span>
+                    <span className="block break-words text-ui-sm">{summaryFor(ctx, t)}</span>
+                  </span>
+                  <span className="shrink-0 text-ui-base font-semibold">Open {JOB_TAB_LABELS.overview.toLowerCase()} ›</span>
+                </Link>
+              </section>
+            )
+          }
           const isOpen = open.includes(t)
           return (
             <section key={t} id={`sec-${t}`} className="scroll-mt-14 space-y-3">
@@ -169,7 +257,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
                 <div id={`sec-body-${t}`}>
                   <Suspense fallback={<Skeleton className="h-40 w-full" />}>
                     <WhenSeen eager={t === named || !!urlOpen?.includes(t)}>
-                      <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === named ? jobPart : null} />
+                      <TabBody customerId={customerId} dealId={dealId} tab={t} />
                     </WhenSeen>
                   </Suspense>
                 </div>

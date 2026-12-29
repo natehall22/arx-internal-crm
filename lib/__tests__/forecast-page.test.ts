@@ -208,6 +208,42 @@ it('the list behind a row reads the deals, not the sales history (M7)', async ()
   for (const t of ['canvass_knocks', 'org_monthly_goals', 'service_plans']) expect(read).not.toContain(t)
 })
 
+it('each table is asked for once, and nothing is read twice under another name', async () => {
+  const read: string[] = []
+  db = roofer()
+  const client = db.client as unknown as { from: (t: string) => unknown }
+  const from = client.from.bind(client)
+  client.from = (t) => { read.push(t); return from(t) }
+  await load()
+  const times = (t: string) => read.filter((x) => x === t).length
+  for (const t of ['rpt_sales', 'proposals', 'scheduled_appointments', 'production_jobs', 'rpt_sits', 'org_monthly_goals', 'close_appointments']) expect([t, times(t)]).toEqual([t, 1])
+  // A year of doors is 13 pieces of at most 30 days, side by side.
+  expect(times('canvass_knocks')).toBe(13)
+})
+
+it('a close visit\'s newer answer moves the deal\'s row and nothing else: the rates keep the inspection\'s own result', async () => {
+  db = roofer()
+  const before = await load()
+  expect(before.deals.live.flatMap((r) => r.ids)).toContain('d181')
+  db.tables.close_appointments = own([{ id: 'c1', opportunity_id: 'd181', outcome: 'said_no', outcome_submitted_at: iso(1) }, { id: 'c0', opportunity_id: 'd183', outcome: 'said_no', outcome_submitted_at: iso(300) }])
+  const after = await load()
+  expect(after.deals.saidNo?.ids).toContain('d181')
+  // An answer older than the inspection's changes nothing.
+  expect(after.deals.saidNo?.ids).not.toContain('d183')
+  expect({ ...after, deals: null }).toEqual({ ...before, deals: null })
+})
+
+it('a read that fails is an error, never a page with missing money', async () => {
+  for (const table of ['rpt_sales', 'canvass_knocks', 'opportunities', 'org_monthly_goals', 'close_appointments', 'orgs']) {
+    db = roofer()
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from.bind(client)
+    client.from = (t) => { if (t === table) throw new Error(`no ${t}`); return from(t) }
+    // The company's own row: the plan check answers "try again" (503) before the page is reached.
+    expect((await GET()).status).toBe(table === 'orgs' ? 503 : 500)
+  }
+})
+
 it('a company that knocks doors but books no inspections gets the quotes page', async () => {
   db = createFakeDb({
     orgs: [{ id: 'o', timezone: 'America/New_York', settings: { profile: { id: 'lawn_landscape', version: 6 }, features: { canvassing: true } } }],

@@ -50,7 +50,7 @@ export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canE
 
   const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50'
   return (
-    <div className="mt-4 border-t border-surface-line pt-4" data-testid="run-sheet-row">
+    <div data-testid="run-sheet-row">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <FileText aria-hidden="true" className="h-5 w-5 text-ink" strokeWidth={1.75} />
         <div className="min-w-0 flex-1 basis-40">

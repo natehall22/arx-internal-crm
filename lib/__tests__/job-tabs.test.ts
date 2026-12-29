@@ -1,42 +1,51 @@
-import { pickDefaultJobTab, tabsNeedingAttention, JOB_TABS, type DefaultTabInput } from '@/lib/job-tabs'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
-const base: DefaultTabInput = {
+import { tabsNeedingAttention, jobNextStep, jobTabFromAddress, JOB_ANCHOR_TABS, JOB_FIX_TABS, JOB_TABS, JOB_TAB_LABELS, type JobStateInput } from '@/lib/job-tabs'
+
+const base: JobStateInput = {
   jobStatus: 'in_progress', materialsKey: 'received', trades: [{ status: 'scheduled', scheduled_date: '2026-10-28', install_days: 1 }],
-  todayYmd: '2026-10-25', balanceOwedCents: 0, allowed: [...JOB_TABS], lastTab: null,
+  todayYmd: '2026-10-25', balanceOwedCents: 0,
 }
 
-describe('which job tab opens first', () => {
-  it('materials not sent -> Materials, before anything else', () => {
-    expect(pickDefaultJobTab({ ...base, materialsKey: 'not_ordered' })).toBe('materials')
-    expect(pickDefaultJobTab({ ...base, materialsKey: 'partial', trades: [{ status: 'scheduled', scheduled_date: '2026-10-01', install_days: 1 }] })).toBe('materials')
+describe('the tab an address opens', () => {
+  it('nothing named: nothing (the page then opens Overview, the first tab)', () => {
+    expect(JOB_TABS[0]).toBe('overview')
+    expect(jobTabFromAddress('', '')).toBeNull()
+    expect(jobTabFromAddress('?tab=bogus', '#nope')).toBeNull()
   })
-  it('crew date passed and not done -> Crews (a 2-day crew is not late on its second day)', () => {
-    expect(pickDefaultJobTab({ ...base, trades: [{ status: 'scheduled', scheduled_date: '2026-10-20', install_days: 1 }], lastTab: 'files' })).toBe('crews')
-    expect(pickDefaultJobTab({ ...base, trades: [{ status: 'scheduled', scheduled_date: '2026-10-24', install_days: 2 }], lastTab: 'files' })).toBe('files')
+  it('?fix= wins over #anchor, which wins over ?tab=', () => {
+    expect(jobTabFromAddress('?tab=files', '')).toBe('files')
+    expect(jobTabFromAddress('?tab=files', '#job-trades')).toBe('crews')
+    expect(jobTabFromAddress('?tab=files&fix=completed_no_costs', '#job-trades')).toBe('money')
+    expect(jobTabFromAddress('?fix=claim:abc', '')).toBe('money')
   })
-  it('finished with a balance owed -> Money (only if they may see money)', () => {
-    const done = { ...base, jobStatus: 'complete', trades: [{ status: 'completed', scheduled_date: '2026-10-20', install_days: 1 }], balanceOwedCents: 250000 }
-    expect(pickDefaultJobTab(done)).toBe('money')
-    expect(pickDefaultJobTab({ ...done, allowed: ['crews', 'materials', 'notes', 'files'] })).toBe('crews')
+  it('every "Fix it" spot on the job page is on the tab the map names', () => {
+    const lines = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.tsx'), 'utf8').split('\n')
+    const keys: string[] = []
+    lines.forEach((line, i) => {
+      for (const k of line.match(/data-fix="([^"]+)"/)?.[1].split(' ') ?? []) {
+        // The header's own spots need no tab.
+        if (k === 'crews_done_job_open' || k === 'paid_not_marked_collected') continue
+        keys.push(k)
+        const tab = lines.slice(0, i + 1).reverse().map((l) => l.match(/<JobPanel tab="(\w+)"/)?.[1]).find(Boolean)
+        expect(`${k}: ${JOB_FIX_TABS[k]}`).toBe(`${k}: ${tab}`)
+      }
+    })
+    expect(keys.length).toBeGreaterThan(10)
   })
-  it('otherwise the last tab, else Crews; an unknown or disallowed last tab is ignored', () => {
-    expect(pickDefaultJobTab({ ...base, lastTab: 'notes' })).toBe('notes')
-    expect(pickDefaultJobTab({ ...base, lastTab: 'money', allowed: ['crews', 'materials', 'notes', 'files'] })).toBe('crews')
-    expect(pickDefaultJobTab({ ...base, lastTab: 'bogus' })).toBe('crews')
-    expect(pickDefaultJobTab(base)).toBe('crews')
+  it('every tab has a label and every anchor names a tab', () => {
+    expect(Object.keys(JOB_TAB_LABELS)).toEqual([...JOB_TABS])
+    for (const t of Object.values(JOB_ANCHOR_TABS)) expect(JOB_TABS).toContain(t)
   })
-  it('cancelled / on-hold jobs do not chase crews or materials', () => {
-    const lateTrade = [{ status: 'scheduled', scheduled_date: '2026-10-01', install_days: 1 }]
-    expect(pickDefaultJobTab({ ...base, jobStatus: 'cancelled', materialsKey: 'not_ordered', trades: lateTrade, lastTab: 'notes' })).toBe('notes')
-    expect(pickDefaultJobTab({ ...base, jobStatus: 'on_hold', trades: lateTrade, lastTab: 'notes' })).toBe('notes')
-  })
+})
+
+describe('the dots', () => {
   it('flags the tabs that need you', () => {
     expect(tabsNeedingAttention({ jobStatus: 'in_progress', materialsKey: 'not_ordered', trades: [{ status: 'scheduled', scheduled_date: '2026-10-01', install_days: 1 }], todayYmd: '2026-10-25', balanceOwedCents: null })).toEqual(['materials', 'crews'])
   })
 })
 
-
-import { jobNextStep, JOB_SECTION_BASE, JOB_ANCHOR_TABS } from '@/lib/job-tabs'
 
 describe('the one NEXT box on the job page', () => {
   const i = { ...base, allowed: [...JOB_TABS] as typeof JOB_TABS[number][] }
@@ -54,9 +63,5 @@ describe('the one NEXT box on the job page', () => {
   })
   it('cancelled, collected and on hold have no action chasing the crew or materials', () => {
     for (const jobStatus of ['cancelled', 'collected', 'on_hold']) expect(jobNextStep({ ...i, jobStatus, materialsKey: 'not_ordered' }).tab).toBeNull()
-  })
-  it('every section has its own place in the scroll and every anchor names a section', () => {
-    expect(new Set(Object.values(JOB_SECTION_BASE)).size).toBe(Object.keys(JOB_SECTION_BASE).length)
-    for (const t of Object.values(JOB_ANCHOR_TABS)) expect(JOB_TABS).toContain(t)
   })
 })
