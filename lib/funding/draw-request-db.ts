@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { filesObjectHref } from '@/lib/files/files-object'
+import { loadJobPermits } from '@/lib/job-permits-db'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -65,16 +66,11 @@ export async function loadDrawRequest(ctx: Pick<FundingCtx, 'admin' | 'orgId' | 
   })
 }
 
-/** The city's inspections from the permit list (migration 202612290200). Before it runs there are none. */
+/** The city's inspections from the permit list, without the permits taken off it. Before its database update there are none. */
 async function readInspections(admin: SupabaseClient, orgId: string, jobId: string): Promise<DrawInspection[]> {
-  const db = orgDb(admin, orgId)
-  const res = await db.from('job_permit_inspections').select('id, permit_id, inspection_type, inspection_date, result').eq('job_id', jobId).is('removed_at', null).order('inspection_date').order('created_at')
-  if (isMissingTable(res.error)) return []
-  const rows = rowsOf<{ id: string; permit_id: string; inspection_type: string; inspection_date: string; result: DrawInspection['result'] }>(res)
-  if (rows.length === 0) return []
-  const permits = rowsOf<{ id: string; permit_type: string; permit_number: string | null; voided_at: string | null }>(await db.from('job_permits').select('id, permit_type, permit_number, voided_at').eq('job_id', jobId))
-  const of = new Map(permits.filter((p) => !p.voided_at).map((p) => [p.id, [p.permit_type, p.permit_number].filter(Boolean).join(' ')]))
-  return rows.filter((r) => of.has(r.permit_id)).map((r) => ({ id: r.id, name: r.inspection_type, permit: of.get(r.permit_id) ?? null, on: r.inspection_date, result: r.result }))
+  const permits = ((await loadJobPermits(admin, { orgId, jobId, canSeeMoney: false })) ?? []).filter((p) => !p.removed)
+  return permits.flatMap((p) => p.inspections.map((i) => ({ id: i.id, name: i.type, permit: [p.type, p.number].filter(Boolean).join(' '), on: i.date, result: i.result })))
+    .sort((a, b) => a.on.localeCompare(b.on))
 }
 
 /** Lien waivers on the job: forms sent to sign, files named a waiver, and the file marked as the waiver on a vendor bill. */

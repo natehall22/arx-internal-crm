@@ -21,6 +21,7 @@ import { canRollTrade } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { ymdInZone } from '@/lib/service-plans'
+import { withCrewPapers } from '@/lib/trade-papers-db'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
   enrichOpsJobsWithSoldSquares,
@@ -357,6 +358,8 @@ export async function GET(request: Request) {
   const { holidays: holidaySettings } = await loadCrewDaySettings(adminClient, orgId)
   const holidays = companyHolidays(holidaySettings, start, end)
   // `can_email` = "Send schedule" has an address (its own rule, `crewSendEmail`); the general address itself is not sent.
-  const subs = ((subsRes.data ?? []) as Array<{ email?: string | null; scheduling_email?: string | null }>).map(({ email, ...s }) => ({ ...s, can_email: crewSendEmail({ ...s, email }) !== null }))
+  const listed = ((subsRes.data ?? []) as Array<{ id: string; email?: string | null; scheduling_email?: string | null }>).map(({ email, ...s }) => ({ ...s, can_email: crewSendEmail({ ...s, email }) !== null }))
+  // Paper dates for the board's warnings; a look-only read (the weather card) books nothing.
+  const subs = readOnly ? listed : await withCrewPapers(adminClient, orgId, listed)
   return NextResponse.json({ subs, scheduled, unscheduled, orgTrades: tradeOptions(orgTrades), rollEnabled, holidays })
 }

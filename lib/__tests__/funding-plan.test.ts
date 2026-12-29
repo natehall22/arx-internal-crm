@@ -1,6 +1,6 @@
 /** The funding plan's own arithmetic (lib/funding/plan.ts) and the schedule rule for added days. The database side: money-e2e/d-funding. */
 import { harnessFunding } from '@/e2e/funding-fixtures'
-import { buildFundingView, heldFor, splitEvenly, type FundingInvoice, type FundingLineRow, type FundingPayer } from '@/lib/funding/plan'
+import { buildFundingView, heldFor, owingPayerId, splitEvenly, type FundingInvoice, type FundingLineRow, type FundingPayer } from '@/lib/funding/plan'
 import { DEFAULT_ORG_FEATURES, resolveOrgFeatures } from '@/lib/org-features'
 import { addDaysToSchedule } from '@/lib/job-schedule'
 
@@ -88,4 +88,11 @@ it('added days move only the steps not started yet, in work days', () => {
   const list = [s('done', '2027-03-08', 'x'), s('today', '2027-03-01'), s('fri', '2027-03-05')]
   expect(addDaysToSchedule(list, 1, '2027-03-01').map((x) => x.start)).toEqual(['2027-03-08', '2027-03-01', '2027-03-08'])
   expect(addDaysToSchedule(list, 0, '2027-03-01')).toEqual(list)
+})
+
+it('whoever is marked for the rest owes it only while money is on the invoice', () => {
+  const l = { payer_id: 'bank', short_payer_id: 'buyer' }
+  expect(['partially_paid', 'paid'].map((x) => owingPayerId(l, x))).toEqual(['buyer', 'buyer'])
+  expect([null, 'draft', 'sent', 'void'].map((x) => owingPayerId(l, x))).toEqual(['bank', 'bank', 'bank', 'bank'])
+  expect(owingPayerId({ payer_id: 'bank', short_payer_id: null }, 'paid')).toBe('bank')
 })

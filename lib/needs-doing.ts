@@ -258,7 +258,7 @@ export async function loadRecordNeeds(
         items.push({
           key: `invoice:${r.id}`,
           kind: 'invoice',
-          title: `Invoice ${r.invoiceNumber} unpaid`,
+          title: `Invoice ${r.invoiceNumber} unpaid${r.billedTo ? ` by ${r.billedTo}` : ''}`,
           detail: `${formatCents(r.balanceCents)} owed · ${late > 0 ? `${late} day${late === 1 ? '' : 's'} overdue` : r.dueAt ? `due ${formatDateShort(r.dueAt.slice(0, 10))}` : 'no due date'}`,
           ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`,
           severity: late > 0 ? 'late' : 'soon',

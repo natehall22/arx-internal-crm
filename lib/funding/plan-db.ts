@@ -24,7 +24,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
 import type { PaymentPayer } from '@/lib/types/job-payments'
-import { buildFundingView, paymentPayerOf, LINE_KIND_LABELS, PAYER_KIND_LABELS, type FundingInvoice, type FundingLineRow, type FundingPayer, type FundingStage, type FundingView, type SignedChangeOrder } from './plan'
+import { buildFundingView, owingPayerId, paymentPayerOf, LINE_KIND_LABELS, PAYER_KIND_LABELS, type FundingInvoice, type FundingLineRow, type FundingPayer, type FundingStage, type FundingView, type SignedChangeOrder } from './plan'
 
 type Fail = { ok: false; status: number; error: string; code?: string }
 const fail = (status: number, error: string, code?: string): Fail => ({ ok: false, status, error, ...(code ? { code } : {}) })
@@ -444,7 +444,7 @@ export async function applyJobMoney(ctx: FundingCtx, input: { line_id?: unknown;
   if (inv.status === 'paid') return { ok: true, duplicate: true, lineId, invoiceId: inv.id }
   // Only money from whoever owes this line: the buyer's deposit never pays the bank's draw.
   const owes = line.data as { payer_id: string; short_payer_id: string | null } | null
-  const payer = ((payers.data ?? []) as Array<{ id: string; kind: string; pays: string }>).find((p) => p.id === (owes?.short_payer_id ?? owes?.payer_id))
+  const payer = owes ? ((payers.data ?? []) as Array<{ id: string; kind: string; pays: string }>).find((p) => p.id === owingPayerId(owes, inv.status)) : null
   if (!payer) return fail(404, WORDS.line_not_found[1], 'line_not_found')
   const free = (await unusedPayments(ctx.admin, ctx.jobId)).filter((p) => p.payer === paymentPayerOf(payer))
   const have = free.reduce((t, p) => t + p.left, 0)

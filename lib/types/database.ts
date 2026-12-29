@@ -824,6 +824,9 @@ export interface SubContractor {
   zip: string | null
   license_number: string | null
   insurance_expiry: string | null
+  /** Migration 202612290300. */
+  workers_comp_expiry?: string | null
+  license_expiry?: string | null
   w9_on_file: boolean
   services: string[]
   service_area: string[]

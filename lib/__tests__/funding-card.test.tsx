@@ -167,6 +167,24 @@ it('only the line’s own payer’s money is offered: the buyer’s never pays t
   expect(posts).toEqual([])
 })
 
+it('a draw paid short: the client’s button says they will see it and get the bill, and then the rest can be emailed to them', async () => {
+  state = harnessFunding('attention')
+  await open()
+  fireEvent.click(screen.getByText('Draw 3 Dry-in'))
+  let sheet = await screen.findByRole('dialog')
+  expect(within(sheet).getByRole('button', { name: 'Daniel and Christine Hartwell (will see it and get the bill)' })).toBeTruthy()
+  expect(within(sheet).getByRole('button', { name: 'First Community Bank' })).toBeTruthy()
+  expect(sheet.textContent).toContain('The client is shown only “Rest of Draw 3 Dry-in, $3,000”')
+  cleanup()
+  const s = harnessFunding('attention')
+  if (s.ready && s.view) s.view.lines = s.view.lines.map((l) => (l.id === 'd3' ? { ...l, shortPayerId: 'buyer', owesPayerId: 'buyer', paidBy: 'homeowner' as const } : l))
+  state = s
+  await open()
+  fireEvent.click(screen.getByText('Draw 3 Dry-in'))
+  sheet = await screen.findByRole('dialog')
+  expect(within(sheet).getByRole('button', { name: 'Email the $3,000 to the client' })).toBeTruthy()
+})
+
 it('a cancelled job shows its plan and offers no change', async () => {
   state = { ...(harnessFunding('full') as object), locked: 'This job is cancelled, so its funding plan is kept as it was.' }
   await open()

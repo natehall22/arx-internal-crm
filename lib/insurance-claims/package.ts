@@ -7,6 +7,7 @@
  * attached and asks to be told when the payment is released. It argues no coverage point and gives no advice (public-adjuster
  * rules for NC / SC are on the pre-launch list in CLAUDE.md).
  */
+import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { createHash } from 'crypto'
 import { jsPDF } from 'jspdf'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -264,6 +265,7 @@ export async function sendPackage(
       return true
     }
     const { document } = await generateCompletionCertificateDocument(admin, { orgId, jobId, uploadedBy: actor.id, force: false })
+    if (!pathInOrg(document.storage_path, orgId)) throw new Error('Could not load the certificate of completion')
     const cert = await admin.storage.from(FILES_BUCKET).download(document.storage_path)
     if (cert.error || !cert.data) throw new Error('Could not load the certificate of completion')
     if (!add({ filename: document.filename, content: Buffer.from(await cert.data.arrayBuffer()), contentType: 'application/pdf' })) throw new Error('The certificate is too large to email')
@@ -271,11 +273,12 @@ export async function sendPackage(
       const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
       if (inv) {
         const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never)), contentType: 'application/pdf' })
+        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true })), contentType: 'application/pdf' })
       }
     }
     let skipped = 0
     for (const ph of c.photos) {
+      if (!pathInOrg(ph.storage_path, orgId)) { skipped++; continue }
       const f = await admin.storage.from(FILES_BUCKET).download(ph.storage_path as string)
       if (f.error || !f.data) { skipped++; continue }
       const ext = /\.(png|webp|jpe?g)$/i.exec(ph.filename || '')?.[1] ?? 'jpg'

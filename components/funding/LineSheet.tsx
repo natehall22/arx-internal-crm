@@ -9,7 +9,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/field'
 import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
 import { hasDrawRequest } from '@/lib/funding/draw-request'
-import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
+import { heldFor, paymentPayerOf, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { ymdLabel } from '@/lib/ymd-label'
 import { MoneyField, PayerSelect, Sheet, StageSelect } from './FundingForms'
 import { dollarsText, pillOf, typedCents, usd, type Act, type ReadyState } from './shared'
@@ -54,6 +54,8 @@ export default function LineSheet({ jobId, line: l, view, stages, can, startAtSt
     ...(l.stageName ? [['After', `${l.stageName}${l.stageDone ? ', done' : ', not done yet'}`]] as Array<[string, string]> : []),
     ...(l.state === 'part_paid' && l.invoice ? [['Still owed', usd(l.invoice.owedCents)]] as Array<[string, string]> : []),
   ]
+  // A draw the client never sees until they are marked for the rest of it.
+  const lenderDraw = (l.payerKind === 'bank' || l.payerKind === 'investor') && !l.viaClient
   const remove = async () => {
     const text = l.invoice ? 'The invoice stays as it is.' : 'You can add it again any time.'
     if (await confirmDialog({ title: `Take “${l.label}” off the plan?`, description: text, confirmLabel: 'Take off', destructive: true })) void does('remove_line', {}, 'Taken off')
@@ -76,10 +78,14 @@ export default function LineSheet({ jobId, line: l, view, stages, can, startAtSt
           <div className="flex flex-col gap-1.5">
             <p className="text-ui-base font-semibold text-ink">Who owes the other {usd(l.invoice?.owedCents ?? 0)}?</p>
             <div className="flex flex-wrap gap-2">
-              {view.payers.filter((p) => p.kind !== 'own_money').map((p) => (
-                <Button key={p.id} variant="secondary" size="sm" aria-pressed={l.shortPayerId === p.id} disabled={busy} className={`max-w-full ${l.shortPayerId === p.id ? 'ring-2 ring-accent' : ''}`} onClick={() => void does('mark_short', { payer_id: l.shortPayerId === p.id ? null : p.id }, undefined, false)}><span className="truncate">{p.name}</span></Button>
-              ))}
+              {view.payers.filter((p) => p.kind !== 'own_money').map((p) => {
+                const client = lenderDraw && paymentPayerOf(p) === 'homeowner'
+                return (
+                <Button key={p.id} variant="secondary" size="sm" aria-pressed={l.shortPayerId === p.id} disabled={busy} className={`max-w-full ${l.shortPayerId === p.id ? 'ring-2 ring-accent' : ''}`} onClick={() => void does('mark_short', { payer_id: l.shortPayerId === p.id ? null : p.id }, undefined, false)}><span className={client ? 'whitespace-normal text-left' : 'truncate'}>{p.name}{client ? ' (will see it and get the bill)' : ''}</span></Button>
+                )
+              })}
             </div>
+            {lenderDraw ? <p className="text-ui-base text-ink">The client is shown only “Rest of {l.label}, {usd(l.invoice?.owedCents ?? 0)}”: in their portal, in the email, and in late reminders.</p> : null}
           </div>
         ) : null}
         {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
@@ -90,7 +96,8 @@ export default function LineSheet({ jobId, line: l, view, stages, can, startAtSt
           {can && l.can.bill ? <Button loading={busy} onClick={() => void does('bill', {}, 'Invoice made. Send it next.')}>Make the invoice for {usd(l.netCents)}</Button> : null}
           {can && l.state === 'invoice_draft' ? <Button onClick={onSend}>Send the invoice</Button> : null}
           {can && l.invoice && (l.state === 'billed' || l.state === 'part_paid') ? <Button onClick={() => onPay(l.invoice!.id)}>Record payment</Button> : null}
-          {can && l.invoice && !l.invoice.emailed && (l.state === 'billed' || l.state === 'part_paid') ? <Button variant="secondary" onClick={onSend}>Email the invoice</Button> : null}
+          {can && l.invoice && l.shortPayerId && l.paidBy === 'homeowner' ? <Button variant="secondary" onClick={onSend}>Email the {usd(l.invoice.owedCents)} to the client</Button>
+            : can && l.invoice && !l.invoice.emailed && (l.state === 'billed' || l.state === 'part_paid') ? <Button variant="secondary" onClick={onSend}>Email the invoice</Button> : null}
           <div className="grid grid-cols-2 gap-2 empty:hidden">
             {hasDrawRequest(l) ? <DrawLink jobId={jobId} lineId={l.id} /> : null}
             {l.invoice ? <Button variant="secondary" onClick={() => setMode('invoice')}>Open invoice</Button> : null}

@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { buyerEmailsOf } from '@/lib/funding/invoice-payer'
 import { escapeHtml } from '@/lib/html'
 import { formatCurrency } from '@/lib/job-payments'
 import { lotPoRefusal } from '@/lib/lot-jobs'
@@ -68,8 +69,7 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
   ${company.address ? `<div style="font-size:13px;color:#374151;white-space:pre-line;">${escapeHtml(company.address)}</div>` : ''}
   ${contact ? `<div style="font-size:13px;color:#374151;">${contact}</div>` : ''}
   <h1 style="font-size:22px;margin:24px 0 4px;">Invoice ${escapeHtml(invoice.invoice_number)}</h1>
-  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${billTo.address ? ` · ${escapeHtml(billTo.address)}` : ''}</div>
-  ${(billTo.reference ?? []).map((l) => `<div style="font-size:14px;color:#374151;">${escapeHtml(l)}</div>`).join('')}
+  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${billTo.address ? ` · ${escapeHtml(billTo.address)}` : ''}</div>${(billTo.reference ?? []).map((l) => `<div style="font-size:14px;color:#374151;">${escapeHtml(l)}</div>`).join('')}
   ${invoice.customer_po ? `<div style="font-size:14px;color:#111827;font-weight:700;">PO # ${escapeHtml(invoice.customer_po)}</div>` : ''}
   <div style="font-size:14px;color:#374151;margin-bottom:16px;">${escapeHtml(due)}</div>
   ${pay}
@@ -127,17 +127,19 @@ export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string,
   return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company: companyIdentity(org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo')).company }
 }
 
-/** The job's own customer has this email address. A failed read throws: nothing is sent on a guess. */
+/** The job's own customer, or the buyer on its funding plan, has this email address. A failed read throws: nothing is sent on a guess. */
 async function isClientEmail(admin: SupabaseClient, orgId: string, jobId: string | null, address: string): Promise<boolean> {
   if (!jobId) return false
   const db = orgDb(admin, orgId)
   const { data: job, error } = await db.from('production_jobs').select('customer_id').eq('id', jobId).maybeSingle()
   if (error) throw new Error(`invoice email: ${error.message}`)
   const customerId = (job as { customer_id: string | null } | null)?.customer_id
+  const same = (e: string | null | undefined) => !!e && normalizeEmail(e) === normalizeEmail(address)
+  if ((await buyerEmailsOf(admin, orgId, jobId)).some(same)) return true
   if (!customerId) return false
   const { data: c, error: customerError } = await db.from('customers').select('email').eq('id', customerId).maybeSingle()
   if (customerError) throw new Error(`invoice email: ${customerError.message}`)
-  return normalizeEmail((c as { email: string | null } | null)?.email ?? '') === normalizeEmail(address)
+  return same((c as { email: string | null } | null)?.email)
 }
 
 export type SendInvoiceResult = { ok: true; invoice: JobInvoice } | { ok: false; status: 400 | 409 | 503; error: string }

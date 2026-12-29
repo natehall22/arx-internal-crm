@@ -186,7 +186,7 @@ describe('/api/ai/extract-exterior-measure', () => {
   it('same response shape; the model answer passes the schema; photos are loaded only after the gates', async () => {
     seed({
       job_measure_reports: [{ id: 'r1', org_id: ORG_A }],
-      job_measure_photos: [{ id: 'p1', org_id: ORG_A, report_id: 'r1', elevation_id: 'front', storage_path: 'x.jpg', mime_type: 'image/jpeg', sort_order: 1 }],
+      job_measure_photos: [{ id: 'p1', org_id: ORG_A, report_id: 'r1', elevation_id: 'front', storage_path: `${ORG_A}/reports/r1/x.jpg`, mime_type: 'image/jpeg', sort_order: 1 }],
     })
     ;(db.client as unknown as { storage: unknown }).storage = { from: () => ({ download: async () => ({ data: new Blob(['jpeg']), error: null }) }) }
     s.providerText = 'Here you go: {"wall_width_ft": 40, "openings": []}'

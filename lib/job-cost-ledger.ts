@@ -394,6 +394,8 @@ export async function loadRecentJobCostLines(
 export async function addJobCostLine(
   client: LedgerClient,
   args: {
+    /** The line's own id, when the caller claimed it first (a permit's fee): the same id twice is `duplicate`, never a second cost. */
+    id?: string
     orgId: string
     jobId: string
     userId: string | null
@@ -412,6 +414,7 @@ export async function addJobCostLine(
   const { data, error } = await client
     .from('job_cost_lines')
     .insert({
+      ...(args.id ? { id: args.id } : {}),
       org_id: args.orgId,
       job_id: args.jobId,
       description: args.description,

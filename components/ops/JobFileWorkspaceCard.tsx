@@ -4,6 +4,7 @@ import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import type { DragEvent } from 'react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
+import { fetchOpsJson, uploadJobDocument } from '@/lib/job-document-upload'
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
 import PhotoQueueNotice from '@/components/job/PhotoQueueNotice'
 import { useJobPhotoQueue } from '@/components/job/useJobPhotoQueue'
@@ -137,39 +138,6 @@ function isImageFile(file: File) {
 
 function hasFilePayload(e: DragEvent) {
   return e.dataTransfer.types.includes('Files')
-}
-
-/**
- * Upload routes return JSON; reverse proxies (e.g. Vercel) may respond with plain text on limits
- * (e.g. "413 Request Entity Too Large") before the handler runs — `response.json()` then throws
- * "Unexpected token 'R'..." which is confusing.
- */
-async function parseUploadResponseJson(response: Response): Promise<Record<string, unknown>> {
-  const text = await response.text()
-  if (!text) return {}
-  try {
-    return JSON.parse(text) as Record<string, unknown>
-  } catch {
-    const t = text.replace(/\s+/g, ' ').trim()
-    const tooLarge =
-      response.status === 413 ||
-      /request entity too large|payload too large|body exceeded|max body/i.test(t)
-    if (tooLarge) {
-      throw new Error(
-        'This file exceeds the server upload size limit (often about 4.5 MB on typical hosted deployments). Compress the image or use a smaller file.'
-      )
-    }
-    throw new Error(t.slice(0, 200) || `Upload failed (HTTP ${response.status})`)
-  }
-}
-
-async function fetchOpsJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const response = await fetch(url, { ...init, credentials: 'include' })
-  const data = await parseUploadResponseJson(response)
-  if (!response.ok) {
-    throw new Error(String(data.error || 'Request failed'))
-  }
-  return data
 }
 
 export default function JobFileWorkspaceCard({
@@ -503,45 +471,17 @@ export default function JobFileWorkspaceCard({
       try {
         // Pictures in plain "misc" documents only; paperwork categories, signed copies, PDFs and other files keep full size.
         const file = documentImageMayShrink(documentCategory, documentRole, claimEvidence) ? await shrinkFileForUpload(original) : original
-        const safeName = multipartFilenameForUpload(file, `document_${i + 1}`)
         const baseTitle =
           files.length === 1 && documentTitle.trim()
             ? documentTitle.trim()
             : original.name.replace(/\.[^.]+$/, '') || original.name
-
-        const regBody: Record<string, string | null | undefined> = { filename: safeName }
-        if (documentRole) regBody.document_role = documentRole
-
-        const reg = await fetchOpsJson(`/api/ops/jobs/${jobId}/documents/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(regBody),
-        })
-        const documentId = String(reg.documentId)
-        const storagePath = String(reg.storagePath)
-        const bucket = String(reg.bucket)
-        const signedUploadToken = String(reg.signedUploadToken)
-
-        const { error: uploadError } = await uploadToSignedUrl(bucket, storagePath, signedUploadToken, file, {
-            contentType: file.type || 'application/octet-stream',
-          })
-        if (uploadError) throw new Error(uploadError.message)
-
-        await fetchOpsJson(`/api/ops/jobs/${jobId}/documents/finalize`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            documentId,
-            category: documentCategory,
-            title: baseTitle,
-            description: documentDescription || null,
-            document_role: documentRole || null,
-            linked_record_type: null,
-            linked_record_id: null,
-            mime_type: file.type || null,
-            file_size: file.size,
-            ...(isDrawingCategory(documentCategory) ? { revision_date: revisionDate || null, revision_note: revisionNote || null } : {}),
-          }),
+        await uploadJobDocument(jobId, file, {
+          category: documentCategory,
+          title: baseTitle,
+          description: documentDescription || null,
+          documentRole: documentRole || null,
+          fallbackName: `document_${i + 1}`,
+          ...(isDrawingCategory(documentCategory) ? { revisionDate: revisionDate || null, revisionNote: revisionNote || null } : {}),
         })
         ok++
       } catch (error: any) {

@@ -6,7 +6,7 @@
  *    commission, other customers never leave this file.
  *  - Output types are plain view shapes; the page and the JSON routes render only these.
  */
-import { outsidePayerOf, outsidePayers } from '@/lib/funding/invoice-payer'
+import { clientViewOf, outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { isQuoteBeingUpdated } from '@/lib/quotes/load'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -148,14 +148,17 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     forJobs.push(...(await soft<InvRow>('job invoices', () => db.from('job_invoices').select(invCols).in('job_id', part).in('status', ['sent', 'partially_paid', 'paid']).order('created_at', { ascending: false }).limit(MAX.invoices))))
   }
   // A draw billed to the bank is never the client's to see or pay. Who pays can't be read = no job invoice is shown, never a guess.
-  const banks = await outsidePayers(admin, orgId, forJobs.map((i) => i.id)).catch((e) => { console.error('portal: who pays the invoices unavailable:', (e as Error).message); return null })
-  forJobs = banks ? forJobs.filter((i) => !banks.has(i.id)) : []
+  const seen = await clientViewOf(admin, orgId, forJobs.map((i) => i.id)).catch((e) => { console.error('portal: who pays the invoices unavailable:', (e as Error).message); return null })
+  forJobs = seen ? forJobs.filter((i) => !seen.get(i.id)?.outside) : []
   const invRows = [...own, ...forJobs].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, MAX.invoices)
   // THE balance rule (lib/invoice-balance.ts): a job invoice on a job paid in full owes $0, whatever was applied to it.
   const owed = await softOwed(admin, orgId, invRows)
   const invoices: PortalInvoice[] = invRows.map((i) => {
     const balance = owed.get(i.id)?.balanceCents ?? Math.max(0, i.total_cents)
-    return { id: i.id, jobId: i.job_id ?? null, number: i.invoice_number, status: balance <= 0 ? 'paid' : (i.status as 'sent' | 'partially_paid'), totalCents: i.total_cents, balanceCents: balance, issuedAt: i.issued_at, dueAt: i.due_at }
+    // Of a draw the bank paid short, the client sees only their rest.
+    const v = seen?.get(i.id)
+    const rest = v && !v.outside ? v.rest : null
+    return { id: i.id, jobId: i.job_id ?? null, number: i.invoice_number, status: balance <= 0 ? 'paid' : rest ? (rest.paidCents > 0 ? 'partially_paid' : 'sent') : (i.status as 'sent' | 'partially_paid'), totalCents: rest?.totalCents ?? i.total_cents, balanceCents: balance, issuedAt: i.issued_at, dueAt: i.due_at }
   })
 
   // ---- quotes / contracts waiting to be signed, and signed copies ----

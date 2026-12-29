@@ -194,11 +194,10 @@ describe('M5, M6 and the phase line', () => {
 })
 
 describe('M7: the everyday actions stay on the tab the file opens on', () => {
-  it('the action box is on Overview, not Activity', () => {
+  it('the action box is over the tabs (every tab), not inside Overview or Activity', () => {
     const src = readFileSync('components/customer-file/FileSinglePage.tsx', 'utf8')
-    const overview = src.slice(src.indexOf('overviewSlot: ('), src.indexOf('overviewEndSlot: ('))
+    expect(src).toMatch(/quickSlot: <QuickActionBox/)
     const activity = src.slice(src.indexOf('notesSlot: notes ?'), src.indexOf('money: moneyRead.title'))
-    expect(overview).toContain('<QuickActionBox')
     expect(activity).not.toContain('<QuickActionBox')
   })
 
