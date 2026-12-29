@@ -12,6 +12,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { closeOutcomeAsInspection, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
 import { loadLastContacts } from '@/lib/customer-last-contact'
 import { LIVE_ROW_KEYS, QUIET_DAYS, QUIET_ROW_KEYS, SAID_NO_KEY, type LiveRowKey, type QuietRowKey } from '@/lib/forecast-row-keys'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
@@ -116,16 +117,27 @@ export async function loadForecastRows(
   const db = orgDb(admin, orgId)
   const now = (opts.now ?? new Date()).getTime()
   const all = <T>(table: string, cols: string, id = 'id') => fetchSupabaseAllPages<T>((a, b) => db.from(table).select(cols).order(id).range(a, b))
-  type Deal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; insurance_stage: string | null; estimated_value: number | string | null; inspection_outcome: string | null; created_at: string; updated_at: string | null }
-  const [deals, sits, sales, jobs, visits, results, quotes] = await Promise.all([
-    all<Deal>('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, created_at, updated_at'),
+  type Deal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; insurance_stage: string | null; estimated_value: number | string | null; inspection_outcome: string | null; inspection_outcome_at: string | null; created_at: string; updated_at: string | null }
+  const [deals, sits, sales, jobs, visits, results, quotes, closes, org] = await Promise.all([
+    all<Deal>('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, inspection_outcome_at, created_at, updated_at'),
     all<{ opportunity_id: string; sat_at: string | null }>('rpt_sits', 'opportunity_id, sat_at', 'opportunity_id'),
     all<{ opportunity_id: string | null; signed_at: string; is_change_order?: boolean | null; agreement_type: string | null }>('rpt_sales', 'contract_id, opportunity_id, signed_at, agreement_type', 'contract_id'),
     all<{ id: string; status: string | null; project_id: string | null }>('production_jobs', 'id, status, project_id'),
     all<{ id: string; opportunity_id: string | null; lead_id: string | null; scheduled_for: string; status: string | null; created_at: string | null }>('scheduled_appointments', 'id, opportunity_id, lead_id, scheduled_for, status, created_at'),
     all<{ id: string; opportunity_id: string | null; lead_id: string | null; created_at: string | null }>('inspection_status_updates', 'id, opportunity_id, lead_id, created_at'),
     all<{ id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_at: string | null; updated_at: string | null }>('proposals', 'id, opportunity_id, status, sent_at, accepted_at, created_at, updated_at'),
+    all<{ opportunity_id: string; outcome: string | null; outcome_submitted_at: string | null }>('close_appointments', 'id, opportunity_id, outcome, outcome_submitted_at'),
+    admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(),
   ])
+  if (org.error) throw new Error(org.error.message)
+  // The last result of a deal is its newest answer, inspection or close visit.
+  const closeRows = (org.data?.settings as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes
+  const lastClose = new Map<string, { at: number; outcome: string }>()
+  for (const c of closes) {
+    const at = time(c.outcome_submitted_at)
+    if (c.outcome && at !== null && at > (lastClose.get(c.opportunity_id)?.at ?? -Infinity)) lastClose.set(c.opportunity_id, { at, outcome: closeOutcomeAsInspection(closeRows, c.outcome) ?? c.outcome })
+  }
+  const lastResult = (d: Deal) => { const c = lastClose.get(d.id); return c && c.at > (time(d.inspection_outcome_at) ?? -Infinity) ? c.outcome : d.inspection_outcome }
 
   const soldAt = new Map<string, number>()
   for (const s of sales) {
@@ -149,6 +161,7 @@ export async function loadForecastRows(
     for (const t of [time(v.created_at), when !== null && when < now ? when : null]) v.opportunity_id ? latest(touched, v.opportunity_id, t) : latest(touchedLead, v.lead_id, t)
   }
   for (const r of results) r.opportunity_id ? latest(touched, r.opportunity_id, time(r.created_at)) : latest(touchedLead, r.lead_id, time(r.created_at))
+  for (const [id, c] of Array.from(lastClose)) latest(touched, id, c.at)
   for (const q of quotes) {
     latest(touched, q.opportunity_id, time(q.updated_at) ?? time(q.created_at))
     if (q.status !== 'draft') latest(quotedAt, q.opportunity_id, time(q.sent_at) ?? time(q.accepted_at) ?? time(q.created_at))
@@ -167,7 +180,7 @@ export async function loadForecastRows(
       quotedAt: quotedAt.get(d.id) ?? null,
       bookedAhead: booked.has(d.id),
       claimStage: d.insurance_stage,
-      outcome: d.inspection_outcome,
+      outcome: lastResult(d),
       value: d.estimated_value === null ? null : Number(d.estimated_value),
       touchedAt: Math.max(...[time(d.created_at), time(d.updated_at), touched.get(d.id) ?? null, d.lead_id ? touchedLead.get(d.lead_id) ?? null : null, d.customer_id ? time(contacts.get(d.customer_id)?.at) : null].map((t) => t ?? 0)),
     })),

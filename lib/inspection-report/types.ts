@@ -266,3 +266,32 @@ export function reportSlug(doc: ReportDoc, companyShortName: string, timeZone: s
       .slice(0, 40) || 'Roof-Report'
   return `${companyShortName}-${base}-${todayYmd(timeZone)}`
 }
+
+/** Original photos stay at least this long after the report's last change. */
+export const REPORT_PHOTO_RETENTION_DAYS = 30
+
+/** The folder of a PDF says which saved version of the report it was built from ("" = not known; then its photos are never deleted). */
+export const pdfVersionFolder = (docUpdatedAt: unknown): string => {
+  const ms = typeof docUpdatedAt === 'string' ? Date.parse(docUpdatedAt) : NaN
+  return Number.isFinite(ms) ? `v${ms}/` : ''
+}
+
+/**
+ * Pure: which of a report's photos are certainly inside its saved PDF, so their originals may go. Unsure = kept. The PDF must be built from
+ * exactly the report version saved now (its folder says which), and hold as many photos as that version's sections name: then it holds those
+ * very photos (one short = one failed to load, and nobody knows which). A count alone proves nothing: one photo swapped for another is the
+ * same count. "Unsorted" photos are never in the PDF; the cover photo is not in its count, so it stays.
+ */
+export function photosInSavedPdf<P extends { id: string }>(
+  report: { doc: unknown; doc_updated_at: string | null; pdf_storage_path: string | null; pdf_photo_count: number | null },
+  photos: readonly P[]
+): P[] {
+  const version = pdfVersionFolder(report.doc_updated_at)
+  if (!version || !report.pdf_photo_count || !report.pdf_storage_path?.includes(`/pdf/${version}`)) return []
+  const doc = (report.doc ?? {}) as Partial<ReportDoc>
+  const hero = doc.cover?.heroPhotoId ?? null
+  const placed = (doc.sections ?? []).flatMap((s) => s?.photoIds ?? []).filter((id) => id !== hero)
+  if (placed.length !== report.pdf_photo_count) return []
+  const inPdf = new Set(placed)
+  return photos.filter((p) => inPdf.has(p.id))
+}

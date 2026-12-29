@@ -1488,7 +1488,38 @@ const SCREENS: Screen[] = [
   { name: 'close-feedback', path: '/dev-harness/close-feedback?opportunity_id=o1&scheduled_appointment_id=a1', ready: 'text=What happened?',
     mock: async (p) => {
       await p.route('**/api/close-appointments/context*', (route) => route.fulfill(json({ mode: 'legacy_scheduled', opportunity: { customer_name: 'Dana Whitfield', address_text: '412 Oak Ridge Road, Concord NC 28025' }, closer_name: 'Sam Closer', scheduled_appointment: { scheduled_for: '2026-11-10T15:00:00Z' } })))
-    } },
+      await p.route('**/api/close-appointments/context*book=1*', (route) => route.fulfill(json({ mode: 'book', can_book: true, closer_user_id: 'u1', duration_minutes: 60, notes: null, users: [{ id: 'u1', full_name: 'Sam Closer', has_calendar: true }], teams: [{ id: 't1', name: 'Concord sales' }], opportunity: { customer_name: 'Dana Whitfield', address_text: '412 Oak Ridge Road, Concord NC 28025' } })))
+      await p.route('**/api/close-appointments/submit', (route) => route.fulfill(json({ success: true, needs_visit: true })))
+      await p.route('**/api/canvass/availability*', (route) => route.fulfill(json({ timezone: 'America/New_York', slots: Array.from({ length: 12 }, (_, i) => ({ time: `2026-12-30T${String(9 + i).padStart(2, '0')}:00`, display: `${((8 + i) % 12) + 1}:00 ${i < 3 ? 'AM' : 'PM'}`, available: i !== 2 })) })))
+    },
+    states: [
+      // Needs another visit: the answer goes first, then the one scheduler opens on the person who ran the visit.
+      { name: 'another-visit', run: async (p) => {
+        await p.getByRole('button', { name: /^Needs Another Visit/ }).click()
+        await p.getByRole('button', { name: 'Next' }).click()
+        await p.waitForTimeout(700)
+        await p.getByRole('button', { name: 'Submit feedback' }).click()
+        await p.getByRole('heading', { name: 'Book the next visit' }).waitFor()
+        await p.getByRole('button', { name: 'Tomorrow' }).click()
+        await p.getByRole('button', { name: '10:00 AM' }).click()
+      } },
+      { name: 'booked', run: async (p) => {
+        let booked = 0
+        await p.route('**/api/inspections/schedule-close', (route) => { booked++; return route.fulfill(json({ success: true })) })
+        await p.goto('/dev-harness/close-feedback?opportunity_id=o1&scheduled_appointment_id=a1&book=1')
+        await p.getByRole('button', { name: 'Tomorrow' }).click()
+        await p.getByRole('button', { name: '10:00 AM' }).click()
+        if (booked !== 0) throw new Error('picking a time books nothing')
+        await p.getByRole('button', { name: 'Use this slot' }).dblclick()
+        await p.waitForSelector('text=Visit booked')
+        if ((booked as number) !== 1) throw new Error(`a double tap books once, got ${booked}`)
+      } },
+      { name: 'cannot-book', run: async (p) => {
+        await p.route('**/api/close-appointments/context*book=1*', (route) => route.fulfill(json({ mode: 'book', can_book: false, users: [], teams: [], duration_minutes: 60, opportunity: { customer_name: 'Dana Whitfield', address_text: '412 Oak Ridge Road, Concord NC 28025' } })))
+        await p.goto('/dev-harness/close-feedback?opportunity_id=o1&scheduled_appointment_id=a1&book=1')
+        await p.waitForSelector('text=ask the office to book the next one')
+      } },
+    ] },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))

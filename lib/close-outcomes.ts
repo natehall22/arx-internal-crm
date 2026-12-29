@@ -196,6 +196,59 @@ export function getCloseOutcomeAction(
   return fallbackCloseAction({ id: outcomeId || '', label: outcomeId || '' })
 }
 
+/** An answer's id, and its label as an id: a company's own id that kept a built-in name works like the built-in one. */
+function outcomeKeys(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): string[] {
+  return [normalizeInspectionOutcomeId(outcomeId), closeOutcomeLabelKey(getCloseOutcomeConfig(rows, outcomeId)?.label).replace(/ /g, '_')]
+}
+
+/** The answer means someone goes back: the scheduler opens after it. By id, or by the built-in label on a company's own id. */
+export function closeOutcomeNeedsVisit(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): boolean {
+  return outcomeKeys(rows, outcomeId).some((k) => k === 'needs_another_visit' || k === 'rescheduled')
+}
+
+/**
+ * The inspection answer that says the same as this close answer, for sit pay and the deal's status (before 2026-12-28 close visits were
+ * answered on the inspection form). null = nobody sat down (not home, rescheduled) or a company's own answer with no such meaning.
+ */
+export function closeOutcomeAsInspection(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): 'sale' | 'said_no' | 'moving_to_close' | 'insurance_follow_up' | null {
+  const action = getCloseOutcomeAction(rows, outcomeId)
+  if (action === 'won') return 'sale'
+  if (action === 'lost') return 'said_no'
+  const keys = outcomeKeys(rows, outcomeId)
+  if (keys.includes('needs_another_visit')) return 'moving_to_close'
+  return keys.includes('insurance_follow_up') || keys.includes('waiting_on_insurance') ? 'insurance_follow_up' : null
+}
+
+export type ClosedDealFacts = {
+  /** A signed sale agreement, or a live job. */
+  signed: boolean
+  /** A quote the customer approved. */
+  approved: boolean
+  /** Its job was cancelled. */
+  jobCancelled: boolean
+  /** The deal is won or lost because of an earlier answer of this same visit, not by the office's hand. */
+  byThisVisit: boolean
+  /** The visit was after the deal was closed. */
+  visitAfterClose: boolean
+}
+
+/**
+ * The deal's status after a close answer; null = leave it. A signed deal never moves, and what the office decided stays: a deal won by hand
+ * or by an approved quote, and a deal whose job was cancelled. A correction undoes what this same visit's earlier answer did. On an unsigned
+ * LOST deal "Needs another visit" and the insurance answers open it again (someone is going back); "Not home" and "Rescheduled" only when
+ * this visit had closed it, or came after it was closed.
+ */
+export function dealStatusAfterCloseAnswer(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string, status: string | null, deal: ClosedDealFacts): 'won' | 'lost' | 'in_progress' | null {
+  const said = closeOutcomeAsInspection(rows, outcomeId)
+  if (said === 'sale') return 'won'
+  if (deal.signed) return null
+  if (said === 'said_no') return 'lost'
+  if (status !== 'won' && status !== 'lost') return said ? 'in_progress' : null
+  if (deal.jobCancelled) return null
+  if (status === 'won') return deal.byThisVisit && !deal.approved ? 'in_progress' : null
+  return said || deal.byThisVisit || deal.visitAfterClose ? 'in_progress' : null
+}
+
 export function getCloseOutcomeInsideSalesHandoff(
   rows: CloseOutcomeConfigRow[] | null | undefined,
   outcomeId: string | null | undefined

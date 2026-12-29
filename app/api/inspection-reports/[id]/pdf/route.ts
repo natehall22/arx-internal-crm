@@ -3,7 +3,7 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
-import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
+import { pdfVersionFolder, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-// POST — { stage: 'register', slug } → { path, token, bucket }
+// POST — { stage: 'register', slug, doc_version? (the saved report version it was built from) } → { path, token, bucket }
 //        { stage: 'finalize', path } → verifies the object landed, records it on the report
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       const slug = sanitizeSlug(body?.slug, (await getOrgBrand(admin, profile.org_id)).shortName, await orgTodayYmd(admin, profile.org_id))
       // Unique object per generation: signed-upload tokens can't upsert an existing object,
       // and the old PDF must stay live until the new one fully lands.
-      const path = `${profile.org_id}/${report.id}/pdf/${crypto.randomUUID().slice(0, 8)}_${slug}.pdf`
+      const path = `${profile.org_id}/${report.id}/pdf/${pdfVersionFolder(body?.doc_version)}${crypto.randomUUID().slice(0, 8)}_${slug}.pdf`
       const signed = await signedUploadTokenForPath(admin, REPORT_BUCKET, path)
       if ('error' in signed) return NextResponse.json({ error: signed.error }, { status: 500 })
       return NextResponse.json({ bucket: REPORT_BUCKET, path, token: signed.token })
@@ -106,21 +106,19 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
           ? Math.floor(body.photo_count)
           : null
 
-      // Server-side twin of the client's degraded-build guard: finalize deletes the old
-      // PDF, so never accept a photo-less PDF while the report still has photos on file
+      // Server-side twin of the client's degraded-build guard: never accept a photo-less PDF while the report still has photos on file
       // (that only happens when a build couldn't load its images).
-      if (photoCount === 0) {
-        const { count: photosOnFile } = await admin
-          .from('inspection_report_photos')
-          .select('id', { count: 'exact', head: true })
-          .eq('report_id', report.id)
-          .eq('org_id', profile.org_id)
-        if ((photosOnFile ?? 0) > 0) {
-          return NextResponse.json(
-            { error: 'This PDF contains no photos but the report has photos — rebuild after they load' },
-            { status: 400 }
-          )
-        }
+      const { count: photosOnFile, error: countError } = await admin
+        .from('inspection_report_photos')
+        .select('id', { count: 'exact', head: true })
+        .eq('report_id', report.id)
+        .eq('org_id', profile.org_id)
+      if (countError) return NextResponse.json({ error: 'Could not check the photos. Try again.' }, { status: 503 })
+      if (photoCount === 0 && (photosOnFile ?? 0) > 0) {
+        return NextResponse.json(
+          { error: 'This PDF contains no photos but the report has photos — rebuild after they load' },
+          { status: 400 }
+        )
       }
 
       const oldPath = report.pdf_storage_path
@@ -138,7 +136,9 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         .eq('org_id', profile.org_id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-      if (oldPath && oldPath !== path) {
+      // Once originals can have been cleaned up, the old PDF may be the only copy of its photos: it stays in storage.
+      const originalsSafe = Date.parse(report.pdf_generated_at ?? '') > Date.now() - (REPORT_PHOTO_RETENTION_DAYS - 1) * 86_400_000
+      if (oldPath && oldPath !== path && originalsSafe) {
         await admin.storage.from(REPORT_BUCKET).remove([oldPath]) // best-effort cleanup
       }
 

@@ -16,6 +16,8 @@ import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOppo
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { bookVisitHref } from '@/lib/appointment-outcome'
+import { unbookedNextVisit } from '@/lib/close-visit'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import { maySendForms } from '@/lib/signing/access'
 import AgreementFormLine from '@/components/signing/AgreementFormLine'
@@ -56,7 +58,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const lower = (s: string) => s.toLowerCase()
 
   const [{ data: opp, error: oppError }, { data: proposals }, { data: contracts }] = await Promise.all([
-    admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
+    admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, inspection_outcome_at, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
     admin.from('proposals').select('id, proposal_number, title, status, total, created_at, created_by, sent_at, accepted_at').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
     admin.from('order_form_contracts').select('id, status, customer_signed_at, pdf_url, created_at, agreement_type').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
   ])
@@ -100,7 +102,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const skipped = visitSkipped({ ...visit, appointmentBooked: visits.booked })
   const [{ data: activeInspections }, { data: orgTz }, canSchedule] = await Promise.all([
     admin.from('scheduled_appointments').select('id, scheduled_for, status, appointment_type').eq('opportunity_id', dealId).eq('org_id', orgId).eq('appointment_type', 'inspection').in('status', ['scheduled', 'confirmed']),
-    admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle(),
+    admin.from('orgs').select('timezone, settings').eq('id', orgId).maybeSingle(),
     userHasSchedulingCreate(admin, profile.id, profile),
   ])
   const booking = dealInspectionState(activeInspections)
@@ -129,6 +131,9 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', ...(builderUrl ? { href: builderUrl, label: `Build the ${lower(propWord)}` } : {}), ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
   else if (!list.some((p) => p.status === 'accepted')) step = null // the header's next step and the quote's own line say where it stands
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
+
+  // The last visit was answered "going back" and nothing is booked: said on its own card, beside whatever comes next.
+  const unbooked = open && !(contracts ?? []).some((c) => c.status !== 'voided') ? await unbookedNextVisit(admin, { orgId, opportunityId: dealId, inspectionOutcome: opp.inspection_outcome, inspectionOutcomeAt: opp.inspection_outcome_at, closeOutcomes: orgTz?.settings?.close_outcomes }) : null
 
   const lostAction = async () => {
     'use server'
@@ -176,6 +181,15 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         <div data-fix={`contract:${dealId}`} className="scroll-mt-20">
           <ContractUpload opportunityId={dealId} unfinished={ctx.upload.unfinished} waitingFile={ctx.upload.waitingFile} today={ymdInZone(new Date(), zone)} defaultPrice={Number(list.find((p) => p.status === 'accepted')?.total) || null} />
         </div>
+      ) : null}
+      {unbooked ? (
+        <Card>
+          <CardHeader><CardTitle>Next visit not booked yet</CardTitle></CardHeader>
+          <CardContent>
+            <p className="mt-1 text-ink-muted">The last visit ended with a plan to go back.</p>
+            <Link href={bookVisitHref(dealId, unbooked.visitId)} className={buttonVariants({ variant: 'primary', className: 'mt-3' })}>Book the visit</Link>
+          </CardContent>
+        </Card>
       ) : null}
       {step && !(!step.actions && step.href?.startsWith('/proposals')) && (
         <Card>

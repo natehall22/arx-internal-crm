@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast'
 import { LoadFailed } from '@/components/ui/empty-state'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { feedbackHref } from '@/lib/appointment-outcome'
 import { ACTION_COLORS } from '@/lib/action-colors'
 import { APPT_LIST_CAP, NO_FEEDBACK_TYPES, appointmentTiles, computeApptStats, dayHeading, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
 import { appointmentsWord } from '@/lib/industry-profiles'
@@ -225,7 +226,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         { id: 'setter', header: 'Set by', accessorFn: (a) => a.setter?.full_name ?? '—', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
         { id: 'duration', header: 'Length', accessorFn: (a) => a.duration_minutes, cell: (c) => <span className="whitespace-nowrap">{`${c.getValue()} min`}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
         // Phone: an owed outcome is the one thing to do, so its button gets the whole width under the row.
-        { id: 'log', header: 'Outcome owed', enableSorting: false, accessorFn: () => '', cell: (c) => (stageOf(c.row.original) === 'needs_feedback' ? <Button asChild variant="secondary" className="w-full"><Link href={`/appointments/feedback?id=${c.row.original.id}`}>Log outcome</Link></Button> : null), meta: { mobile: 'below', desktop: 'hidden' } },
+        { id: 'log', header: 'Outcome owed', enableSorting: false, accessorFn: () => '', cell: (c) => (stageOf(c.row.original) === 'needs_feedback' ? <Button asChild variant="secondary" className="w-full"><Link href={feedbackHref(c.row.original)}>Log outcome</Link></Button> : null), meta: { mobile: 'below', desktop: 'hidden' } },
       ]
     },
     [zone]
@@ -247,7 +248,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
     return (
       <div className="flex items-center justify-end gap-1">
         {owed ? (
-          <Button asChild variant="secondary" className="max-sm:hidden"><Link href={`/appointments/feedback?id=${a.id}`}>Log outcome</Link></Button>
+          <Button asChild variant="secondary" className="max-sm:hidden"><Link href={feedbackHref(a)}>Log outcome</Link></Button>
         ) : tel ? (
           <Button asChild variant="secondary" className={`max-sm:min-w-tap max-sm:px-0 ${ACTION_COLORS.call}`}>
             <a href={tel} aria-label={`Call ${who}`}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /><span className="max-sm:hidden">Call</span></a>

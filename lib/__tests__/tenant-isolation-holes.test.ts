@@ -17,7 +17,6 @@ let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: jest.fn(async () => ['customers:edit']) }))
 jest.mock('@/lib/permissions', () => ({ canEditCustomerRecordsFromPermissionNames: () => true }))
-jest.mock('@/lib/closer-briefing-email', () => ({ sendCloserBriefingEmail: jest.fn() }))
 jest.mock('@/lib/google-calendar', () => ({
   createCalendarEvent: jest.fn(),
   deleteCalendarEvent: jest.fn(),
@@ -28,7 +27,6 @@ jest.mock('@/lib/setter-email', () => ({ sendSetterEmail: jest.fn() }))
 
 import { POST as linkCustomer } from '@/app/api/customers/link/route'
 import { PUT as putCoachingGoals } from '@/app/api/coaching/goals/route'
-import { POST as postInspectionResult } from '@/app/api/opportunities/[id]/inspection-result/route'
 import { POST as postReschedule } from '@/app/api/inspections/reschedule/route'
 import { GET as getAvailability } from '@/app/api/canvass/availability/route'
 import { POST as postPayrollHours } from '@/app/api/admin/payroll/[periodId]/hours/route'
@@ -114,27 +112,6 @@ describe('coaching/goals PUT', () => {
     const res = await putCoachingGoals(json('https://crm.example/api/coaching/goals', { userId: 'u-a2', annual_income_goal: 5 }, 'PUT'))
     expect(res.status).toBe(200)
     expect(db.writes.find((w) => w.table === 'coaching_goals')?.rows[0]).toMatchObject({ org_id: 'org-a', user_id: 'u-a2' })
-  })
-})
-
-describe('opportunities/[id]/inspection-result POST', () => {
-  test("another company's opportunity → 404; its inspection result is untouched", async () => {
-    const res = await postInspectionResult(
-      json('https://crm.example/api/opportunities/opp-b/inspection-result', { outcome: 'not_interested' }),
-      { params: { id: 'opp-b' } }
-    )
-    expect(res.status).toBe(404)
-    expect(db.writes).toEqual([])
-    expect(db.tables.inspection_results).toEqual([expect.objectContaining({ id: 'ir-b', org_id: 'org-b', outcome: 'moving_to_close' })])
-  })
-
-  test('own opportunity still saves', async () => {
-    const res = await postInspectionResult(
-      json('https://crm.example/api/opportunities/opp-a/inspection-result', { outcome: 'not_interested' }),
-      { params: { id: 'opp-a' } }
-    )
-    expect(res.status).toBe(200)
-    expect(db.writes.find((w) => w.table === 'inspection_results')?.rows[0]).toMatchObject({ org_id: 'org-a', opportunity_id: 'opp-a' })
   })
 })
 

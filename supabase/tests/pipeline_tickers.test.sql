@@ -124,5 +124,23 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.pipeline_visible_deals(a, me, 'all', NULL) d WHERE d.id = '30000000-0000-4000-8000-000000000004' AND d.quote_sent_at IS NULL AND NOT d.waiting) THEN RAISE EXCEPTION 'a draft counted as sent or waiting'; END IF;
   -- Service role only.
   IF has_function_privilege('authenticated', 'public.pipeline_deal_stats(uuid,uuid,text,text[],timestamptz,timestamptz,timestamptz,timestamptz)', 'execute') THEN RAISE EXCEPTION 'authenticated can call it'; END IF;
+END $$;
+
+-- 202612290010 (prepared): won / lost by the moment the deal was closed, else by the inspection answer; a signed agreement still first.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closed_at timestamptz;
+\i supabase/migrations/202612290010_pipeline_closed_at.sql
+DO $$
+DECLARE o uuid; org uuid; t1 timestamptz := now() - interval '9 days'; t2 timestamptz := now() - interval '1 day'; w timestamptz; l timestamptz;
+BEGIN
+  SELECT id, org_id INTO o, org FROM opportunities LIMIT 1;
+  UPDATE opportunities SET status = 'lost', inspection_outcome_at = t1, closed_at = t2 WHERE id = o;
+  SELECT won_at, lost_at INTO w, l FROM public.pipeline_visible_deals(org, NULL, 'all', NULL) d WHERE d.id = o;
+  IF w IS NOT NULL OR l <> t2 THEN RAISE EXCEPTION 'lost at a close visit: % %', w, l; END IF;
+  UPDATE opportunities SET closed_at = NULL WHERE id = o;
+  SELECT lost_at INTO l FROM public.pipeline_visible_deals(org, NULL, 'all', NULL) d WHERE d.id = o;
+  IF l <> t1 THEN RAISE EXCEPTION 'no closed_at: as before: %', l; END IF;
+  UPDATE opportunities SET status = 'won', closed_at = t2 WHERE id = o;
+  SELECT won_at INTO w FROM public.pipeline_visible_deals(org, NULL, 'all', NULL) d WHERE d.id = o;
+  IF w <> t2 THEN RAISE EXCEPTION 'won with no agreement: %', w; END IF;
   RAISE NOTICE 'pipeline_tickers assertions passed';
 END $$;

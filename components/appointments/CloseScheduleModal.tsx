@@ -40,6 +40,10 @@ type Props = {
    * the kind the submitting endpoint uses, or the picker offers slots booking rejects.
    */
   slotKind?: 'inspection' | 'close' | 'follow_up' | 'insurance_follow_up'
+  /** Who is picked when it opens (the person who ran the last visit). Ignored when they are not in the list. */
+  initialCloserId?: string | null
+  /** The booking is on its way: the button waits. */
+  busy?: boolean
 }
 
 export default function CloseScheduleModal({
@@ -54,8 +58,10 @@ export default function CloseScheduleModal({
   summaryHint,
   showAvailableCloserCounts = false,
   slotKind = 'inspection',
+  initialCloserId = null,
+  busy = false,
 }: Props) {
-  const [selectedCloser, setSelectedCloser] = useState('')
+  const [selectedCloser, setSelectedCloser] = useState(() => (initialCloserId && users.some((u) => u.id === initialCloserId) ? initialCloserId : ''))
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedTime, setSelectedTime] = useState('')
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
@@ -244,7 +250,7 @@ export default function CloseScheduleModal({
                         key={date.value}
                         type="button"
                         onClick={() => setSelectedDate(date.value)}
-                        className={`flex-shrink-0 px-4 py-2 rounded-lg border text-sm font-medium ${
+                        className={`min-h-tap flex-shrink-0 px-4 py-2 rounded-lg border text-sm font-medium ${
                           selectedDate === date.value
                             ? 'border-brand-600 bg-brand-50 text-brand-800'
                             : 'border-gray-200 bg-white text-gray-900'
@@ -267,7 +273,7 @@ export default function CloseScheduleModal({
                       <button
                         type="button"
                         onClick={() => loadTimeSlots(selectedCloser, selectedDate)}
-                        className="text-sm text-brand-700 hover:text-brand-800 font-medium"
+                        className="inline-flex min-h-tap items-center px-2 text-sm text-brand-700 hover:text-brand-800 font-medium"
                       >
                         Refresh
                       </button>
@@ -296,7 +302,7 @@ export default function CloseScheduleModal({
                           type="button"
                           disabled={!slot.available}
                           onClick={() => setSelectedTime(slot.time)}
-                          className={`px-3 py-2 rounded-lg text-sm font-medium ${
+                          className={`min-h-tap px-3 py-2 rounded-lg text-sm font-medium ${
                             selectedTime === slot.time
                               ? 'bg-brand-700 text-white'
                               : slot.available
@@ -311,7 +317,7 @@ export default function CloseScheduleModal({
                               slot.available &&
                               typeof slot.availableClosers === 'number' && (
                                 <span
-                                  className={`text-[10px] font-normal leading-tight ${
+                                  className={`text-sm font-normal leading-tight ${
                                     selectedTime === slot.time ? 'text-white/90' : 'text-gray-700'
                                   }`}
                                 >
@@ -348,11 +354,11 @@ export default function CloseScheduleModal({
           </button>
           <button
             type="button"
-            disabled={!selectedTime || !selectedCloser}
+            disabled={!selectedTime || !selectedCloser || busy}
             onClick={handleConfirm}
             className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed hover:bg-brand-800"
           >
-            Use this slot
+            {busy ? 'Booking…' : 'Use this slot'}
           </button>
         </div>
       </div>

@@ -225,3 +225,7 @@ Seven days of forecast with the booked work: a short strip on Today (owners and 
 - Gate / access notes show on Schedule cards on a phone and on the Day view, in full (a computer's Week grid has them on hover). Only Schedule viewers get them (job board; field roles never reach it), only for work still to do, and never a look-only (`readOnly=1`) read. A computer's All work has them on hover.
 - Visits tiles say the change as a count ("10 more than last week") in plain ink, never green or red (`compare.count`).
 - Month folds Not assigned by the same rule as Week (`useTrayFits`): open only where the seven days stay at least 140px.
+
+## A deal's next close visit (2026-12-28)
+
+Booked only in `CloseScheduleModal` through `POST /api/inspections/schedule-close`; one booking per visit and time (`claimCloseVisit`), the prompt after it comes from the database trigger. Rules: `sales-and-leads.md` → "Visits, their answers and the next visit". Taking a visit off the calendar never removes the answer of a visit booked from it.
