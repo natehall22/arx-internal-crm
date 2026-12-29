@@ -10,6 +10,7 @@
 .page a:focus-visible, .page button:focus-visible, .page summary:focus-visible { outline: 3px solid #e2bf73; outline-offset: 2px; }
 /* gold is too faint as a focus ring on white and cream */
 .header[data-solid] a:focus-visible, .showing summary:focus-visible, .page .showing button:focus-visible, .page .quoted button:focus-visible, .page .features a:focus-visible, .pair:focus-visible { outline-color: #141414; }
+.page .doors a:focus-visible { outline-color: #141414; }
 .anchor { display: block; height: 0; scroll-margin-top: 112px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -217,6 +218,48 @@
 .page .rows h3 { font-size: 22px; }
 .page .rows p { margin-top: 4px; font-size: 17px; color: #3d3d3d; }
 
+/* Door to door: the rep's map, large, beside what it does. */
+.doors { padding: 56px 0 60px; scroll-margin-top: 112px; background: #f7f5f0; }
+.doorsIn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+.page .doorHead p { margin-top: 12px; max-width: 30em; color: #3d3d3d; }
+.doorShot { margin: 0; min-width: 0; }
+.doorPhone { width: 390px; margin: 0 auto; padding: 0; background: #4f46e5; }
+.doorScreen { display: flex; flex-direction: column; color: #2c2c2a; line-height: 1.25; }
+.doorScreen svg { display: block; }
+.doorBar { display: flex; align-items: center; gap: 10px; padding: 18px 18px 12px; background: #4f46e5; color: #fff; }
+.doorBar > svg { width: 28px; height: 28px; flex: none; }
+.doorBar b { display: block; font-size: 17px; font-weight: 700; }
+.doorBar span { display: block; font-size: 12px; color: #e0e7ff; }
+.doorBar em { display: flex; align-items: center; gap: 6px; margin-left: auto; font-style: normal; font-size: 12px; color: #e0e7ff; }
+.doorBar em i { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+.doorMap { position: relative; aspect-ratio: 376 / 540; }
+.doorStreets { position: absolute; inset: 0; width: 100%; height: 100%; }
+.doorRound, .doorFilter, .doorAdd { position: absolute; display: flex; align-items: center; justify-content: center; background: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .2); }
+.doorRound { width: 42px; height: 42px; border-radius: 50%; }
+.doorRound svg { width: 21px; height: 21px; }
+.doorSearch { top: 14px; left: 14px; color: #4b5563; }
+.doorFilter { top: 14px; right: 14px; gap: 8px; min-height: 42px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 500; color: #111827; }
+.doorFilter i { width: 11px; height: 11px; border-radius: 50%; background: #6b7280; }
+.doorFilter svg { width: 15px; height: 15px; }
+.doorLocate { left: 14px; bottom: 68px; color: #4f46e5; }
+.doorCompass { left: 14px; bottom: 16px; }
+.doorAdd { right: 14px; bottom: 16px; width: 54px; height: 54px; border-radius: 50%; background: #4f46e5; color: #fff; }
+.doorAdd svg { width: 27px; height: 27px; }
+.doorTabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px 12px 14px; background: #fff; border-top: 1px solid #e5e7eb; }
+.doorTabs span { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border-radius: 14px; font-size: 11px; font-weight: 500; color: #374151; }
+.doorTabs svg { width: 22px; height: 22px; }
+.doorTabs [data-on] { background: #eef2ff; color: #4f46e5; font-weight: 600; }
+.doorShot figcaption { max-width: 390px; margin: 18px auto 0; text-align: center; }
+.page .doorShot ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 15px; color: #141414; }
+.doorShot li { display: flex; align-items: center; gap: 7px; }
+.doorShot li i { width: 10px; height: 10px; border-radius: 50%; }
+.page .doorShot figcaption p { margin-top: 8px; font-size: 15px; color: #4d4d4a; }
+.page .doorWords ul { display: grid; gap: 22px 32px; }
+.doorWords li { border-top: 2px solid #d4ad6d; padding-top: 14px; }
+.page .doorWords h3 { font-size: 24px; }
+.page .doorWords li p { margin-top: 6px; font-size: 17px; color: #3d3d3d; text-wrap: pretty; }
+.doorPrice { display: inline-flex; align-items: center; min-height: 44px; margin-top: 22px; color: #141414; font-weight: 600; text-decoration: underline; text-decoration-color: #b98f45; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+
 /* One question, its answer, and the record behind it. */
 .asking { padding: 56px 0 64px; background: #0a0a0a; color: #fff; }
 .askWords > p { margin-top: 16px; max-width: 32em; color: #c9c6c0; }
@@ -336,6 +379,7 @@
   .midBook { flex-direction: row; align-items: center; justify-content: space-between; }
   .browser > div { max-width: 820px; }
   .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  .page .doorWords ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rows { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   .page .moving ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page .status { margin-left: auto; }
@@ -397,6 +441,13 @@
   .screens .browser, .screens .costCard { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 56px; align-items: center; justify-items: center; }
   .screens figcaption { grid-row: 1; font-size: 20px; }
   .screens figcaption b { font-size: 40px; }
+  .doors { padding: 96px 0; scroll-margin-top: 68px; }
+  .doorsIn { grid-template-columns: minmax(0, 1fr) 390px; grid-template-rows: 1fr auto auto 1fr; grid-template-areas: '. shot' 'head shot' 'words shot' '. shot'; gap: 0 72px; }
+  .doorHead { grid-area: head; margin-bottom: 36px; }
+  .page .doorHead h2 { font-size: clamp(46px, 4.2vw, 60px); }
+  .page .doorHead p { margin-top: 18px; font-size: 20px; }
+  .doorShot { grid-area: shot; }
+  .doorWords { grid-area: words; }
   .asking { padding: 88px 0 96px; }
   .moving { padding: 88px 0; }
   .page .moving ul { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }

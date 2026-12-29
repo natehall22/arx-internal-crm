@@ -1,7 +1,7 @@
 /** The sales page's promises about its own sample data, kept beside it: three rows on the opening card, quotes that add up, no claims we do not make. */
 import fs from 'fs'
 import path from 'path'
-import { TRADES } from './copy'
+import { DOORS, PLANS, TRADES } from './copy'
 import { SCREENS } from './pictures'
 
 const dir = path.join(process.cwd(), 'components/landing/front')
@@ -23,4 +23,28 @@ describe.each(TRADES.map((t) => [t.id, t] as const))('%s', (id, t) => {
 it('does not claim texting, an Android app, construction tools or QuickBooks', () => {
   const words = fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes('.test.')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
   expect(words).not.toMatch(/quickbooks|android|\btexting\b|text message|\bSMS\b|selections|daily logs?/i)
+})
+
+describe('the door-to-door section', () => {
+  const words = [DOORS.title, DOORS.say, DOORS.price, DOORS.picture, ...DOORS.points.flatMap((p) => [p.title, p.body])].join(' ')
+
+  it('takes its price from the pricing rows', () => {
+    const addOn = PLANS.find((p) => p.name === 'Door-to-door')!
+    expect(DOORS.price).toContain(`${addOn.price} a month`)
+    expect(fs.readFileSync(path.join(dir, 'DoorMap.tsx'), 'utf8')).not.toContain('299')
+  })
+
+  it('reads for every trade, and leaves out what is a separate option', () => {
+    expect(words).not.toMatch(/roof|insurance|storm|hail|solar|soft wash|\btick\b|ARX/i)
+    expect(DOORS.points.length).toBeGreaterThanOrEqual(3)
+    expect(DOORS.points.length).toBeLessThanOrEqual(4)
+  })
+
+  it('sits between the screens and the AI questions, and is not in the top menu', () => {
+    const page = fs.readFileSync(path.join(dir, 'FrontPage.tsx'), 'utf8')
+    const at = (words: string) => page.indexOf(words)
+    expect(at('Everyone sees their part.')).toBeLessThan(at('id="door-to-door"'))
+    expect(at('id="door-to-door"')).toBeLessThan(at('Ask your business in plain words.'))
+    expect(page).not.toContain('href="#door-to-door"')
+  })
 })
