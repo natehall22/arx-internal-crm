@@ -22,10 +22,14 @@ import { addDaysYmd } from '@/lib/service-plans'
 import { todayYmd } from '@/lib/timezone'
 import { withHouse, type TradeBill } from '@/lib/trade-bills'
 import { loadBillsDueQueue } from '@/lib/trade-bills-today'
+import { loadDrawRequest } from '@/lib/funding/draw-request-db'
+import { doFundingAction, loadFundingPlan } from '@/lib/funding/plan-db'
+import { finalizeAndSendInvoice } from '@/lib/invoices'
+import { recordJobInvoicePayment } from '@/lib/job-invoice-payment'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
 
-const BUILDER = { profile: { id: 'home_builder', version: 13 }, features: { projectTools: true, tradeBills: true, jobCosts: true, quickbooks: true }, quickbooks: qbMapping() }
+const BUILDER = { profile: { id: 'home_builder', version: 14 }, features: { projectTools: true, fundingPlan: true, tradeBills: true, jobCosts: true, quickbooks: true }, quickbooks: qbMapping() }
 const today = todayYmd('America/New_York')
 const qb = new QbWorld()
 let co: Company
@@ -239,7 +243,7 @@ describe('Today, and who may touch what', () => {
     const b = await addBill(po, 60, { billNumber: 'W' })
     const r = await admin().rpc('set_vendor_bill', { p_org: co.id, p_user: co.ownerId, p_bill: b, p_version: 1, p_patch: { waits_on_line_id: '11111111-1111-4111-8111-111111111111', waits_on_label: 'Draw 4' } })
     expect(r.data).toEqual({ changed: true, version: 2 })
-    expect((await bill(b)).waitsOn).toMatchObject({ label: 'A draw taken off the plan' })
+    expect((await bill(b)).waitsOn).toMatchObject({ over: 'removed' })
     expect((await pay(b, 60)).status).toBe(200)
     expect(await bill(b)).toMatchObject({ okToPay: null, settledCents: 6000 })
   })
@@ -257,6 +261,97 @@ describe('Today, and who may touch what', () => {
   })
 })
 
+describe('with the funding plan', () => {
+  let fresh: RoofingDeal
+  let was: RoofingDeal
+  let order1: string
+  const fund = async (action: string, input: Record<string, unknown> = {}) => {
+    const r = await doFundingAction(admin(), { id: co.ownerId, org_id: co.id, role: 'admin' }, fresh.jobId, action, input)
+    if (!r.ok) throw new Error(`${action}: ${r.error}`)
+    return r
+  }
+  const draw = async (label: string) => { const s = await loadFundingPlan({ admin: admin(), orgId: co.id, jobId: fresh.jobId }); if (!s.ready || !s.view) throw new Error('no plan'); return s.view.lines.find((l) => l.label === label)! }
+  const today_ = async (number: string) => (await loadBillsDueQueue(admin(), co.id)).items.find((i) => i.title.includes(`#${number},`))?.note
+  beforeAll(async () => {
+    was = job
+    fresh = await seedSignedRoofingJob(co, { n: 3, contractTotal: 200000, salesTax: 0, customerName: 'Price Family' })
+    await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: fresh.jobId })
+    job = fresh
+    await fund('start', { payers: [{ kind: 'buyer', name: 'Price Family' }, { kind: 'bank', name: 'First Bank', held_percent: 10, loan_number: 'L-1' }] })
+    const s = await loadFundingPlan({ admin: admin(), orgId: co.id, jobId: fresh.jobId })
+    const bank = s.ready && s.view!.payers.find((p) => p.kind === 'bank')!.id
+    await fund('add_lines', { key: 'draws', lines: [1, 2, 3].map((i) => ({ payer_id: bank, kind: 'draw', label: `Draw ${i}`, amount_cents: 5000000 })) })
+    order1 = await order([['Framing', 30000, 'subcontractor', 'labor']])
+  })
+  afterAll(() => { job = was })
+
+  it('E12 waits on a real draw: said here and on Today until the draw is paid; a paid one can’t be picked; the plan never moves', async () => {
+    const id = await addBill(order1, 900, { billNumber: 'W1', dueDate: today })
+    const one = await draw('Draw 1')
+    expect((await view()).draws.map((d: { label: string }) => d.label)).toEqual(['Draw 1', 'Draw 2', 'Draw 3'])
+    await change(id, 'waits_on', { line_id: one.id })
+    expect((await bill(id)).waitsOn).toEqual({ id: one.id, label: 'Draw 1', over: null })
+    expect(await today_('W1')).toContain('waits on a draw')
+    expect(await draw('Draw 1')).toEqual(one)
+
+    await fund('ask', { line_id: one.id, version: one.version })
+    const made = await fund('approve', { line_id: one.id, version: one.version + 1, approved_cents: one.amountCents })
+    await finalizeAndSendInvoice(admin(), made.invoiceId!, 'x@example.test')
+    expect((await bill(id)).waitsOn!.over).toBeNull() // billed is not paid
+    const paid = await recordJobInvoicePayment(admin(), co.id, { id: made.invoiceId!, job_id: fresh.jobId, status: 'sent' }, { amountCents: 4500000, paidAt: '2026-12-01', method: 'check', payer: 'financing', createdBy: co.ownerId, sendReceipt: false } as never)
+    if (!paid.ok) throw new Error(paid.error)
+    expect((await draw('Draw 1')).state).toBe('paid')
+    expect((await bill(id)).waitsOn).toEqual({ id: one.id, label: 'Draw 1', over: 'paid' })
+    expect(await today_('W1')).toBe('$900 · due today · not OK’d yet')
+    expect((await view()).draws.map((d: { label: string }) => d.label)).toEqual(['Draw 2', 'Draw 3'])
+    const other = await addBill(order1, 10, { billNumber: 'W1B' })
+    expect(await post({ action: 'waits_on', bill_id: other, version: 1, line_id: one.id })).toMatchObject({ status: 409, body: { error: expect.stringContaining('already paid') } })
+  })
+  it('E13 the draw is taken off the plan: the bill waits on nothing, keeps its name, and can be cleared; another house’s draw is refused', async () => {
+    const id = await addBill(order1, 800, { billNumber: 'W2', dueDate: today })
+    const two = await draw('Draw 2')
+    await change(id, 'waits_on', { line_id: two.id })
+    expect(await today_('W2')).toContain('waits on a draw')
+    await fund('remove_line', { line_id: two.id, version: two.version })
+    expect((await bill(id)).waitsOn).toEqual({ id: two.id, label: 'Draw 2', over: 'removed' })
+    expect(await today_('W2')).not.toContain('draw')
+    expect((await post({ action: 'waits_on', bill_id: id, version: (await bill(id)).version, line_id: two.id })).status).toBe(400)
+    await change(id, 'waits_on', { line_id: null })
+    expect((await bill(id)).waitsOn).toBeNull()
+    const three = await draw('Draw 3')
+    job = was
+    const there = await addBill(po, 5, { billNumber: 'ELSE' })
+    expect((await post({ action: 'waits_on', bill_id: there, version: 1, line_id: three.id })).status).toBe(400)
+    job = fresh
+  })
+  it('E14 the waiver marked on a bill is on the bank’s draw request, follows a newer version, and goes with a voided bill', async () => {
+    const id = await addBill(order1, 700, { billNumber: 'W3' })
+    const line = sql<any>(`select cost_line_id from purchase_order_bills where id='${id}'`)[0].cost_line_id as string
+    const file = async (filename: string, more: Record<string, unknown> = {}) => (await must<{ id: string }>(admin().from('documents').insert({ org_id: co.id, job_id: fresh.jobId, filename, storage_path: `${co.id}/jobs/${fresh.jobId}/costs/${filename}`, category: 'cost_attachment', ...more }).select('id').single(), filename)).id
+    const onBill = (documentId: string) => must(admin().from('cost_attachments').insert({ org_id: co.id, job_cost_line_id: line, document_id: documentId, created_by: co.ownerId }).select('id'), 'attachment')
+    const three = await draw('Draw 3')
+    const asked = async () => (await loadDrawRequest({ admin: admin(), orgId: co.id, jobId: fresh.jobId }, three.id))!.waivers.map((w) => [w.id, w.title, w.state])
+    const invoice = await file('INV-700.pdf'); await onBill(invoice)
+    const scan = await file('scan_001.pdf'); await onBill(scan)
+    const stray = await file('stray.pdf')
+    expect(await asked()).toEqual([])
+    expect((await post({ action: 'set_waiver', bill_id: id, version: 1, document_id: stray })).status).toBe(400)
+    await change(id, 'set_waiver', { document_id: scan })
+    expect(await asked()).toEqual([[scan, 'scan_001.pdf', 'check']])
+    expect(await bill(id)).toMatchObject({ waiver: { documentId: scan }, files: [{ documentId: invoice }] })
+
+    // Replaced twice, the way lib/files/replace-version.ts writes it.
+    exec(`update documents set status='superseded' where id='${scan}'`)
+    const second = await file('scan_002.pdf', { parent_document_id: scan, status: 'superseded' })
+    const third = await file('scan_003.pdf', { parent_document_id: second })
+    expect(await bill(id)).toMatchObject({ waiver: { documentId: third, filename: 'scan_003.pdf' }, files: [{ documentId: invoice }] })
+    expect(await asked()).toEqual([[third, 'scan_003.pdf', 'check']])
+
+    expect((await poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: order1, billId: id } }))!.status).toBe(200)
+    expect(await asked()).toEqual([])
+  })
+})
+
 describe('the update itself', () => {
   const file = (f: string) => readFileSync(`supabase/${f}`, 'utf8')
   it('E11 run twice changes nothing; rolled back, bills and costs stay and the app works as before it; then on again', async () => {
@@ -270,6 +365,8 @@ describe('the update itself', () => {
     expect(await view()).toEqual({ ready: false })
     expect((await (await budgetGET(req(), { params: { id: job.jobId } })).json() as any).house).toBeUndefined()
     expect(await loadBillsDueQueue(admin(), co.id)).toMatchObject({ count: 0 })
+    const priced = sql<any>(`select id, job_id from job_funding_lines where org_id='${co.id}' and label='Draw 3'`)[0]
+    expect(await loadDrawRequest({ admin: admin(), orgId: co.id, jobId: priced.job_id }, priced.id)).toMatchObject({ waivers: [] })
     const cost = await costCents()
     const plain = await addBill(po, 10, { billNumber: 'BEFORE', dueDate: today })
     expect(await costCents()).toBe(cost + 1000)

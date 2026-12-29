@@ -247,3 +247,40 @@ describe('a save that fails after the sheet closed is said on the page', () => {
   })
 })
 
+describe('draws and files on a bill', () => {
+  const withBill = (id: string, over: object, view: object = {}) => { const v = harnessBills(); return { ...v, ...view, bills: v.bills.map((b) => (b.id === id ? { ...b, ...over } : b)) } }
+  const draw = (over: 'paid' | 'removed') => ({ waitsOn: { id: 'dr4', label: 'Draw 4 Drywall', over } })
+  it('the draw is paid: said as paid, never as waiting', async () => {
+    bills = withBill('b3', draw('paid'))
+    await show()
+    await screen.findByTestId('bills-card')
+    expect(rows()[2]).toContain('#5520 · Not OK’d · Draw 4 Drywall is paid')
+    fireEvent.click(within(screen.getAllByTestId('bill-row')[2]).getByText('Record payment'))
+    expect((await screen.findByRole('dialog')).textContent).not.toContain('It waits on')
+  })
+  it('the draw is off the plan: the line says nothing, the picker says so and can be cleared', async () => {
+    bills = withBill('b3', draw('removed'), { draws: [] })
+    await show()
+    await screen.findByTestId('bills-card')
+    expect(rows()[2]).not.toContain('Draw')
+    const d = await openBill('Carolina Drywall')
+    const pick = within(d).getByLabelText('Waits on') as HTMLSelectElement
+    expect(pick.selectedOptions[0].textContent).toBe('Draw 4 Drywall (off the plan)')
+    await act(async () => { fireEvent.change(pick, { target: { value: '' } }) })
+    expect(posts[0].body).toMatchObject({ action: 'waits_on', line_id: null })
+  })
+  it('no access to supplier files: neither the files nor their boxes; may open but not add: no boxes', async () => {
+    bills = withBill('b1', {}, { files: { see: false, attach: false } })
+    await show()
+    await screen.findByTestId('bills-card')
+    let d = await openBill('Tri-County Framing')
+    expect(d.textContent).not.toMatch(/Their invoice(?! number)|waiver|TC-1182\.pdf/)
+    cleanup()
+    bills = withBill('b1', {}, { files: { see: true, attach: false } })
+    await show()
+    await screen.findByTestId('bills-card')
+    d = await openBill('Tri-County Framing')
+    expect(within(d).getByText('TC-1182.pdf')).toBeTruthy()
+    expect(d.textContent).not.toMatch(/tap to choose|Add another file/)
+  })
+})
