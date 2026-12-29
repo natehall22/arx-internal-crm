@@ -1,3 +1,4 @@
+import type { PaymentPayer } from '@/lib/types/job-payments'
 import { assertLotPo, freeLotWorkLines } from '@/lib/lot-jobs'
 import { syncLotExtrasCommissionBase } from '@/lib/job-commission-base'
 import { isMissingFunction } from './org-settings'
@@ -1406,6 +1407,8 @@ async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: 
   }
   await queueInvoiceForQuickBooks(supabase, row, 'invoice.voided')
   await freeLotWorkLines(supabase, invoiceId)
+  // Its copy is a new invoice: nobody owes a rest on it yet (no-op off a funding plan).
+  if (row.job_id && row.org_id) await (await import('@/lib/funding/invoice-payer')).clearShortMark(supabase, row.org_id, invoiceId, null)
   // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
   await syncLotExtrasCommissionBase(supabase, row.job_id)
   return row
@@ -1819,6 +1822,10 @@ export async function applyRefundToInvoice(
     p_created_by: null,
   })
   if (error) throw new Error(`Failed to apply refund: ${error.message}`)
+  // A draw whose money went back: whoever was marked for the rest was marked for another amount (no-op off a funding plan).
+  // org-scope-ok: the refund payment the caller just wrote on this company's job
+  const { data: back } = await supabase.from('job_payments').select('payer').eq('id', refundPaymentId).maybeSingle()
+  await (await import('@/lib/funding/invoice-payer')).clearShortMark(supabase, orgId, invoiceId, ((back as { payer?: PaymentPayer | null } | null)?.payer ?? null))
   return Math.abs(Number((data as { applied_cents?: number } | null)?.applied_cents ?? 0))
 }
 

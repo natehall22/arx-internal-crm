@@ -100,7 +100,9 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
   const lead = can ? firstToDo(view) : null
   const line = open?.what === 'line' ? view.lines.find((l) => l.id === open.id) : undefined
   const invoice = open?.what === 'adopt' ? view.otherInvoices.find((i) => i.id === open.invoiceId) : undefined
-  const emailFor = (l: FundingLine) => (l.viaClient || l.payerKind === 'buyer' ? view.payers.find((p) => p.id === l.payerId && p.kind === 'buyer')?.contact_email || customerEmail : view.payers.find((p) => p.id === l.payerId)?.contact_email) || ''
+  // Who owes it now: the client for the rest of a short draw, else the line's own payer.
+  const owes = (l: FundingLine) => view.payers.find((p) => p.id === l.owesPayerId)
+  const emailFor = (l: FundingLine) => { const p = owes(l); return (l.paidBy !== 'homeowner' ? p?.contact_email : (p?.kind === 'buyer' && p.contact_email) || customerEmail) || '' }
   const releasable = view.payers.filter((p) => p.releasableCents > 0)
   const step = (l: FundingLine) => {
     if (l.state === 'invoice_draft') send(l)
@@ -202,7 +204,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {invoice ? <AdoptForm invoice={invoice} payers={view.payers} act={act} onClose={close} /> : null}
       {line ? <LineSheet key={line.id} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => send(line)} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
       {open?.what === 'money' && moneyFor(open.line) ? <JobMoneyForm line={open.line} money={moneyFor(open.line)!} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line: open.line })} /> : null}
-      {open?.what === 'send' && open.line.invoice ? <SendInvoiceModal invoiceId={open.line.invoice.id} defaultEmail={emailFor(open.line)} onClose={close} onSent={afterInvoice} /> : null}
+      {open?.what === 'send' && open.line.invoice ? <SendInvoiceModal invoiceId={open.line.invoice.id} defaultEmail={emailFor(open.line)} billedTo={open.line.paidBy !== 'homeowner' ? owes(open.line)?.name : undefined} onClose={close} onSent={afterInvoice} /> : null}
       {open?.what === 'pay' ? <ApplyPaymentModal invoiceId={open.invoiceId} onClose={close} onApplied={afterInvoice} /> : null}
     </section>
   )

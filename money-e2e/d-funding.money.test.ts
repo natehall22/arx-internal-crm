@@ -14,6 +14,7 @@ import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
 import { recordJobInvoicePayment } from '@/lib/job-invoice-payment'
 import { loadInvoicePayers, loadOpenJobInvoices } from '@/lib/job-open-invoices'
+import { undoJobPayment } from '@/lib/job-payment-undo'
 import { recordJobPayment } from '@/lib/job-payment-record'
 import { assignInstallTrade } from '@/lib/install-schedule-assign'
 import { jobCollections } from '@/lib/job-collection-db'
@@ -789,7 +790,7 @@ describe('a bank draw is billed to the bank, never the client', () => {
     await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: buyer })
     expect((await doc(one)).billTo.name).toBe('Hart Family')
     let p = await portal(job)
-    expect(p.home.invoices.find((i) => i.id === one)).toMatchObject({ balanceCents: 1000000 })
+    expect(p.home.invoices.find((i) => i.id === one)).toMatchObject({ totalCents: 1000000, balanceCents: 1000000, status: 'sent' })
     await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: null })
     expect((await portal(job)).numbers).toEqual([inv(dep).invoice_number])
     await ok(job, 'save_payer', { payer_id: bank, pays: 'client' })
@@ -898,6 +899,140 @@ describe('change orders: added days and who pays', () => {
     const roofer = await makeCompany('Another Roofing')
     expect(await changeOrderChoices(admin(), roofer.id, null)).toEqual({ addedDays: false, payers: [] })
     expect(await changeOrderExtraColumns(admin(), roofer.id, null, { addedDays: 4 })).toEqual({ ok: true, columns: {} })
+  })
+})
+
+describe('the rest of a short draw, and money taken back', () => {
+  const customerOf = (job: string) => sql<any>(`select customer_id from production_jobs where id='${job}'`)[0].customer_id as string
+  const home = async (job: string) => (await loadPortalHome(admin(), { sessionId: 's', orgId: co.id, customerId: customerOf(job) }))!
+  const seesInvoice = async (job: string, id: string) => (await home(job)).invoices.find((i) => i.id === id) ?? null
+  const put = async (job: string, invoiceId: string, amountCents: number, payer: string) => {
+    const r = await recordJobInvoicePayment(admin(), co.id, { id: invoiceId, job_id: job, status: inv(invoiceId).status }, { amountCents, paidAt: '2026-12-01', method: 'check', payer, createdBy: co.ownerId, sendReceipt: false } as never)
+    if (!r.ok) throw new Error(r.error)
+    return sql<any>(`select id from job_payments where job_id='${job}' order by created_at desc limit 1`)[0].id as string
+  }
+  const undo = async (job: string, paymentId: string) => {
+    const r = await undoJobPayment(admin(), { orgId: co.id, jobId: job, paymentId, reason: 'Bounced', actor: { id: co.ownerId, isOwner: true } })
+    if (!r.ok) throw new Error(r.error)
+  }
+  /** Draw 1 bills $90,000; the bank paid `paid`; the client is marked for the rest. */
+  async function short(paid: number[] = [8700000]) {
+    const p = await planned(300000, { draws: [10000000, 10000000] })
+    const one = await draw(p.job, 'Draw 1')
+    const pays: string[] = []
+    for (const c of paid) pays.push(await put(p.job, one, c, 'financing'))
+    await ok(p.job, 'mark_short', { line_id: (await line(p.job, 'Draw 1')).id, payer_id: p.buyer })
+    return { ...p, one, pays }
+  }
+  const billTo = async (id: string) => (await loadInvoiceDocument(admin(), co.id, inv(id))).billTo
+
+  it('D41 the bank payment is undone: the invoice is the bank\'s again, the client sees nothing, and the office can mark somebody again', async () => {
+    const { job, one, pays, buyer } = await short()
+    expect(await seesInvoice(job, one)).toMatchObject({ totalCents: 300000 })
+    await undo(job, pays[0])
+    expect(await seesInvoice(job, one)).toBeNull()
+    expect((await billTo(one)).name).toBe('First Bank')
+    expect(await line(job, 'Draw 1')).toMatchObject({ state: 'billed', shortPayerId: null, paidBy: 'financing' })
+    // Paid short again, by another amount: nobody is marked until a person says so.
+    await put(job, one, 8000000, 'financing')
+    expect(await seesInvoice(job, one)).toBeNull()
+    expect(await line(job, 'Draw 1')).toMatchObject({ shortPayerId: null, can: { markShort: true } })
+    await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: buyer })
+    expect(await seesInvoice(job, one)).toMatchObject({ totalCents: 1000000 })
+  })
+
+  it('D41b one of two bank payments is undone: the client is not asked for the bigger rest; the client\'s own undone payment keeps them marked', async () => {
+    const two = await short([5000000, 3700000])
+    await undo(two.job, two.pays[1])
+    expect(inv(two.one).status).toBe('partially_paid')
+    expect(await seesInvoice(two.job, two.one)).toBeNull()
+    const own = await short()
+    const theirs = await put(own.job, own.one, 300000, 'homeowner')
+    expect(await seesInvoice(own.job, own.one)).toMatchObject({ status: 'paid', totalCents: 300000, balanceCents: 0 })
+    await undo(own.job, theirs)
+    expect(await seesInvoice(own.job, own.one)).toMatchObject({ totalCents: 300000, balanceCents: 300000 })
+  })
+
+  it('D41c the short draw is voided and copied: the copy is the bank\'s, also once the money is on it again', async () => {
+    const { job, one } = await short()
+    await voidInvoice(admin(), one, 'Wrong date', { releaseCents: 8700000, userId: co.ownerId })
+    const copy = await duplicateInvoiceAsDraft(admin(), one, co.ownerId)
+    expect(inv(copy.id).funding_line_id).toBe(inv(one).funding_line_id)
+    await send(copy.id)
+    expect(await seesInvoice(job, copy.id)).toBeNull()
+    expect((await billTo(copy.id)).name).toBe('First Bank')
+    await ok(job, 'use_job_money', { line_id: (await line(job, 'Draw 1')).id, cents: 8700000 })
+    expect(inv(copy.id).status).toBe('partially_paid')
+    expect(await seesInvoice(job, copy.id)).toBeNull()
+  })
+
+  it('D41d the mark alone is never enough: an old one left on a sent invoice still leaves it with the bank', async () => {
+    const { job, buyer } = await planned(300000, { draws: [10000000, 10000000] })
+    const one = await draw(job, 'Draw 1')
+    exec(`update job_funding_lines set short_payer_id='${buyer}' where id='${inv(one).funding_line_id}'`)
+    expect(await seesInvoice(job, one)).toBeNull()
+    expect((await billTo(one)).name).toBe('First Bank')
+    expect((await loadInvoicePayers(admin(), co.id, job, [one])).get(one)?.payer).toBe('financing')
+    expect((await line(job, 'Draw 1')).paidBy).toBe('financing')
+  })
+
+  it('D42 the funding switch turned off, or the company\'s plan unreadable: the client still sees no bank draw', async () => {
+    const { job } = await planned(300000, { draws: [10000000, 10000000] })
+    const one = await draw(job, 'Draw 1')
+    const before = sql<any>(`select settings from orgs where id='${co.id}'`)[0].settings
+    const hidden = async () => {
+      expect(await seesInvoice(job, one)).toBeNull()
+      expect((await home(job)).jobs.find((j) => j.id === job)?.money ?? null).toBeNull()
+      expect((await billTo(one)).name).toBe('First Bank')
+      expect((await loadCustomerStatement(admin(), co.id, customerOf(job)))!.open).toEqual([])
+      await expect(createPaymentLink(admin(), co.id, { kind: 'invoice', invoiceId: one }, null)).rejects.toThrow('billed to First Bank')
+    }
+    try {
+      await setOrgSettings(co.id, { features: { ...before.features, fundingPlan: false } })
+      await hidden()
+    } finally { await setOrgSettings(co.id, before) }
+    const features = jest.spyOn(require('@/lib/org-features-server'), 'isOrgFeatureOn').mockResolvedValue(false)
+    try { await hidden() } finally { features.mockRestore() }
+  })
+
+  it('D43 the client marked for the rest sees only "Rest of Draw 1, $3,000", everywhere; our own copy stays as billed', async () => {
+    process.env.SMTP_HOST = 'localhost'
+    await must(admin().from('orgs').update({ email: 'office@homes.test', phone: '7045550100' }).eq('id', co.id).select('id').single(), 'org email')
+    const { job, one } = await short()
+    const clean = (text: string) => { for (const w of ['90,000', '87,000', '100,000', '10,000', 'held', 'First Bank']) expect(text).not.toContain(w) }
+    const d = await loadInvoiceDocument(admin(), co.id, inv(one))
+    expect(d).toMatchObject({ billTo: { name: 'Hart Family' }, balanceCents: 300000, appliedCents: 0, invoice: { total_cents: 300000, subtotal_cents: 300000 }, items: [{ description: 'Rest of Draw 1', line_total_cents: 300000 }] })
+    const mail = renderInvoiceEmail(d, { payUrl: 'https://pay.test/x' })
+    expect(mail.text).toContain('Rest of Draw 1'); expect(mail.html).toContain('Pay $3,000.00'); clean(mail.html); clean(mail.text)
+    clean(JSON.stringify((await home(job)).invoices))
+    const op = { ready: true, featureOn: true, settings: { allowPartial: false, bankPayments: false, autopay: false }, account: null } as never
+    const page = await loadPayPageView(admin(), { id: 'l', org_id: co.id, kind: 'invoice', invoice_id: one, customer_id: null, expires_at: '2099-01-01', revoked_at: null } as never, op)
+    expect(page!.invoice).toMatchObject({ totalCents: 300000, balanceCents: 300000, payableCents: 300000, what: 'Rest of Draw 1' })
+    const st = (await loadCustomerStatement(admin(), co.id, customerOf(job)))!
+    expect(st.open).toMatchObject([{ id: one, totalCents: 300000, paidCents: 0, balanceCents: 300000 }])
+    // The bank's $87,000 is not in the client's list of payments.
+    expect(st.payments).toEqual([])
+    await put(job, one, 100000, 'homeowner')
+    expect(await loadInvoiceDocument(admin(), co.id, inv(one))).toMatchObject({ appliedCents: 100000, balanceCents: 200000, invoice: { total_cents: 300000 } })
+    expect((await loadCustomerStatement(admin(), co.id, customerOf(job)))!.payments.map((p) => p.amountCents)).toEqual([100000])
+    expect(await loadInvoiceDocument(admin(), co.id, inv(one), { office: true })).toMatchObject({ billTo: { name: 'First Bank' }, invoice: { total_cents: 9000000 }, balanceCents: 200000 })
+  })
+
+  it('D44 the statement of a house a bank pays: bank money not on an invoice is left out, the client\'s own is listed; a house without a bank is as before', async () => {
+    const { job } = await planned(300000, { draws: [10000000, 10000000] })
+    const add = (jobId: string, payer: string, amountCents: number) => recordJobPayment(admin(), { orgId: co.id, jobId, paidAt: new Date().toISOString().slice(0, 10), amountCents, paymentType: 'other', method: 'check', payer, createdBy: co.ownerId } as never)
+    await add(job, 'financing', 5000000); await add(job, 'homeowner', 200000)
+    expect((await loadCustomerStatement(admin(), co.id, customerOf(job)))!.payments.map((p) => p.amountCents)).toEqual([200000])
+    const plain = await house(1000)
+    await add(plain.jobId, 'financing', 40000); await add(plain.jobId, 'homeowner', 10000)
+    expect((await loadCustomerStatement(admin(), co.id, customerOf(plain.jobId)))!.payments.map((p) => p.amountCents).sort()).toEqual([10000, 40000])
+  })
+
+  it('D45 the bank\'s invoice is not emailed to the buyer address typed on the plan either', async () => {
+    const { job, buyer } = await planned(300000, { draws: [10000000, 10000000] })
+    const one = await draw(job, 'Draw 1')
+    await ok(job, 'save_payer', { payer_id: buyer, contact_email: 'hart.home@example.test' })
+    expect(await sendCustomerInvoice(admin(), co.id, inv(one), 'Hart.Home@example.test')).toMatchObject({ ok: false, status: 409 })
   })
 })
 

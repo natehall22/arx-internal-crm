@@ -68,7 +68,7 @@ export default async function CustomersPage({
   // How many customers owe on a sent invoice — only for someone who may see invoice amounts (intersected with the rows further down).
   const unpaidPromise = (async () => {
     if (rep || !(await canSeeInvoiceMoney(adminForCategories, profile, customerPermissions).catch(() => false))) return undefined
-    return loadUnpaidInvoices(adminForCategories, profile.org_id).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
+    return loadUnpaidInvoices(adminForCategories, profile.org_id).then((u) => (u ? { ...u, rows: u.rows.filter((r) => !r.billedTo) } : u) /* a bank's draw is not the customer owing */).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
   })()
   // Settle the early reads even if the list read below throws first (no unobserved rejection); each is awaited for real further down.
   for (const p of [orgCategoriesPromise, orgProfilePromise, timeZonePromise] as Promise<unknown>[]) p.catch(() => undefined)

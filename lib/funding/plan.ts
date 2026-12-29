@@ -85,6 +85,8 @@ export type FundingLine = {
   viaClient: boolean
   /** Whose money pays this line, as the payments list says it (whoever was marked for the rest, once paid short). */
   paidBy: PaymentPayer
+  /** The payer behind `paidBy`: who the invoice is sent to now. */
+  owesPayerId: string
   amountCents: number
   heldCents: number
   /** Asked for and approved, before held money; null = not yet. */
@@ -164,6 +166,14 @@ export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer 
   return p.kind === 'bank' ? 'financing' : 'other'
 }
 
+/**
+ * Which payer owes a line now. THE one rule (screen, server, portal): whoever was marked for the rest, only while money is on the invoice
+ * (part paid, or paid). Sent, draft, void or no invoice = the line's own payer, whatever mark an undone payment or a copy left behind.
+ */
+export function owingPayerId(line: { payer_id: string; short_payer_id: string | null }, invoiceStatus: string | null | undefined): string {
+  return line.short_payer_id && (invoiceStatus === 'partially_paid' || invoiceStatus === 'paid') ? line.short_payer_id : line.payer_id
+}
+
 export const needsApproval = (kind: PayerKind) => kind === 'bank' || kind === 'investor'
 
 export function buildFundingView(input: {
@@ -196,17 +206,19 @@ export function buildFundingView(input: {
       const diff = inv ? billed - net : 0
       const s = l.stage_key ? stage.get(l.stage_key) : undefined
       const open = state === 'not_ready' || state === 'own'
+      const owes = owingPayerId(l, inv?.status)
       return {
         id: l.id, version: l.version, label: l.label, kind: l.kind,
         payerId: l.payer_id, payerName: p?.name ?? 'Unknown', payerKind: kind, viaClient: p?.pays === 'client' && needsApproval(kind),
-        paidBy: paymentPayerOf(payer.get(l.short_payer_id ?? '') ?? p ?? { kind: 'buyer', pays: 'us' }),
+        paidBy: paymentPayerOf(payer.get(owes) ?? { kind: 'buyer', pays: 'us' }),
+        owesPayerId: owes,
         amountCents: l.amount_cents, heldCents: held, netCents: net, state,
         askedCents: l.asked_cents, approvedCents: l.approved_cents, partApproved: l.approved_cents !== null && l.asked_cents !== null && l.approved_cents < l.asked_cents,
         askedOn: l.asked_on, approvedOn: l.approved_on,
         stageKey: l.stage_key, stageName: s?.name ?? null, stageDone: !!s?.done,
         changeOrderId: l.change_order_id, adopted: l.adopted,
         invoice: inv ? { id: inv.id, number: inv.number, status: inv.status, billedCents: billed, paidCents: paid, owedCents: inv.owedCents, dueAt: inv.dueAt, emailed: inv.emailed } : null,
-        shortPayerId: state === 'part_paid' || state === 'billed' ? l.short_payer_id : null,
+        shortPayerId: state === 'part_paid' && inv?.status === 'partially_paid' ? l.short_payer_id : null,
         invoiceDiffCents: diff,
         can: {
           edit: open,
