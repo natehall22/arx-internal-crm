@@ -17,6 +17,7 @@ import {
   loadCommissionChangesWaitingQueue,
   payableBaseFromFacts,
   percentRateOfLine,
+  payBaseAfterRemovals,
   planCommissionChanges,
   retryDueCommissionChanges,
   syncCommissionChangesForJob,
@@ -62,12 +63,12 @@ describe('only percentage pay scales', () => {
   it('closer 7% + $250 bonus, +$4k = +$280', () => {
     const lines = planCommissionChanges({ jobNumber: '26-0141', currentBase: 14000, paid: [planLine(7, 10000, {}, 250)], prior: new Map() })
     expect(lines).toEqual([
-      { userId: CLOSER, baseDelta: 4000, amount: 280, expectedPrior: 0, reason: 'Commission change, job 26-0141: paid base $10,000.00 → $14,000.00 (+$4,000.00) × 7.0000% = $280.00' },
+      { userId: CLOSER, baseDelta: 4000, amount: 280, reason: 'Commission change, job 26-0141: paid base $10,000.00 → $14,000.00 (+$4,000.00) × 7.0000% = $280.00' },
     ])
   })
   it('earlier change lines count as covered', () => {
-    expect(planCommissionChanges({ jobNumber: null, currentBase: 14000, paid: [planLine(7, 10000)], prior: new Map([[CLOSER, 4000]]) })).toEqual([])
-    expect(planCommissionChanges({ jobNumber: null, currentBase: 10000, paid: [planLine(7, 10000)], prior: new Map([[CLOSER, 4000]]) })[0]).toMatchObject({ baseDelta: -4000, amount: -280 })
+    expect(planCommissionChanges({ jobNumber: null, currentBase: 14000, paid: [planLine(7, 10000)], prior: new Map([[CLOSER, [{ baseDelta: 4000, removed: false }]]]) })).toEqual([])
+    expect(planCommissionChanges({ jobNumber: null, currentBase: 10000, paid: [planLine(7, 10000)], prior: new Map([[CLOSER, [{ baseDelta: 4000, removed: false }]]]) })[0]).toMatchObject({ baseDelta: -4000, amount: -280 })
   })
   it('the base follows money in: issued invoices × the share the payments cover', () => {
     expect(payableBaseFromFacts({ issuedTotalCents: 400000, issuedPreTaxCents: 400000 }, 100000)).toBe(1000)
@@ -89,9 +90,10 @@ function fakeAdd(args: Record<string, unknown>, t: Record<string, Row[]>) {
   for (const l of lines) {
     const mine = (t.payroll_adjustments ?? []).filter((a) => a.job_id === args.p_job && a.user_id === l.user_id && a.kind === 'commission_change')
     const sum = (rows: Row[]) => Math.round(rows.reduce((s, a) => s + Number(a.base_delta), 0) * 100)
-    // Migration 202612290510: removed lines count too when the app says what it read (`expected_covered`); before it, live lines only.
-    const [have, said] = oldSql || l.expected_covered == null ? [sum(mine.filter((a) => a.status !== 'void')), l.expected_prior] : [sum(mine), l.expected_covered]
-    if (have !== Math.round(Number(said) * 100)) throw Object.assign(new Error('recompute'), { code: oldSql ? '40001' : 'PT409' })
+    // Migration 202612290510 also checks the sum with the removed lines, when the app sends it.
+    const cents = (v: unknown) => Math.round(Number(v) * 100)
+    const stale = sum(mine.filter((a) => a.status !== 'void')) !== cents(l.expected_prior) || (!oldSql && l.expected_covered != null && sum(mine) !== cents(l.expected_covered))
+    if (stale) throw Object.assign(new Error('recompute'), { code: oldSql ? '40001' : 'PT409' })
     ;(t.payroll_adjustments ??= []).push({ id: `adj${t.payroll_adjustments.length + 1}`, org_id: args.p_org, payroll_period_id: args.p_period, user_id: l.user_id, job_id: args.p_job, amount: l.amount, base_delta: l.base_delta, reason: l.reason, kind: 'commission_change', status: 'pending', source_period_id: args.p_source_period })
     n++
   }
@@ -375,10 +377,11 @@ describe('a line an owner removed stays removed', () => {
     db.tables.payroll_adjustments[0].status = 'void'
     pay(db, 'refund', -100000)
     await syncCommissionChangesForJob(db.client, ORG, JOB)
-    expect(live(db)).toEqual([[SETTER, 150, 3000], [CLOSER, -70, -1000], [SETTER, -50, -1000]])
-    const reasons = db.tables.payroll_adjustments.slice(2).map((a) => String(a.reason))
-    expect(reasons[0]).toContain('base already settled $4,000.00') // the closer never got the removed raise: not "paid"
-    expect(reasons[1]).toContain('paid base $4,000.00')
+    expect(live(db)).toEqual([[SETTER, 150, 3000], [SETTER, -50, -1000]]) // the closer never got the raise: nothing to take back
+    pay(db, 'refund2', -250000) // 500 left: below the 1,000 both were paid on
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    expect(live(db).slice(2)).toEqual([[CLOSER, -35, -500], [SETTER, -125, -2500]])
+    expect(db.tables.payroll_adjustments.at(-2)!.reason).toBe('Commission change, job 26-0141: paid base $1,000.00 → $500.00 (−$500.00) × 7.0000% = −$35.00')
   })
 
   it('the earlier lines cannot be read: nothing is written and the job is kept for a retry (a failed read would bring the line back)', async () => {
@@ -388,7 +391,7 @@ describe('a line an owner removed stays removed', () => {
     await syncCommissionChangesForJob(db.client, ORG, JOB)
     remove(db)
     const from = (db.client as unknown as SupabaseClient).from.bind(db.client)
-    const failing = { select: () => failing, eq: () => failing, limit: async () => ({ data: null, error: { message: 'timeout' } }) }
+    const failing = { select: () => failing, eq: () => failing, order: () => failing, limit: async () => ({ data: null, error: { message: 'timeout' } }) }
     const client = Object.assign(Object.create(db.client as object), { from: (t: string) => (t === 'payroll_adjustments' ? failing : from(t)) })
     await expect(syncCommissionChangesForJob(client, ORG, JOB)).rejects.toThrow('timeout')
     expect(live(db)).toEqual([])
@@ -401,5 +404,89 @@ describe('a line an owner removed stays removed', () => {
     expect(hits).toHaveLength(2)
     expect(hits[0]).toContain('lib/payroll-adjustments.ts')
     expect(hits[1]).toContain('v_adv.paid_adjustment_id')
+  })
+})
+
+describe('the base moving inside or past what a removed line covered', () => {
+  // Paid on 20,000 at 7%. Each step: the base moves to `to`, `write` = the change line expected (0 = nothing), `remove` = the owner removes it.
+  type Step = { to: number; write: number; remove?: true }
+  const run = (steps: Step[], hold = false) => {
+    const lines: Array<{ baseDelta: number; removed: boolean }> = []
+    const paid = [planLine(7, 20000)]
+    const plan = (to: number) => planCommissionChanges({ jobNumber: '1', currentBase: to, paid, prior: new Map([[CLOSER, lines]]), holdIncreases: hold })
+    let reason = ''
+    for (const s of steps) {
+      const [l] = plan(s.to)
+      expect([s.to, l?.baseDelta ?? 0]).toEqual([s.to, s.write])
+      if (!l) continue
+      reason = l.reason
+      lines.push({ baseDelta: l.baseDelta, removed: false })
+      expect(plan(s.to)).toEqual([]) // a second sync writes nothing
+      if (s.remove) {
+        lines[lines.length - 1].removed = true
+        expect(plan(s.to)).toEqual([]) // and it does not come back
+      }
+    }
+    return reason
+  }
+  const up: Step = { to: 24000, write: 4000, remove: true }
+  const down: Step = { to: 18000, write: -2000, remove: true }
+
+  it.each<[string, Step[]]>([
+    ['raise removed, the change order voided: nothing', [up, { to: 20000, write: 0 }]],
+    ['raise removed, part of the way back and up again: nothing', [up, { to: 22000, write: 0 }, { to: 24000, write: 0 }, { to: 21000, write: 0 }]],
+    ['raise removed, past it: only the part beyond', [up, { to: 25000, write: 1000 }]],
+    ['raise removed, past the paid base the other way: that full part', [up, { to: 19000, write: -1000 }]],
+    ['drop removed, back up: nothing', [down, { to: 20000, write: 0 }]],
+    ['drop removed, further down: only the part beyond', [down, { to: 17000, write: -1000 }]],
+    ['drop removed, up past the paid base: that full part', [down, { to: 21000, write: 1000 }]],
+    // The four a clamp between 0 and the SUM of the removed lines gets wrong (what it would write in brackets).
+    ['raise removed, 1,000 more paid, then back: the 1,000 is taken back (0)', [up, { to: 25000, write: 1000 }, { to: 24000, write: -1000 }, { to: 20000, write: 0 }]],
+    ['drop removed, 1,000 more taken, then back: the 1,000 is returned (0)', [down, { to: 17000, write: -1000 }, { to: 18000, write: 1000 }]],
+    ['raise removed, a real drop, then back: the drop is returned (0)', [up, { to: 18000, write: -2000 }, { to: 20000, write: 2000 }]],
+    ['opposite signs: a raise removed, then a drop removed: both stay removed (−2,000 again)', [up, down, { to: 20000, write: 0 }, { to: 24000, write: 0 }, { to: 25000, write: 1000 }, { to: 24000, write: -1000 }, { to: 17000, write: -1000 }]],
+    ['opposite signs, the drop first', [down, { to: 24000, write: 4000, remove: true }, { to: 18000, write: 0 }, { to: 20000, write: 0 }, { to: 17000, write: -1000 }]],
+    ['two raises removed', [up, { to: 26000, write: 2000, remove: true }, { to: 21000, write: 0 }, { to: 27000, write: 1000 }]],
+    ['a raise paid, then its take-back removed: the raise is kept', [{ to: 24000, write: 4000 }, { to: 20000, write: -4000, remove: true }, { to: 24000, write: 0 }, { to: 25000, write: 1000 }, { to: 19000, write: -2000 }]],
+  ])('%s', (_name, steps) => { run(steps) })
+
+  it('two lines pending on one week, the first removed: the second is cancelled, never left as money taken for a raise not paid', () => {
+    const lines = [{ baseDelta: 4000, removed: true }, { baseDelta: -4000, removed: false }]
+    expect(planCommissionChanges({ jobNumber: '1', currentBase: 20000, paid: [planLine(7, 20000)], prior: new Map([[CLOSER, lines]]) })[0]).toMatchObject({ baseDelta: 4000, amount: 280 })
+  })
+
+  it('a rise waits for paid in full; a drop does not', () => {
+    const plan = (to: number, hold: boolean) => planCommissionChanges({ jobNumber: '1', currentBase: to, paid: [planLine(7, 20000)], prior: new Map([[CLOSER, [{ baseDelta: 4000, removed: true }]]]), holdIncreases: hold }).map((l) => l.baseDelta)
+    expect([plan(25000, true), plan(25000, false), plan(22000, true), plan(19000, true)]).toEqual([[], [1000], [], [-1000]])
+  })
+
+  it('the words add up', () => {
+    expect(run([up, { to: 25000, write: 1000 }])).toBe('Commission change, job 1: paid base $20,000.00 → $25,000.00 (+$5,000.00), less +$4,000.00 removed earlier = +$1,000.00 × 7.0000% = $70.00')
+    expect(run([down, { to: 17000, write: -1000 }])).toBe('Commission change, job 1: paid base $20,000.00 → $17,000.00 (−$3,000.00), less −$2,000.00 removed earlier = −$1,000.00 × 7.0000% = −$70.00')
+  })
+
+  it('any order of moves and removals: settles at once, a removed line stays away, and pay never leaves what the base has been', () => {
+    let seed = 7
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+    for (let i = 0; i < 3000; i++) {
+      const lines: Array<{ baseDelta: number; removed: boolean }> = []
+      let [low, high] = [20000, 20000]
+      const mode = i % 3 // 0 = only raises are removed, 1 = only drops, 2 = both
+      for (let k = 0; k < 8; k++) {
+        const to = 15000 + rnd(11) * 1000 + rnd(100) / 100
+        low = Math.min(low, to)
+        high = Math.max(high, to)
+        const stood = () => Math.round((20000 + lines.filter((l) => !l.removed).reduce((t, l) => t + l.baseDelta, 0)) * 100) / 100
+        const want = () => Math.round((payBaseAfterRemovals(20000, lines, to) - stood()) * 100) / 100
+        const w = want()
+        if (w === 0) continue
+        lines.push({ baseDelta: w, removed: false })
+        expect(want()).toBe(0)
+        if (rnd(2) && (mode === 2 || (mode === 0 ? w > 0 : w < 0))) lines[lines.length - 1].removed = true
+        expect(want()).toBe(0)
+        if (mode === 0) expect(stood() >= low && stood() <= to).toBe(true) // never below the lowest the base ever was, never above today's
+        if (mode === 1) expect(stood() <= high && stood() >= to).toBe(true)
+      }
+    }
   })
 })

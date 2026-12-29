@@ -1,10 +1,10 @@
 -- A commission change line an owner removed stays removed.
---   payroll_add_commission_changes checks "base covered so far" before it writes. A removed line (status 'void') was left out of that
---   sum, so the next payment on the job wrote the same line again. The app (lib/payroll-commission-change.ts) now counts removed lines
---   as covered and says so in a new key, `expected_covered`; this version checks that key.
---   Safe in either order. App without the key (the version before) = the old check, unchanged. New app on the old function = it also
---   sends `expected_prior` (live lines only), which the old function checks; the removed line stays removed there too. What only this
---   version catches: a line written AND removed by somebody else between the app's read and its write.
+--   The app (lib/payroll-commission-change.ts) figures the next line from every line on the job: the live ones and the ones an owner
+--   removed (status 'void'). This function refuses a line figured from lines that changed meanwhile. It only looked at the live ones, so
+--   a line written AND removed by somebody else between the app's read and its write went unseen. The app now also sends
+--   `expected_covered` (all lines) next to `expected_prior` (live lines), and both are checked.
+--   Safe in either order. App without the new key (the version before) = the old check, unchanged. New app on the old function = the old
+--   function reads `expected_prior` and ignores the new key.
 --   Also: "the base changed meanwhile" is answered as PT409, not 40001. The API in front of Postgres (PostgREST) repeats a call that
 --   failed with 40001 by itself, with the same numbers, so two syncs at once never got an answer and never recomputed.
 --   (The app before this one does not know PT409: it marks the job for the morning retry, which writes the line.)
@@ -12,9 +12,9 @@
 -- Rollback: run the payroll_add_commission_changes block of 202611120030_hourly_billing.sql again.
 begin;
 
--- p_lines: [{ user_id, amount, base_delta, reason, expected_covered, expected_prior }] — what the app read when it figured the line:
--- expected_covered = the sum of base_delta of ALL this person's commission_change lines on the job, removed ones too;
--- expected_prior = the same without the removed ones (checked only when expected_covered is missing). Returns the lines written.
+-- p_lines: [{ user_id, amount, base_delta, reason, expected_prior, expected_covered }] — what the app read when it figured the line, as sums
+-- of base_delta over this person's commission_change lines on the job: expected_prior = the live lines, expected_covered = all of them,
+-- removed ones too (not checked when missing). Returns the number of lines written.
 create or replace function public.payroll_add_commission_changes(
   p_org uuid, p_job uuid, p_period uuid, p_source_period uuid, p_actor uuid, p_lines jsonb
 ) returns integer
@@ -43,8 +43,8 @@ begin
       from public.payroll_adjustments a
      where a.org_id = p_org and a.job_id = p_job and a.user_id = (v_line->>'user_id')::uuid
        and a.kind = 'commission_change';
-    if (v_line ? 'expected_covered' and v_covered is distinct from (v_line->>'expected_covered')::numeric)
-       or (not (v_line ? 'expected_covered') and v_live is distinct from coalesce((v_line->>'expected_prior')::numeric, 0)) then
+    if v_live is distinct from coalesce((v_line->>'expected_prior')::numeric, 0)
+       or (v_line ? 'expected_covered' and v_covered is distinct from (v_line->>'expected_covered')::numeric) then
       raise exception 'payroll_add_commission_changes: the base changed meanwhile — recompute' using errcode = 'PT409';
     end if;
     if not exists (select 1 from public.users u where u.id = (v_line->>'user_id')::uuid and u.org_id = p_org) then

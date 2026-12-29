@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * A commission change line an owner REMOVED stays removed: a payment or an invoice edit on the job never brings it back, and when the
- * base moves again only the new difference is added. On the real database, with the SQL writer from before migration 202612290510 and with
+ * A commission change line an owner REMOVED stays removed: a payment or an invoice edit on the job never brings it back, the base going
+ * back writes nothing, and past the removed line only the part beyond is written. On the real database, with the SQL writer from before migration 202612290510 and with
  * the one after it (the app is live for a while on the old one).
  */
 import { randomUUID } from 'node:crypto'
@@ -105,7 +105,7 @@ describe.each([['before the migration', BEFORE], ['after the migration', AFTER]]
     await patch(j.inv[1], { action: 'void', reason: 'Wrong hours' })
     expect(lines(j.jobId)).toEqual([[-70, 'void'], [-70, 'pending']])
     expect(rows(j.jobId)[1]).toMatchObject({ base_delta: -1000 })
-    expect(rows(j.jobId)[1].reason).toContain('base already settled $2,000.00 → $1,000.00')
+    expect(rows(j.jobId)[1].reason).toContain('paid base $3,000.00 → $1,000.00 (−$2,000.00), less −$1,000.00 removed earlier = −$1,000.00 ×')
     expect(waiting(j.jobId)).toBeNull()
   })
 
@@ -147,6 +147,38 @@ describe.each([['before the migration', BEFORE], ['after the migration', AFTER]]
     await j.change('2', 24000, 25000)
     await pay(j.jobId, 100000)
     expect(lines(j.jobId)).toEqual([[280, 'void'], [70, 'pending']])
+  })
+
+  it('a raise removed, then its change order is voided: the rep loses nothing; a real drop after that is taken in full', async () => {
+    const j = await fixed()
+    await j.change('1', 20000, 24000)
+    await pay(j.jobId, 400000)
+    await remove(j.jobId)
+    exec(`update job_change_orders set status = 'voided' where job_id = '${j.jobId}'`)
+    await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: j.jobId })
+    expect(sql(`select commission_comp_base::float8 b from production_jobs where id = '${j.jobId}'`)[0].b).toBe(20000)
+    expect(lines(j.jobId)).toEqual([[280, 'void']])
+    await j.change('2', 20000, 19000)
+    expect(lines(j.jobId)).toEqual([[280, 'void'], [-70, 'pending']])
+    await syncCommissionChangesForJob(admin(), co.id, j.jobId)
+    expect(lines(j.jobId)).toHaveLength(2)
+  })
+
+  it('by the hour, a drop removed, then the invoice is sent again: no extra pay; then a raise removed too, and both stay away', async () => {
+    const j = await hourly()
+    await patch(j.inv[2], { action: 'void', reason: 'Wrong hours' })
+    await remove(j.jobId)
+    await invoice(j, 'sent')
+    await syncCommissionChangesForJob(admin(), co.id, j.jobId)
+    expect(lines(j.jobId)).toEqual([[-70, 'void']])
+    await invoice(j, 'sent')
+    await pay(j.jobId, 100000)
+    expect(lines(j.jobId)).toEqual([[-70, 'void'], [70, 'pending']])
+    await remove(j.jobId)
+    await patch(j.inv[1], { action: 'void', reason: 'Wrong hours' })
+    await patch(j.inv[0], { action: 'void', reason: 'Wrong hours' })
+    await pay(j.jobId, 1000)
+    expect(lines(j.jobId)).toEqual([[-70, 'void'], [70, 'void']])
   })
 
   it('two syncs at once after a removal: nothing comes back', async () => {
@@ -272,6 +304,7 @@ describe('the SQL writer on its own', () => {
     exec(AFTER)
     const { write } = await setup()
     expect((await write({ expected_prior: 0, expected_covered: 0 })).error?.code).toBe('PT409')
+    expect((await write({ expected_prior: -2000, expected_covered: -2000 })).error?.code).toBe('PT409') // removed since the read: figured from a live line
     expect((await write({ expected_prior: 0, expected_covered: -2000 })).error).toBeNull()
     exec(BEFORE)
     const old = await setup()
