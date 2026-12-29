@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { todayYmd } from '@/lib/timezone'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { dateWords } from '@/lib/pdf/pay-band'
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -146,7 +147,7 @@ export default function CompanyCommissionRatesCard() {
       if (!res.ok) {
         if (data.code === 'confirm_disable_required') {
           const ok = window.confirm(
-            `${data.error}\n\nThis switches that pay line off for the whole org. Continue?`
+            `${data.error}\n\nThis switches that pay line off for the whole company. Continue?`
           )
           if (ok) {
             await save({ ...overrides, confirm_disable: true })
@@ -170,13 +171,13 @@ export default function CompanyCommissionRatesCard() {
           const laterRowsText = (data.laterRows || [])
             .map(
               (row) =>
-                `  ${row.effectiveFrom}: inspection ${row.inspectionRate}%, self-gen ${row.selfGenRate}%`
+                `  ${dateWords(row.effectiveFrom)}: inspection ${row.inspectionRate}%, self-gen ${row.selfGenRate}%`
             )
             .join('\n')
           const applyToLater = window.confirm(
             `${data.error}\n\nLater rate row(s) already scheduled:\n${laterRowsText}\n\n` +
               'Click OK to ALSO apply these new rates to those later row(s), or Cancel to save only ' +
-              `${effectiveFrom} and leave the later row(s) as-is.`
+              `${dateWords(effectiveFrom)} and leave the later row(s) as-is.`
           )
           await save({ ...overrides, apply_to_later_rows: applyToLater })
           return
@@ -185,7 +186,7 @@ export default function CompanyCommissionRatesCard() {
         return
       }
 
-      setNotice(`Saved. Effective ${effectiveFrom}.`)
+      setNotice(`Saved. Starts ${dateWords(effectiveFrom)}.`)
       setReason('')
       await load()
     } catch {
@@ -209,18 +210,9 @@ export default function CompanyCommissionRatesCard() {
         Company commission rates
       </h2>
       <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
-        The org-wide derived pay lines added on top of the base commission: inspection and
-        self-generated. Each is a percent of a job&apos;s commissionable base and applies only
-        when no explicit per-job override exists. A rate of 0 disables that line entirely.
-        Changes are effective-dated. The latest row on or before a
-        job&apos;s sale date is always used, so a later scheduled row can shadow one you just saved (see the
-        warning below if that applies).
-      </p>
-      <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
-        <strong>The manager override is not set here.</strong> It is paid per manager and per
-        production lane from an effective-dated overlay assignment. Set it in{' '}
-        <span className="font-semibold">Manager override</span> on the User Assignments tab
-        below.
+        Extra pay added to a job for the inspection and for a sale the rep found, as a percent of the job
+        (0 turns it off, and a rate set on the job itself wins). A new rate applies to jobs sold on or after
+        the date you pick.
       </p>
 
       {loadState === 'loading' && (
@@ -351,6 +343,7 @@ export default function CompanyCommissionRatesCard() {
             <h3 className="text-sm font-semibold" style={{ color: INK }}>
               History
             </h3>
+            {history.length === 0 ? <p className="mt-2 text-sm" style={{ color: INK }}>No history yet.</p> : (
             <div className="mt-2 overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead>
@@ -372,7 +365,7 @@ export default function CompanyCommissionRatesCard() {
                         className={`border-b last:border-0 ${row.isCurrent ? 'bg-emerald-50' : ''}`}
                       >
                         <td className="py-2 pr-4 font-medium" style={{ color: INK }}>
-                          {row.effectiveFrom}
+                          {dateWords(row.effectiveFrom)}
                           {row.isCurrent && (
                             <span className="ml-2 inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-200 text-emerald-900">
                               in effect
@@ -390,16 +383,10 @@ export default function CompanyCommissionRatesCard() {
                         <td className="py-2 pr-4" style={{ color: INK }}>{row.changeReason || '—'}</td>
                       </tr>
                     ))}
-                  {history.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="py-3 text-sm" style={{ color: INK }}>
-                        No history yet.
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         </>
       )}

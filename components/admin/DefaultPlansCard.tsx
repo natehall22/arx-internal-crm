@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { COMP_PLAN_ROLE_OPTIONS } from '@/lib/comp-plan-roles'
 
-type Plan = { id: string; name: string; is_active: boolean; base_percentage: number | string | null; applicable_roles: string[] | null }
+type Plan = { id: string; name: string; is_active: boolean; base_percentage: number | string | null; applicable_roles: string[] | null }import { dateWords } from '@/lib/pdf/pay-band'
+
 type Row = { id: string; role: string; roleLabel: string; planId: string; planName: string | null; ratePercent: number | null; effectiveFrom: string }
 type Gap = { role: string; roleLabel: string; people: Array<{ id: string; name: string }> }
 
@@ -97,7 +98,7 @@ export default function DefaultPlansCard({ onOpenAssignments }: { /** Opens the 
           <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2 text-sm" style={{ color: INK }}>
             <span className="font-semibold">{r.roleLabel}</span>
             <span>
-              {r.planName ?? 'Plan'}{r.ratePercent != null ? ` · ${r.ratePercent}%` : ''} <span className="text-[#57574f]">since {r.effectiveFrom}</span>
+              {r.planName ?? 'Plan'}{r.ratePercent != null ? ` · ${r.ratePercent}%` : ''} <span className="text-[#57574f]">since {dateWords(r.effectiveFrom)}</span>
             </span>
           </li>
         ))}

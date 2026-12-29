@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { Fragment, useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsShell from '@/components/admin/SettingsShell'
@@ -50,6 +50,9 @@ interface SubContractor {
   internal_notes?: string | null
 }
 
+/** An email may wrap before "@" or a dot, never in the middle of a word. */
+const wrappingEmail = (email: string) => email.split(/(?=[@.])/).map((part, i) => <Fragment key={i}>{i ? <wbr /> : null}{part}</Fragment>)
+
 const subColumns: ColumnDef<SubContractor, any>[] = [
   { id: 'company', header: 'Company', accessorFn: (x) => x.company_name, meta: { mobile: 'title' } },
   {
@@ -62,7 +65,7 @@ const subColumns: ColumnDef<SubContractor, any>[] = [
         <span>
           {x.contact_name ? <span className="block">{x.contact_name}</span> : null}
           {x.phone ? <span className="block text-ui-sm text-ink-muted"><PhoneLink value={x.phone} /></span> : null}
-          {x.email ? <span className="block break-all text-ui-sm text-ink-muted">{x.email}</span> : null}
+          {x.email ? <span className="block break-words text-ui-sm text-ink-muted">{wrappingEmail(x.email)}</span> : null}
         </span>
       )
     },
@@ -71,11 +74,11 @@ const subColumns: ColumnDef<SubContractor, any>[] = [
   { id: 'status', header: 'Status', accessorFn: (x) => (x.active ? 'Active' : 'Inactive') },
 ]
 const SUB_FILTERS: TableFilter<SubContractor>[] = [
-  { key: 'active', label: 'Status', options: [{ value: 'yes', label: 'Active' }, { value: 'no', label: 'Inactive' }], accessor: (x) => (x.active ? 'yes' : 'no') },
+  { key: 'active', label: 'Status', options: [{ value: 'yes', label: 'Status: Active' }, { value: 'no', label: 'Status: Inactive' }], accessor: (x) => (x.active ? 'yes' : 'no') },
 ]
 const SUB_VIEWS: TableView[] = [
-  { id: 'sys:active', name: 'Active', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'yes' } } },
-  { id: 'sys:inactive', name: 'Inactive', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'no' } } },
+  { id: 'sys:active', name: 'View: Active', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'yes' } } },
+  { id: 'sys:inactive', name: 'View: Inactive', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'no' } } },
 ]
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

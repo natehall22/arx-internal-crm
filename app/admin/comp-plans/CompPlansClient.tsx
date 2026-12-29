@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Link from 'next/link'
 import CompanyCommissionRatesCard from '@/components/admin/CompanyCommissionRatesCard'
+import { dateWords } from '@/lib/pdf/pay-band'
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
 import ManagerOverrideCard from '@/components/admin/ManagerOverrideCard'
 import { eligibleOverrideManagerIds, resolveOverlayRatePercent } from '@/lib/management-override-admin'
@@ -227,9 +228,8 @@ function volumeTierFieldLabels(m: VolumeTier['tier_metric']) {
 }
 
 function formatEffectiveRange(effectiveFrom: string, effectiveTo: string | null) {
-  const from = new Date(`${effectiveFrom}T00:00:00`).toLocaleDateString()
-  if (!effectiveTo) return `Effective ${from}`
-  return `${from} to ${new Date(`${effectiveTo}T00:00:00`).toLocaleDateString()}`
+  if (!effectiveTo) return `Effective ${dateWords(effectiveFrom)}`
+  return `${dateWords(effectiveFrom)} to ${dateWords(effectiveTo)}`
 }
 
 function isEffectiveOnDate(

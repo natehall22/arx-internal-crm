@@ -46,7 +46,8 @@ function kpiTile(kpi: ScorecardPayload['kpis'][number]): StatTile {
     key: kpi.key,
     label: kpi.label,
     ...(kpi.format === 'currency' ? { money: true as const, value: format(kpi.value) } : { value: kpi.value }),
-    hint: kpi.goal == null ? 'No goal set' : `Goal ${format(kpi.goal)}${pct != null ? ` · ${pct}%` : ''}`,
+    // Net profit counts a different set of jobs from Sold (lib/goals-job-economics.ts), so it says so.
+    hint: (kpi.goal == null ? 'No goal set' : `Goal ${format(kpi.goal)}${pct != null ? ` · ${pct}%` : ''}`) + (kpi.key === 'netProfit' ? '. Only jobs with costs entered' : ''),
     tone: pct == null ? 'neutral' : pct >= 100 ? 'good' : pct >= 70 ? 'warn' : 'bad',
   }
 }
@@ -157,7 +158,7 @@ function ScorecardTab({
 
       {data ? (
         <>
-          <StatTiles phoneRow tiles={data.kpis.map(kpiTile)} />
+          <StatTiles tiles={data.kpis.map(kpiTile)} />
 
           <SettingsSection title="Funnel">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

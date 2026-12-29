@@ -51,12 +51,12 @@ export default function OpsReviewBackstopList({ rows }: { rows: OpsReviewRow[] }
                 </div>
                 <p className="mt-0.5 text-ui-sm">
                   {row.jobNumber ? `Job ${row.jobNumber}` : ''}
-                  {row.jobNumber && row.address ? ' • ' : ''}
+                  {row.jobNumber && row.address ? ' · ' : ''}
                   {row.address || ''}
                 </p>
                 <p className="mt-0.5 text-ui-sm text-ink-muted">
                   Closer: {row.repName || 'Unassigned'}
-                  {row.completedAt ? ` • Completed ${new Date(row.completedAt).toLocaleDateString()}` : ''}
+                  {row.completedAt ? ` · Completed ${new Date(row.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
                 </p>
               </div>
               <div className="mt-3 empty:hidden">

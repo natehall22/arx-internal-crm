@@ -175,7 +175,7 @@ export default function SuppliersClient() {
                   <span className="break-words">{s.order_email ? s.order_email : <Badge tone="warning">No order email</Badge>}</span>
                   <span className="break-words">
                     Default for {(s.default_for_trades ?? []).join(', ') || 'no trades'} · Sent by {s.connection_type === 'api' ? 'supplier API' : 'email'} ·{' '}
-                    {s.last_order ? <>Last order to {s.last_order.to} on {when(s.last_order.at)} ({s.last_order.po})</> : 'No order sent yet'}
+                    {s.last_order ? <>Last order {when(s.last_order.at)} ({s.last_order.po}){s.last_order.to && s.last_order.to !== s.order_email ? ` to ${s.last_order.to}` : ''}</> : 'No order sent yet'}
                   </span>
                   {linksOn && (s.sub_contractor_id || (s.vendor_type ?? 'supplier') !== 'supplier') ? (
                     <label className={cn(fieldLabel, 'max-w-sm pt-1')}>Same as {crewWord}
