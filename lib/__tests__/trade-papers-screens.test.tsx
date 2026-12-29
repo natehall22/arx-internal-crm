@@ -40,9 +40,9 @@ describe('the papers dialog', () => {
   }
   it('sends only the date that changed; a double tap saves once', async () => {
     const { onClose } = show()
-    expect(screen.getByText('Ended Dec 1, 2026')).toBeTruthy()
+    expect(screen.getAllByText('Expired Dec 1, 2026')[0]).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
-    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '2027-12-01' } })
+    fireEvent.change(screen.getByLabelText('Insurance expires'), { target: { value: '2027-12-01' } })
     const save = screen.getByRole('button', { name: 'Save' })
     fireEvent.click(save)
     fireEvent.click(save)
@@ -51,17 +51,25 @@ describe('the papers dialog', () => {
   })
   it('a dropped file goes slot → storage → recorded, and keeps a date being typed', async () => {
     const { onChanged } = show()
-    fireEvent.change(screen.getByLabelText('Workers’ comp good to'), { target: { value: '2027-05-01' } })
+    fireEvent.change(screen.getByLabelText('Workers’ comp expires'), { target: { value: '2027-05-01' } })
     const file = new File(['%PDF-'], 'cert.pdf', { type: 'application/pdf' })
     await act(async () => void fireEvent.drop(screen.getAllByRole('button', { name: 'Drop a copy or tap' })[0], { dataTransfer: { files: [file] } }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(calls.map((c) => c.body)).toEqual([{ kind: 'insurance', filename: 'cert.pdf', size: 5 }, { paperId: 'p1' }])
     expect(mockPut).toHaveBeenCalledTimes(1)
-    expect(screen.getByLabelText('Workers’ comp good to')).toHaveProperty('value', '2027-05-01')
+    expect(screen.getByLabelText('Workers’ comp expires')).toHaveProperty('value', '2027-05-01')
+  })
+  it('on a phone each paper is one line; tapping one opens it and closes the other', () => {
+    show()
+    const line = (name: RegExp) => screen.getAllByRole('button', { name }).find((b) => b.hasAttribute('aria-expanded')) as HTMLElement
+    expect(line(/^Insurance/).getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(line(/^Insurance/))
+    fireEvent.click(line(/^W-9/))
+    expect([line(/^Insurance/), line(/^W-9/)].map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
   })
   it('clearing a saved date asks first', async () => {
     show()
-    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Insurance expires'), { target: { value: '' } })
     mockConfirm.mockResolvedValueOnce(false)
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Save' })))
     expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Clear the insurance date (Dec 1, 2026)?' }))
@@ -71,7 +79,7 @@ describe('the papers dialog', () => {
   })
   it('closing with an unsaved date asks first', async () => {
     const { onClose } = show()
-    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '2027-12-01' } })
+    fireEvent.change(screen.getByLabelText('Insurance expires'), { target: { value: '2027-12-01' } })
     mockConfirm.mockResolvedValueOnce(false)
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Close' })))
     expect(onClose).not.toHaveBeenCalled()

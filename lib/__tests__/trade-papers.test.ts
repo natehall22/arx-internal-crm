@@ -75,16 +75,16 @@ afterEach(() => jest.restoreAllMocks())
 describe('the rules', () => {
   it('a date is the last good day: good on it, ended the day after; 30 days out is "soon", 31 is fine; blank is not on file', () => {
     expect([paperState('2026-12-28', TODAY), paperState('2026-12-27', TODAY), paperState('2027-01-27', TODAY), paperState('2027-01-28', TODAY), paperState(null, TODAY)]).toEqual(['soon', 'expired', 'soon', 'ok', 'missing'])
-    expect(paperWords('2026-12-01', TODAY)).toBe('Ended Dec 1, 2026')
+    expect(paperWords('2026-12-01', TODAY)).toBe('Expired Dec 1, 2026')
   })
   it('30 days counts calendar days across both clock changes', () => {
     expect([paperState('2027-03-31', '2027-03-01'), paperState('2027-04-01', '2027-03-01')]).toEqual(['soon', 'ok'])
     expect([paperState('2027-11-20', '2027-10-21'), paperState('2027-11-21', '2027-10-21')]).toEqual(['soon', 'ok'])
   })
   it('the pill says the worst thing first; our own crew has none; a blank license is not asked for', () => {
-    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2027-01-02' }), TODAY)).toEqual({ state: 'expired', text: 'Insurance ended' })
-    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2026-12-02' }), TODAY)?.text).toBe('2 papers ended')
-    expect(papersSummary(facts({ workers_comp_expiry: '2026-12-29' }), TODAY)).toEqual({ state: 'soon', text: 'Workers’ comp ends tomorrow' })
+    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2027-01-02' }), TODAY)).toEqual({ state: 'expired', text: 'Insurance expired' })
+    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2026-12-02' }), TODAY)?.text).toBe('2 papers expired')
+    expect(papersSummary(facts({ workers_comp_expiry: '2026-12-29' }), TODAY)).toEqual({ state: 'soon', text: 'Workers’ comp expires tomorrow' })
     expect(papersSummary(facts(), TODAY)).toEqual({ state: 'ok', text: 'All good' })
     expect(papersSummary(facts({ w9_on_file: false }), TODAY)).toEqual({ state: 'missing', text: 'No W-9' })
     expect(papersSummary(facts({ insurance_expiry: null, w9_on_file: false }), TODAY)?.text).toBe('2 not on file')
@@ -130,7 +130,7 @@ describe('saving', () => {
     const w = world(ON)
     expect(await savePapers(w.admin, office, SUB, { insurance_expiry: '2027-03-01', license_number: '  L 12  ', w9_on_file: false })).toEqual({ ok: true, changed: true })
     expect(w.sub()).toMatchObject({ insurance_expiry: '2027-03-01', license_number: 'L 12', workers_comp_expiry: null })
-    expect(w.db.tables.ai_audit_log).toEqual([expect.objectContaining({ tool: 'trade_papers.save', user_id: USER, org_id: ORG, detail: 'Insurance to: blank → 2027-03-01; License number: blank → L 12' })])
+    expect(w.db.tables.ai_audit_log).toEqual([expect.objectContaining({ tool: 'trade_papers.save', user_id: USER, org_id: ORG, detail: 'Insurance expires: blank → 2027-03-01; License number: blank → L 12' })])
     const n = w.db.writes.length
     expect(await savePapers(w.admin, office, SUB, { insurance_expiry: '2027-03-01' })).toEqual({ ok: true, changed: false })
     expect(w.db.writes).toHaveLength(n)

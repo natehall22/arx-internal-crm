@@ -148,7 +148,7 @@ export const PHONE_API: Record<string, unknown> = {
       id: x.id, name: x.company_name, ours: i === 2, license_number: i % 2 ? 'NC-L.88123' : null, license_expiry: null, w9_on_file: i % 5 !== 4,
       insurance_expiry: ['2027-08-01', '2026-12-01', null, '2027-01-09', null][i % 5], workers_comp_expiry: ['2027-08-01', '2026-11-20', null, '2027-06-30', null][i % 5],
       files: i % 5 === 1 ? [
-        { id: `${x.id}-p1`, kind: 'insurance', filename: 'Certificate_of_liability_insurance_2026_Queen_City_Seamless_Gutter_final_signed.pdf', created_at: '2026-01-04T15:00:00Z', by: LONG_NAMES[0] },
+        { id: `${x.id}-p1`, kind: 'insurance', filename: `Certificate_of_liability_insurance_2026_${x.company_name.replace(/[^A-Za-z0-9]+/g, '_')}_final_signed.pdf`, created_at: '2026-01-04T15:00:00Z', by: LONG_NAMES[0] },
         { id: null, kind: 'w9', filename: 'W-9', created_at: '2026-01-04T15:00:00Z', by: null },
       ] : [],
     })),

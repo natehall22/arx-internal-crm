@@ -20,8 +20,9 @@ async function main() {
       await p.goto(`${H}/phone-admin-subs`, { timeout: 240000 }); await p.waitForSelector('text=20 total', { state: 'attached' }); await p.waitForTimeout(1200)
       const pill = p.getByRole('button', { name: /^Papers for/ }).locator('visible=true').first()
       await pill.evaluate((e) => e.scrollIntoView({ block: 'center' })); await shot('1-list')
-      await p.getByRole('button', { name: /^Papers for .*: 2 papers ended/ }).locator('visible=true').first().click(); await p.waitForSelector('text=A date is the last day it is good'); await shot('2-papers')
-      await p.evaluate(() => { const d = document.querySelector('[role=dialog]')!; d.scrollTop = d.scrollHeight }); await shot('3-papers-bottom')
+      await p.getByRole('button', { name: /^Papers for .*: 2 papers expired/ }).locator('visible=true').first().click(); await p.waitForSelector('text=A paper is good through the day it expires'); await shot('2-papers')
+      if (w < 500) { await p.getByRole('button', { name: /^Insurance/ }).click(); await p.waitForTimeout(200) }
+      await p.evaluate(() => { const d = document.querySelector('[role=dialog]')!; d.scrollTop = innerWidth < 500 ? 0 : d.scrollHeight }); await shot(w < 500 ? '3-papers-open' : '3-papers-bottom')
       await p.getByRole('button', { name: 'Close' }).click(); await p.getByText('Don’t schedule a crew with out-of-date papers').evaluate((e) => e.scrollIntoView({ block: 'center' })); await shot('4-owner-setting')
     })
     await step('work order', async () => { await p.goto(`${H}/phone-work-order-new`); await p.waitForSelector('text=Create Work Order'); await p.waitForTimeout(600); await p.getByRole('radio').last().check(); await p.locator('select').filter({ hasText: 'Select sub-contractor' }).selectOption({ index: 1 }); await p.getByText('is only good to Dec 1, 2026').evaluate((e) => e.scrollIntoView({ block: 'center' })); await shot('5-work-order') })

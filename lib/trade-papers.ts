@@ -48,27 +48,27 @@ const DATED: ReadonlyArray<{ kind: Dated; column: 'insurance_expiry' | 'workers_
   { kind: 'license', column: 'license_expiry' },
 ]
 
-/** One paper in words: "Good to Mar 3, 2027", "Ends Jan 12, 2027", "Ended Dec 1, 2026", "Not on file". */
+/** One paper in words: "Expires Mar 3, 2027", "Expired Dec 1, 2026", "Not on file". */
 export function paperWords(lastGoodDay: string | null | undefined, today: string): string {
   const s = paperState(lastGoodDay, today)
-  return s === 'missing' ? 'Not on file' : `${s === 'expired' ? 'Ended' : s === 'soon' ? 'Ends' : 'Good to'} ${formatDate(lastGoodDay)}`
+  return s === 'missing' ? 'Not on file' : `${s === 'expired' ? 'Expired' : 'Expires'} ${formatDate(lastGoodDay)}`
 }
 
 export type PapersSummary = { state: PaperState; text: string }
 
 /**
- * The one pill on the list: the worst thing first (ended, then ending within 30 days, then what is not on file). A license is asked
+ * The one pill on the list: the worst thing first (expired, then expiring within 30 days, then what is not on file). A license is asked
  * for only through its date: many trades need none. Null = our own crew.
  */
 export function papersSummary(f: PaperFacts, today: string): PapersSummary | null {
   if (f.ours) return null
   const all = DATED.map((d) => ({ ...d, date: f[d.column], state: paperState(f[d.column], today) }))
   const ended = all.filter((x) => x.state === 'expired')
-  if (ended.length) return { state: 'expired', text: ended.length > 1 ? `${ended.length} papers ended` : `${PAPER_LABEL[ended[0].kind]} ended` }
+  if (ended.length) return { state: 'expired', text: ended.length > 1 ? `${ended.length} papers expired` : `${PAPER_LABEL[ended[0].kind]} expired` }
   const soon = all.filter((x) => x.state === 'soon').sort((a, b) => String(a.date).localeCompare(String(b.date)))
   if (soon.length) {
     const left = daysBetweenYmd(today, soon[0].date as string)
-    return { state: 'soon', text: `${PAPER_LABEL[soon[0].kind]} ends ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}` }
+    return { state: 'soon', text: `${PAPER_LABEL[soon[0].kind]} expires ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}` }
   }
   const gone = [f.insurance_expiry ? null : 'insurance', f.workers_comp_expiry ? null : 'workers_comp', f.w9_on_file ? null : 'w9'].filter(Boolean) as PaperKind[]
   if (gone.length) return { state: 'missing', text: gone.length === 3 ? 'None on file' : gone.length === 2 ? '2 not on file' : `No ${PAPER_LABEL[gone[0]].replace(/^[A-Z](?!-)/, (c) => c.toLowerCase())}` }
@@ -97,7 +97,7 @@ export function papersNote(name: string, papers: CrewPapers | null | undefined, 
   if (papers.ours) return null
   const out = outOfDate(papers, lastDay)
   const good = out.map((d, i) => `${PAPER_LABEL[d.kind].toLowerCase()}${i === 0 ? ' is only good' : ''} to ${formatDate(papers[d.column])}`)
-  const said = [out.length ? `${name}’s ${good.join(', ')}` : null, papers.askMissing && !papers.insurance_expiry ? `No insurance date on file for ${name}` : null].filter(Boolean)
+  const said = [out.length ? `${name}’s ${good.join(', ')}` : null, papers.askMissing && !papers.insurance_expiry ? `No insurance date on file for ${name}` : null].filter(Boolean) // roofing-ok: a crew's own liability insurance, not a homeowner's claim
   return said.length ? said.join('. ') : null
 }
 

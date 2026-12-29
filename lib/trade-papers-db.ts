@@ -132,7 +132,7 @@ async function loadSub(admin: SupabaseClient, a: PapersActor, subId: unknown): P
 const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
 
 const DATE_FIELDS = ['insurance_expiry', 'workers_comp_expiry', 'license_expiry'] as const
-const FIELD_LABEL = { insurance_expiry: 'Insurance to', workers_comp_expiry: 'Workers’ comp to', license_expiry: 'License to', license_number: 'License number', w9_on_file: 'W-9 on file' } as const  // roofing-ok: a crew's own liability insurance, not a homeowner's claim
+const FIELD_LABEL = { insurance_expiry: 'Insurance expires', workers_comp_expiry: 'Workers’ comp expires', license_expiry: 'License expires', license_number: 'License number', w9_on_file: 'W-9 on file' } as const  // roofing-ok: a crew's own liability insurance, not a homeowner's claim
 type Field = keyof typeof FIELD_LABEL
 
 /** Save the dates, the license number and the W-9 mark. Only the fields sent change; the same save twice writes once. */
