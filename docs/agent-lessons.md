@@ -24,6 +24,17 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A one-time address flag (?from=...) must be removed from the address after use, or a reload or bookmark replays it.
+- 2026-12-28 · "When no page was asked for": middleware stamps `?next=` on every signed-out visit, including the home page the company address opens. Test the redirect from the address a person really types, not only the sign-in form's input.
+- 2026-12-28 · "Take the paid card off" checked one card, then loaded "the current card" again and removed that, so a card saved in between was lost. Check then remove must act on the id that was checked, only while it is still live; test a save landing between the two.
+- 2026-12-28 · "Charge once" checked only the open balance, so a refund made the sale chargeable again. A one-time promise is used up by the first payment that EVER went through: test refund then send, and refund, void, reopen, Done.
+- 2026-12-28 · A helper that turned a failed read into "a person cancelled it" would have skipped real bills without a word. A read error and a missing history row are not evidence: throw on the first, ask a person on the second, and fail each read in turn in the tests.
+- 2026-12-28 · Ending a plan leaves that day's visit on the board, so a Done tapped by mistake billed and charged a cancelled door sale. For anything that charges by itself, list every way the sale can be cancelled and test the trigger firing after each one.
+- 2026-12-28 · "Save a card" agreed to one $300 charge, but a saved card paid EVERY service invoice. When new words limit what a customer agrees to, store the limit with the consent and check it where the charge is made, not only on the page.
+- 2026-12-28 · A saved status is not always a result: "rescheduled" says a visit moved, not how it went. Before "has an outcome" decides anything, list the outcomes and ask what each one proves.
+- 2026-12-28 · Test every rounding and "about the same" rule with a company that sells $300 jobs as well as $20,000 ones: a fixed $1,000 cut hid most of a small company's month.
+- 2026-12-28 · Rolling windows that overlap are one sample, however many there are: ask how many SEPARATE ones the history holds before drawing a range. An accuracy claim must run the exact rule on screen, for the period on screen.
+- 2026-12-28 · A forecast must be replayed on past months before it ships (stand on the 10th and the 20th, hide everything later, compare). The learned funnel looked smarter than a plain 90-day pace and was not. Two numbers of one page rounded apart ($14,400 and $13,900 short) read as a mistake: round once, then subtract.
 - 2026-12-28 · Turning part of the app into a switch: saved plans have no answer for the new key. Decide what "missing" means per key and prove it with the real companies' saved rows, or everyone loses it on deploy.
 - 2026-12-28 · A gate that counts as off on a failed read breaks every test (and hides data) where the company row cannot be read; test the route with the part off, on, and with no plan.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
@@ -457,4 +468,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A Print button that prepares the page does not cover the browser's own Print. Prepare on `beforeprint`, and test both paths by counting rows in the PDF.
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
+- 2026-12-28 · A second upload slot (preview, original) on a public link is uncounted storage if the limits only list the main folder: count its strays too, and check every limit reader when adding a slot.
+- 2026-12-28 · An optional step (a preview) never goes between "file is stored" and "row is saved": a page killed there leaves an unrecorded file. Run it after the save and test "page dies during it".
+- 2026-12-28 · A time limit covers the whole optional step (decode and upload), not just its network call.
+- 2026-12-28 · When two folder listings are compared, list both with the same limit.
 - 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.
+- 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
+- 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.

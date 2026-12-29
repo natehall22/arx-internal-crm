@@ -24,6 +24,8 @@ export type PaymentLinkRow = {
   customer_id: string | null
   expires_at: string
   revoked_at: string | null
+  /** The door sale a save-card link is for (carried in the token, so it cannot be changed without breaking the link). */
+  sale_id?: string | null
 }
 
 export function hashLinkToken(token: string): string {
@@ -35,15 +37,21 @@ export function isWellFormedLinkToken(token: unknown): token is string {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(token)
 }
 
+/** The door sale named at the end of a token: 43 random characters, "-s", the signed quote's id without dashes. */
+function saleIdOfToken(token: string): string | null {
+  const m = /^[A-Za-z0-9_-]{43}-s([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/.exec(token)
+  return m ? m.slice(1).join('-') : null
+}
+
 export async function createPaymentLink(
   admin: SupabaseClient,
   orgId: string,
-  target: { kind: 'invoice'; invoiceId: string } | { kind: 'save_card'; customerId: string },
+  target: { kind: 'invoice'; invoiceId: string } | { kind: 'save_card'; customerId: string; /** Only for this door sale (lib/online-payments/door-card.ts). */ saleId?: string },
   createdBy: string | null,
   now: Date = new Date()
 ): Promise<{ id: string; url: string; expiresAt: string }> {
   await assertNoSupportSend('payment_link', { orgId, kind: target.kind }) // a support session makes no customer links
-  const token = randomBytes(32).toString('base64url')
+  const token = `${randomBytes(32).toString('base64url')}${target.kind === 'save_card' && target.saleId ? `-s${target.saleId.replace(/-/g, '')}` : ''}`
   const days = target.kind === 'invoice' ? INVOICE_LINK_DAYS : SAVE_CARD_LINK_DAYS
   const expiresAt = new Date(now.getTime() + days * 86_400_000).toISOString()
   const { data, error } = await orgDb(admin, orgId)
@@ -74,7 +82,7 @@ export async function resolvePaymentLink(admin: SupabaseClient, token: unknown, 
     .maybeSingle()
   const row = data as PaymentLinkRow | null
   if (!row || row.revoked_at || Date.parse(row.expires_at) <= now.getTime()) return null
-  return row
+  return { ...row, sale_id: row.kind === 'save_card' ? saleIdOfToken(token) : null }
 }
 
 export async function revokePaymentLink(admin: SupabaseClient, orgId: string, linkId: string): Promise<void> {

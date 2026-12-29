@@ -225,7 +225,7 @@ describe('server: register slots + finalize checks for originals', () => {
     expect(big.removed).toEqual(expect.arrayContaining([ORIGINAL, DISPLAY]))
     const bad = fakeAdmin({ [DISPLAY]: { size: 100, mimetype: 'text/html' } })
     expect(await finalizeJobPhotoUpload(bad.admin, { ...base, original: false })).toMatchObject({ status: 400, error: expect.stringMatching(/pictures and PDFs/) })
-    expect(bad.removed).toEqual([DISPLAY])
+    expect(bad.removed).toEqual([DISPLAY, `o/jobs/j/photo-previews/${PID}_a.jpg.jpg`]) // its list preview goes with it
     const pdf = fakeAdmin({ [DISPLAY]: { size: 100, mimetype: 'application/pdf' } })
     expect(await finalizeJobPhotoUpload(pdf.admin, { ...base, original: false })).toHaveProperty('photo')
   })

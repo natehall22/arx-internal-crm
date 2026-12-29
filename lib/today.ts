@@ -69,6 +69,11 @@ export function todayKindFor(args: { role: string | null | undefined; isSuperuse
   return 'closer'
 }
 
+/** Today → the canvass app on a phone: a setter at a company that knocks doors. */
+export function opensCanvass(kind: TodayKind, features: { canvassing?: boolean }): boolean {
+  return kind === 'setter' && !!features.canvassing
+}
+
 /**
  * Today → My day (app/my-day): a person who leads a crew and has no job board (crew-lead-only, e.g. a field tech lead) lands on
  * their crew's day instead. Only the crew kind: sales people, managers and setters who also lead a crew keep Today, with a "My day" link.

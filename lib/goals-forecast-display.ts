@@ -78,10 +78,11 @@ export function formatAssumptionBasis(assumption: RateAssumption): string {
 export function describeGoalCoverage(coverage: GoalCoverage): string | null {
   const notes: string[] = []
   if (coverage.monthsMissingGoal.length > 0) {
+    const covered = `${coverage.months.length - coverage.monthsMissingGoal.length} of ${coverage.months.length} months in this range`
     notes.push(
-      `no goal saved for ${coverage.monthsMissingGoal.join(', ')} — the target below covers only ${
-        coverage.months.length - coverage.monthsMissingGoal.length
-      } of ${coverage.months.length} months in this range`
+      coverage.olderSoldGoal
+        ? `no goals saved for ${coverage.monthsMissingGoal.join(', ')}: Sold uses your older goal, and the other targets below cover only ${covered}`
+        : `no goal saved for ${coverage.monthsMissingGoal.join(', ')} — the target below covers only ${covered}`
     )
   }
   if (coverage.prorated) {

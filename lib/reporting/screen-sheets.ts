@@ -1,30 +1,5 @@
-/** The Forecast and Team Coaching Export files, made from the figures already on screen. Pure, so their words and numbers are tested. */
+/** The Team Coaching Export files, made from the figures already on screen. Pure, so their words and numbers are tested. */
 import type { ExportSheet } from '@/lib/xlsx-export'
-
-const usd = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-
-/** How much of a forecast row the total counts, in words. Signed work is added whole (lib/forecast-rows.ts dealStepMoney). */
-export function shareWords(probability: number, received: boolean, signed?: boolean): string {
-  if (signed || probability >= 100) return 'Counts in full'
-  return received ? `Money received counts in full, the rest ${probability}% likely` : `Counts as ${probability}% likely`
-}
-
-type ForecastRow = { stage: string; count: number; expectedRevenue: number; probability: number; locked?: boolean; lockedRevenue?: number }
-
-/** `pipelines` = the lists on screen; every one of them is part of `totalForecast` (app/api/reports/forecast adds all three). */
-export function forecastSheet(
-  data: { periodLabel: string; totalForecast: number; totalLocked: number; periodGoal: number | null },
-  pipelines: [name: string, rows: ForecastRow[]][],
-  company: string
-): ExportSheet {
-  return {
-    file: `forecast-${data.periodLabel}`, title: `${data.periodLabel} Forecast`, company, dates: data.periodLabel,
-    columns: [{ label: 'Pipeline' }, { label: 'Stage' }, { label: 'Count', type: 'number' }, { label: 'In the forecast', type: 'money' }, { label: 'How it counts' }],
-    rows: pipelines.flatMap(([name, rows]) => rows.map((r) => [name, r.stage, r.count, r.expectedRevenue,
-      r.lockedRevenue === undefined ? shareWords(r.probability, false, r.locked) : shareWords(r.probability, r.lockedRevenue > 0)])),
-    notes: [`Total forecast: ${usd(data.totalForecast)}. Locked (confirmed): ${usd(data.totalLocked)}.${data.periodGoal ? ` Goal: ${usd(data.periodGoal)}.` : ''}`],
-  }
-}
 
 type Totals = { sets: number; booked: number; sits: number; sales: number }
 type Trend = 'up' | 'down' | 'flat'

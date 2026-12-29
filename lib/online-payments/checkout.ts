@@ -16,6 +16,8 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { OnlinePayments } from '@/lib/online-payments/accounts'
 import { ensureStripeCustomer } from '@/lib/online-payments/cards'
+import { doorCardConsent, doorCardsOn, doorCardState, loadDoorSale } from '@/lib/online-payments/door-card'
+import { withDoorCardMark } from '@/lib/online-payments/door-card-mark'
 import type { PaymentLinkRow } from '@/lib/online-payments/links'
 import { applicationFeeCents, autopayConsentText, chargeAmountCents } from '@/lib/online-payments/settings'
 
@@ -164,8 +166,17 @@ export async function createSaveCardCheckout(
   if (!op.ready || !op.account || !op.settings.autopay) return { ok: false, status: 503, error: 'Saving a card is not available right now. Please contact us.' }
   if (link.kind !== 'save_card' || !link.customer_id) return { ok: false, status: 404, error: 'Link not found' }
   const accountId = op.account.account_id
+  let consent = autopayConsentText(req.companyName)
+  if (link.sale_id) {
+    if (!doorCardsOn(op)) return { ok: false, status: 503, error: 'Saving a card is not available right now. Please contact us.' }
+    const sale = await loadDoorSale(admin, orgId, link.sale_id)
+    if (!sale || sale.state !== 'open' || sale.customerId !== link.customer_id) return { ok: false, status: 409, error: 'This link is no longer needed. Nothing was saved or charged.' }
+    if ((await doorCardState(admin, orgId, sale, accountId, now)) !== 'ask') return { ok: false, status: 409, error: 'A card is already saved. There is nothing more to do.' }
+    // Metadata values stop at 500 characters; the mark comes first.
+    consent = withDoorCardMark(sale, doorCardConsent(req.companyName, sale)).slice(0, 500)
+  }
   const stripeCustomer = await ensureStripeCustomer(admin, orgId, accountId, link.customer_id)
-  const metadata = { crm_org_id: orgId, customer_id: link.customer_id, link_id: link.id, kind: 'save_card', consent: autopayConsentText(req.companyName) }
+  const metadata = { crm_org_id: orgId, customer_id: link.customer_id, link_id: link.id, kind: 'save_card', consent }
   const session = await stripeRequest(
     'POST',
     '/v1/checkout/sessions',
@@ -178,7 +189,7 @@ export async function createSaveCardCheckout(
       cancel_url: urls.cancelUrl,
       expires_at: Math.floor(now.getTime() / 1000) + SESSION_MINUTES * 60,
       metadata,
-      setup_intent_data: { metadata, description: 'Card for automatic payments' },
+      setup_intent_data: { metadata, description: link.sale_id ? 'Card for one job' : 'Card for automatic payments' },
     },
     { account: accountId, idempotencyKey: `save-card:${link.id}:${Math.floor(now.getTime() / 60000)}` }
   )

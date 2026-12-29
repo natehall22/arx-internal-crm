@@ -12,7 +12,7 @@ type View = {
   testMode: boolean
   /** Own Stripe account set on the server (direct mode): no Connect / Disconnect here. */
   direct?: boolean
-  settings: { allowPartial: boolean; bankPayments: boolean; autopay: boolean; retryDays: number[] }
+  settings: { allowPartial: boolean; bankPayments: boolean; autopay: boolean; cardAtSigning?: boolean; retryDays: number[] }
   account: { status: 'onboarding' | 'active' | 'restricted' | 'disconnected'; chargesEnabled: boolean; payoutsEnabled: boolean; detailsSubmitted: boolean; livemode: boolean; accountId: string | null } | null
 }
 
@@ -146,6 +146,13 @@ export default function OnlinePaymentsCard({ initial = null }: { initial?: View 
                   on={s.autopay}
                   busy={busy === 'save'}
                   onChange={(v) => void save({ autopay: v })}
+                />
+                <Toggle
+                  label="Ask customers to save a card when they sign"
+                  hint={`For work sold at the door. The card is charged once, after the work is done, never at the door. Cards already saved are still charged once.${s.autopay ? '' : ' Works only while automatic payments are on.'}`}
+                  on={s.cardAtSigning === true}
+                  busy={busy === 'save'}
+                  onChange={(v) => void save({ cardAtSigning: v })}
                 />
               </ul>
             ) : null}

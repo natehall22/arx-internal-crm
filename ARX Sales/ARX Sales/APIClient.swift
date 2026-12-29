@@ -1350,6 +1350,8 @@ struct SoftWashSetup: Decodable {
     let priceCents: Int?
     let priceLabel: String?
     let days: [Day]
+    /// After signing, the rep may offer "Save a card for payment" (SaveCardStep). Older servers omit it: off.
+    let saveCard: Bool?
 }
 
 struct SoftWashSaleRequest: Encodable {

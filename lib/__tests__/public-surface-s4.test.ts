@@ -131,7 +131,7 @@ describe('crew / job photos: the type comes from the file, not the name or the c
     const s = storeWith({ [p]: { size: 900, mimetype: 'image/jpeg', head: SVG } })
     const r = await finalizeJobPhotoUpload(s.admin, { orgId: 'o', jobId: 'j', photoId: PID, photoTag: null, mimeType: 'image/jpeg', fileSize: 900, uploadedBy: null })
     expect(r).toMatchObject({ status: 400, error: expect.stringMatching(/Only photos/) })
-    expect(s.removed).toEqual([p])
+    expect(s.removed).toEqual([p, `o/jobs/j/photo-previews/${PID}_photo.jpg.jpg`]) // its list preview goes with it
     expect(s.inserted).toHaveLength(0)
   })
   it('a real HEIC from a crew is saved with the type read from the file, not the one the phone sent', async () => {

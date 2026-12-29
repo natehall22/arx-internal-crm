@@ -369,6 +369,18 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
       return 'org/org-1/quotes/a.pdf'
     })
 
+  it.each([[true, true], [false, undefined]])('"Ask customers to save a card when they sign" %s: the answer says saveCard %s', async (cardAtSigning, saveCard) => {
+    const { loadOnlinePayments } = jest.requireMock('@/lib/online-payments/accounts') as { loadOnlinePayments: jest.Mock }
+    loadOnlinePayments.mockResolvedValue({ ready: true, account: { account_id: 'acct_1' }, settings: { autopay: true, cardAtSigning } })
+    const { db } = repDb()
+    const r = await sign(db)
+    const again = await sign(db)
+    loadOnlinePayments.mockReset()
+    expect(r.status).toBe(200)
+    expect(r.body.saveCard).toBe(saveCard)
+    expect(again.body.saveCard).toBe(saveCard)
+  })
+
   it('end to end: approval through approveQuote with the evidence, ONE plan, certificate stored; a double submit changes nothing', async () => {
     const { db, uploads } = repDb()
     storeApprovalPdf.mockImplementationOnce(async (_a: unknown, _o: string, approval: { id: string }) => {
@@ -378,6 +390,7 @@ describe('signed on the rep\u2019s phone (light version): the same approve path'
     })
     const r = await sign(db)
     expect(r).toMatchObject({ status: 200, body: { ok: true, already: false } })
+    expect(r.body).not.toHaveProperty('saveCard') // the company's setting is off: the page goes on as it always did
     expect(db.tables.quote_approvals).toHaveLength(1)
     const snap = db.tables.quote_approvals[0].snapshot as { inPerson?: Record<string, unknown>; doorSaleCancel?: unknown; drawnSignature?: string }
     expect(snap.doorSaleCancel).toEqual(FACTS)

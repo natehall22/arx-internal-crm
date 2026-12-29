@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
 }
 
-/** PATCH { settings: { allowPartial?, bankPayments?, autopay?, retryDays? } } — owners. */
+/** PATCH { settings: { allowPartial?, bankPayments?, autopay?, cardAtSigning?, retryDays? } } — owners. */
 export async function PATCH(request: Request) {
   const a = await requireOnlinePaymentsCaller('owner', request)
   if (a.error) return a.error

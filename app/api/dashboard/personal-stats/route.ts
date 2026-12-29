@@ -11,8 +11,13 @@ import { orgTimeZone } from '@/lib/timezone'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
+  let profile: Awaited<ReturnType<typeof requireAuthApi>>['profile']
   try {
-    const { profile } = await requireAuthApi()
+    ;({ profile } = await requireAuthApi())
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  try {
     const supabase = createServiceClient()
 
     // The company's own zone (`orgs.timezone`) for the period boundaries, and its canvass dispositions — one read.

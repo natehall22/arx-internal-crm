@@ -25,7 +25,8 @@ export default async function LoginPage({
 }: {
   searchParams?: { next?: string; error?: string; inactive?: string }
 }) {
-  const nextPath = safeNextPath(searchParams?.next, '/today')
+  // Empty when no page was asked for: the sign-in route then decides.
+  const nextPath = safeNextPath(searchParams?.next, '')
   const errorMessage = searchParams?.error || ''
   const inactiveSession =
     searchParams?.inactive === '1' || searchParams?.inactive === 'true'

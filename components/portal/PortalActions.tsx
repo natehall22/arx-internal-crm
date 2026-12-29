@@ -36,7 +36,7 @@ export function PayButton({ invoiceId, label }: { invoiceId: string; label: stri
 }
 
 /** Saved card: turn automatic payments off, remove the card, or add one (on Stripe's page — turning it ON needs the customer's own consent there). */
-export function CardControls({ card }: { card: { available: boolean; label: string | null; autopay: boolean; expired: boolean } }) {
+export function CardControls({ card }: { card: { available: boolean; label: string | null; autopay: boolean; oneJob?: boolean; expired: boolean } }) {
   const [state, setState] = useState(card)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -58,7 +58,7 @@ export function CardControls({ card }: { card: { available: boolean; label: stri
       {state.label ? (
         <>
           <p className="text-lg font-semibold">{state.label}{state.expired ? ' (expired)' : ''}</p>
-          <p className="mt-1 text-base">{state.autopay ? 'Automatic payments are ON: your invoices are paid with this card when we send them.' : 'Automatic payments are off.'}</p>
+          <p className="mt-1 text-base">{state.autopay ? 'Automatic payments are ON: your invoices are paid with this card when we send them.' : state.oneJob ? 'This card is only for the job you saved it for.' : 'Automatic payments are off.'}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {state.autopay ? <button type="button" className={btn} disabled={busy} onClick={() => void act('autopay_off')}>Turn off automatic payments</button> : null}
             {state.available ? <button type="button" className={btn} disabled={busy} onClick={() => void act('save')}>{state.autopay ? 'Use a different card' : 'Turn on with a card'}</button> : null}
