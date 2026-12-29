@@ -1,9 +1,10 @@
 /** Voiding from the job's invoice list: one dialog of ours (no browser box), the money question in it, busy at once. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }))
+const refresh = jest.fn()
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => refresh() }) }))
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({}) }))
 jest.mock('@/components/ui/toast', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 
@@ -13,6 +14,10 @@ let answers: Array<() => Promise<Answer>>
 let sent: Array<Record<string, unknown>>
 let status: string
 let listReads: number
+let clock: jest.SpyInstance
+let skip: number
+/** Time enough to read the question. */
+const read = () => { skip += 700 }
 const say = (s: number, body: Record<string, unknown> = {}) => async () => ({ status: s, body })
 const changed = jest.fn()
 
@@ -21,6 +26,10 @@ beforeEach(() => {
   sent = []
   status = 'partially_paid'
   listReads = 0
+  skip = 0
+  const real = Date.now.bind(Date)
+  clock = jest.spyOn(Date, 'now').mockImplementation(() => real() + skip)
+  refresh.mockClear()
   changed.mockClear()
   window.prompt = jest.fn(() => { throw new Error('the browser box is gone') })
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -37,6 +46,8 @@ beforeEach(() => {
     return { ok: a.status < 300, status: a.status, json: async () => a.body }
   }) as never
 })
+
+afterEach(() => { clock.mockRestore(); jest.useRealTimers() })
 
 const open = async (reason?: string) => {
   render(<JobInvoicesCard jobId="j1" saleAmount={5000} onInvoiceChange={changed} />)
@@ -71,6 +82,12 @@ it('money on it: the same dialog says how much, and yes sends exactly that amoun
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
   expect(changed).not.toHaveBeenCalled()
+  // The second half of a slow double tap, then a real yes.
+  tap('Void it, keep the money')
+  skip += 500
+  tap('Void it, keep the money')
+  expect(sent).toHaveLength(1)
+  read()
   tap('Void it, keep the money')
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
   expect(sent[1]).toEqual({ action: 'void', reason: 'Wrong price', release_cents: 240000 })
@@ -100,6 +117,7 @@ it('the amount moved since the question: says so, reads the list again, and the 
   tap('Void it')
   await screen.findByText(SAYS)
   const before = listReads
+  read()
   tap('Void it, keep the money')
   expect(await screen.findByRole('alert')).toHaveTextContent('just changed')
   expect(screen.queryByText(SAYS)).toBeNull()
@@ -114,8 +132,56 @@ it('no connection: stays open with the reason and the question', async () => {
   await open('Wrong price')
   tap('Void it')
   await screen.findByText(SAYS)
+  read()
   tap('Void it, keep the money')
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not void it.')
+  expect(await screen.findByRole('alert')).toHaveTextContent('No answer yet')
   expect(screen.getByText(SAYS)).toBeInTheDocument()
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
+})
+
+it('it saved but the answer was lost: the list says void, so it is done and the job is read again', async () => {
+  answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }, say(200)]
+  await open('Wrong price')
+  tap('Void it')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
+  expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
+  // Sent once more, so the server finishes what follows a void.
+  expect(sent).toEqual([{ action: 'void', reason: 'Wrong price' }, { action: 'void', reason: 'Wrong price' }])
+})
+
+it('"already void" is done, not a refusal', async () => {
+  answers = [() => { status = 'void'; return say(409, { error: 'This invoice is already void' })() }]
+  await open('Wrong price')
+  tap('Void it')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
+})
+
+it('a server error after the void saved stays open, so another tap can finish it', async () => {
+  answers = [() => { status = 'void'; return say(500, { error: 'The invoice is void, but it could not be read again.' })() }]
+  await open('Wrong price')
+  tap('Void it')
+  expect(await screen.findByRole('alert')).toHaveTextContent('could not be read again')
+  expect(changed).toHaveBeenCalledTimes(1)
+})
+
+it('an answer that never comes: after 30 seconds it can be closed, and closing reads the list once more', async () => {
+  answers = [() => new Promise<Answer>(() => {}), say(200)]
+  await open('Wrong price')
+  jest.useFakeTimers()
+  tap('Void it')
+  await act(async () => { await jest.advanceTimersByTimeAsync(29_000) })
+  tap('Close')
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  await act(async () => { await jest.advanceTimersByTimeAsync(2_000) })
+  expect(screen.getByRole('alert')).toHaveTextContent('No answer yet')
+  expect(changed).not.toHaveBeenCalled()
+  status = 'void' // it landed late
+  tap('Close')
+  await act(async () => { await jest.advanceTimersByTimeAsync(10) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(sent).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
 })

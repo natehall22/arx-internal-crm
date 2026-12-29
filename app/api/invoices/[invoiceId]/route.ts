@@ -212,7 +212,7 @@ export async function PATCH(
         // Money on the invoice: the first call answers how much and asks; the confirmed one sends that amount back.
         const release = body.release_cents
         if (release !== undefined && !(Number.isInteger(release) && release > 0)) return NextResponse.json({ error: 'Refresh the page and try again.' }, { status: 400 })
-        const invoice = await voidInvoice(adminClient, params.invoiceId, reason, { releaseCents: release, userId: profile.id })
+        const invoice = await voidInvoice(adminClient, params.invoiceId, reason, { releaseCents: release, userId: profile.id, finishIfVoid: true })
         await resyncBase()
         return NextResponse.json({ success: true, invoice })
       }

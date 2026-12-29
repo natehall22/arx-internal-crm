@@ -285,7 +285,8 @@ it('a cost file labelled as the completion certificate is not what gets emailed'
   const label = (id: string) => { db.tables.documents.find((d) => d.id === id)!.category = 'completion_certificate' }
   label(RELABELED)
   expect(await getExistingCompletionCertificate(db.client, { orgId: ORG, jobId: 'j1' })).toBeNull()
-  db.tables.documents = db.tables.documents.filter((d) => d.id !== RELABELED)
+  // The real one is found even when the mislabelled receipt is newer.
+  db.tables.documents.find((d) => d.id === RELABELED)!.updated_at = '2026-12-28'
   label(MISC)
   expect(await getExistingCompletionCertificate(db.client, { orgId: ORG, jobId: 'j1' })).toMatchObject({ id: MISC })
 })

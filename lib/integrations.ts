@@ -35,6 +35,7 @@ export async function enqueueIntegrationEvent(
     entityId,
     payload,
     version = 1,
+    onlyIfMissing = false,
   } = params
 
   const idempotencyKey = generateIdempotencyKey(
@@ -55,6 +56,7 @@ export async function enqueueIntegrationEvent(
     const { data: prior } = await supabase.from('integration_outbox').select('id, status, skipped_by').eq('org_id', orgId).eq('idempotency_key', idempotencyKey).maybeSingle()
     const p = prior as { id: string; status: string; skipped_by: string | null } | null
     if (p && p.status === 'skipped' && p.skipped_by) return p.id
+    if (p && onlyIfMissing) return p.id
   }
 
   // Add metadata to payload
@@ -94,11 +96,11 @@ export async function enqueueIntegrationEvent(
       },
       {
         onConflict: 'idempotency_key',
-        ignoreDuplicates: false,
+        ignoreDuplicates: onlyIfMissing,
       }
     )
     .select('id')
-    .single()
+    .maybeSingle()
 
   if (error) {
     console.error('Failed to enqueue integration event:', error)
@@ -188,10 +190,10 @@ export async function enqueuePaymentRecorded(
 export async function enqueueRecordEvent(
   supabase: SupabaseClient,
   orgId: string,
-  e: { eventType: 'invoice.upserted' | 'invoice.voided' | 'bill.recorded' | 'bill.voided'; table: 'production_jobs' | 'job_invoices' | 'purchase_order_bills'; id: string; version?: number }
+  e: { eventType: 'invoice.upserted' | 'invoice.voided' | 'bill.recorded' | 'bill.voided'; table: 'production_jobs' | 'job_invoices' | 'purchase_order_bills'; id: string; version?: number; /** Already queued once = leave that row as it is (default: queue it again). */ onlyIfMissing?: boolean }
 ): Promise<void> {
   try {
-    await enqueueIntegrationEvent(supabase, { orgId, provider: 'quickbooks', eventType: e.eventType, entityTable: e.table, entityId: e.id, payload: {}, version: e.version ?? 1 })
+    await enqueueIntegrationEvent(supabase, { orgId, provider: 'quickbooks', eventType: e.eventType, entityTable: e.table, entityId: e.id, payload: {}, version: e.version ?? 1, onlyIfMissing: e.onlyIfMissing })
   } catch (err) {
     console.error('Failed to enqueue QuickBooks event:', e.eventType, err instanceof Error ? err.message : err)
   }
