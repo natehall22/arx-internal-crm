@@ -83,7 +83,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
 export async function CustomerDocuments({ customerId, orgId, extras, profile }: { customerId: string; orgId: string; extras: CustomerExtras; profile: Parameters<typeof maySeeCustomerCostFiles>[1] }) {
   if (!extras.access.documents) return null
   const admin = createServiceClient()
-  const docs = await loadCustomerDocuments(admin, orgId, customerId, extras.access.own, () => maySeeCustomerCostFiles(admin, profile))
+  const docs = await loadCustomerDocuments(admin, orgId, customerId, extras.access.own, { seesCosts: () => maySeeCustomerCostFiles(admin, profile) })
   const portalOn = await isOrgFeatureOn(orgId, 'customerPortal')
   return <CustomerDocumentsCard customerId={customerId} initial={docs} canUpload={extras.access.editDocuments} properties={extras.propertyOptions} portalOn={portalOn} />
 }

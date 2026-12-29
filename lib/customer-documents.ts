@@ -43,7 +43,8 @@ const LINK_COLS = 'storage_path, linked_record_type, linked_record_id, document_
 export type SeesCosts = () => Promise<boolean>
 
 /** The customer's own documents (no job), newest first. property_id is read only once the properties migration is in. */
-export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope, seesCosts?: SeesCosts): Promise<CustomerDocument[]> {
+/** `strict`: a failed read throws, so the caller can say so instead of showing no documents. */
+export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope, opts?: { strict?: boolean; seesCosts?: SeesCosts }): Promise<CustomerDocument[]> {
   const base = () =>
     orgDb(admin, orgId).from('documents')
   const run = (cols: string) =>
@@ -55,10 +56,11 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
   if (error && isPropertiesNotReadyError(error)) ({ data, error } = await run(COLS))
   if (error) {
     console.error('[customer-documents] load failed', error)
+    if (opts?.strict) throw new Error('Could not load the customer’s documents')
     return []
   }
   let rows = (data ?? []) as Array<Record<string, unknown>>
-  if (rows.some(isCostFile) && !(await seesCosts?.())) rows = rows.filter((r) => !isCostFile(r))
+  if (rows.some(isCostFile) && !(await opts?.seesCosts?.())) rows = rows.filter((r) => !isCostFile(r))
   // Closers: documents tied to another rep's work are not shown (lib/closer-scope.ts).
   if (own?.scoped) {
     const ok = await visibleCustomerDocIds(admin, own, customerId, rows as unknown as CustomerDocLink[])

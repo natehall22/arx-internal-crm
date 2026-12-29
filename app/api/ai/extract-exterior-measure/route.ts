@@ -1,3 +1,4 @@
+import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { runAi } from '@/lib/ai/door'
@@ -62,7 +63,8 @@ export async function POST(request: NextRequest) {
 
       // Download all photos in parallel
       const imageBuffers = await Promise.all(
-        photos.filter((photo) => !isCostFile(photo)).map(async (photo): Promise<ImageBuffer | null> => {
+        photos.map(async (photo): Promise<ImageBuffer | null> => {
+          if (isCostFile(photo) || !pathInOrg(photo.storage_path, profile.org_id)) return null
           const { data, error } = await supabase.storage.from(FILES_BUCKET).download(photo.storage_path)
           if (error || !data) return null
           const buffer = Buffer.from(await data.arrayBuffer())

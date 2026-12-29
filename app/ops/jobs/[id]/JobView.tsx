@@ -36,6 +36,7 @@ import { MIXED_JOB_TYPE, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { tradesOnJob } from '@/lib/job-trades'
 import { loadJobTradeFacts } from '@/lib/job-trades-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import type { Next as FileHeaderNext } from '@/lib/customer-file/job-next'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
 interface PageProps {
@@ -52,6 +53,10 @@ interface PageProps {
   /** In the Customer File: what needs doing on this record, and the rest of the file, both on Overview. */
   overviewSlot?: React.ReactNode
   overviewEndSlot?: React.ReactNode
+  /** The customer file's header card is this job's header (lib/customer-file/job-header.ts). Its next step, when it is a button. */
+  headerNext?: Promise<FileHeaderNext | null>
+  /** In the Customer File: the quick actions, on every tab. */
+  quickSlot?: React.ReactNode
 }
 
 type FinancialSourceProposalOption = {
@@ -86,7 +91,7 @@ const jobSelectWithoutPaymentMethod = `
 `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
-export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot }: PageProps) {
+export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot, headerNext, quickSlot }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
@@ -172,9 +177,16 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const saleContracts = await findJobSaleContracts(admin, profile.org_id, { proposalId: jobProposalId, opportunityId: resolvedOppId })
   // The "View <agreement name>" link: the newest signed sale agreement (a split deal's later one).
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
-  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null = newestSaleContract
+  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string; filed_doc_ids?: string[] } | null = newestSaleContract
     ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesForScreen(admin, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
     : null
+
+  // In the customer file: which of the customer's papers are this agreement's filed copy, so Documents counts it once.
+  if (headerNext && installationAgreement && newestSaleContract?.pdfUrl) {
+    const filed = () => orgDb(admin, profile.org_id).from('documents').select('id').is('job_id', null).is('deleted_at', null)
+    const found = await Promise.all([filed().eq('linked_record_id', newestSaleContract.id), filed().eq('storage_path', newestSaleContract.pdfUrl)])
+    installationAgreement.filed_doc_ids = found.flatMap((r) => ((r.data ?? []) as Array<{ id: string }>).map((d) => d.id))
+  }
 
   const supabaseService = createServiceClient()
 
@@ -612,6 +624,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       catchUp={catchUp}
       embedded={embedded}
       initialTab={initialTab}
+      fileHeader={headerNext ? { next: await headerNext } : undefined}
+      quickSlot={quickSlot}
       notesSlot={notesSlot}
       moneySlot={moneySlot}
       filesSlot={filesSlot}

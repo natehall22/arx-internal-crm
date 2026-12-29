@@ -22,9 +22,9 @@ describe('a finished job asks for money only while money is owed (lib/job-collec
   const paid = (cents: number) => ({ from: () => ({ select: () => ({ eq: async () => ({ data: [{ amount_cents: cents, funding_status: null }] }) }) }) }) as unknown as SupabaseClient
 
   test('balance owed', async () => expect(await jobFileNext(paid(40_000), 'o', done, collect, true)).toEqual(collect))
-  test('paid', async () => expect(await jobFileNext(paid(100_000), 'o', done, collect, true)).toEqual({ label: 'Mark collected', tab: 'job' }))
+  test('paid', async () => expect(await jobFileNext(paid(100_000), 'o', done, collect, true)).toEqual({ label: 'Mark collected', tab: 'job', act: 'collect' }))
   test('a few cents short is paid; more than the tolerance is not', async () => {
-    expect(await jobFileNext(paid(99_996), 'o', done, collect, true)).toEqual({ label: 'Mark collected', tab: 'job' })
+    expect(await jobFileNext(paid(99_996), 'o', done, collect, true)).toEqual({ label: 'Mark collected', tab: 'job', act: 'collect' })
     expect(await jobFileNext(paid(99_990), 'o', done, collect, true)).toEqual(collect)
   })
   test('no billing access: nothing about money', async () => expect(await jobFileNext(paid(0), 'o', done, collect, false)).toBeNull())
