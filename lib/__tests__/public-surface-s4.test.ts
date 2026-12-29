@@ -121,7 +121,7 @@ describe('crew / job photos: the type comes from the file, not the name or the c
           remove: async (paths: string[]) => { removed.push(...paths); return { data: null, error: null } },
         }),
       },
-      from: () => ({ insert: (row: Record<string, unknown>) => ({ select: () => ({ single: async () => { inserted.push(row); return { data: row, error: null } } }) }) }),
+      from: () => ({ select: () => { const q: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) }; q.eq = () => q; return q }, insert: (row: Record<string, unknown>) => ({ select: () => ({ single: async () => { inserted.push(row); return { data: row, error: null } } }) }) }),
     }
     return { admin: admin as never, removed, inserted }
   }

@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { isCostFile } from '@/lib/files/cost-files'
@@ -71,11 +72,39 @@ export async function POST(
           ? body.fileSize
           : null
 
+    // This version is already saved (a double tap, a retry): it is the answer. The same id for anything else is refused.
+    const answerSaved = async () => {
+      const { data: saved, error } = await supabase.from('documents').select('*').eq('id', newDocumentId).eq('org_id', profile.org_id).maybeSingle()
+      if (error) throw new Error(`Could not check the upload: ${error.message}`)
+      if (!saved) return null
+      const same = saved.job_id === jobId && saved.parent_document_id === existingDocumentId && (!isCostFile(saved) || (await maySeeCostFiles(supabase, profile)))
+      return same ? NextResponse.json({ document: saved }) : NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    }
+    const before = await answerSaved()
+    if (before) return before
+
+    /** The other call marks the old version replaced a moment before it saves the new one: wait for one of the two to show. */
+    const otherVersionSaved = async () => {
+      const { data } = await supabase.from('documents').select('id').eq('parent_document_id', existingDocumentId).eq('org_id', profile.org_id).neq('id', newDocumentId).limit(1)
+      return !!data?.length
+    }
+    const waitForTwin = async () => {
+      for (let i = 0; i < 8; i++) {
+        const saved = await answerSaved()
+        if (saved) return saved
+        if (await otherVersionSaved()) return null
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      return null
+    }
+
     // Only the current (active) version can be replaced; its share tick is read so the new version keeps it.
     const existingDocument = await loadReplaceSource(supabase, { orgId: profile.org_id, jobId, documentId: existingDocumentId })
 
     if (!existingDocument) {
-      return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+      // Just replaced? Then this may be the second of two taps.
+      const { data: old } = await supabase.from('documents').select('id').eq('id', existingDocumentId).eq('org_id', profile.org_id).eq('job_id', jobId).eq('status', 'superseded').maybeSingle()
+      return (old ? await waitForTwin() : null) ?? NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
     // A supplier cost file: not there for people who may not see costs; a new version needs the permission to add one.
@@ -136,7 +165,10 @@ export async function POST(
       return NextResponse.json({ error: supersedeError.message }, { status: 500 })
     }
     if (!superseded || superseded.length === 0) {
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
+      // Someone replaced it first: this same upload sent twice (answer it), or another file (this one is not needed). Not known in time = kept.
+      const twin = await waitForTwin()
+      if (twin) return twin
+      if (await otherVersionSaved()) await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
       return NextResponse.json({ error: 'A newer version was just uploaded. Refresh to see it.' }, { status: 409 })
     }
 
@@ -150,14 +182,15 @@ export async function POST(
       .single()
 
     if (newDocumentError) {
+      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath })
+      if (row && row.id === newDocumentId && row.parent_document_id === existingDocumentId) return NextResponse.json({ document: row })
+
       await supabase
         .from('documents')
         .update({ status: 'active' })
         .eq('id', existingDocumentId)
         .eq('org_id', profile.org_id)
         .eq('status', 'superseded')
-
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
 
       return NextResponse.json({ error: newDocumentError.message }, { status: 500 })
     }
