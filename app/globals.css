@@ -448,7 +448,7 @@ select.bg-slate-950:-webkit-autofill {
 @media print {
   .crew-skin { page: crew; }
   /* The draw request a bank gets: portrait Letter too. */
-  .draw-paper { page: crew; }
+  body:has(.draw-paper) { page: crew; } /* on the body: on the page's own box, what the app adds after it starts a blank sheet */
   .crew-skin, .crew-skin *, .crew-print, .crew-print * { background: #ffffff !important; background-image: none !important; color: #000000 !important; box-shadow: none !important; text-shadow: none !important; filter: none !important; }
   .crew-skin .look-card, .crew-skin .look-header, .crew-skin .crew-panel, .crew-skin .crew-stop { border: 1px solid #555555 !important; border-radius: 0 !important; }
   .crew-skin button, .crew-skin input, .crew-skin select, .crew-skin textarea, .crew-skin a[role="button"], .crew-skin [role="alert"], .crew-skin [role="status"] { display: none !important; }

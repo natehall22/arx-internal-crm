@@ -61,14 +61,14 @@ for (const [width, big] of [[320, ''], [320, '?big=1'], [390, '?big=1']] as cons
   })
 }
 
-test('the paper: what is missing, the buttons, a photo left out and one that will not open stay off it; it prints once the photos are in', async ({ page }) => {
+test('the paper: what is missing, the buttons, a photo left out and one that will not open stay off it; it prints once the photos are in', async ({ page, browserName }) => {
   await photos(page)
   await page.addInitScript(() => { (window as any).printed = []; window.print = () => { (window as any).printed.push(Array.from(document.querySelectorAll<HTMLImageElement>('img[data-prints="yes"]')).every((i) => i.complete && i.naturalWidth > 0)) } })
   await page.goto('/dev-harness/draw-request', { waitUntil: 'domcontentloaded' })
   const box = page.getByTestId('draw-missing')
   await expect(box).toContainText('Rough electrical failed and has not passed yet.', { timeout: 20_000 })
   await expect(box).toContainText('Lien waiver Queen City Plumbing.pdf: check that it is signed.')
-  await expect(box).toContainText('1 photo could not be opened and will not print.')
+  await expect(box).toContainText('1 photo could not be opened and will not print.', { timeout: 20_000 })
   await page.getByRole('button', { name: 'Print or save as PDF' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).printed)).toEqual([true])
   await page.getByText('Dec 16, 2026').locator('..').getByRole('button', { name: 'Leave out' }).click()
@@ -83,6 +83,7 @@ test('the paper: what is missing, the buttons, a photo left out and one that wil
   await expect(page.getByText('Figures as of Dec 28, 2026.')).toBeVisible()
   await expect(page.getByText('Lien waiver: Piedmont Framing, signed by Marcus Hale, Nov 12, 2026')).toBeVisible()
   // Portrait Letter, and no blank sheet at the end.
+  if (browserName !== 'chromium') return // only Chromium makes a PDF in a test
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1')
   expect([pdf.match(/\/Type\s*\/Page\b/g)!.length, /MediaBox \[0 0 612 792\]/.test(pdf)]).toEqual([2, true])
 })

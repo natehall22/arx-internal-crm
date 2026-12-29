@@ -34,21 +34,16 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
   const prints = (id: string) => !out.has(id) && !broken.has(id)
   const shown = d.photos.filter((p) => prints(p.id)).length
   const waiversShown = d.waivers.filter((w) => prints(w.id)).length
-  // The page arrives with its photos already loading: one that failed before React was here sent no error to it, so look.
-  const markBroken = useCallback(() => {
-    const failed = Array.from(photoList.current?.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? []).filter((i) => i.complete && i.naturalWidth === 0 && i.currentSrc).map((i) => i.dataset.photo!)
-    if (failed.length > 0) setBroken((s) => new Set([...Array.from(s), ...failed]))
+  /** Waits for the photos that go on the paper; one that cannot be opened is marked, however early it failed (`decode` answers at any time). */
+  const settlePhotos = useCallback(async () => {
+    const imgs = Array.from(photoList.current?.querySelectorAll<HTMLImageElement>('img[data-prints="yes"]') ?? [])
+    await Promise.all(imgs.map((i) => i.decode().catch(() => { const id = i.dataset.photo; if (id) setBroken((s) => new Set(s).add(id)) })))
   }, [])
-  useEffect(() => { markBroken() }, [markBroken])
-  /** Prints once every photo that goes on the paper has arrived; one that cannot be opened is left off and said. */
+  useEffect(() => { void settlePhotos() }, [settlePhotos])
+  /** Prints once every photo that goes on the paper has arrived (or after half a minute). */
   const print = async () => {
     setPrinting(true)
-    const imgs = Array.from(photoList.current?.querySelectorAll<HTMLImageElement>('img[data-prints="yes"]') ?? [])
-    await Promise.race([
-      Promise.all(imgs.map((i) => (i.complete ? null : new Promise((done) => { i.addEventListener('load', done, { once: true }); i.addEventListener('error', done, { once: true }) })))),
-      new Promise((done) => setTimeout(done, 30_000)),
-    ])
-    markBroken()
+    await Promise.race([settlePhotos(), new Promise((done) => setTimeout(done, 30_000))])
     setPrinting(false)
     // One frame, so a photo that just failed is off the paper before it prints.
     requestAnimationFrame(() => window.print())
