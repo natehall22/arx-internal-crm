@@ -60,7 +60,7 @@ it('one line per bill with OK, draw and held said on their own; paid ones tucked
   expect(rows()).toEqual([
     'Tri-County Framing#TC-1182 · OK to pay$8,4006 days lateRecord payment',
     'Blue Ridge Plumbing and Gas Company#30-771 · OK to pay · $960 held$9,600Due Dec 30Record payment',
-    'Carolina Drywall#5520 · Not OK’d · Waits on Draw 4 Drywall$14,750.50Due Jan 15Record payment',
+    'Carolina Drywall#5520 · Not OK to pay yet · Waits on Draw 4 Drywall$14,750.50Due Jan 15Record payment',
     'Tri-County Framing#CR-20− $450Credit',
   ])
   fireEvent.click(screen.getByText('Show 1 paid'))
@@ -268,7 +268,7 @@ describe('draws and files on a bill', () => {
     bills = withBill('b3', draw('paid'))
     await show()
     await screen.findByTestId('bills-card')
-    expect(rows()[2]).toContain('#5520 · Not OK’d · Draw 4 Drywall is paid')
+    expect(rows()[2]).toContain('#5520 · Not OK to pay yet · Draw 4 Drywall is paid')
     fireEvent.click(within(screen.getAllByTestId('bill-row')[2]).getByText('Record payment'))
     expect((await screen.findByRole('dialog')).textContent).not.toContain('It waits on')
   })

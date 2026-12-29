@@ -399,7 +399,10 @@ describe('QuickBooks', () => {
     expect((await goes()).state).toBe('reconnect')
     exec(`update orgs set settings = jsonb_set(settings, '{quickbooks,confirmedAt}', 'null') where id='${co.id}'`)
     expect((await goes()).state).toBe('setup')
+    // Off is settled only while the sender runs (scenario G10); with the setup not finished it may still go later.
     exec(`update orgs set settings = jsonb_set(settings, '{quickbooks,bills,enabled}', 'false') where id='${co.id}'`)
+    expect((await goes()).state).toBe('none')
+    exec(`update qb_connections set status='connected' where org_id='${co.id}'; update orgs set settings = jsonb_set(settings, '{quickbooks,confirmedAt}', '"2026-01-02T00:00:00Z"') where id='${co.id}'`)
     expect((await goes()).state).toBe('off')
   })
 })

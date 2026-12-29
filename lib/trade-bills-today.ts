@@ -44,7 +44,7 @@ export async function loadBillsDueQueue(admin: SupabaseClient, orgId: string, no
     items: shown.map((r) => {
       const days = daysBetweenYmd(today, r.due_date)
       const when = days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} late` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days} days`
-      const note = [formatPrice(r.open_cents / 100), when, r.ok_to_pay ? 'OK to pay' : 'not OK’d yet', waiting.has(r.id) ? 'waits on a draw' : null].filter(Boolean).join(' · ')
+      const note = [formatPrice(r.open_cents / 100), when, r.ok_to_pay ? 'OK to pay' : 'not OK to pay yet', waiting.has(r.id) ? 'waits on a draw' : null].filter(Boolean).join(' · ')
       const who = r.customer_name ?? r.address_text ?? 'Job'
       return { id: r.id, title: `${r.vendor_name ?? 'Vendor'}${r.bill_number ? ` #${r.bill_number}` : ''}, ${who}`, detail: note, href: page ? `/ops/bills?bill=${r.id}` : `/ops/jobs/${r.job_id}?tab=money#job-bills`, ref: r.job_number ? `Job ${r.job_number}` : 'Job', note, jobId: r.job_id }
     }),
