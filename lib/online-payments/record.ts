@@ -407,6 +407,12 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
   const holds = paidOn
     .map((a) => ({ id: a.invoice_id, cents: Number(a.applied_cents) + onInvoice.filter((x) => x.invoice_id === a.invoice_id).reduce((t, x) => t + Number(x.applied_cents), 0) }))
     .sort((a, b) => Number(b.id === invoice.id) - Number(a.id === invoice.id))
+  // The totals first: from here this money counts as given back (lib/payment-left.ts), so nobody can put it on an invoice while the rows below
+  // are written. They are Stripe's own sums, and nothing below reads them, so a run that stops half-way is simply finished by the retry.
+  await patchRow(admin, orgId, row.id, {
+    refunded_cents: reversals.filter((r) => r.kind === 'refund').reduce((t, r) => t + r.amount, 0),
+    disputed_cents: reversals.filter((r) => r.kind === 'dispute').reduce((t, r) => t + r.amount, 0),
+  })
   const keyToPayment = new Map(existing.map((e) => [e.idempotency_key, e.id]))
   let remaining = Math.max(0, target - onInvoice.reduce((t, x) => t + -Number(x.applied_cents), 0))
   let problems = 0
@@ -451,10 +457,6 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
       else if (!res.duplicate && r.kind === 'dispute') newlyLost.push({ ...r, auto: false })
     }
   }
-  await patchRow(admin, orgId, row.id, {
-    refunded_cents: reversals.filter((r) => r.kind === 'refund').reduce((t, r) => t + r.amount, 0),
-    disputed_cents: reversals.filter((r) => r.kind === 'dispute').reduce((t, r) => t + r.amount, 0),
-  })
   for (const r of newlyLost) {
     // A job already collected or already in a payroll week: commissions were (or will be) paid on money that is gone.
     const paidOut = invoice.job_id ? await jobAlreadyPaidOut(admin, orgId, invoice.job_id) : null

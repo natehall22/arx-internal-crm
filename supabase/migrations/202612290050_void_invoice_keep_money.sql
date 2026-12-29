@@ -1,8 +1,8 @@
 -- Void an invoice that has money on it, without losing or moving the money. Additive: ONE new function. NOT applied; Nathan approves.
 --
--- In plain words: when the office voids an invoice someone already paid part of, the payment comes off that invoice and stays
+-- In plain words: when the office voids an invoice someone already paid (part of it or all of it), the payment comes off that invoice and stays
 -- on the job, ready to go on another invoice. The payment itself is not changed, undone or refunded, so the job total, paid in
--- full, commission and what QuickBooks was told stay as they are.
+-- full and commission stay as they are, and nothing is sent to QuickBooks as a new payment or a refund.
 -- Existing data: nothing changes when this runs. It only acts when a person confirms a void.
 -- Until it runs: the app refuses to void such an invoice and says what to do instead (lib/invoices.ts voidInvoice).
 --
@@ -13,7 +13,11 @@
 --   * every link between a payment and this invoice (invoice_payments) is removed, refunds taken back off it included, so
 --     nothing stays on a dead invoice. The removed links are kept word for word in the job's history row (`links`);
 --   * the invoice becomes void with the reason. Already void = answers so and writes nothing (a double tap).
--- Only a job invoice that is sent or partly paid. An invoice without a job keeps its own guard (job_invoices_void_guard).
+-- Which invoices:
+--   * a job's invoice that is sent, partly paid or fully paid. An invoice without a job keeps its own guard (job_invoices_void_guard);
+--   * fully paid = only on a FIXED-PRICE job with no lot work ('paid_not_fixed_price' otherwise). On a job billed by the hour, or with lot
+--     work, commission follows the invoices, so voiding a paid one would move commission and payroll;
+--   * never one partly paid before it was imported ('paid_before_import'): that money is no payment row, so it could not stay on the job.
 --
 -- Rollback: drop function public.void_job_invoice_keep_money(uuid, uuid, integer, text, uuid);
 
@@ -48,13 +52,21 @@ begin
   if v_inv.status = 'void' then
     return jsonb_build_object('status', 'void', 'on_invoice_cents', 0, 'already_void', true);
   end if;
+  if v_net > 0 and coalesce(v_inv.paid_outside_cents, 0) > 0 then
+    raise exception 'paid_before_import' using errcode = 'P0001';
+  end if;
+  if v_inv.status = 'paid' and (
+       exists (select 1 from public.production_jobs j where j.id = v_inv.job_id and j.billing_mode = 'time_materials')
+       or exists (select 1 from public.lot_work_lines l where l.job_id = v_inv.job_id)) then
+    raise exception 'paid_not_fixed_price' using errcode = 'P0001';
+  end if;
   if p_expected_cents is null then
     return jsonb_build_object('status', v_inv.status, 'on_invoice_cents', v_net, 'already_void', false);
   end if;
   if v_reason is null then
     raise exception 'Void reason is required' using errcode = '22023';
   end if;
-  if v_inv.status not in ('sent', 'partially_paid') or v_net <= 0 or v_net <> p_expected_cents then
+  if v_inv.status not in ('sent', 'partially_paid', 'paid') or v_net <= 0 or v_net <> p_expected_cents then
     raise exception 'invoice_changed' using errcode = 'P0001';
   end if;
 

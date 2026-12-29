@@ -55,6 +55,8 @@ export default function JobInvoicesCard({
   const [showSendModal, setShowSendModal] = useState<string | null>(null)
   const [showApplyModal, setShowApplyModal] = useState<string | null>(null)
   const [showDetailModal, setShowDetailModal] = useState<string | null>(null)
+  // A fully paid invoice can be voided on a fixed-price job (the money stays on the job); the API says.
+  const [canVoidPaid, setCanVoidPaid] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [customerPo, setCustomerPo] = useState('')
   const [savedPo, setSavedPo] = useState('')
@@ -74,6 +76,7 @@ export default function JobInvoicesCard({
         setSavedPo(data.customerPo || '')
         setBatchNumbers(data.batchNumbers || {})
         setOwedById(data.owed || {})
+        setCanVoidPaid(data.canVoidPaid === true)
         if (data.depositInfo) {
           setDepositInfo(data.depositInfo)
         }
@@ -304,7 +307,7 @@ export default function JobInvoicesCard({
                   </button>
                 )}
 
-                {invoice.status !== 'void' && invoice.status !== 'paid' && (
+                {invoice.status !== 'void' && (invoice.status !== 'paid' || canVoidPaid) && (
                   <button
                     onClick={() => handleVoidInvoice(invoice.id)}
                     className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 text-red-600 border border-red-300 rounded hover:bg-red-50"

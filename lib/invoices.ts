@@ -28,7 +28,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { dueDayFor, loadPaymentTerms } from '@/lib/payment-terms'
 import { ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
-import { enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
+import { enqueuePaymentApplied, enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
 export { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from './invoice-lines'
 
 /**
@@ -546,6 +546,8 @@ export async function createDepositInvoiceV2(
       console.error('Failed to apply payment:', paymentError)
     } else {
       totalApplied += amountToApply
+      const orgId = await orgIdOfInvoice(supabase, invoice)
+      if (orgId) await enqueuePaymentApplied(supabase, orgId, payment.id, invoice.id)
     }
   }
 
@@ -975,8 +977,14 @@ export async function applyPaymentToInvoice(
     p_applied_cents: appliedCents,
     p_created_by: createdBy ?? null,
   })
-  if (error && isMissingFunction(error)) return legacyApplyPaymentToInvoice(supabase, invoiceId, jobPaymentId, appliedCents, createdBy ?? undefined)
+  if (error && isMissingFunction(error)) {
+    const legacy = await legacyApplyPaymentToInvoice(supabase, invoiceId, jobPaymentId, appliedCents, createdBy ?? undefined)
+    await enqueuePaymentApplied(supabase, orgId, jobPaymentId, invoiceId)
+    return legacy
+  }
   if (error) throw new Error(error.message)
+  // Money that was already in QuickBooks (it waited on the job, or came off a voided invoice) moves there too.
+  await enqueuePaymentApplied(supabase, orgId, jobPaymentId, invoiceId)
   const { data: application } = await supabase
     .from('invoice_payments')
     .select('*')
@@ -1345,10 +1353,6 @@ export async function voidInvoice(
     throw new InvoiceRefusal('This invoice is already void')
   }
 
-  if (invoice.status === 'paid') {
-    throw new Error('Cannot void a paid invoice. Refund payments first.')
-  }
-
   // An invoice with money on it stays. Money on it = NET applications (a refund or an undone payment is a negative one, so
   // an invoice given its money back can be voided). An invoice without a job also counts money paid before an import (the
   // DB refuses that one too: job_invoices_void_guard); on a job invoice that money is no payment row, so nothing is stuck.
@@ -1361,6 +1365,10 @@ export async function voidInvoice(
   if (owner && !owner.job_id && invoicePaidCents(owner, netApplied) > 0) {
     throw new InvoiceRefusal("This invoice has a payment on it, so it can't be voided.")
   }
+  if (invoice.status === 'paid' && !(owner?.job_id && netApplied > 0)) {
+    throw new InvoiceRefusal('This invoice is marked paid and has no payment on it to keep, so it can\'t be voided.')
+  }
+  if (invoice.status === 'paid' && owner?.job_id && !(await canVoidPaidInvoices(supabase, owner.job_id))) throw new InvoiceRefusal(PAID_NOT_FIXED_PRICE)
   if (owner?.job_id && netApplied > 0) {
     return voidKeepingMoney(supabase, owner as JobInvoice, reason.trim(), opts)
   }
@@ -1410,6 +1418,21 @@ export class InvoiceMoneyConfirm extends InvoiceRefusal {
   }
 }
 
+const PAID_NOT_FIXED_PRICE = "This invoice is fully paid, and this job's commission follows its invoices (it is billed by the hour or has lot work), so it can't be voided."
+
+/**
+ * May a FULLY PAID invoice of this job be voided with its money kept? Only on a fixed-price job with no lot work: there the commission base is the
+ * signed contract, so nothing in commission or payroll moves. SQL void_job_invoice_keep_money refuses the same.
+ */
+export async function canVoidPaidInvoices(supabase: SupabaseClient, jobId: string): Promise<boolean> {
+  // org-scope-ok: jobId was verified in the caller's company (its invoice by findOrgInvoice, or the job route)
+  const { data: job, error } = await supabase.from('production_jobs').select('billing_mode').eq('id', jobId).maybeSingle()
+  if (error || !job || (job as { billing_mode?: string | null }).billing_mode === 'time_materials') return false
+  // org-scope-ok: same verified job
+  const { data: lot, error: lotError } = await supabase.from('lot_work_lines').select('id').eq('job_id', jobId).limit(1)
+  return !lotError && (lot ?? []).length === 0
+}
+
 async function voidKeepingMoney(supabase: SupabaseClient, invoice: JobInvoice, reason: string, opts: { releaseCents?: number; userId?: string | null }): Promise<JobInvoice> {
   const orgId = (invoice.org_id as string | null | undefined) ?? (await orgIdOfInvoice(supabase, invoice))
   if (!orgId) throw new Error('Invoice not found')
@@ -1425,6 +1448,8 @@ async function voidKeepingMoney(supabase: SupabaseClient, invoice: JobInvoice, r
       "This invoice has money on it, so it can't be voided yet. First undo the payment: on the job, open Payments and tap Undo payment. Once the job is complete, collected or in an approved pay week, only an owner can undo it. A card or bank payment made online has to be refunded in Stripe."
     )
   }
+  if (error?.message?.includes('paid_not_fixed_price')) throw new InvoiceRefusal(PAID_NOT_FIXED_PRICE)
+  if (error?.message?.includes('paid_before_import')) throw new InvoiceRefusal("Part of this invoice was paid before it was brought into this system, and that money can't move to another invoice, so it can't be voided.")
   if (error?.message?.includes('invoice_changed')) throw new InvoiceRefusal('The money on this invoice just changed, so it was not voided. Refresh the page and try again.')
   if (error) throw new Error(`Failed to void invoice: ${error.message}`)
   if (opts.releaseCents === undefined) throw new InvoiceMoneyConfirm(Number((data as { on_invoice_cents?: number } | null)?.on_invoice_cents ?? 0))
