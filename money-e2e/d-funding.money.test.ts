@@ -916,9 +916,9 @@ it('D40 the printed draw request reads the real job: draws, change orders, waive
   await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
   const doc = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('documents').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, category: 'misc', ...more }).select('id').single(), filename)
-  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' })
+  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' }); await doc('supplier-bill-waiver.pdf', { category: 'cost_attachment' })
   const photo = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('photos').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, mime_type: 'image/jpeg', ...more }).select('id').single(), filename)
-  await photo('a.jpg', { caption: 'Slab' }); await photo('gone.jpg', { deleted_at: new Date().toISOString() }); await photo('b.pdf', { mime_type: 'application/pdf' })
+  await photo('a.jpg', { caption: 'Slab' }); await photo('gone.jpg', { deleted_at: new Date().toISOString() }); await photo('b.pdf', { mime_type: 'application/pdf' }); await photo('receipt.jpg', { storage_path: `${co.id}/costs/receipt.jpg`, caption: 'Receipt' })
   const permit = (permit_type: string, more: Record<string, unknown> = {}) => must(admin().from('job_permits').insert({ org_id: co.id, job_id: job, permit_type, permit_number: 'B-1', ...more }).select('id').single(), 'permit') as Promise<{ id: string }>
   const inspected = (permit_id: string, inspection_type: string, result: string) => must(admin().from('job_permit_inspections').insert({ org_id: co.id, job_id: job, permit_id, inspection_type, inspection_date: '2026-12-01', result }).select('id'), 'inspection')
   await inspected((await permit('Building')).id, 'Framing', 'passed')

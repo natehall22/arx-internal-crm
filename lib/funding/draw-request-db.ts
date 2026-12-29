@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isCostFile } from '@/lib/files/cost-files'
 import { filesObjectHref } from '@/lib/files/files-object'
 import { loadJobPermits } from '@/lib/job-permits-db'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
@@ -53,8 +54,9 @@ export async function loadDrawRequest(ctx: Pick<FundingCtx, 'admin' | 'orgId' | 
     proof('inspections', () => readInspections(admin, orgId, jobId)),
     proof('waivers', () => readWaivers(admin, orgId, jobId, day)),
     proof('photos', async () => rowsOf<{ id: string; storage_path: string; caption: string | null; created_at: string }>(
+      // A supplier's receipt is never sent to the bank.
       await db.from('photos').select('id, storage_path, caption, created_at').eq('job_id', jobId).is('deleted_at', null).like('mime_type', 'image/%').order('created_at', { ascending: false }).limit(PHOTOS_READ),
-    ).flatMap((p): DrawPhoto[] => { const href = filesObjectHref(p.storage_path); return href ? [{ id: p.id, href, caption: p.caption?.trim() || null, on: day(p.created_at) }] : [] })),
+    ).filter((p) => !isCostFile(p)).flatMap((p): DrawPhoto[] => { const href = filesObjectHref(p.storage_path); return href ? [{ id: p.id, href, caption: p.caption?.trim() || null, on: day(p.created_at) }] : [] })),
     proof('unsigned change orders', async () => {
       const q = db.from('job_change_orders').select('co_number').eq('status', 'pending_customer')
       return rowsOf<{ co_number: string }>(await (job.project_id ? q.or(`job_id.eq.${jobId},and(job_id.is.null,project_id.eq.${job.project_id})`) : q.eq('job_id', jobId)).order('created_at')).map((c) => c.co_number)
@@ -82,10 +84,10 @@ async function readWaivers(admin: SupabaseClient, orgId: string, jobId: string, 
   ])
   const signedForms = isMissingTable(forms.error) ? [] : rowsOf<{ id: string; title: string; status: string; completed_at: string | null }>(forms)
   const marked = isMissingColumn(bills.error, 'waiver_document_id') || isMissingTable(bills.error) ? [] : rowsOf<{ waiver_document_id: string }>(bills).map((b) => b.waiver_document_id)
-  const docs = rowsOf<{ id: string; title: string | null; filename: string; created_at: string }>(
-    await db.from('documents').select('id, title, filename, created_at').eq('job_id', jobId).eq('status', 'active').is('deleted_at', null)
+  const docs = rowsOf<{ id: string; title: string | null; filename: string; created_at: string; category: string | null; storage_path: string }>(
+    await db.from('documents').select('id, title, filename, created_at, category, storage_path').eq('job_id', jobId).eq('status', 'active').is('deleted_at', null)
       .or(['title.ilike.%waiver%', 'filename.ilike.%waiver%', ...(marked.length ? [`id.in.(${marked.join(',')})`] : [])].join(',')).order('created_at'),
-  )
+  ).filter((d) => !isCostFile(d) || marked.includes(d.id)) // a supplier's bill is not proof for the bank, unless somebody marked it as the waiver
   return [
     ...signedForms.map((f) => ({ id: f.id, title: f.title, on: f.completed_at ? day(f.completed_at) : null, signed: f.status === 'completed' })),
     // The signed copy of a form is also filed as a document of the same name: listed once.
