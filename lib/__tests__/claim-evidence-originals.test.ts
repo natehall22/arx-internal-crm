@@ -169,6 +169,8 @@ function fakeAdmin(objects: Record<string, { size: number; mimetype: string }>, 
       }),
     },
     from: () => ({
+      // Nothing saved for this file yet (lib/files/finalize-once.ts).
+      select: () => { const q: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) }; q.eq = () => q; return q },
       insert: (row: Record<string, unknown>) => ({
         select: () => ({
           single: async () => {

@@ -179,8 +179,10 @@ describe('Drawings: a new version of a shared file stays shared (bug fix)', () =
     for (const f of ['app/api/ops/jobs/[id]/documents/[documentId]/replace/route.ts', 'app/api/ops/jobs/[id]/documents/[documentId]/replace/finalize/route.ts']) {
       const src = readFileSync(path.join(process.cwd(), f), 'utf8')
       expect(src).toContain('loadReplaceSource(')
-      expect(src).toMatch(/\.update\(versionPayloads\.previousDocumentUpdate\)[\s\S]{0,200}\.eq\('status', 'active'\)/)
+      expect(src).toContain('saveNewVersion(')
+      expect(src).not.toMatch(/\.update\(/)
     }
+    expect(readFileSync(path.join(process.cwd(), 'lib/files/replace-version.ts'), 'utf8')).toMatch(/\.update\(\{ status: 'superseded' \}\)[\s\S]{0,60}\.eq\('status', 'active'\)\.select\('id'\)/)
   })
 })
 

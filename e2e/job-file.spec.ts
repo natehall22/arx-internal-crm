@@ -42,6 +42,19 @@ for (const [w, h] of [[1440, 900], [1200, 675], [390, 844]]) {
   })
 }
 
+for (const width of [320, 375]) {
+  test(`More never covers the job number at ${width}`, async ({ page }) => {
+    for (const state of ['sold', 'build']) {
+      await open(page, state, width, 740)
+      const more = (await header(page).getByRole('button', { name: /^More/ }).first().boundingBox())!
+      const number = (await header(page).getByText(/^Job \d/).first().boundingBox())!
+      const apart = number.x + number.width <= more.x || number.y >= more.y + more.height || number.y + number.height <= more.y
+      expect(apart, JSON.stringify({ more, number })).toBe(true)
+      expect(number.x + number.width).toBeLessThanOrEqual(width - 16)
+    }
+  })
+}
+
 test('sold: "Order materials" is the gold one and marking them ordered is still beside it', async ({ page }) => {
   await open(page, 'sold', 1440, 900)
   await expect(header(page).getByRole('link', { name: 'Order materials' })).toHaveClass(/look-btn-primary/)
