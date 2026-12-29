@@ -34,6 +34,9 @@ const PINS: [number, number, Result][] = [
 ]
 const SOLD: [number, number] = [100, 242]
 const HERE: [number, number] = [181, 282]
+/** A work area as CanvassMap.tsx draws it: the area's color (the editor's default), a 2px outline and a 13% fill, no name. */
+const AREA: [number, number][] = [[76, 46], [256, 46], [264, 282], [350, 282], [350, 428], [73, 428]]
+const AREA_COLOR = '#6366F1'
 
 const Icon = ({ d, width = 1.8 }: { d: string; width?: number }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
@@ -68,9 +71,10 @@ export default function DoorMap() {
                     <rect x={x - 15} y={y - 13} width={30} height={12} rx={3} fill="#cbc6bd" />
                   </g>
                 ))))}
-                {STREETS.map(([name, y]) => <text key={name} x={name === 'Cole Avenue' ? 150 : 100} y={y + 4} textAnchor="middle" fontSize={11} fill="#4a4d51">{name}</text>)}
-                <text transform={`translate(${CROSS + 4} 200) rotate(-90)`} textAnchor="middle" fontSize={11} fill="#4a4d51">Birch Lane</text>
+                {STREETS.map(([name, y]) => <text key={name} x={name === 'Cole Avenue' ? 150 : name === 'Fern Street' ? 136 : 126} y={y + 4} textAnchor="middle" fontSize={11} fill="#4a4d51">{name}</text>)}
+                <text transform={`translate(${CROSS + 4} 362) rotate(-90)`} textAnchor="middle" fontSize={11} fill="#4a4d51">Birch Lane</text>
               </g>
+              <polygon points={AREA.map((p) => at(...p).join(',')).join(' ')} fill={AREA_COLOR} fillOpacity={0.13} stroke={AREA_COLOR} strokeOpacity={0.92} strokeWidth={2} strokeLinejoin="round" />
               <circle cx={here[0]} cy={here[1]} r={18} fill="#4F46E5" opacity={0.18} />
               <circle cx={here[0]} cy={here[1]} r={8} fill="#4F46E5" stroke="#fff" strokeWidth={3} />
               {PINS.map(([x, y, r]) => {
@@ -101,10 +105,11 @@ export default function DoorMap() {
         </div>
       </div>
       <figcaption>
-        <ul aria-label="Pin colors">
+        <ul aria-label="Map key">
           {DOORS.pins.map(([label, color]) => (
             <li key={label}><i style={{ background: color }} aria-hidden="true" />{label}</li>
           ))}
+          <li><i className={s.doorAreaKey} aria-hidden="true" />{DOORS.area}</li>
         </ul>
         <p>Sample data</p>
       </figcaption>

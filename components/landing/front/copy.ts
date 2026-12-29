@@ -342,7 +342,8 @@ export const EVERYONE = 'One price for the whole company. Unlimited people on ev
 /** Development is not part of any setup fee. */
 export const CUSTOM_WORK = 'Need something we don’t have? We quote it separately, before any work.'
 /**
- * The door-to-door section. Each point is something the canvass app does today (proof: lib/pin-follow-up.ts,
+ * The door-to-door section. Each point is something the canvass app does today (proof: CanvassTerritoriesEditor.tsx,
+ * lib/canvass-territories.ts, lib/pin-follow-up.ts,
  * app/api/canvass/lead/route.ts, canvass/lib/offlineStore.ts, lib/reporting/rankings.ts and lib/sisu-contests-db.ts).
  * The price is the add-on's own row in PLANS, never typed twice.
  */
@@ -350,15 +351,18 @@ export const DOORS = {
   title: 'Know every door you’ve knocked.',
   say: 'Each knock is a pin with its result, so a return visit never lives only in one rep’s head.',
   points: [
+    { title: 'Give every rep their streets', body: 'Draw an area on the map and assign it to reps or whole teams. Each rep sees theirs on their own map.' },
     { title: 'Come back when you said', body: 'Pick the day at the door. It goes on the rep’s task list, and on their calendar when it’s connected.' },
     { title: 'Book it at the door', body: 'Set the appointment from the pin. The customer is saved with it, and the quote opens with their name and address filled in.' },
-    { title: 'No signal, no lost door', body: 'A door saved offline waits on the phone and sends when the signal is back.' },
     { title: 'See who is getting it done', body: 'Doors, appointments set and sales for each rep, with contests to chase.' },
   ],
+  offline: 'Works with no signal: doors save on the phone and send when it is back.',
   price: `${PLANS[2].name} add-on, ${PLANS[2].price} a month on either plan`,
   /** The real pin colors, in the screen's own words (CanvassMap.tsx). */
   pins: [['Hot Lead', '#EF4444'], ['Go Back', '#F59E0B'], ['Not Home', '#9CA3AF'], ['Not Interested', '#6B7280'], ['Scheduled', '#10B981'], ['Sold $', '#15803d']],
-  picture: 'The canvass map on a rep’s phone: a pin on each knocked door, colored by what happened there, and a button to drop the next one',
+  /** The shaded work area on the drawing. The real map shows its outline and fill, no name. */
+  area: 'Work area',
+  picture: 'The canvass map on a rep’s phone: their shaded work area, a pin on each knocked door, colored by what happened there, and a button to drop the next one',
 } as const
 
 /** Moving from another system: only what the import tools and the team really do (docs/jobber-import.md, docs/signed-documents-import.md, docs/support-access.md). */

@@ -211,6 +211,7 @@ export default function FrontPage() {
                 </li>
               ))}
             </ul>
+            <p className={s.doorNote}>{DOORS.offline}</p>
             <a href="#pricing" className={s.doorPrice}>{DOORS.price}</a>
           </div>
         </div>

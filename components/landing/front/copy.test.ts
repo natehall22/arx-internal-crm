@@ -26,7 +26,7 @@ it('does not claim texting, an Android app, construction tools or QuickBooks', (
 })
 
 describe('the door-to-door section', () => {
-  const words = [DOORS.title, DOORS.say, DOORS.price, DOORS.picture, ...DOORS.points.flatMap((p) => [p.title, p.body])].join(' ')
+  const words = [DOORS.title, DOORS.say, DOORS.offline, DOORS.area, DOORS.price, DOORS.picture, ...DOORS.points.flatMap((p) => [p.title, p.body])].join(' ')
 
   it('takes its price from the pricing rows', () => {
     const addOn = PLANS.find((p) => p.name === 'Door-to-door')!
@@ -38,6 +38,23 @@ describe('the door-to-door section', () => {
     expect(words).not.toMatch(/roof|insurance|storm|hail|solar|soft wash|\btick\b|ARX/i)
     expect(DOORS.points.length).toBeGreaterThanOrEqual(3)
     expect(DOORS.points.length).toBeLessThanOrEqual(4)
+  })
+
+  it('leads with territories, in four points, with no signal as one line under them', () => {
+    expect(DOORS.points).toHaveLength(4)
+    expect(DOORS.points[0].title).toBe('Give every rep their streets')
+    expect(DOORS.points[0].body).toMatch(/assign it to reps or whole teams/)
+    expect(DOORS.offline).toMatch(/no signal/)
+  })
+
+  it('draws the work area as the real map does, with no name on it', () => {
+    const real = fs.readFileSync(path.join(process.cwd(), 'app/(canvass-app)/canvass/components/CanvassMap.tsx'), 'utf8')
+    const drawn = fs.readFileSync(path.join(dir, 'DoorMap.tsx'), 'utf8')
+    for (const value of ['0.92', '0.13']) {
+      expect(real).toContain(value)
+      expect(drawn).toContain(value)
+    }
+    expect(drawn).toContain('<polygon')
   })
 
   it('sits between the screens and the AI questions, and is not in the top menu', () => {

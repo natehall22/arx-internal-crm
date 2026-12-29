@@ -258,7 +258,9 @@
 .doorWords li { border-top: 2px solid #d4ad6d; padding-top: 14px; }
 .page .doorWords h3 { font-size: 24px; }
 .page .doorWords li p { margin-top: 6px; font-size: 17px; color: #3d3d3d; text-wrap: pretty; }
-.doorPrice { display: inline-flex; align-items: center; min-height: 44px; margin-top: 22px; color: #141414; font-weight: 600; text-decoration: underline; text-decoration-color: #b98f45; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.page .doorWords .doorNote { margin-top: 22px; font-size: 17px; color: #3d3d3d; }
+.doorShot li i.doorAreaKey { width: 14px; border-radius: 3px; background: rgba(99, 102, 241, .13); border: 2px solid #6366f1; box-sizing: border-box; height: 12px; }
+.doorPrice { display: inline-flex; align-items: center; min-height: 44px; margin-top: 10px; color: #141414; font-weight: 600; text-decoration: underline; text-decoration-color: #b98f45; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 
 /* One question, its answer, and the record behind it. */
 .asking { padding: 56px 0 64px; background: #0a0a0a; color: #fff; }
