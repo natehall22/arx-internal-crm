@@ -1,5 +1,7 @@
 jest.mock('@/lib/payroll-statement-email', () => ({ sendPayrollStatementEmail: jest.fn() }))
 
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { fakePayrollRpcs } from '@/lib/test-helpers/fake-payroll-rpc'
 import { addAdjustment, voidAdjustment } from '@/lib/payroll-adjustments'
@@ -135,6 +137,19 @@ describe('adjustments', () => {
     if (!add.ok) throw new Error('setup')
     db.tables.payroll_periods[0].lock_claimed_at = new Date().toISOString()
     expect(await voidAdjustment(db.client, ORG, add.id)).toMatchObject({ ok: false, status: 409 })
+  })
+
+  it('the line was paid or removed between the check and the write: refused, never told "removed"', async () => {
+    const db = build()
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    const add = await addAdjustment(db.client, { orgId: ORG, actorUserId: 'a', viewedPeriodId: week.period.id, userId: 's1', amount: 5, reason: 'x' })
+    if (!add.ok) throw new Error('setup')
+    const row = db.tables.payroll_adjustments.find((r) => r.id === add.id)!
+    const from = (db.client as unknown as SupabaseClient).from.bind(db.client)
+    // The week is read after the line and before the write: the approval pays the line right there.
+    const client = Object.assign(Object.create(db.client as object), { from: (t: string) => { if (t === 'payroll_periods') row.status = 'applied'; return from(t) } })
+    expect(await voidAdjustment(client, ORG, add.id)).toMatchObject({ ok: false, status: 409 })
+    expect(row.status).toBe('applied')
   })
 
   it('approving a week with a negative check carries the debt to next week once, and pays only what is positive', async () => {

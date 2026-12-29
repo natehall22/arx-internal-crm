@@ -75,11 +75,13 @@ export const BILLED: Record<string, { f: keyof typeof FACES; doc: InvoiceDocumen
   long: { f: 'roofing', doc: make(FACES.roofing, CLAIM, { number: 'INV-26-0158', applied: 1250000, note: TERMS }) },
   draw: { f: 'roofing', doc: make(FACES.roofing, [['Draw 3 Dry-in ($95,000.00 less $9,500.00 held)', 1, 8550000]], { number: 'INV-26-0163', issued: '2026-12-29', due: '2026-12-29', billTo: BANK }) },
   draft: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0171', issued: '', due: null, status: 'draft', tax: 7, note: TERMS }) },
-  // Billed by the hour: every price shows.
+  // A job billed by the hour: every price shows.
   hourly: { f: 'roofing', doc: make(FACES.roofing, [
     ['Repair crew, storm damage on the rear slope', 14.5, 8500, { unit: 'hour', service_date: '2026-12-08' }], ['Repair crew, ridge and flashing', 9, 8500, { unit: 'hour', service_date: '2026-12-09' }],
     ['Shingles, underlayment and flashing', 1, 64200, TAXED], ['Dump trailer', 1, 18000],
   ], { number: 'INV-26-0149', tax: 7 }) },
+  // A fixed price with one hourly extra: only the extra names its price.
+  extra: { f: 'roofing', doc: make(FACES.roofing, [...ROOF, ['Extra: repair crew, porch ceiling', 6.5, 8500, { unit: 'hour', service_date: '2026-12-10' }]], { number: 'INV-26-0151', tax: 7 }) },
   discount: { f: 'roofing', doc: make(FACES.roofing, [...ROOF, ['Neighbor discount', 1, -50000]], { number: 'INV-26-0150' }) },
   void: { f: 'plain', doc: make(FACES.plain, ROOF, { number: 'INV-26-0120', status: 'void' }) },
   'lawn-open': { f: 'lawn', doc: make(FACES.lawn, [
@@ -92,7 +94,7 @@ export const BILLED: Record<string, { f: keyof typeof FACES; doc: InvoiceDocumen
 }
 
 /** The same as a customer gets them from a company with no settings of its own: the real rule decides. The lawn invoices have no job. */
-export const INVOICES: typeof BILLED = Object.fromEntries(Object.entries(BILLED).map(([k, s]) => [k, { ...s, doc: hidesLinePrices({ settings: {}, jobId: s.f === 'lawn' ? null : 'job', items: s.doc.items }) ? withoutLinePrices(s.doc) : s.doc }]))
+export const INVOICES: typeof BILLED = Object.fromEntries(Object.entries(BILLED).map(([k, s]) => [k, { ...s, doc: hidesLinePrices({ settings: {}, jobId: s.f === 'lawn' ? null : 'job', billingMode: k === 'hourly' ? 'time_materials' : null }) ? withoutLinePrices(s.doc) : s.doc }]))
 
 /** A master invoice: seven houses of one development. */
 export const MASTER: BatchDocument = {

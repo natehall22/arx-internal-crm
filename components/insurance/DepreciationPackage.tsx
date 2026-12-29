@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 
+import { Checkbox } from '@/components/ui/checkbox'
+
 type Preview = {
   to: string | null
   subject: string
@@ -10,6 +12,7 @@ type Preview = {
   blockers: string[]
   warnings: string[]
   fingerprint: string
+  linePrices?: boolean
   alreadySentAt: string | null
   mayHaveGone?: boolean
 }
@@ -46,6 +49,8 @@ export default function DepreciationPackage({
   const [preview, setPreview] = useState<Preview | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // For this package only: back to on once it is sent. Kept when the server says "look again", so a choice is never lost on the way.
+  const [linePrices, setLinePrices] = useState(true)
   const [confirmResend, setConfirmResend] = useState(false)
 
   async function patch(p: Record<string, unknown>, okText: string) {
@@ -60,14 +65,18 @@ export default function DepreciationPackage({
     return true
   }
 
-  async function review() {
+  const packageUrl = (prices: boolean) => `/api/ops/jobs/${jobId}/claim/package${prices ? '' : '?linePrices=0'}`
+
+  /** Reads the package again for the choice, so what is on screen and its fingerprint always belong together. */
+  async function review(prices = linePrices) {
     setBusy('preview')
     setMsg(null)
-    const res = await fetch(`/api/ops/jobs/${jobId}/claim/package`).catch(() => null)
+    const res = await fetch(packageUrl(prices)).catch(() => null)
     const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; preview?: Preview }) : null
     setBusy(null)
     if (!res?.ok || !d?.preview) { setMsg({ ok: false, text: d?.error || 'Could not build the package' }); return }
     setPreview(d.preview)
+    setLinePrices(prices)
     setConfirmResend(false)
   }
 
@@ -75,7 +84,7 @@ export default function DepreciationPackage({
     if (!preview) return
     setBusy('send')
     setMsg(null)
-    const res = await fetch(`/api/ops/jobs/${jobId}/claim/package`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fingerprint: preview.fingerprint, resend: confirmResend }) }).catch(() => null)
+    const res = await fetch(`/api/ops/jobs/${jobId}/claim/package`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fingerprint: preview.fingerprint, resend: confirmResend, linePrices }) }).catch(() => null)
     const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; to?: string; warning?: string }) : null
     setBusy(null)
     if (!res?.ok) {
@@ -85,6 +94,7 @@ export default function DepreciationPackage({
     }
     setMsg({ ok: !d?.warning, text: d?.warning ? d.warning : `Sent to ${d?.to}.` })
     setPreview(null)
+    setLinePrices(true)
     await onChanged()
   }
 
@@ -124,8 +134,19 @@ export default function DepreciationPackage({
           <pre className="whitespace-pre-wrap break-words font-sans text-sm text-gray-900">{preview.text}</pre>
           <p className="font-medium">Attached</p>
           <ul className="list-disc pl-5">
-            {preview.attachments.map((a, i) => <li key={`${a.name}-${i}`}>{a.name}</li>)}
+            {preview.attachments.map((a, i) => (
+              <li key={`${a.name}-${i}`}>
+                {a.name}
+                {a.kind === 'invoice' ? <a className="ml-3 inline-flex min-h-[44px] items-center font-semibold text-gray-900 underline" href={`${packageUrl(linePrices)}${linePrices ? '?' : '&'}invoice=1`} target="_blank" rel="noreferrer">Open it</a> : null}
+              </li>
+            ))}
           </ul>
+          {preview.attachments.some((a) => a.kind === 'invoice') ? (
+            <label className="flex min-h-[44px] items-start gap-3 py-2 text-sm text-gray-900">
+              <Checkbox checked={linePrices} disabled={busy !== null} onChange={(e) => void review(e.target.checked)} />
+              <span><span className="block font-semibold">Show line prices on the invoice</span>Off: it lists the work and the total, with no price per line. For this package only.</span>
+            </label>
+          ) : null}
           {preview.warnings.map((w) => <p key={w} className="text-amber-900">{w}</p>)}
           {preview.blockers.map((w) => <p key={w} className="text-red-800">{w}</p>)}
           {preview.alreadySentAt || preview.mayHaveGone ? (
@@ -134,7 +155,7 @@ export default function DepreciationPackage({
               {preview.mayHaveGone ? 'An earlier send may have gone out. Send it again.' : 'This was already sent. Send it again.'}
             </label>
           ) : null}
-          <button className={btn} disabled={busy === 'send' || preview.blockers.length > 0 || ((!!preview.alreadySentAt || !!preview.mayHaveGone) && !confirmResend)} onClick={() => void send()}>
+          <button className={btn} disabled={busy === 'send' || busy === 'preview' || preview.blockers.length > 0 || ((!!preview.alreadySentAt || !!preview.mayHaveGone) && !confirmResend)} onClick={() => void send()}>
             {/* roofing-ok: insurance-gated */}
             {busy === 'send' ? 'Sending…' : 'Send to the adjuster'}
           </button>

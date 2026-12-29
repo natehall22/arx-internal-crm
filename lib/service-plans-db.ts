@@ -66,6 +66,7 @@ import {
 } from '@/lib/service-plans'
 import type { Development } from '@/lib/developments-db'
 import { loadPhotoUrls } from '@/lib/entity-photo'
+import { isChangedMeanwhile } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
 import { loadEquipmentNames, loadPlanEquipment, machinesRefusal, savePlanEquipment } from '@/lib/truck-sheet-db'
@@ -1168,7 +1169,7 @@ async function loadCharges(admin: SupabaseClient, orgId: string, ids: string[]):
 
 /** RPC errors → the answer a route gives. */
 function rpcFail(error: { code?: string; message?: string }): Fail {
-  if (error.code === '40001')
+  if (isChangedMeanwhile(error))
     return {
       ok: false,
       status: 409,

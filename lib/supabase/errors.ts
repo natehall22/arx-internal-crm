@@ -34,3 +34,11 @@ export function isMissingFunctionNamed(error: { code?: string; message?: string 
 export function isRefusedWrite(error: { code?: string } | null | undefined): boolean {
   return /^(22|23|42|44|P0|PGRST[1-9])/.test(error?.code ?? '')
 }
+
+/**
+ * A database function refused a save because the row changed since it was read (somebody else saved first): read again, never resend.
+ * PT409 since migration 202612290530; 40001 before it (PostgREST repeats 40001 by itself without end, so a function never raises it).
+ */
+export function isChangedMeanwhile(error: { code?: string } | null | undefined): boolean {
+  return error?.code === 'PT409' || error?.code === '40001'
+}

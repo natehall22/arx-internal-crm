@@ -131,7 +131,7 @@ function fakeAdd(args: Record<string, unknown>, t: Record<string, Row[]>) {
   let n = 0
   for (const l of args.p_lines as Row[]) {
     const prior = (t.payroll_adjustments ?? []).filter((a) => a.source_key === l.source_key && a.user_id === l.user_id && a.kind === 'recurring_commission' && a.status !== 'void' && (t.payroll_periods ?? []).find((p) => p.id === a.payroll_period_id)?.status !== 'cancelled').reduce((s, a) => s + Number(a.amount), 0)
-    if (Math.round(prior * 100) !== Math.round(Number(l.expected_prior) * 100)) throw Object.assign(new Error('recompute'), { code: '40001' })
+    if (Math.round(prior * 100) !== Math.round(Number(l.expected_prior) * 100)) throw Object.assign(new Error('recompute'), { code: 'PT409' })
     if (Math.round(Number(l.amount) * 100) === 0) continue
     ;(t.payroll_adjustments ??= []).push({ id: `adj${t.payroll_adjustments.length + 1}`, org_id: args.p_org, payroll_period_id: args.p_period, user_id: l.user_id, amount: l.amount, reason: l.reason, kind: 'recurring_commission', status: 'pending', service_plan_id: l.plan_id, source_key: l.source_key, recurring_rule: l.rule })
     n++

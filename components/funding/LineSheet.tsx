@@ -171,7 +171,7 @@ function AnswerForm({ line: l, view, act, onClose, onDone }: FormProps & { view:
         <MoneyField label={l.kind === 'release' ? 'Approved' : 'Approved, before held back'} value={approved} onChange={setApproved} />
         {l.kind === 'release' ? null : <MoneyField label="Held back" value={typedHeld ?? (usual === null ? '' : dollarsText(usual))} onChange={setTypedHeld} />}
       </div>
-      {cents && held !== null && held < cents ? (
+      {cents && cents <= l.amountCents && held !== null && held < cents ? (
         <div data-testid="funding-will-bill" className="rounded-box bg-inset p-3 text-ui-base text-ink">
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
             {([['Invoice amount', cents - held], ['Not approved', left]] as Array<[string, number]>).map(([k, v]) => (

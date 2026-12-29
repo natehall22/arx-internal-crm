@@ -113,7 +113,7 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
 
   return (
     <Dialog open onOpenChange={(o) => !o && void close()}>
-      <DialogContent title={`Papers · ${row.name}`} description="A paper is good through the day it expires." showClose titleClassName="min-w-0 break-words" data-testid="trade-papers">
+      <DialogContent title={`Papers · ${row.name}`} description="A paper is good through the day it expires." showClose data-testid="trade-papers">
         <ul className="flex flex-col divide-y divide-surface-line">
           {PAPER_KINDS.map((kind) => {
             const column = kind === 'w9' ? null : DATE_OF[kind]
