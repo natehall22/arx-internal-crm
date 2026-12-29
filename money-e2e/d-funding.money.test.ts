@@ -727,7 +727,7 @@ describe('change orders: added days and who pays', () => {
     const mover = await makeUser(co.id, 'operations', 'Morgan Mover')
     await must(admin().from('production_job_changes').insert({ org_id: co.id, job_id: job, changed_by: mover, source: 'schedule', changed_at: '2026-01-01T00:00:00Z', changes: [{ field: 'scheduled_date', label: 'Day', old: null, new: '2027-01-05' }] }).select('id'), 'move')
     const sub = await must(admin().from('sub_contractors').insert({ org_id: co.id, company_name: 'Crew' }).select('id').single(), 'crew') as { id: string }
-    const wo = await must(admin().from('work_orders').insert({ org_id: co.id, job_id: job, title: 'Roof', status: 'pending', work_order_type: 'install', trade: 'roofing' }).select('id').single(), 'trade') as { id: string }
+    const wo = await must(admin().from('work_orders').insert({ org_id: co.id, job_id: job, title: 'Roof', status: 'pending', work_order_type: 'install', trade: 'roofing', created_by: co.ownerId }).select('id').single(), 'trade') as { id: string }
     const lost = await assignInstallTrade(admin(), { orgId: co.id, schedulingUserId: '', by: { userId: await makeUser(co.id, 'operations', 'Third'), subId: null } }, { workOrderId: wo.id, subId: sub.id, scheduledDate: '2027-01-06', expect: { scheduledDate: '2027-01-04', subId: null } })
     expect(lost).toMatchObject({ status: 409, body: { error: 'Morgan just moved this' } })
   })
