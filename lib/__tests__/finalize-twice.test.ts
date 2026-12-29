@@ -29,6 +29,9 @@ import { POST as reportPhoto } from '@/app/api/inspection-reports/[id]/photos/ro
 import { POST as jobDocForm } from '@/app/api/ops/jobs/[id]/documents/route'
 import { POST as replaceForm } from '@/app/api/ops/jobs/[id]/documents/[documentId]/replace/route'
 import { POST as costForm } from '@/app/api/ops/jobs/[id]/cost-attachments/route'
+import { POST as register } from '@/app/api/ops/jobs/[id]/documents/[documentId]/replace/register/route'
+import { generateCompletionCertificateDocument } from '@/lib/completion-certificate'
+import { groupDocumentVersions } from '@/lib/files/drawings'
 import { UPLOAD_REMOVED } from '@/lib/files/finalize-once'
 import { finalizeJobPhotoUpload, finalizeVisitPhotoUpload } from '@/lib/job-photo-upload'
 
@@ -46,6 +49,9 @@ let failInsert: Map<string, { code: string; lands?: number }>
 /** Tables whose every read fails. */
 let failRead: Set<string>
 let slowInsert: number
+/** The next "old version is replaced" write is made; then its answer is lost, or the database is unreachable from there on. */
+let afterMark: 'answer lost' | 'database down' | null
+let down: boolean
 
 const tables = () => db.tables
 const put = (path: string, head: Uint8Array = PDF) => { stored.add(path); FAKE_HEADS[path] = head }
@@ -61,7 +67,7 @@ beforeEach(() => {
   clearFakeHeads()
   mockAs = mockProfile
   mockState.meet = null
-  failInsert = new Map(); failRead = new Set(); slowInsert = 0
+  failInsert = new Map(); failRead = new Set(); slowInsert = 0; afterMark = null; down = false
   stored = new Set()
   db = createFakeDb({
     customers: [{ id: 'c1', org_id: 'o1', name: 'A' }],
@@ -73,13 +79,24 @@ beforeEach(() => {
   const real = db.client as unknown as { from: (t: string) => Record<string, unknown> }
   const no = (code: string) => {
     const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom', code } }).then(ok) }
-    for (const m of ['select', 'eq', 'neq', 'is', 'limit', 'order', 'single', 'maybeSingle']) q[m] = () => q
+    for (const m of ['select', 'eq', 'neq', 'is', 'limit', 'order', 'in', 'insert', 'update', 'single', 'maybeSingle']) q[m] = () => q
     return q
   }
   mockState.client = {
     ...real,
     from: (t: string) => {
+      if (down && t === 'documents') return no('')
       const b = real.from(t)
+      const update = b.update as (v: Record<string, unknown>) => Record<string, unknown>
+      b.update = (v: Record<string, unknown>) => {
+        const q = update(v)
+        if (t !== 'documents' || v.status !== 'superseded' || !afterMark) return q
+        const how = afterMark
+        afterMark = null
+        const then = q.then as (ok: (x: unknown) => unknown) => Promise<unknown>
+        q.then = (ok: (x: unknown) => unknown, bad?: (e: unknown) => unknown) => then((x) => { if (how === 'database down') down = true; return how === 'answer lost' ? { data: null, error: { message: 'fetch failed', code: '' } } : x }).then(ok, bad)
+        return q
+      }
       const insert = b.insert as (v: unknown) => Record<string, unknown>
       const select = b.select as (...a: unknown[]) => unknown
       b.insert = (v: unknown) => {
@@ -100,6 +117,7 @@ beforeEach(() => {
         upload: async (p: string) => { stored.add(p); await mockState.meet?.(); return { error: null } },
         remove: async (ps: string[]) => { ps.forEach((p) => stored.delete(p)); return { error: null } },
         list: async (folder: string) => ({ data: Array.from(stored).filter((p) => p.startsWith(`${folder}/`)).map((p) => ({ name: p.slice(folder.length + 1), metadata: { size: 9, mimetype: 'application/pdf' } })), error: null }),
+        createSignedUploadUrl: async () => ({ data: { token: 't' }, error: null }),
         createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://storage.test/${p}` }, error: null }),
       }),
     },
@@ -264,6 +282,141 @@ describe('a new version', () => {
     expect(stored.has(path)).toBe(true)
     expect(tables().documents.find((d) => d.id === OLD)!.status).toBe('active')
   })
+})
+
+describe('the old version was marked replaced and nothing was saved after it', () => {
+  const path = (id: string) => `o1/jobs/j1/documents/${id}_a.pdf`
+  const at = { params: { id: 'j1', documentId: OLD } }
+  const finish = (id: string) => replace(json({ newDocumentId: id }), at)
+  const old = () => tables().documents.find((d) => d.id === OLD)!
+  const current = () => tables().documents.filter((d) => d.status === 'active').map((d) => d.id)
+  /** What the web page does: always from the start, with a new id. */
+  const newFile = async () => {
+    const reg = await register(json({ filename: 'b.pdf' }), at)
+    expect(reg.status).toBe(200)
+    const { newDocumentId, storagePath } = await reg.json()
+    put(storagePath)
+    return newDocumentId as string
+  }
+
+  for (const how of ['answer lost', 'database down'] as const) {
+    const breakIt = async () => {
+      put(path(ID))
+      afterMark = how
+      expect((await finish(ID)).ok).toBe(false)
+      down = false
+      expect([old().status, current(), stored.has(path(ID))]).toEqual(['superseded', [], true])
+    }
+    it(`${how}: the same upload again saves it`, async () => {
+      await breakIt()
+      expect((await finish(ID)).status).toBe(200)
+      expect(current()).toEqual([ID])
+      expect(old().status).toBe('superseded')
+    })
+    it(`${how}: a new file from the start saves it`, async () => {
+      await breakIt()
+      const id = await newFile()
+      expect((await finish(id)).status).toBe(200)
+      expect(current()).toEqual([id])
+      expect(tables().documents.find((d) => d.id === id)).toMatchObject({ parent_document_id: OLD, version: 2 })
+    })
+    it(`${how}: the one-request upload too`, async () => {
+      await breakIt()
+      const f = new FormData()
+      f.set('file', new File([PDF.slice()], 'c.pdf', { type: 'application/pdf' }))
+      expect((await replaceForm(new Request('http://x/api', { method: 'POST', body: f }), at)).status).toBe(200)
+      expect(current()).toHaveLength(1)
+      expect(old().status).toBe('superseded')
+    })
+  }
+
+  it('two people start over at once: one current version at the end', async () => {
+    old().status = 'superseded'
+    const [a, b] = await Promise.all([newFile(), newFile()])
+    twoMeet()
+    const done = await Promise.all([finish(a), finish(b)])
+    expect(done.map((x) => x.status).sort()).toEqual([200, 409])
+    expect(current()).toHaveLength(1)
+    expect(current()).not.toContain(OLD)
+  })
+
+  it.each([0, 300])('two uploads bring it back inside their own save (each save taking %i ms): one current version, the other in its history', async (ms) => {
+    old().status = 'superseded'
+    put(path(ID)); put(path(OTHER))
+    slowInsert = ms
+    const done = await Promise.all([finish(ID), finish(OTHER)])
+    expect(done.some((x) => x.ok)).toBe(true)
+    expect(current()).toHaveLength(1)
+    expect(current()).not.toContain(OLD)
+  })
+
+  it('a save so slow that someone else brought the old one back and replaced it: still one current version', async () => {
+    put(path(ID)); put(path(OTHER))
+    slowInsert = 3000
+    const slow = finish(ID)
+    await new Promise((x) => setTimeout(x, 50))
+    slowInsert = 0
+    expect((await finish(OTHER)).status).toBe(200)
+    expect(current()).toEqual([OTHER])
+    await slow
+    expect(current()).toHaveLength(1)
+    const docs = tables().documents as never as Parameters<typeof groupDocumentVersions>[0]
+    // One file in the list, the other two under its History.
+    expect(groupDocumentVersions(docs).map((g) => g.history.length)).toEqual([2])
+    // Sending either upload again answers it and changes nothing.
+    for (const id of [ID, OTHER]) expect((await finish(id)).status).toBe(200)
+    expect(current()).toHaveLength(1)
+  })
+
+  it('refused after someone else saved one: the old version does not come back beside it', async () => {
+    put(path(ID))
+    mockState.meet = async () => {}
+    failInsert.set('documents', { code: '23514' })
+    const from = (mockState.client as { from: (t: string) => Record<string, unknown> }).from
+    ;(mockState.client as { from: unknown }).from = (t: string) => {
+      const b = from(t)
+      const insert = b.insert as (v: unknown) => unknown
+      b.insert = (v: unknown) => { tables().documents.push({ ...old(), id: OTHER, status: 'active', storage_path: path(OTHER), parent_document_id: OLD, version: 2 }); return insert(v) }
+      return b
+    }
+    expect((await finish(ID)).ok).toBe(false)
+    expect(current()).toEqual([OTHER])
+  })
+
+  it('one that really was replaced stays replaced, even when its next version was replaced in turn', async () => {
+    old().status = 'superseded'
+    tables().documents.push({ ...old(), id: ID, status: 'superseded', version: 2, parent_document_id: OLD }, { ...old(), id: OTHER, status: 'active', version: 3, parent_document_id: ID })
+    expect((await register(json({ filename: 'b.pdf' }), at)).status).toBe(404)
+    expect(current()).toEqual([OTHER])
+  })
+
+  it('its next version was removed: it can be replaced again', async () => {
+    old().status = 'superseded'
+    tables().documents.push({ ...old(), id: OTHER, status: 'archived', version: 2, parent_document_id: OLD, deleted_at: '2026-12-01' })
+    const id = await newFile()
+    expect((await finish(id)).status).toBe(200)
+    expect(current()).toEqual([id])
+  })
+
+  it('nobody brings back what they may not replace: a cost file (404), a protected file (403)', async () => {
+    mockAs = mockSetter
+    Object.assign(old(), { status: 'superseded', category: 'cost_attachment' })
+    expect((await register(json({ filename: 'b.pdf' }), at)).status).toBe(404)
+    Object.assign(old(), { category: 'misc', is_protected: true })
+    expect((await register(json({ filename: 'b.pdf' }), at)).status).toBe(403)
+    expect(old().status).toBe('superseded')
+  })
+})
+
+it('a completion certificate whose save is unclear keeps its file; a refused one goes', async () => {
+  const make = () => generateCompletionCertificateDocument(mockState.client as never, { orgId: 'o1', jobId: 'j1', uploadedBy: 'u1', force: true })
+  failInsert.set('documents', { code: '57014' })
+  await expect(make()).rejects.toThrow('boom')
+  expect(stored.size).toBe(1)
+  stored.clear()
+  failInsert.set('documents', { code: '23514' })
+  await expect(make()).rejects.toThrow('boom')
+  expect(stored.size).toBe(0)
 })
 
 describe('a file taken off the list since', () => {

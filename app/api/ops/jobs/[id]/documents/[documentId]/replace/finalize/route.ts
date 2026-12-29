@@ -6,11 +6,11 @@ import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
 import { UPLOAD_REMOVED, type SavedUpload } from '@/lib/files/finalize-once'
-import { markReplaced, saveNewVersion, waitForVersion } from '@/lib/files/replace-version'
-import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
+import { followsVersion, replaceDoor, saveNewVersion, tidyVersions } from '@/lib/files/replace-version'
+import { createReplacementDocumentVersion } from '@/lib/files/documents'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { isCostFile } from '@/lib/files/cost-files'
-import { mayAttachCostFiles, maySeeCostFiles } from '@/lib/cost-file-access'
+import { maySeeCostFiles } from '@/lib/cost-file-access'
 
 export const runtime = 'nodejs'
 
@@ -75,40 +75,24 @@ export async function POST(
 
     // This version is already saved (a double tap, a retry): it is the answer. The same id for anything else is refused.
     const answer = async (saved: SavedUpload) => {
-      if (saved.job_id !== jobId || saved.parent_document_id !== existingDocumentId || (isCostFile(saved) && !(await maySeeCostFiles(supabase, profile)))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+      if (saved.job_id !== jobId || !(await followsVersion(supabase, profile.org_id, saved, existingDocumentId)) || (isCostFile(saved) && !(await maySeeCostFiles(supabase, profile)))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
       if (saved.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
-      if (saved.status === 'active') await markReplaced(supabase, profile.org_id, existingDocumentId)
+      if (saved.status === 'active') await tidyVersions(supabase, profile.org_id, existingDocumentId)
       return NextResponse.json({ document: saved })
     }
-    const { data: before, error: beforeError } = await supabase.from('documents').select('*').eq('id', newDocumentId).eq('org_id', profile.org_id).maybeSingle()
-    if (beforeError) return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
-    if (before) return answer(before)
+    const saved = () => supabase.from('documents').select('*').eq('id', newDocumentId).eq('org_id', profile.org_id).maybeSingle()
+    const before = await saved()
+    if (before.error) return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+    if (before.data) return answer(before.data)
 
     // Only the current (active) version can be replaced; its share tick is read so the new version keeps it.
-    const existingDocument = await loadReplaceSource(supabase, { orgId: profile.org_id, jobId, documentId: existingDocumentId })
-
-    if (!existingDocument) {
+    const door = await replaceDoor(supabase, profile, { jobId, documentId: existingDocumentId })
+    if (!door.ok) {
       // Just replaced? Then this may be the second of two taps.
-      const { data: old } = await supabase.from('documents').select('id').eq('id', existingDocumentId).eq('org_id', profile.org_id).eq('job_id', jobId).eq('status', 'superseded').maybeSingle()
-      const twin = old ? await waitForVersion(supabase, profile.org_id, newDocumentId) : null
-      return twin ? answer(twin) : NextResponse.json({ error: 'Document not found' }, { status: 404 })
+      const twin = await saved()
+      return twin.data ? answer(twin.data) : NextResponse.json({ error: door.error }, { status: door.status })
     }
-
-    // A supplier cost file: not there for people who may not see costs; a new version needs the permission to add one.
-    if (isCostFile(existingDocument)) {
-      if (!(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-      if (!(await mayAttachCostFiles(supabase, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-
-    if (
-      existingDocument.is_protected &&
-      !['admin', 'owner', 'operations', 'regional_manager'].includes(profile.role)
-    ) {
-      return NextResponse.json(
-        { error: 'Protected document replacement is restricted' },
-        { status: 403 }
-      )
-    }
+    const existingDocument = door.document
 
     const folder = resolveDocumentFolder(existingDocument.linked_record_type)
     const folderPath = `${profile.org_id}/jobs/${jobId}/${folder}`
@@ -139,9 +123,9 @@ export async function POST(
     })
 
     // A file that lost to another version is kept: a twin of this call may still be saving it.
-    const saved = await saveNewVersion(supabase, { orgId: profile.org_id, previousId: existingDocumentId, newId: newDocumentId, storagePath: found.storagePath, insert: versionPayloads.newDocumentInsert, repeatable: true })
-    if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
-    return NextResponse.json({ document: saved.document })
+    const result = await saveNewVersion(supabase, { orgId: profile.org_id, previousId: existingDocumentId, newId: newDocumentId, storagePath: found.storagePath, insert: versionPayloads.newDocumentInsert, repeatable: true })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
+    return NextResponse.json({ document: result.document })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to finalize document replacement'
     return NextResponse.json({ error: message }, { status: 500 })

@@ -20,7 +20,7 @@ import AddCostSheet from './AddCostSheet'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatDate as formatCalendarDay } from '@/lib/format'
-import { JOB_DOCUMENT_CATEGORIES, documentCategoryLabel, groupDocumentVersions, isDrawingCategory, parseRevisionNote } from '@/lib/files/drawings'
+import { JOB_DOCUMENT_CATEGORIES, documentCategoryLabel, groupDocumentVersions, hasNoNewerVersion, isDrawingCategory, parseRevisionNote } from '@/lib/files/drawings'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
 
 type PhotoRow = {
@@ -879,9 +879,9 @@ export default function JobFileWorkspaceCard({
     )
   }
 
-  /** Replace Version on the current version only (a drawing asks for its revision date + note first). */
+  /** Replace Version on the current version, or on one whose new version was never saved (a drawing asks for its revision date + note first). */
   const replaceControl = (doc: DocumentRow, className: string) =>
-    doc.status !== 'active' ? null : !canAddCostFiles && doc.category === COST_FILE_CATEGORY ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
+    doc.status !== 'active' && !hasNoNewerVersion(doc, documents) ? null : !canAddCostFiles && doc.category === COST_FILE_CATEGORY ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
       <span className="text-xs text-gray-700">Restricted (protected doc)</span>
     ) : (
       <label className={className}>

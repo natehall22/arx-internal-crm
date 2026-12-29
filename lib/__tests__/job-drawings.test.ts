@@ -11,6 +11,7 @@ import {
   JOB_DOCUMENT_CATEGORIES,
   documentCategoryLabel,
   groupDocumentVersions,
+  hasNoNewerVersion,
   isDrawingCategory,
   loadCurrentCrewDrawings,
   parseRevisionNote,
@@ -106,6 +107,9 @@ describe('Drawings: current version shows, older ones under History', () => {
     expect(g[0].history.map((h) => h.id)).toEqual(['v2', 'v1'])
     expect(g[1].history).toEqual([])
   })
+  it('a replaced one with nothing after it can be replaced (its new version was never saved); any other replaced one cannot', () => {
+    expect(rows.filter((d) => hasNoNewerVersion(d, rows)).map((d) => d.id)).toEqual(['orphan'])
+  })
   it('never loses a row and never loops on a bad chain', () => {
     const loop = [
       { id: 'a', status: 'active', version: 2, parent_document_id: 'b' },
@@ -175,10 +179,10 @@ describe('Drawings: a new version of a shared file stays shared (bug fix)', () =
     await expect(loadReplaceSource(client, { orgId: ORG_A, jobId: 'job-1', documentId: 'd1' })).rejects.toThrow('statement timeout')
     expect(calls).toHaveLength(1)
   })
-  it('both replace routes use loadReplaceSource and a conditional supersede', () => {
+  it('both replace routes use replaceDoor (loadReplaceSource) and a conditional supersede', () => {
     for (const f of ['app/api/ops/jobs/[id]/documents/[documentId]/replace/route.ts', 'app/api/ops/jobs/[id]/documents/[documentId]/replace/finalize/route.ts']) {
       const src = readFileSync(path.join(process.cwd(), f), 'utf8')
-      expect(src).toContain('loadReplaceSource(')
+      expect(src).toContain('replaceDoor(')
       expect(src).toContain('saveNewVersion(')
       expect(src).not.toMatch(/\.update\(/)
     }
@@ -192,6 +196,15 @@ describe('Drawings: crews and trade partners see only current drawings of their 
     const out = await loadCurrentCrewDrawings(db.client, ORG_A, ['job-1'])
     expect(Object.keys(out)).toEqual(['job-1'])
     expect(out['job-1'].map((d) => d.id).sort()).toEqual(['d-cur', 'd-permit'])
+  })
+  it('a supplier cost file relabeled as a drawing is neither listed nor opened, and no path is sent', async () => {
+    const { db, signed } = world()
+    db.tables.documents.push(doc({ id: 'd-bill', org_id: ORG_A, job_id: 'job-1', category: 'drawings', status: 'active', storage_path: `${ORG_A}/jobs/job-1/costs/x_bill.pdf` }))
+    const out = await loadCurrentCrewDrawings(db.client, ORG_A, ['job-1'])
+    expect(out['job-1'].map((d) => d.id).sort()).toEqual(['d-cur', 'd-permit'])
+    expect(JSON.stringify(out)).not.toContain('storage_path')
+    expect(await signCrewDrawing(db.client, ORG_A, 'job-1', 'd-bill')).toBeNull()
+    expect(signed).toEqual([])
   })
   it('a finished or cancelled job lists no drawings (crew day page and sub page alike)', async () => {
     const { db } = world()
@@ -337,9 +350,9 @@ describe('Drawings: the job Files list', () => {
     expect(ids).not.toContain('other-co')
     expect(ids.filter((i) => i.startsWith('old-'))).toHaveLength(60)
   })
-  it('an old version whose newer one is gone shows no Replace Version (it would 404)', () => {
+  it('Replace Version shows on the current version, and on a replaced one with nothing after it (the routes bring that one back)', () => {
     const src = readFileSync(path.join(process.cwd(), 'components/ops/JobFileWorkspaceCard.tsx'), 'utf8')
-    expect(src).toContain("doc.status !== 'active' ? null :")
+    expect(src).toContain("doc.status !== 'active' && !hasNoNewerVersion(doc, documents) ? null :")
   })
 })
 

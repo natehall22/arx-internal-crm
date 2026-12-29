@@ -3,10 +3,8 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
-import { saveNewVersion } from '@/lib/files/replace-version'
-import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
-import { isCostFile } from '@/lib/files/cost-files'
-import { mayAttachCostFiles, maySeeCostFiles } from '@/lib/cost-file-access'
+import { replaceDoor, saveNewVersion } from '@/lib/files/replace-version'
+import { createReplacementDocumentVersion } from '@/lib/files/documents'
 
 export const runtime = 'nodejs'
 
@@ -39,27 +37,9 @@ export async function POST(
     }
 
     // Only the current (active) version can be replaced; its share tick is read so the new version keeps it.
-    const existingDocument = await loadReplaceSource(supabase, { orgId: profile.org_id, jobId, documentId: existingDocumentId })
-
-    if (!existingDocument) {
-      return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-    }
-
-    // A supplier cost file: not there for people who may not see costs; a new version needs the permission to add one.
-    if (isCostFile(existingDocument)) {
-      if (!(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-      if (!(await mayAttachCostFiles(supabase, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-
-    if (
-      existingDocument.is_protected &&
-      !['admin', 'owner', 'operations', 'regional_manager'].includes(profile.role)
-    ) {
-      return NextResponse.json(
-        { error: 'Protected document replacement is restricted' },
-        { status: 403 }
-      )
-    }
+    const door = await replaceDoor(supabase, profile, { jobId, documentId: existingDocumentId })
+    if (!door.ok) return NextResponse.json({ error: door.error }, { status: door.status })
+    const existingDocument = door.document
 
     const formData = await request.formData()
     const file = formData.get('file') as File | null
