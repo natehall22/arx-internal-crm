@@ -573,7 +573,7 @@ it('D29 money already on the job: used only when a person says so, never more th
   expect(inv(made.invoiceId!).status).toBe('draft')
   await refused(job, 'use_job_money', { line_id: dep.id, cents: 2500000 }, 'money_changed')
   const taps = await Promise.all([1, 2].map(() => act(job, 'use_job_money', { line_id: dep.id, cents: 3000000 })))
-  expect(taps.some((r) => r.ok)).toBe(true)
+  expect(taps.map((r) => r.ok)).toEqual([true, true])
   expect(inv(made.invoiceId!)).toMatchObject({ status: 'paid', sent_to_email: null })
   expect(sql<any>(`select sum(applied_cents)::int c from invoice_payments where invoice_id='${made.invoiceId}'`)[0].c).toBe(2500000)
   expect(await state()).toEqual({ cents: 500000, payers: ['homeowner'] })

@@ -444,13 +444,24 @@ export async function applyJobMoney(ctx: FundingCtx, input: { line_id?: unknown;
     try {
       await finalizeAndSendInvoice(ctx.admin, inv.id, null)
     } catch (e) {
-      console.error('[funding plan] not issued', inv.id, (e as Error).message)
-      return fail(409, 'This invoice just changed. Nothing was saved. Look again.')
+      // A second tap: the first one issued it. Anything else (voided, sent to nobody) stops here.
+      const { data: now } = await db.from('job_invoices').select('status').eq('id', inv.id).maybeSingle()
+      const status = (now as { status?: string } | null)?.status
+      if (status === 'paid') return { ok: true, duplicate: true, lineId, invoiceId: inv.id }
+      if (status !== 'sent' && status !== 'partially_paid') {
+        console.error('[funding plan] not issued', inv.id, (e as Error).message)
+        return fail(409, 'This invoice just changed. Nothing was saved. Look again.')
+      }
     }
   }
   let applied = 0
   for (const p of free) applied += await applyJobPaymentToOpenInvoices(ctx.admin, ctx.orgId, ctx.jobId, p, ctx.userId, [inv.id])
-  if (applied <= 0) return fail(409, 'The invoice is ready, but the money could not be put on it. Tap Record payment and use the money already on the job.')
+  if (applied <= 0) {
+    // The other tap put it on: the same answer, not a failure.
+    const { data: now } = await db.from('job_invoices').select('status').eq('id', inv.id).maybeSingle()
+    if (['paid', 'partially_paid'].includes(String((now as { status?: string } | null)?.status))) return { ok: true, duplicate: true, lineId, invoiceId: inv.id }
+    return fail(409, 'The invoice is ready, but the money could not be put on it. Tap Record payment and use the money already on the job.')
+  }
   await recordJobChanges(ctx.admin, ctx.orgId, ctx.jobId, ctx.userId, 'billing', [{ field: 'funding_plan', label: `Funding: invoice ${inv.invoice_number}`, old: null, new: `${formatCurrency(applied)} already on the job was put on it` }])
   return { ok: true, lineId, invoiceId: inv.id }
 }
