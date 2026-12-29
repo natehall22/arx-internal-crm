@@ -163,7 +163,7 @@ export async function loadJobCatchUps(
   // Crews, payments and signed change orders come back from data health — read once, not twice.
   const [features, health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
     loadOrgFeatures(admin, orgId),
-    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now }),
+    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, permits: false, now }),
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
     // Materials orders only: a general purchase order to a vendor is not "the materials step" (kind column; missing = all materials).
     selectIn<{ job_id: string; status: string; last_sent_at: string | null; received_at: string | null; kind?: string | null }>(jobIdsFound, (chunk, from, to) =>

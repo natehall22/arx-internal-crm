@@ -90,6 +90,7 @@ Status: **open** = still to fold; **closed** = done (kept for history); **keep**
 | KR-128 | closed | Sub portal page + API ran the same job query twice (folded into `lib/sub-portal.ts`, 2026-12-22) | Entry below |
 | KR-130 | closed | Drawings' own plain done check vs `crewAccessClosed` (done 2026-12-22) | Entry below |
 | KR-132 | open | Server Google calls fall back to the public browser Maps key (temporary, `lib/google-server-key.ts`) | Entries below |
+| KR-146 | open | "One key per opened form" (`crypto.randomUUID` or a fallback) typed in 5 components (ContactActions, TextCustomer, AddPaymentModal, ExternalPaymentsSection, CreateInvoiceModal; PurchaseOrdersCard has no fallback). Home: `lib/client/request-key.ts` `newRequestKey` (2026-12-29); move them when touched | This line |
 
 
 ## Known Redundancy — Consolidation Backlog (the audited table)
