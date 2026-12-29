@@ -1,3 +1,4 @@
+import { outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { invoiceInScope, recordHiddenFrom } from '@/lib/category-scope'
 import { isTimeAndMaterialsJob, syncTimeAndMaterialsCommissionBase } from '@/lib/job-commission-base'
 import { invoiceHasBilledHours } from '@/lib/hourly-billing-db'
@@ -60,7 +61,8 @@ export async function GET(
     const salesTax = await loadOrgSalesTax(adminClient, profile.org_id)
     // canMarkPaid: every invoice is paid right on the invoice (record_payment); a job invoice also records the job payment.
     const online = await loadInvoiceOnlineSummary(adminClient, profile.org_id, params.invoiceId)
-    return NextResponse.json({ invoice, salesTaxOn: !!salesTax?.enabled && defaultTaxRates(salesTax).length > 0, canMarkPaid: true, online })
+    const outside = await outsidePayerOf(adminClient, profile.org_id, params.invoiceId)
+    return NextResponse.json({ invoice, billedTo: outside?.name ?? null, salesTaxOn: !!salesTax?.enabled && defaultTaxRates(salesTax).length > 0, canMarkPaid: true, online })
 
   } catch (error) {
     console.error('Error in GET /api/invoices/[invoiceId]:', error)

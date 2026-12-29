@@ -13,6 +13,7 @@ import { jsPDF } from 'jspdf'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { generateCompletionCertificateDocument } from '@/lib/completion-certificate'
 import { findOrgInvoice } from '@/lib/invoices'
@@ -94,7 +95,7 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument): Buffer {
   pdf.text('Bill to', margin, y)
   pdf.setFont('helvetica', 'normal')
   y += 13
-  for (const l of [doc.billTo.name, doc.billTo.address].filter(Boolean)) {
+  for (const l of [doc.billTo.name, ...(doc.billTo.reference ?? []), doc.billTo.address].filter(Boolean)) {
     pdf.text(pdf.splitTextToSize(l, w - 2 * margin), margin, y)
     y += 13
   }
@@ -158,7 +159,7 @@ async function loadPackageContext(admin: SupabaseClient, orgId: string, jobId: s
   const roofTags = finalPhotoTagsFor('roofing', { roofing: true }).map((t) => t.value)
   const rank = (t: string | null) => { const i = (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).indexOf(t ?? ''); return i !== -1 ? i : roofTags.includes(t ?? '') ? 10 : 20 }
   const photos = ((ph ?? []) as PhotoRow[])
-    .filter((p) => p.storage_path && (!p.mime_type || p.mime_type.startsWith('image/')))
+    .filter((p) => p.storage_path && !isCostFile(p) && (!p.mime_type || p.mime_type.startsWith('image/')))
     .sort((a, b) => rank(a.photo_tag) - rank(b.photo_tag))
     .slice(0, PACKAGE_MAX_PHOTOS)
   const settings = await loadClaimSettings(admin, orgId)
@@ -273,7 +274,7 @@ export async function sendPackage(
       const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
       if (inv) {
         const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never)), contentType: 'application/pdf' })
+        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true })), contentType: 'application/pdf' })
       }
     }
     let skipped = 0

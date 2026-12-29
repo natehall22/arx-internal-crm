@@ -12,11 +12,12 @@ import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 /**
  * The tabbed job page with one job in each state (?s=), on its own or inside the Customer File's header (?embed=1, where
  * people really open it: the header card is the job's header). The header's next step and Owed follow the state;
- * ?next=complete gives "Mark done" (null = none). ?follow=1 adds a Next link to this same page on another tab.
+ * ?next=complete gives "Mark done", ?next=collect "Mark collected". ?follow=1 adds a Next link to this same page on another tab.
  */
 const STATES: Record<string, Record<string, unknown>> = {
   sold: { status: 'sold', materials_status: 'not_ordered', materials_ordered_at: null, scheduled_date: null, permit_required: true, permit_status: 'pending' },
   scheduled: {},
+  held: { status: 'on_hold' },
   unpaid: { status: 'complete', completed_at: '2026-10-21T20:00:00Z' },
   paid: { status: 'collected', completed_at: '2026-10-21T20:00:00Z', collected_cents: 1632500 },
   lot: { opportunity_id: null, project_id: null, project: null, installation_agreement: null, roof_report: null },
@@ -28,6 +29,7 @@ const STATES: Record<string, Record<string, unknown>> = {
 const NEXT: Record<string, Record<string, unknown> | null> = {
   sold: { label: 'Order materials', tab: 'job', jobTab: 'materials' },
   scheduled: null,
+  held: { label: 'Resume the job', tab: 'job', act: 'resume' },
   build: { label: 'Mark installed', tab: 'job', act: 'complete' },
   unpaid: { label: 'Collect payment', tab: 'money' },
   paid: null,
@@ -43,7 +45,7 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
   const org = resolveOrgProfile(builder ? { profile: { id: 'home_builder' } } : {})
   const job = { ...HARNESS_JOB_0037, ...STATES[s] }
   const embedded = q.embed === '1'
-  const next = q.next === 'complete' ? { label: 'Mark done', tab: 'job', act: 'complete' } : NEXT[s]
+  const next = q.next === 'complete' ? { label: 'Mark done', tab: 'job', act: 'complete' } : q.next === 'collect' ? { label: 'Mark collected', tab: 'job', act: 'collect' } : NEXT[s]
   const sale = builder ? 145000000 : 1632500
   const got = builder ? 64500000 : s === 'paid' ? 1632500 : s === 'sold' ? 0 : 163250
   const money = q.money === '0' ? null : { label: 'Owed', owedCents: s === 'cancelled' ? 0 : sale - got, paidCents: got, totalCents: sale, closedShortCents: 0, due: '', invoiceId: null, owingJobId: job.id }
@@ -52,7 +54,7 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
       key={s}
       embedded={embedded}
       fileHeader={embedded ? { next: next as never } : undefined}
-      overviewSlot={embedded ? <QuickActionBox remindTarget={{ jobId: job.id, customerId: 'c1' }} canSendForm={false} canNote /> : undefined}
+      quickSlot={embedded ? <QuickActionBox remindTarget={{ jobId: job.id, customerId: 'c1' }} canSendForm={false} canNote /> : undefined}
       notesSlot={embedded ? <p className="text-ui-base text-ink">Conversation</p> : undefined}
       initialTab={q.tab ?? null}
       initialJob={job as never}

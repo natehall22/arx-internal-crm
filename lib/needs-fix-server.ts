@@ -31,7 +31,7 @@ export async function loadFixCaps(admin: SupabaseClient, userId: string, profile
 }
 
 /** Data-health codes an ops viewer is never checked for are the owner's (money, sale credit); see shapeNeedsYou. */
-const OPS_HEALTH: FixKey[] = ['materials_not_ordered', 'permit_pending', 'crews_done_job_open', 'crew_past_due', 'trade_done_no_photos', 'completed_no_costs']
+const OPS_HEALTH: FixKey[] = ['materials_not_ordered', 'permit_pending', 'permit_reinspect', 'permit_result', 'permit_expiring', 'crews_done_job_open', 'crew_past_due', 'trade_done_no_photos', 'completed_no_costs']
 const OWNER_HEALTH: FixKey[] = ['collected_but_short', 'paid_not_marked_collected', 'no_closer', 'no_setter', 'self_gen_setter_conflict', 'no_signed_contract', 'missing_commission_base', 'commission_base_mismatch', 'sale_amount_mismatch', 'no_deal_linked']
 const QUEUE_KEYS: FixKey[] = ['no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done']
 

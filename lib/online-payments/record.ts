@@ -31,6 +31,7 @@ import { stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { PaymentType } from '@/lib/types/job-payments'
 import type { InvoiceKind } from '@/lib/types/invoices'
 import type { PaymentAccountRow } from '@/lib/online-payments/accounts'
+import { clearShortMark } from '@/lib/funding/invoice-payer'
 import { cardLabel, saveCardOnFile } from '@/lib/online-payments/cards'
 import { notifyCustomerOfFailedPayment, notifyOfficeOfPaymentProblem } from '@/lib/online-payments/notify'
 import { nextRetryAt, readOnlinePaymentSettings } from '@/lib/online-payments/settings'
@@ -419,6 +420,7 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
   // auto = the job is billed by the hour, so recordJobPayment already took the commission back through the commission
   // change lines (lib/payroll-commission-change.ts); fixed-price jobs keep the review flag (Nathan's call pending).
   const newlyLost: Array<Reversal & { auto: boolean }> = []
+  const movedOff: string[] = []
   for (const r of reversals) {
     const known = keyToPayment.get(r.key)
     const take = Math.min(r.amount - takenBy(known), remaining)
@@ -446,7 +448,7 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
         const part = Math.min(toTake, Math.max(0, h.cents))
         // One line per reversal and invoice (the apply answers a second one as a repeat): already there = go on to the next.
         if (part <= 0 || onInvoice.some((x) => x.invoice_id === h.id && x.job_payment_id === known)) continue
-        await applyRefundToInvoice(admin, orgId, h.id, res.payment.id, part)
+        if ((await applyRefundToInvoice(admin, orgId, h.id, res.payment.id, part)) > 0) movedOff.push(h.id)
         h.cents -= part
         toTake -= part
         remaining -= part // only what really came off: the rest is the next reversal's to take
@@ -470,6 +472,8 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
       detail: `The dispute was lost: the bank took the money back. It is recorded as a negative payment and the invoice is open again for that amount.${paidOut ? (r.auto ? ` The job was ${paidOut} — it is billed by the hour, so the commission on this money comes back off automatically on the next pay week (Payroll → commission changes).` : ` The job was ${paidOut} — review commission (Payroll → Fix a mistake).`) : ''}`,
     })
   }
+  // After the money and the notices, and never stops them (lib/funding/invoice-payer.ts).
+  for (const id of movedOff) await clearShortMark(admin, orgId, id, 'homeowner')
   if (problems > 0) {
     await notifyOfficeOfPaymentProblem(admin, orgId, { problem: 'needs_review', invoiceId: row.invoice_id, amountCents: total, detail: 'A refund or dispute in Stripe could not be matched to this invoice in the CRM. Check the invoice.' })
     return 'needs_review'

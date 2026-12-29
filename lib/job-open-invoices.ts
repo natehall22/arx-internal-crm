@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CLAIM_INVOICE_INFO, isClaimInvoiceKind, type ClaimInvoiceKind } from '@/lib/insurance-claims/rules'
 import { loadAppliedCents, OPEN_INVOICE_STATUSES, type OwedInvoiceRow } from '@/lib/invoice-balance'
 import { invoicePaidCents, oldestDueFirst } from '@/lib/invoice-lines'
+import { fundedInvoicePayers } from '@/lib/funding/invoice-payer'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { OpenJobInvoice, PaymentPayer, PaymentType } from '@/lib/types/job-payments'
@@ -24,14 +25,15 @@ export function jobDefaultPayer(jobSource: string | null | undefined): PaymentPa
 }
 
 /**
- * Who pays each invoice, from what it already knows: its insurance step says it, else the job (`jobDefaultPayer`). Null =
+ * Who pays each invoice, from what it already knows: its insurance step or its funding plan line says it, else the job (`jobDefaultPayer`). Null =
  * unknown: the person must pick, and no receipt goes out on a guess. A failed read throws.
  */
 export async function loadInvoicePayers(admin: SupabaseClient, orgId: string, jobId: string, invoiceIds: string[]): Promise<Map<string, InvoiceStep>> {
   if (invoiceIds.length === 0) return new Map()
-  const [job, steps] = await Promise.all([
+  const [job, steps, funded] = await Promise.all([
     orgDb(admin, orgId).from('production_jobs').select('job_source').eq('id', jobId).maybeSingle(),
     orgDb(admin, orgId).from('job_claim_invoices').select('invoice_id, kind').in('invoice_id', invoiceIds),
+    fundedInvoicePayers(admin, orgId, invoiceIds),
   ])
   if (job.error) throw new Error(`who pays an invoice: ${job.error.message}`)
   if (steps.error && !isMissingTable(steps.error)) throw new Error(`who pays an invoice: ${steps.error.message}`)
@@ -40,6 +42,8 @@ export async function loadInvoicePayers(admin: SupabaseClient, orgId: string, jo
   for (const r of (steps.data ?? []) as Array<{ invoice_id: string; kind: string }>) {
     if (isClaimInvoiceKind(r.kind)) out.set(r.invoice_id, { payer: CLAIM_INVOICE_INFO[r.kind].payer === 'carrier' ? 'insurance' : 'homeowner', stepType: STEP_PAYMENT_TYPE[r.kind] })
   }
+  // A bank draw is paid by the bank: never the homeowner, so no receipt goes to them.
+  funded.forEach((who, id) => out.set(id, { payer: who, stepType: null }))
   return out
 }
 

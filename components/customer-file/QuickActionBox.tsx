@@ -15,7 +15,7 @@ import { fireQuickAction } from '@/lib/customer-file/quick-events'
  * which ones this person may do (`canSendForm` is false when not).
  */
 export default function QuickActionBox({ remindTarget, canSendForm, canNote }: { remindTarget: { jobId?: string; customerId: string }; canSendForm: boolean; canNote: boolean }) {
-  // A computer: in the file header's own row. Narrower: a plain row under what needs you. Never a card of its own.
+  // A computer: in the file header's own row. Narrower: a plain row under the job's tabs. Never a card of its own.
   const [wide, setWide] = useState(false)
   useEffect(() => {
     const q = window.matchMedia?.('(min-width: 1024px)')

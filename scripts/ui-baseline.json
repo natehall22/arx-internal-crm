@@ -331,9 +331,9 @@
     "radius": 4
   },
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
-    "card": 10,
+    "card": 8,
     "h1": 1,
-    "radius": 32,
+    "radius": 28,
     "shadow": 1,
     "solid": 1
   },
@@ -783,9 +783,6 @@
   "components/job/JobRunSheetRow.tsx": {
     "radius": 2
   },
-  "components/job/JobSections.tsx": {
-    "radius": 2
-  },
   "components/job/PhotoQueueNotice.tsx": {
     "radius": 5
   },
@@ -898,6 +895,10 @@
     "card": 1,
     "pill": 1,
     "radius": 12
+  },
+  "components/ops/JobPermitsCard.tsx": {
+    "card": 1,
+    "radius": 2
   },
   "components/ops/JobSoldScopeSummary.tsx": {
     "radius": 4

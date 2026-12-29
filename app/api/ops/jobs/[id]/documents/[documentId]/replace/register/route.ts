@@ -4,6 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath, safeUploadFilename } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
+import { replaceDoor } from '@/lib/files/replace-version'
 
 export const runtime = 'nodejs'
 
@@ -35,29 +36,10 @@ export async function POST(
       return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     }
 
-    const { data: existingDocument } = await supabase
-      .from('documents')
-      .select('id, linked_record_type, is_protected')
-      .eq('id', existingDocumentId)
-      .eq('org_id', profile.org_id)
-      .eq('job_id', jobId)
-      .eq('status', 'active') // only the current version gets a new one (the finalize route checks again)
-      .is('deleted_at', null)
-      .single()
-
-    if (!existingDocument) {
-      return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-    }
-
-    if (
-      existingDocument.is_protected &&
-      !['admin', 'owner', 'operations', 'regional_manager'].includes(profile.role)
-    ) {
-      return NextResponse.json(
-        { error: 'Protected document replacement is restricted' },
-        { status: 403 }
-      )
-    }
+    // Only the current version gets a new one (the finalize route checks again).
+    const door = await replaceDoor(supabase, profile, { jobId, documentId: existingDocumentId })
+    if (!door.ok) return NextResponse.json({ error: door.error }, { status: door.status })
+    const existingDocument = door.document
 
     const body = await request.json().catch(() => null)
     const rawName = typeof body?.filename === 'string' ? body.filename : ''

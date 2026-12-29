@@ -83,7 +83,7 @@ describe('links', () => {
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
   })
   it('every issue has a highlight target on the job page', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../../app/ops/jobs/[id]/JobDetailClient.tsx'), 'utf8')
+    const src = ['app/ops/jobs/[id]/JobDetailClient.tsx', 'components/ops/JobPermitsCard.tsx'].map((f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')).join('\n')
     const marked = new Set(Array.from(src.matchAll(/data-fix="([^"]+)"/g)).flatMap((m) => m[1].split(' ')))
     expect(Object.keys(FIX_ISSUES).filter((k) => !marked.has(k))).toEqual([])
   })

@@ -101,6 +101,8 @@ import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import SelectionClient from '@/components/selections/SelectionClient'
 import { HARNESS_PUBLIC_SELECTION } from '@/e2e/fixtures'
+import QueuedEditsNotice from '@/app/(canvass-app)/canvass/components/QueuedEditsNotice'
+import SyncStatus from '@/app/(canvass-app)/canvass/components/SyncStatus'
 import UnsentDoorsNotice from '@/app/(canvass-app)/canvass/components/UnsentDoorsNotice'
 import { signOutOfThisPhone } from '@/lib/sign-out'
 import MovedHostNotice, { type HandoffDeps } from '@/app/(canvass-app)/canvass/components/MovedHostNotice'
@@ -235,6 +237,8 @@ import PortalShell from '@/components/portal/PortalShell'
 import { HARNESS_BATCH_DOC } from '@/e2e/fixtures'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import PayClient from '@/components/pay/PayClient'
+import DrawRequestView from '@/components/funding/DrawRequest'
+import { harnessDraw } from '@/e2e/funding-fixtures'
 import PortalHomeView from '@/components/portal/PortalHomeView'
 import PortalSignIn from '@/components/portal/PortalSignIn'
 import OnlinePaymentsCard from '@/components/admin/OnlinePaymentsCard'
@@ -998,7 +1002,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, tradePapers: false, tradeBills: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, fundingPlan: false, tradePapers: false, tradeBills: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
         </div>
       )
     case 'org-features-plan': {
@@ -1070,6 +1074,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           />
         </div>
       )
+    case 'draw-request':
+      return <DrawRequestView draw={harnessDraw(searchParams?.big === '1')} jobId="job-0037" today="2026-12-28" company={{ name: 'Summit Homes', address: '100 Main Street, Concord NC 28025', phone: '(704) 555-0100', email: 'office@summit.test', read: true }} />
     case 'job-tabs':
       return <>{harnessLook(searchParams)}<JobTabsSample q={searchParams ?? {}} /></>
     case 'job-page':
@@ -1954,6 +1960,18 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
+    case 'queued-edits':
+      return (
+        <div className="h-screen bg-gray-100">
+          <header className="flex items-center justify-between bg-indigo-600 px-4 py-3 text-white"><p className="text-lg font-bold">Canvass</p><SyncStatus pendingCount={12} isOnline={false} /></header>
+          <QueuedEditsNotice
+            refused={[{ id: 'a', where: '18204 Featherstonehaugh Plantation Boulevard', reason: 'This pin was deleted.' }]}
+            kept={[{ id: 'b', by: { userId: 'u', orgId: 'o' }, where: '9 Birch Ln', fields: ['phone', 'canvass_disposition', 'address_text'] }]}
+            onRemove={() => undefined}
+            onDismiss={() => undefined}
+          />
+        </div>
+      )
     case 'unsent-doors':
     case 'unsent-doors-reload':
       return (

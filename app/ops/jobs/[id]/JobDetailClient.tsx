@@ -3,7 +3,7 @@
 import { createPortal } from 'react-dom'
 import type { Next as FileHeaderNext } from '@/lib/customer-file/job-next'
 import { setJobHeader, useHeaderSlot, useJobHeader } from '@/lib/customer-file/job-header'
-import { JOB_ACTION_EVENT, takeJobAction, useInvoicesChanged, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
+import { fireInvoicesChanged, JOB_ACTION_EVENT, takeJobAction, useInvoicesChanged, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
 import { JobPanel, JobRow, JobTabBar, JumpRow, openRowsAround, useJobTabs } from '@/components/job/JobTabs'
 import { BuildOverview, NeedsList, RecentActivity, RecordTiles, type TileValue } from '@/components/job/JobOverview'
 import { ok, recentLines, useJobOverview, type ActivityLine, type Read } from '@/components/job/useJobOverview'
@@ -44,6 +44,7 @@ import JobTradesCard, { type JobTradeView } from '@/components/ops/JobTradesCard
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import { summaryOutstandingCents } from '@/lib/job-payments'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
+import FundingCard from '@/components/funding/FundingCard'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
@@ -80,6 +81,8 @@ import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overri
 import JobFileWorkspaceCard from '@/components/ops/JobFileWorkspaceCard'
 import OperationsSnapshotCard from '@/components/ops/OperationsSnapshotCard'
 import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
+import JobPermitsCard from '@/components/ops/JobPermitsCard'
+import { permitNeeds } from '@/lib/job-permits'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
@@ -198,7 +201,7 @@ interface Job {
     payment_method?: string | null
     sold_roof_squares?: number | null
   } | null
-  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null
+  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string; filed_doc_ids?: string[] } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
   /** Sold scope card extras read with the job (total null without job financials). */
@@ -293,7 +296,7 @@ function renderWorkflowButton(
     handleCompleteClick: () => void
     /** The payments are being read before the job is marked complete. */
     completeReading?: boolean
-    handleCollectedClick: () => void
+    handleCollectedClick: () => void | Promise<void>
     markCollectedDisabled: boolean
     markCollectedTitle?: string
   }
@@ -359,7 +362,7 @@ function renderWorkflowButton(
           key={id}
           type="button"
           onClick={handleCollectedClick}
-          disabled={saving || markCollectedDisabled}
+          disabled={saving || completeReading || markCollectedDisabled}
           title={markCollectedTitle}
           className={pc}
         >
@@ -426,6 +429,8 @@ interface JobDetailClientProps {
   /** Ops edit access (jobs:edit): may email the run sheet. */
   canEditJobs?: boolean
   canViewJobBilling: boolean
+  /** May attach receipts and bills to a cost line (lib/cost-file-access.ts). */
+  canAttachCostFiles?: boolean
   canEditPayrollAttribution: boolean
   canEditFinancialSource: boolean
   /** Owner flag (lib/super-admin.ts): may close a job with a balance. */
@@ -439,6 +444,8 @@ interface JobDetailClientProps {
   moneySlot?: React.ReactNode
   filesSlot?: React.ReactNode
   /** In the Customer File: what needs doing on this record (top of Overview) and the rest of the file (bottom of Overview). */
+  /** The file's quick actions: on every tab. */
+  quickSlot?: React.ReactNode
   overviewSlot?: React.ReactNode
   overviewEndSlot?: React.ReactNode
   /** The customer file's header card is this job's header: draw into it. `next` = its own next-step button, if it has one. */
@@ -661,6 +668,7 @@ export default function JobDetailClient({
   canCancelJob = false,
   canEditJobs = false,
   canViewJobBilling,
+  canAttachCostFiles = canViewJobBilling,
   canEditPayrollAttribution,
   canEditFinancialSource,
   isSuperAdmin = false,
@@ -671,6 +679,7 @@ export default function JobDetailClient({
   notesSlot,
   moneySlot,
   filesSlot,
+  quickSlot,
   overviewSlot,
   overviewEndSlot,
   fileHeader,
@@ -1196,23 +1205,33 @@ export default function JobDetailClient({
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
 
-  // Every "mark complete" (the header's button, the paid banner, the file header) comes through here. The payments are read
-  // again first: a figure from before an undone payment would skip the balance window. One at a time.
-  const completeBusy = useRef(false)
+  // Every "mark complete" and "mark collected" (the job's buttons, the paid banner, the file header) comes through the two
+  // below. The payments are read again first: a figure from before a payment (or an undone one) would open the wrong window.
+  // One at a time.
+  const closeBusy = useRef(false)
   const [completeReading, setCompleteReading] = useState(false)
+  /** Null = they could not be read, and the person has been told. */
+  const readPaymentsNow = async (): Promise<JobPaymentSummary | null> => {
+    setCompleteReading(true)
+    const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
+    const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
+    setCompleteReading(false)
+    if (!fresh) {
+      couldNotLoad('payments')
+      return null
+    }
+    setPaymentSummary(fresh)
+    setPaymentsFailed(false)
+    return fresh
+  }
   const handleCompleteClick = async () => {
-    if (completeBusy.current) return
-    completeBusy.current = true
+    if (closeBusy.current) return
+    closeBusy.current = true
     try {
       let owedCents = unpaidContractCents
       if (canViewJobBilling) {
-        setCompleteReading(true)
-        const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
-        const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
-        setCompleteReading(false)
-        if (!fresh) return couldNotLoad('payments')
-        setPaymentSummary(fresh)
-        setPaymentsFailed(false)
+        const fresh = await readPaymentsNow()
+        if (!fresh) return
         owedCents = unpaidContractBalanceCents({ paymentSummary: fresh, contractSaleAmountCents, recordedCollectedCents })
       }
       // Warn, don't block: crews finish out one at a time, and ops may know a
@@ -1233,10 +1252,12 @@ export default function JobDetailClient({
         await updateStatus('complete')
       }
     } finally {
-      completeBusy.current = false
+      closeBusy.current = false
     }
   }
 
+  // One header action at a time: a second tap while the first is still saving is dropped.
+  const headerBusy = useRef(false)
   // The file header's ask waits for the crews. A read that failed says so and drops the ask, so it never runs later on its own.
   useEffect(() => {
     if (!headerAsk) return
@@ -1247,11 +1268,16 @@ export default function JobDetailClient({
     }
     if (!tradesLoaded) return
     setHeaderAsk(null)
-    if (headerAsk === 'schedule') return scheduleCrew()
-    if (headerAsk === 'resume') return job.status === 'on_hold' ? void updateStatus(resumeStatusForJob(job)) : undefined
-    if (headerAsk === 'collect') return job.status === 'complete' ? handleCollectedClick() : undefined
-    if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
-    void handleCompleteClick()
+    if (headerBusy.current) return
+    headerBusy.current = true
+    const run = async () => {
+      if (headerAsk === 'schedule') return scheduleCrew()
+      if (headerAsk === 'resume') return job.status === 'on_hold' ? updateStatus(resumeStatusForJob(job)) : undefined
+      if (headerAsk === 'collect') return handleCollectedClick()
+      if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
+      return handleCompleteClick()
+    }
+    void run().finally(() => { headerBusy.current = false })
   }, [headerAsk, tradesLoaded, tradesFailed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
@@ -1290,23 +1316,22 @@ export default function JobDetailClient({
     }
   }
 
-  const handleCollectedClick = () => {
-    if (job.status !== 'complete') return
-
-    if (forcedPaidInFull) {
-      void updateStatus('collected')
-      return
+  const handleCollectedClick = async () => {
+    if (job.status !== 'complete' || closeBusy.current) return
+    closeBusy.current = true
+    try {
+      if (forcedPaidInFull) return await updateStatus('collected')
+      let summary = paymentSummary
+      if (canViewJobBilling) {
+        summary = await readPaymentsNow()
+        if (!summary) return
+      }
+      /** Skip the modal only when the billing summary says paid in full (same rule the server enforces). */
+      if (summary?.paid_in_full === true) return await updateStatus('collected')
+      setShowCollectModal(true)
+    } finally {
+      closeBusy.current = false
     }
-
-    /** Skip the modal only when the billing summary says paid in full (same rule the server enforces). */
-    const paymentSummarySaysFullyPaid = paymentSummary?.paid_in_full === true
-
-    if (paymentSummarySaysFullyPaid) {
-      void updateStatus('collected')
-      return
-    }
-
-    setShowCollectModal(true)
   }
 
   /** One tap: materials ordered (or undo). Server records the date and moves Sold → Material Ordering. */
@@ -1325,26 +1350,6 @@ export default function JobDetailClient({
       }
     } catch (error) {
       console.error('Error saving materials ordered:', error)
-      toast.error('Could not save. Try again.')
-    }
-    await reloadJob()
-    setSaving(false)
-  }
-
-  const updatePermit = async (action: 'not_needed' | 'applied' | 'approved', permitNumber?: string) => {
-    setSaving(true)
-    try {
-      const response = await fetch(`/api/ops/jobs/${job.id}/permit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, permit_number: permitNumber }),
-      })
-      if (!response.ok) {
-        const error = await response.json().catch(() => null)
-        toast.error(error?.error || 'Could not save. Try again.')
-      }
-    } catch (error) {
-      console.error('Error saving permit:', error)
       toast.error('Could not save. Try again.')
     }
     await reloadJob()
@@ -1614,6 +1619,11 @@ export default function JobDetailClient({
     : headerNext.act ? id === (headerNext.act === 'collect' ? 'collected' : headerNext.act)
     // "Order materials" goes where this button goes only for a company that orders by purchase order; else it records the order.
     : id === 'materials' && headerNext.jobTab === 'materials' && orderViaPurchaseOrder
+  // "Fix it" from Today: the header marks its gold button when that button does the thing; the rest is marked here.
+  const boxFixSpots = [
+    headerNext?.act === 'complete' ? null : 'crews_done_job_open',
+    headerNext?.act === 'collect' ? null : 'paid_not_marked_collected',
+  ].filter(Boolean).join(' ') || undefined
   const headerOpens = (tab: JobTab): boolean => !!headerNext && !headerNext.act && (headerNext.tab === 'money' ? tab === 'money' : headerNext.jobTab === tab)
   const leadButton =
     lead === null ? null
@@ -1687,7 +1697,7 @@ export default function JobDetailClient({
   }, [inFile, measureHref, canPause, cancellableStatus, canCancelJob, canDeletePausedJob, saving, deleting])
   // Balance is said once: while the strip shows the header's own figure, the header's Owed button stands down.
   const owedInHeader = useJobHeader('owed')
-  const stripCents = inFile && jobSlot && canViewJobBilling && paymentSummary ? unpaidContractCents : null
+  const stripCents = inFile && jobSlot && canViewJobBilling && paymentSummary ? (isCancelled ? 0 : unpaidContractCents) : null
   useEffect(() => {
     setJobHeader({ stripCents })
     return () => setJobHeader({ stripCents: null })
@@ -1711,7 +1721,7 @@ export default function JobDetailClient({
       onLedgerChange={setCostSummary}
       ledgerVersion={ledgerVersion}
       onLedgerMutated={bumpLedgerVersion}
-      onAttachReceiptInvoice={handleAttachReceiptInvoiceShortcut}
+      onAttachReceiptInvoice={canAttachCostFiles ? handleAttachReceiptInvoiceShortcut : undefined}
     />
   )
 
@@ -1727,8 +1737,12 @@ export default function JobDetailClient({
     costs: canViewProfitability && orgFeatures.jobCosts ? shown(overview.costs, (v) => ({ count: v.total === null ? v.lines : formatMoney(v.total, { whole: true }), status: v.lines === 0 ? 'None entered' : `${v.lines} ${v.lines === 1 ? 'line' : 'lines'}` })) : undefined,
     documents: shown(overview.documents, (n) => {
       // What Files shows: the job's documents, and in the customer file the customer's papers and the Related links.
+      if (fileHeader && initialJob.customer?.id && overview.customerDocs === undefined) return { count: null, status: 'Loading…' }
+      if (overview.customerDocs === 'failed') return { count: null, status: 'Couldn’t load' }
       const theirs = ok(overview.customerDocs) ? overview.customerDocs : null
-      const links = fileHeader ? (agreementSigned && job.installation_agreement?.pdf_url && !theirs?.contracts ? 1 : 0) + (job.roof_report?.pdf_generated_at ? 1 : 0) : 0
+      // This job's agreement is counted once: not again when its filed copy is among the customer's papers.
+      const filed = !!theirs && (job.installation_agreement?.filed_doc_ids ?? []).some((id) => theirs.ids.includes(id))
+      const links = fileHeader ? (agreementSigned && job.installation_agreement?.pdf_url && !filed ? 1 : 0) + (job.roof_report?.pdf_generated_at ? 1 : 0) : 0
       const all = n + (theirs?.count ?? 0) + links
       return { count: countAtLeast(all, ROUTE_LIMITS.documents + (all - n)), status: agreementSigned ? 'Agreement signed' : all === 0 ? 'None yet' : 'On file' }
     }),
@@ -1746,6 +1760,7 @@ export default function JobDetailClient({
     changeOrders,
     invoicesOverdue,
     permit: !job.permit_required || job.permit_status === 'approved' || job.status === 'complete' || job.status === 'collected' ? null : job.permit_status === 'denied' ? 'denied' : 'waiting',
+    permitNeeds: ok(overview.permits) && overview.permits.permits.length > 0 ? permitNeeds(overview.permits.permits, overview.permits.todayYmd, job.status, overview.permits.stages) : [],
     materialsLabel: materialsState.label,
     closed: job.status === 'collected',
     latePhases: job.status === 'complete' || job.status === 'collected' ? 0 : stages.filter((x) => phaseState(x, todayYmd) === 'late').length,
@@ -1836,6 +1851,8 @@ export default function JobDetailClient({
                 {canViewJobBilling && paymentSummary && (() => {
                   const requiredCents = paymentSummary.sale_amount_cents
                   if (requiredCents <= 0) return null
+                  // A cancelled job's card says nothing is owed: no "Unpaid" beside it.
+                  if (fileHeader && isCancelled && paymentSummary.paid_in_full !== true) return null
                   const collected = paymentSummary.collected_cents
                   const full = paymentSummary.paid_in_full === true
                   const partial = collected > 0 && !full
@@ -1910,7 +1927,7 @@ export default function JobDetailClient({
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.collected_cents) : '—'}</span>
               </PanelFact>
               <PanelFact label={balanceCovers?.due ? `Balance · ${balanceCovers.due}` : 'Balance'} onSelect={balanceCovers?.open ?? openPayments}>
-                <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
+                <span className="tabular-nums">{inFile && isCancelled ? 'Not owed' : paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
             </div>
           ) : null}
@@ -1942,7 +1959,7 @@ export default function JobDetailClient({
           <>
             <FixSpotlight jobId={job.id} open={openFixSpot} />
             {chipsSlot ? createPortal(<>{statusChips}{methodAndTrade}</>, chipsSlot) : null}
-            {actionsSlot ? createPortal(<>{leadButton}{otherButtons}</>, actionsSlot) : null}
+            {actionsSlot ? createPortal(<div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-fix={boxFixSpots}>{leadButton}{otherButtons}</div>, actionsSlot) : null}
             {jobSlot ? createPortal(
               <>
                 {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
@@ -2152,6 +2169,7 @@ export default function JobDetailClient({
         <JobTabBar tabs={jobTabs} active={activeTab} attention={tabAttention} labels={materialsShown ? undefined : { materials: 'Purchase orders' }} onSelect={(t) => selectJobTab(t)} />
 
         {/* Outside the tabs: waiting photos send whichever tab is open. */}
+        {quickSlot}
         <JobPagePhotoQueue jobId={job.id} show={activeTab === 'overview'} />
 
         <JobPanel tab="overview" active={activeTab === 'overview'} mounted={seen('overview')} plain>
@@ -2225,58 +2243,7 @@ export default function JobDetailClient({
               <JobRow tab="crews" title="Work orders" summary={rowNotes.workOrders}>
                 <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} onSummary={(x) => noteRow('workOrders', x)} />
               </JobRow>
-            {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
-                Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" id="job-permit" className="flex scroll-mt-32 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white p-4 shadow-sm lg:scroll-mt-20" data-fix="permit_pending">
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">Permit</h2>
-              <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">
-                {!job.permit_required
-                  ? 'No permit on file.'
-                  : job.permit_status === 'approved'
-                    ? `Permit approved${job.permit_number ? ` · #${job.permit_number}` : ''}`
-                    : job.permit_status === 'denied'
-                      ? 'Permit denied'
-                      : `Permit applied for${job.permit_number ? ` · #${job.permit_number}` : ''} — waiting on approval`}
-              </p>
-              {job.status !== 'cancelled' && (
-                <div className="flex flex-wrap gap-2 max-sm:justify-end">
-                  {!job.permit_required && (
-                    <button
-                      type="button"
-                      onClick={() => void updatePermit('applied')}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                    >
-                      We applied for a permit
-                    </button>
-                  )}
-                  {job.permit_required && job.permit_status !== 'approved' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const number = window.prompt('Permit number (optional)', job.permit_number || '')
-                        if (number === null) return
-                        void updatePermit('approved', number)
-                      }}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 border border-gray-300 text-[#2c2c2a] rounded-lg text-sm font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                    >
-                      Permit approved
-                    </button>
-                  )}
-                  {job.permit_required && (
-                    <button
-                      type="button"
-                      onClick={() => void updatePermit('not_needed')}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 max-sm:px-0 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
-                    >
-                      {saving ? 'Saving…' : 'No permit needed'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+              <JobPermitsCard jobId={job.id} jobStatus={job.status} old={job} builder={orgFeatures.projectTools} onChanged={reloadJob} onCostAdded={bumpLedgerVersion} />
               <JobRow tab="crews" title="Final photos" summary={rowNotes.photos}>
                 <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} onSummary={(x) => noteRow('photos', x)} />
               </JobRow>
@@ -2360,6 +2327,7 @@ export default function JobDetailClient({
         <JobPanel tab="money" active={activeTab === 'money'} mounted={seen('money')}>
             <div className="border-b border-surface-line px-4 py-2 print:hidden">
               <JumpRow onGo={(a) => selectJobTab('money', a)} parts={[
+                ...(canViewJobBilling && orgFeatures.fundingPlan ? [{ label: 'Funding', anchor: 'funding-section' }] : []),
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 ...(orgFeatures.jobCosts ? [{ label: 'Job costs', anchor: 'job-costs-ledger' }] : []),
                 ...(orgFeatures.tradeBills && orgFeatures.jobCosts && canViewJobBilling ? [{ label: 'Bills', anchor: 'job-bills' }] : []),
@@ -2378,6 +2346,11 @@ export default function JobDetailClient({
             {billingSlot ? (
               <div data-job-tab="money" id="billing-setup-section">
                 {billingSlot}
+              </div>
+            ) : null}
+            {canViewJobBilling && orgFeatures.fundingPlan ? (
+              <div data-job-tab="money" id="funding-section" className="scroll-mt-32 lg:scroll-mt-20 [&:not(:has(section))]:hidden">
+                <FundingCard jobId={job.id} customerEmail={job.customer?.email} refreshKey={paymentsRefreshKey} onChanged={() => { fireInvoicesChanged(); void reloadJob() }} />
               </div>
             ) : null}
             <div data-job-tab="money" id="payments-section" className="scroll-mt-32 lg:scroll-mt-20" data-fix="awaiting_payment collected_but_short">
@@ -2420,6 +2393,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
+                canAddCostFiles={canAttachCostFiles}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 registerOpenCostAttachmentShortcut={registerOpenCostAttachmentShortcut}
@@ -2723,6 +2697,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
+                canAddCostFiles={canAttachCostFiles}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 dealerFeeAmount={job.dealer_fee_amount ?? null}

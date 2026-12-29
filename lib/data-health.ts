@@ -18,6 +18,7 @@
  *   one cost ledger).
  * - Ops: materials not ordered within N days of install, a permit still pending
  *   at install, every crew done but the job not marked complete.
+ * - A failed permit inspection with no re-inspection date, one with no result after its day, and a permit within 30 days of expiring (lib/job-permits.ts).
  * - Past appointments with no outcome.
  *
  * Read-only. Never writes.
@@ -39,6 +40,9 @@ import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import type { PermitNeed } from '@/lib/job-permits'
+import { FIX_ISSUES } from '@/lib/needs-fix'
+import { loadPermitNeeds } from '@/lib/job-permits-today'
 import { loadOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
 /** Base-vs-sale tolerance, same $0.05. */
@@ -68,6 +72,9 @@ export type HealthProblemCode =
   | 'not_installed'
   | 'materials_not_ordered'
   | 'permit_pending'
+  | 'permit_reinspect'
+  | 'permit_result'
+  | 'permit_expiring'
   | 'crews_done_job_open'
   | 'crew_past_due'
   | 'trade_done_no_photos'
@@ -185,6 +192,8 @@ export type JobHealthInput = {
   orgTrades?: readonly Pick<OrgTrade, 'slug' | 'label'>[]
   /** false = this job has no materials step (switch off, or a non-roofing job that sold nothing needing an order): no "materials aren't marked ordered" row. Left out = true. */
   materialsStep?: boolean
+  /** What the job's permits need (`loadPermitNeeds`). Omitted = nothing. */
+  permitNeeds?: readonly PermitNeed[]
   todayYmd: string
 }
 
@@ -419,6 +428,9 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       blocksPay: false,
     })
   }
+  for (const need of input.permitNeeds ?? []) {
+    problems.push({ code: need.code, area: 'ops', message: need.message, fixLabel: FIX_ISSUES[need.code].action, fixHref: jobHref(job.id, 'job-permit'), blocksPay: false })
+  }
   const activeTrades = input.trades.filter((t) => t.status !== 'cancelled')
   // A crew whose last day has passed and is not marked done (jobs on hold / finished / cancelled are not chased).
   if (job.status === 'sold' || job.status === 'materials' || job.status === 'scheduled' || job.status === 'in_progress') {
@@ -625,7 +637,7 @@ export type HealthPaymentRow = { job_id: string; amount_cents: number; funding_s
 export async function loadDataHealth(
   admin: SupabaseClient,
   orgId: string,
-  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean } = {}
+  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean; /** false = permits are not read (payroll's gate, the board's catch-up line). */ permits?: boolean } = {}
 ): Promise<DataHealthReport> {
   return (await loadDataHealthWithRows(admin, orgId, opts)).report
 }
@@ -638,7 +650,7 @@ export async function loadDataHealth(
 export async function loadDataHealthWithRows(
   admin: SupabaseClient,
   orgId: string,
-  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean } = {}
+  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean; /** false = permits are not read (payroll's gate, the board's catch-up line). */ permits?: boolean } = {}
 ): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts>; materialsNeed: MaterialsNeed } }> {
   const now = opts.now ?? new Date()
   const todayYmd = ymdInBusinessTz(now)
@@ -674,7 +686,7 @@ export async function loadDataHealthWithRows(
   const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((v): v is string => typeof v === 'string')))
 
   const proposalIds = Array.from(new Set(jobs.flatMap((j) => [j.linked_proposal_id, j.accepted_proposal_id]).filter((v): v is string => typeof v === 'string' && v.length > 0)))
-  const [projects, contracts, changeOrders, payments, costLines, trades, proposals, orgTrades, invoiceFacts] = await Promise.all([
+  const [projects, contracts, changeOrders, payments, costLines, trades, proposals, orgTrades, invoiceFacts, permitNeeds] = await Promise.all([
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) =>
       admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)
     ),
@@ -725,6 +737,7 @@ export async function loadDataHealthWithRows(
     loadOrgTrades(admin, orgId),
     // Every loaded job (like crews and payments), so job catch-up's paid chip reuses this read.
     loadJobInvoiceFacts(admin, loadedJobIds),
+    opts.permits === false ? new Map<string, PermitNeed[]>() : loadPermitNeeds(admin, orgId, jobs, now, opts.jobIds?.length === 1 ? opts.jobIds[0] : undefined),
   ])
   // Only crews of jobs still in play: collected / cancelled jobs are history and never flagged, so their photos are not fetched.
   // A company that requires no job photos is never chased for them.
@@ -789,6 +802,7 @@ export async function loadDataHealthWithRows(
       trades: tradesByJob.get(job.id) ?? [],
       orgTrades,
       materialsStep: jobHasMaterialsStep(materialsNeed, job.id),
+      permitNeeds: permitNeeds.get(job.id),
       todayYmd,
     })
     jobHealth.push({
@@ -879,7 +893,7 @@ export async function isJobPayable(
     .maybeSingle()
   if (!job || (orgId && job.org_id !== orgId)) return { ok: false, reasons: ['Job not found.'] }
   orgId = job.org_id as string
-  const report = await loadDataHealth(admin, orgId, { jobIds: [jobId], now: opts.now, includeAppointments: false })
+  const report = await loadDataHealth(admin, orgId, { jobIds: [jobId], now: opts.now, includeAppointments: false, permits: false })
   const found = report.jobs.find((j) => j.jobId === jobId)
   return payabilityFromProblems({ status: job.status as string }, found?.problems ?? [])
 }
@@ -906,6 +920,9 @@ const OPS_ROLES = new Set(['operations', 'admin', 'manager', 'sales_manager', 'r
 const OPS_VISIBLE_CODES: ReadonlySet<HealthProblemCode> = new Set<HealthProblemCode>([
   'materials_not_ordered',
   'permit_pending',
+  'permit_reinspect',
+  'permit_result',
+  'permit_expiring',
   'crews_done_job_open',
   'crew_past_due',
   'trade_done_no_photos',

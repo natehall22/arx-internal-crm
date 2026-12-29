@@ -17,6 +17,7 @@ import {
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 import { inspectionLocalWallClockToUtcIso } from '@/lib/inspection-local-wall-clock'
 import { createServiceClient } from '@/lib/supabase/service'
+import { moveLeadVisitTime } from '@/lib/lead-visit'
 import { linkCloseVisit, saveCloseAnswer } from '@/lib/close-visit'
 
 // Helper to get timezone for user
@@ -194,6 +195,7 @@ export async function POST(request: NextRequest) {
       )
       return NextResponse.json({ error: mapped.message }, { status: mapped.status })
     }
+    await moveLeadVisitTime(supabase, profile.org_id, originalAppointment, scheduledForISO)
 
     // Sync to closer's Google Calendar
     let calendarSynced = false

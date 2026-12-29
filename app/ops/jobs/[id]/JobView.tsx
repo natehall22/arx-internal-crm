@@ -1,4 +1,6 @@
+import { mayAttachCostFiles } from '@/lib/cost-file-access'
 import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
+import { filedCopyIds } from '@/lib/contracts/filed-copies'
 import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -53,7 +55,9 @@ interface PageProps {
   overviewSlot?: React.ReactNode
   overviewEndSlot?: React.ReactNode
   /** The customer file's header card is this job's header (lib/customer-file/job-header.ts). Its next step, when it is a button. */
-  fileHeader?: { next: FileHeaderNext | null }
+  headerNext?: Promise<FileHeaderNext | null>
+  /** In the Customer File: the quick actions, on every tab. */
+  quickSlot?: React.ReactNode
 }
 
 type FinancialSourceProposalOption = {
@@ -88,7 +92,7 @@ const jobSelectWithoutPaymentMethod = `
 `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
-export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot, fileHeader }: PageProps) {
+export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot, headerNext, quickSlot }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
@@ -107,6 +111,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
 
   const moneyGates = await resolveJobMoneyGates(admin, profile, opsAccess)
   const canViewJobBilling = moneyGates.books
+  const canAttachCostFiles = await mayAttachCostFiles(admin, profile)
 
   const jobQueryWithPaymentMethod = supabase
     .from('production_jobs')
@@ -173,9 +178,14 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const saleContracts = await findJobSaleContracts(admin, profile.org_id, { proposalId: jobProposalId, opportunityId: resolvedOppId })
   // The "View <agreement name>" link: the newest signed sale agreement (a split deal's later one).
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
-  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null = newestSaleContract
+  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string; filed_doc_ids?: string[] } | null = newestSaleContract
     ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesForScreen(admin, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
     : null
+
+  // In the customer file: which of the customer's papers are this agreement's filed copy, so Documents counts it once.
+  if (headerNext && installationAgreement && newestSaleContract?.pdfUrl) {
+    installationAgreement.filed_doc_ids = await filedCopyIds(admin, profile.org_id, newestSaleContract.id, newestSaleContract.pdfUrl)
+  }
 
   const supabaseService = createServiceClient()
 
@@ -613,7 +623,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       catchUp={catchUp}
       embedded={embedded}
       initialTab={initialTab}
-      fileHeader={fileHeader}
+      fileHeader={headerNext ? { next: await headerNext } : undefined}
+      quickSlot={quickSlot}
       notesSlot={notesSlot}
       moneySlot={moneySlot}
       filesSlot={filesSlot}
@@ -630,6 +641,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       canCancelJob={canCancelJob}
       canEditJobs={canEditJobs}
       canViewJobBilling={canViewJobBilling}
+      canAttachCostFiles={canAttachCostFiles}
       canEditPayrollAttribution={canEditPayrollAttribution}
       isSuperAdmin={isSuperAdmin(profile)}
       canEditFinancialSource={canEditFinancialSource}

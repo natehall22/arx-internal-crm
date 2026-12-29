@@ -232,7 +232,7 @@ export function createFakeDb(
       neq(c: string, v: unknown) { const [child, childCol] = c.split('.'); if (childCol && rel[table]?.[child]?.many) { childFilters.push({ name: child, col: childCol, v }); return api } filters.push((r) => r[c] !== v); return api },
       in(c: string, v: unknown[]) { const [col, key] = c.split('->>'); filters.push((r) => v.includes(key ? (r[col] as Row | null)?.[key] : r[c])); return api },
       is(c: string, v: unknown) { filters.push((r) => (v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v)); return api },
-      not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : true)); return api },
+      not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : o === 'like' ? r[c] != null && !likeMatch(r[c], String(v), false) : true)); return api },
       // Postgres (I)LIKE: % = any run (newlines too), _ = one character.
       ilike(c: string, v: string) { filters.push((r) => likeMatch(r[c], v, true)); return api },
       like(c: string, v: string) { filters.push((r) => likeMatch(r[c], v, false)); return api },

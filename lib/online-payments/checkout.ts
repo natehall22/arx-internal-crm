@@ -10,6 +10,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { invoiceOwed, type OwedInvoiceRow } from '@/lib/invoice-balance'
 import { findOrgInvoice } from '@/lib/invoices'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -77,6 +78,8 @@ export async function createInvoiceCheckout(
   if (invoice.status === 'void') return { ok: false, status: 409, error: 'This invoice was cancelled' }
   // A job invoice must be issued first (no-job invoices are issued by the payment itself, like "Mark paid").
   if (invoice.status === 'draft' && invoice.job_id) return { ok: false, status: 409, error: 'This invoice is not ready yet' }
+  // A link made before the bank was put on this invoice: the client is not charged the bank's money.
+  if (await outsidePayerOf(admin, orgId, invoice.id)) return { ok: false, status: 404, error: 'Link not found' }
   const pay = await payableCents(admin, orgId, invoice.id)
   const amount = chargeAmountCents(pay.payableCents, req.amountCents ?? null, op.settings)
   if (!amount.ok) return { ok: false, status: pay.payableCents <= 0 ? 409 : 400, error: pay.payableCents <= 0 && pay.processingCents > 0 ? 'A bank payment for this invoice is already on its way' : amount.error }

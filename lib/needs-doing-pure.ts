@@ -41,6 +41,7 @@ const QUEUE_SEVERITY: Record<string, NeedsSeverity> = {
   'quickbooks-stuck': 'blocks_pay',
   'unpaid-invoices': 'late',
   'contracts-to-finish': 'late',
+  'draws-waiting': 'late',
   'bills-due': 'late',
   'unsigned-proposals': 'late',
   'leads-waiting': 'late',

@@ -3,9 +3,12 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
+import { COST_FILE_CATEGORY, isCostFile } from '@/lib/files/cost-files'
+import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert, type DocumentRole, type LinkedRecordType } from '@/lib/files/documents'
 
 export const runtime = 'nodejs'
@@ -57,6 +60,11 @@ export async function POST(
     }
 
     const category = typeof body?.category === 'string' ? body.category : 'misc'
+    // A cost file from the general upload needs the cost files' own permission.
+    if (category === COST_FILE_CATEGORY) {
+      const refused = await costFileRefusal(supabase, profile)
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
+    }
     const title = body?.title != null ? String(body.title) : null
     const description = body?.description != null ? String(body.description) : null
     const documentRole = (body?.document_role ?? body?.documentRole ?? null) as DocumentRole
@@ -105,6 +113,14 @@ export async function POST(
       )
     }
 
+    // Already saved (a double tap, a retry): that document is the answer. A cost file only to people who may see one.
+    const saved = await savedUpload(supabase, profile.org_id, 'documents', found.storagePath)
+    if (saved) {
+      if (isCostFile(saved) && !(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Upload not found in storage. Try uploading again.' }, { status: 400 })
+      if (saved.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
+      return NextResponse.json({ document: saved })
+    }
+
     // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
     const content = await checkStoredUpload(supabase, FILES_BUCKET, found.storagePath, 'document', mimeType || found.mimeType)
     if (!content.ok) {
@@ -142,7 +158,8 @@ export async function POST(
       .single()
 
     if (insertError) {
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
+      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath, error: insertError })
+      if (row) return NextResponse.json({ document: row })
       return NextResponse.json({ error: insertError.message }, { status: 500 })
     }
 

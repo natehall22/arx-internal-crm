@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
+import { mayAttachCostFiles } from '@/lib/cost-file-access'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import CustomerCards from '@/components/customer-file/CustomerCards'
 import FilesPanel from '@/components/customer-file/FilesPanel'
@@ -33,7 +34,7 @@ import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 /** One tab's content. Each tab is its own route, so only the active one runs its queries. */
-export default async function TabBody({ customerId, dealId, tab, jobTab = null, jobView }: { customerId: string; dealId: string; tab: string; jobTab?: string | null; /** What the file adds to the job's own tabs (tab="job"). */ jobView?: { overviewSlot: React.ReactNode; overviewEndSlot: React.ReactNode; notesSlot: React.ReactNode; money: React.ReactNode } }) {
+export default async function TabBody({ customerId, dealId, tab, jobTab = null, jobView }: { customerId: string; dealId: string; tab: string; jobTab?: string | null; /** What the file adds to the job's own tabs (tab="job"). */ jobView?: { quickSlot?: React.ReactNode; overviewSlot: React.ReactNode; overviewEndSlot: React.ReactNode; notesSlot: React.ReactNode; money: React.ReactNode } }) {
   if (!isFileTab(tab)) notFound()
   const ctx = await loadFile(customerId, dealId)
   if (!ctx.tabs.includes(tab)) notFound()
@@ -54,15 +55,16 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null, 
       // The file's Records list already has this deal's quotes (for whoever may quote) and agreements (whoever has Files).
       return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} listed={{ quotes: mayQuote(ctx.tabs, ctx.viewer), agreements: ctx.tabs.includes('files') }} />
     case 'job': {
-      // The header's next step as it shows it (components/customer-file/FileHeader.tsx): the job demotes its own buttons to match.
-      const later = jobView ? (ctx.nextLater ? await ctx.nextLater : ctx.next) : null
-      const headerNext = later && ctx.tabs.includes(later.tab) && !later.waiting ? later : null
+      // The header's next step as it shows it (components/customer-file/FileHeader.tsx): the job demotes its own buttons to
+      // match. Not awaited here: the job's own reads start beside it.
+      const headerNext = jobView ? Promise.resolve(ctx.nextLater ?? ctx.next).then((n) => (n && ctx.tabs.includes(n.tab) && !n.waiting ? n : null)) : undefined
       return ctx.job ? (
         <JobView
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
-          fileHeader={jobView ? { next: headerNext } : undefined}
+          headerNext={headerNext}
+          quickSlot={jobView?.quickSlot}
           overviewSlot={jobView?.overviewSlot}
           overviewEndSlot={jobView?.overviewEndSlot}
           notesSlot={jobView?.notesSlot}
@@ -173,6 +175,7 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
     .eq('org_id', ctx.viewer.orgId)
     .order('created_at', { ascending: false })
   const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, customerId).catch(() => null)
+  const canAddCostFiles = !!ctx.job && !inJob && (await mayAttachCostFiles(admin, ctx.profile))
   return (
     <div className="space-y-4">
       {here ? (
@@ -185,10 +188,10 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
           </CardContent>
         </Card>
       ) : null}
-      {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} />}
+      {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} profile={ctx.profile} />}
       {inJob && canSendForm ? <div className="flex justify-end"><SendFormButton customerId={customerId} opportunityId={dealId} name={ctx.customer.name} email={ctx.customer.email} /></div> : null}
       {ctx.job && !inJob && (
-        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} claimEvidence={ctx.job.job_source === 'insurance'} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
+        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} canAddCostFiles={canAddCostFiles} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} claimEvidence={ctx.job.job_source === 'insurance'} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
       )}
     </div>
   )

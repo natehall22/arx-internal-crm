@@ -72,7 +72,7 @@ export function BuildOverview({ stages, budget, crews, approved, todayYmd, onGo,
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-ui-section font-semibold">Build progress</h2>
-            <p className="text-ui-base tabular-nums">{p.done} of {p.total} phases done ({p.percent}%)</p>
+            <p className="text-ui-base tabular-nums">{p.done} of {p.total} phases done</p>
           </div>
           <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-surface-line"><div className="h-full rounded-full bg-brand-700" style={{ width: `${p.percent}%` }} /></div>
           <p className="text-ui-base">

@@ -1,3 +1,4 @@
+import { billedToRefusal, outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { invoiceInScope, recordHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 
@@ -26,6 +27,8 @@ export async function POST(request: Request, { params }: { params: { invoiceId: 
   const found = await findOrgInvoice(a.admin, params.invoiceId, orgId)
   if (!found) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
   if (found.status === 'void') return NextResponse.json({ error: 'This invoice is void' }, { status: 409 })
+  const outside = await outsidePayerOf(a.admin, orgId, found.id)
+  if (outside) return NextResponse.json({ error: billedToRefusal(outside) }, { status: 409 })
   if (found.status === 'draft') return NextResponse.json({ error: 'Send the invoice first, then text the pay link.' }, { status: 409 })
   if ((await payableCents(a.admin, orgId, found.id)).balanceCents <= 0) return NextResponse.json({ error: 'This invoice is already paid' }, { status: 409 })
   const customerId = await invoiceCustomerId(a.admin, orgId, found)

@@ -1,3 +1,4 @@
+import { clearShortMark } from '@/lib/funding/invoice-payer'
 import { assertLotPo, freeLotWorkLines } from '@/lib/lot-jobs'
 import { syncLotExtrasCommissionBase } from '@/lib/job-commission-base'
 import { isMissingFunction } from './org-settings'
@@ -853,7 +854,8 @@ async function queueInvoiceForQuickBooks(supabase: SupabaseClient, invoice: { id
 export async function finalizeAndSendInvoice(
   supabase: SupabaseClient,
   invoiceId: string,
-  email: string,
+  /** null = issued without an email (it was paid with money already on the job). */
+  email: string | null,
   opts: { dates?: { issuedAt: string; dueAt: string } } = {}
 ): Promise<JobInvoice> {
   // Verify invoice exists and is draft
@@ -1407,6 +1409,8 @@ async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: 
   await freeLotWorkLines(supabase, invoiceId)
   // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
   await syncLotExtrasCommissionBase(supabase, row.job_id)
+  // Last, and never stops the void: nobody owes a rest on this draw any more (no-op off a funding plan).
+  if (row.job_id && row.org_id) await clearShortMark(supabase, row.org_id, invoiceId, null)
   return row
 }
 
@@ -1549,7 +1553,7 @@ export async function duplicateInvoiceAsDraft(
   }
 
   // Create new invoice on the same job.
-  const { data: newInvoice, error: invoiceError } = await supabase
+  const addCopy = () => supabase
     .from('job_invoices')
     .insert({
       job_id: original.job_id,
@@ -1563,6 +1567,9 @@ export async function duplicateInvoiceAsDraft(
     })
     .select()
     .single()
+  let { data: newInvoice, error: invoiceError } = await addCopy()
+  // Someone billed this job at the same moment and the database undid this insert completely: do it again.
+  if (invoiceError?.code === '40P01') ({ data: newInvoice, error: invoiceError } = await addCopy())
 
   if (invoiceError || !newInvoice) {
     throw new Error(`Failed to duplicate invoice: ${invoiceError?.message || 'Unknown error'}`)
@@ -1593,9 +1600,20 @@ export async function duplicateInvoiceAsDraft(
     })
   }
 
+  // The copy of a voided invoice takes its place on the job's funding plan, decided under the job's lock (SQL funding_relink_copy).
+  // Refused or failed = the copy stays off the plan, and the plan shows it as an invoice that is not on it.
+  const planOrg = (newInvoice as JobInvoice).org_id ?? original.org_id
+  if (original.status === 'void' && original.funding_line_id && planOrg) {
+    const { error: planError } = await supabase.rpc('funding_relink_copy', { p_org: planOrg, p_job: original.job_id, p_user: createdBy, p_from: original.id, p_to: newInvoice.id })
+    if (planError) console.error('[funding plan] copy not linked', newInvoice.id, planError.message)
+    // A mark the void could not take off must not come back to life on its copy.
+    else await clearShortMark(supabase, planOrg, newInvoice.id, null)
+  }
+
   const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
 
   // Refresh to get updated totals
+  // org-scope-ok: the copy this function just made, on the original's own job
   const { data: refreshed } = await supabase
     .from('job_invoices')
     .select()
@@ -1788,7 +1806,7 @@ export async function recordCustomerInvoiceRefund(
  * Take a refund (or lost dispute) back off the job invoice it paid: a negative application for the refund's own negative
  * job payment, through the same locked SQL as payments (`apply_job_invoice_payment`). `unapplyCents` is how much comes
  * off THIS invoice (the caller caps it to what the original payment applied — an overpayment's refund takes nothing
- * back). Idempotent per refund payment. Returns the cents taken back.
+ * back). Idempotent per refund payment. Returns the cents taken back NOW (0 on a repeat); the caller ends with `clearShortMark` when it is not 0.
  */
 export async function applyRefundToInvoice(
   supabase: SupabaseClient,

@@ -1,3 +1,5 @@
+import { COST_FILE_CATEGORY, isCostFile } from '@/lib/files/cost-files'
+
 export type LinkedRecordType = 'contract' | 'change_order' | null
 
 export type DocumentRole =
@@ -23,6 +25,7 @@ export interface DocumentRowForVersioning {
   description: string | null
   is_protected: boolean
   version: number
+  storage_path?: string | null
   /** Customer portal "Show to customer". Missing (column not yet applied / not selected) = not shared. */
   shared_with_customer?: boolean | null
 }
@@ -35,7 +38,7 @@ export function isMissingColumnError(error: { code?: string | null; message?: st
 
 /** The columns Replace Version reads from the version it replaces (both replace routes). */
 export const REPLACE_SOURCE_BASE_COLUMNS =
-  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version'
+  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version, storage_path'
 
 /**
  * The version being replaced, read with its share tick. `shared_with_customer` only exists once the customer-portal
@@ -44,7 +47,7 @@ export const REPLACE_SOURCE_BASE_COLUMNS =
  */
 export async function loadReplaceSource(
   supabase: { from: (t: string) => any },
-  args: { orgId: string; jobId: string; documentId: string }
+  args: { orgId: string; jobId: string; documentId: string; /** 'superseded': only to put back one that has nothing after it (lib/files/replace-version.ts replaceDoor). */ status?: 'active' | 'superseded' }
 ): Promise<DocumentRowForVersioning | null> {
   const read = (cols: string) =>
     supabase
@@ -53,7 +56,7 @@ export async function loadReplaceSource(
       .eq('id', args.documentId)
       .eq('org_id', args.orgId)
       .eq('job_id', args.jobId)
-      .eq('status', 'active')
+      .eq('status', args.status ?? 'active')
       .is('deleted_at', null)
       .maybeSingle()
   let { data, error } = await read(`${REPLACE_SOURCE_BASE_COLUMNS}, shared_with_customer`)
@@ -154,7 +157,8 @@ export function createReplacementDocumentVersion(args: {
       filename: args.filename,
       file_size: args.fileSize ?? null,
       mime_type: args.mimeType ?? null,
-      category: args.previous.category,
+      // A cost file stays one, whatever its label was changed to.
+      category: isCostFile(args.previous) ? COST_FILE_CATEGORY : args.previous.category,
       title: args.previous.title,
       description: args.previous.description,
       status: 'active' as DocumentStatus,

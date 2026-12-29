@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -99,12 +100,17 @@ export function groupDocumentVersions<T extends VersionedDoc>(docs: T[]): Array<
   return groups
 }
 
+/** Marked replaced, but nothing in the list came after it: its new version was never saved (or was removed). It can be replaced like a current one. */
+export function hasNoNewerVersion(doc: VersionedDoc, docs: readonly VersionedDoc[]): boolean {
+  return doc.status === 'superseded' && !docs.some((d) => d.parent_document_id === doc.id)
+}
+
 // ---- Crews and trade partners (no money, current versions only, their own job and company) --------------------------
 
 /** What a crew phone or a trade partner gets per drawing: never a price, a note or who uploaded it. */
 export type CrewDrawing = { id: string; title: string; category: string; categoryLabel: string; version: number; revisionDate: string | null }
 
-type DocRow = { id: string; job_id: string; title: string | null; filename: string; category: string; version: number; version_note: string | null }
+type DocRow = { id: string; job_id: string; title: string | null; filename: string; category: string; version: number; version_note: string | null; storage_path: string }
 
 function toCrewDrawing(r: DocRow): CrewDrawing {
   return { id: r.id, title: r.title || r.filename, category: r.category, categoryLabel: documentCategoryLabel(r.category), version: r.version, revisionDate: parseRevisionNote(r.version_note).date }
@@ -126,7 +132,7 @@ export async function loadCurrentCrewDrawings(admin: SupabaseClient, orgId: stri
   if (openIds.length === 0) return {}
   const { data, error } = await orgDb(admin, orgId)
     .from('documents')
-    .select('id, job_id, title, filename, category, version, version_note')
+    .select('id, job_id, title, filename, category, version, version_note, storage_path')
     .in('job_id', openIds)
     .in('category', CREW_DRAWING_CATEGORIES as unknown as string[])
     .eq('status', 'active')
@@ -135,7 +141,7 @@ export async function loadCurrentCrewDrawings(admin: SupabaseClient, orgId: stri
     .order('updated_at', { ascending: false })
   if (error) throw error
   const out: Record<string, CrewDrawing[]> = {}
-  for (const r of (data ?? []) as DocRow[]) (out[r.job_id] ??= []).push(toCrewDrawing(r))
+  for (const r of (data ?? []) as DocRow[]) if (!isCostFile(r)) (out[r.job_id] ??= []).push(toCrewDrawing(r))
   return out
 }
 
@@ -161,7 +167,7 @@ export async function signCrewDrawing(admin: SupabaseClient, orgId: string, jobI
     .is('deleted_at', null)
     .maybeSingle()
   // The stored path must sit in this company's folder (a row's storage_path can be edited; never sign another company's file).
-  if (error || !doc || !pathInOrg(doc.storage_path, orgId)) return null
+  if (error || !doc || isCostFile(doc) || !pathInOrg(doc.storage_path, orgId)) return null
   const { data: signed, error: signErr } = await admin.storage.from(FILES_BUCKET).createSignedUrl(doc.storage_path, 60 * 10)
   if (signErr || !signed?.signedUrl) return null
   return signed.signedUrl

@@ -93,6 +93,7 @@ export const ROW_TARGETS: Record<string, RowTarget> = {
   'my-reminders': inline,
   'all-reminders': inline,
   failed: { kind: 'none', why: 'a list that could not load' },
+  'draws-waiting': { kind: 'none', why: 'the link opens the job at its funding plan, where the line has its own next step' },
   'bills-due': { kind: 'none', why: 'the link opens the job at its bills, where the bill has its own next step' },
   'count:margin-under-target': { kind: 'none', why: 'a job’s margin is a result, and the report does not mark which jobs are under' },
   'storm-hits': { kind: 'none', why: 'a call list that drops off by age, whatever is done' },

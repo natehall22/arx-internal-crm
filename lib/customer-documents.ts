@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export { CUSTOMER_DOCUMENT_CATEGORIES, isCustomerDocumentCategory } from '@/lib/customer-document-categories'
+import { isCostFile } from '@/lib/files/cost-files'
 import { isPropertiesNotReadyError } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 import { visibleCustomerDocIds, type CustomerDocLink, type OwnScope } from '@/lib/closer-scope'
@@ -33,10 +34,17 @@ export type CustomerDocument = {
 
 const COLS = 'id, title, filename, category, mime_type, file_size, created_at'
 /** What ties a document to one piece of work (read for the closers' rule; never sent to the browser). */
-const LINK_COLS = 'linked_record_type, linked_record_id, document_role'
+const LINK_COLS = 'storage_path, linked_record_type, linked_record_id, document_role'
+
+/**
+ * May this person see supplier cost files? Asked only when one is there: deleting a job leaves its files with no job, so its receipts
+ * land among the customer's documents. Absent = no (hidden).
+ */
+export type SeesCosts = () => Promise<boolean>
 
 /** The customer's own documents (no job), newest first. property_id is read only once the properties migration is in. */
-export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope): Promise<CustomerDocument[]> {
+/** `strict`: a failed read throws, so the caller can say so instead of showing no documents. */
+export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope, opts?: { strict?: boolean; seesCosts?: SeesCosts }): Promise<CustomerDocument[]> {
   const base = () =>
     orgDb(admin, orgId).from('documents')
   const run = (cols: string) =>
@@ -48,9 +56,11 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
   if (error && isPropertiesNotReadyError(error)) ({ data, error } = await run(COLS))
   if (error) {
     console.error('[customer-documents] load failed', error)
+    if (opts?.strict) throw new Error('Could not load the customer’s documents')
     return []
   }
   let rows = (data ?? []) as Array<Record<string, unknown>>
+  if (rows.some(isCostFile) && !(await opts?.seesCosts?.())) rows = rows.filter((r) => !isCostFile(r))
   // Closers: documents tied to another rep's work are not shown (lib/closer-scope.ts).
   if (own?.scoped) {
     const ok = await visibleCustomerDocIds(admin, own, customerId, rows as unknown as CustomerDocLink[])
@@ -71,11 +81,11 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
 }
 
 /** One live customer-level document of this customer (for download), or null. */
-export async function findCustomerDocument(admin: SupabaseClient, orgId: string, customerId: string, documentId: string, own?: OwnScope): Promise<{ id: string; storage_path: string } | null> {
+export async function findCustomerDocument(admin: SupabaseClient, orgId: string, customerId: string, documentId: string, own?: OwnScope, seesCosts?: SeesCosts): Promise<{ id: string; storage_path: string } | null> {
   if (typeof documentId !== 'string' || !documentId) return null
   const { data } = await orgDb(admin, orgId)
     .from('documents')
-    .select(`id, storage_path, category, ${LINK_COLS}`)
+    .select(`id, category, ${LINK_COLS}`)
     .eq('id', documentId)
     .eq('customer_id', customerId)
     .is('job_id', null)
@@ -83,6 +93,7 @@ export async function findCustomerDocument(admin: SupabaseClient, orgId: string,
     .maybeSingle()
   const row = data as ({ id: string; storage_path: string | null } & CustomerDocLink) | null
   if (!row?.storage_path) return null
+  if (isCostFile(row) && !(await seesCosts?.())) return null
   // Closers: another rep's document answers like one that does not exist.
   if (own?.scoped && !(await visibleCustomerDocIds(admin, own, customerId, [row])).has(row.id)) return null
   return { id: row.id, storage_path: row.storage_path }

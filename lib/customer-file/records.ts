@@ -13,7 +13,7 @@ import { invoiceStatusLabel } from '@/lib/types/invoices'
 export type QuoteRow = { id: string; opportunity_id: string | null; proposal_number?: string | null; title?: string | null; status: string | null; total?: number | string | null; created_at?: string | null; sent_at?: string | null }
 export type AgreementRow = { id: string; opportunity_id: string | null; status: string | null; quote_approval_id?: string | null; agreement_type?: string | null; created_at?: string | null; customer_signed_at?: string | null; pdf_url?: string | null }
 export type JobRow = { id: string; /** Null = no deal (a lot or builder job). */ opportunity_id: string | null; job_number: string | null; status: string; sale_amount: number | null; scheduled_date: string | null; created_at?: string | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null; billing_mode?: string | null; property_id?: string | null }
-export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null; due_at?: string | null; issued_at?: string | null; sent_at?: string | null; sent_to_email?: string | null; invoice_kind?: string | null; /** What it still owes by Billing's rule (computeInvoiceOwed); unset = not computed. */ owed_cents?: number }
+export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null; due_at?: string | null; issued_at?: string | null; sent_at?: string | null; sent_to_email?: string | null; invoice_kind?: string | null; /** What it still owes by Billing's rule (computeInvoiceOwed); unset = not computed. */ owed_cents?: number; /** The bank or investor that owes it: not this customer's to pay. */ billed_to?: string }
 export type PaymentRow = { job_id: string; amount_cents: number | null; funding_status: string | null }
 
 export type FileRecord = {
@@ -178,7 +178,7 @@ export type HeaderMoney = { label: string; owedCents: number; paidCents: number;
 /** Null when there is nothing to total (the viewer may not see money, or no priced work and no invoice). */
 export function headerMoney(money: FileMoney | null, invoices: InvoiceRow[], today: string, label = 'Owed'): HeaderMoney | null {
   if (!money || (money.jobs === 0 && money.invoices === 0)) return null
-  const unpaid = money.owedCents > 0 ? invoices.filter((v) => invoiceUnpaid(v, money.paidJobs)).sort((a, b) => oldestDueFirst({ ...a, created_at: a.created_at ?? '' }, { ...b, created_at: b.created_at ?? '' })) : []
+  const unpaid = money.owedCents > 0 ? invoices.filter((v) => !v.billed_to && invoiceUnpaid(v, money.paidJobs)).sort((a, b) => oldestDueFirst({ ...a, created_at: a.created_at ?? '' }, { ...b, created_at: b.created_at ?? '' })) : []
   const next = unpaid[0]
   return { label, owedCents: money.owedCents, paidCents: money.paidCents, totalCents: money.totalCents, closedShortCents: money.closedShortCents, due: headerDue(unpaid, money.owedCents, today), invoiceId: next?.id ?? null, owingJobId: money.owingJobIds[0] ?? null }
 }

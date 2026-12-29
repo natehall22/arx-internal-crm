@@ -69,19 +69,15 @@ describe('resolvePinnedDeal viewer scope', () => {
 
 describe('/api/canvass/lead pins the booking to the named deal', () => {
   const s = readFileSync(join(process.cwd(), 'app/api/canvass/lead/route.ts'), 'utf8')
-  it('validates, protects a closed lead\'s fields, and picks the pinned deal instead of the newest', () => {
+  it('validates, and picks the pinned deal instead of the newest', () => {
     expect(s).toContain('resolvePinnedDeal(supabase, profile.org_id, leadId')
-    for (const k of ['status', 'inspection_scheduled_for', 'inspection_scheduled_at', 'closer_user_id']) expect(s).toContain(`delete leadPayload.${k}`)
     expect(s).toMatch(/pinnedOpportunityId\s*\?\s*\{ data: \{ id: pinnedOpportunityId \} \}/)
   })
-  it('every closer write on the lead is skipped for a lead with a closed deal (round-robin, race recovery, conflict recovery)', () => {
-    expect(s).toContain('let protectLeadCloser = false')
-    expect(s.match(/protectLeadCloser/g)!.length).toBeGreaterThanOrEqual(5)
-    // Every update of leads.closer_user_id for leadRow (the 3 recovery / round-robin writes) is guarded by the flag.
-    const re = /\.from\('leads'\)\s*\.update\(\{\s*closer_user_id: closerUserId,?\s*\}\)\s*\.eq\('id', leadRow\.id\)/g
-    const hits = Array.from(s.matchAll(re))
-    expect(hits.length).toBe(3)
-    for (const h of hits) expect(s.slice(Math.max(0, h.index! - 90), h.index!)).toMatch(/if \(!protectLeadCloser\)/)
+  // What it does is tested on the real route in pin-edit-keeps-booking.test.ts ("a lead with a closed deal").
+  it('a booking writes an existing lead in ONE place, after the visit exists and never for a lead with a closed deal', () => {
+    const writes = Array.from(s.matchAll(/\.from\('leads'\)\s*\.update\((\w+|\{)/g)).map((m) => m[1])
+    expect(writes).toEqual(['updatePayload', 'booked'])
+    expect(s).toMatch(/if \(appointmentId && !protectLeadCloser\) \{\s*const booked = bookedLeadFields\(\)/)
   })
   it('the lead route forwards opportunity_id', () => {
     expect(readFileSync(join(process.cwd(), 'app/api/leads/[id]/schedule-inspection/route.ts'), 'utf8')).toContain('opportunity_id: body.opportunity_id.trim()')

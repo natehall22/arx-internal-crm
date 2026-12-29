@@ -10,9 +10,16 @@
 export type DoorOwner = { userId: string; orgId: string | null }
 
 /** The parts of a queued pin these rules read. */
-export type QueuedDoor = { queued_by?: DoorOwner | null; owner_user_id?: string | null }
+export type QueuedDoor = { queued_by?: DoorOwner | null; owner_user_id?: string | null; /** A waiting change to a saved pin (lib/canvass-queued-edit.ts): its own person, never the pin's. */ edit?: { by: DoorOwner | null } }
+
+/**
+ * What a waiting change carries in `queued_by`. Its real person is `edit.by`. A copy of the app from before changes could wait (an old
+ * tab, a rolled-back release) reads this as "another login's door": it keeps it and does not send it as a NEW door.
+ */
+export const EDIT_QUEUED_BY: DoorOwner = { userId: 'edit', orgId: null }
 
 export function ownerOfDoor(door: QueuedDoor): DoorOwner | null {
+  if (door.edit) return door.edit.by
   if (door.queued_by?.userId) return door.queued_by
   return door.owner_user_id ? { userId: door.owner_user_id, orgId: null } : null
 }

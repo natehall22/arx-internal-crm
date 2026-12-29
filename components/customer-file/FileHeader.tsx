@@ -71,8 +71,8 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       badges={
         <>
           {job ? (
-            // One piece, so the number stays beside the status when a phone's top line wraps.
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            // One piece, so the number stays beside the status when a phone's top line wraps; on the narrowest it goes under it, clear of More.
+            <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap">
               <StatusPill domain="job" value={job.status} />
               <span className="text-ui-sm font-semibold tabular-nums text-ink">Job {job.job_number}</span>
             </span>
@@ -154,7 +154,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         <div className="contents lg:flex lg:shrink-0 lg:items-center lg:gap-3">
           {money ? <OwedButton money={money} href={owedHref} /> : null}
           {/* The job's other buttons, plain, beside the one gold next step. */}
-          {job ? <div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-file-slot="actions" data-fix="crews_done_job_open paid_not_marked_collected" /> : null}
+          {job ? <div className="contents" data-file-slot="actions" /> : null}
           {bar.show && (
             <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 max-lg:z-[35] lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
               {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
@@ -200,8 +200,9 @@ function NextStep({ next, base, hasJobSection, jobId, logCall }: { next: FileCon
   const arrow = <ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} />
   // Always names the job tab: the same page already showing another tab follows the address (components/job/JobTabs.tsx).
   const to = next.tab === 'job' ? `${base}/job?tab=${next.jobTab ?? 'overview'}` : hasJobSection && (next.tab === 'money' || next.tab === 'files') ? `${base}/job?tab=${next.tab}` : `${base}/${next.tab}`
+  const fix = next.act === 'complete' ? 'crews_done_job_open' : next.act === 'collect' ? 'paid_not_marked_collected' : undefined
   return (
-    <Button asChild className={next.href ? 'file-bar-quiet flex-1 text-base lg:flex-none' : 'flex-1 text-base lg:flex-none'}>
+    <Button asChild data-fix={fix} className={next.href ? 'file-bar-quiet flex-1 text-base lg:flex-none' : 'flex-1 text-base lg:flex-none'}>
       {next.href ? (
         // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
         <a href={next.href}>{next.label}{arrow}</a>

@@ -5,6 +5,7 @@ import { join } from 'path'
 import { jsPDF } from 'jspdf'
 import { drawLogo } from '@/lib/pdf/logo-fit'
 import { SupabaseClient } from '@supabase/supabase-js'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { formatPhoneDashed } from '@/lib/format'
@@ -341,7 +342,8 @@ export async function generateCompletionCertificateDocument(
     .single()
 
   if (insertError) {
-    await supabase.storage.from(FILES_BUCKET).remove([storagePath])
+    const { row } = await settleFailedSave(supabase, { orgId: args.orgId, table: 'documents', storagePath, error: insertError })
+    if (row) return { document: row as unknown as NonNullable<Awaited<ReturnType<typeof getExistingCompletionCertificate>>>, generated: true }
     throw new Error(insertError.message)
   }
 

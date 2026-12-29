@@ -94,6 +94,12 @@ export const ORG_FEATURE_DEFS = {
     description: 'Budget vs actual by cost code on each job, customer selections with allowances (overages become signed change orders), a stage schedule you can start from a template, and a one-tap daily log with photos.',
     defaultOn: false,
   },
+  fundingPlan: {
+    label: 'Funding plan (bank draws and held money)',
+    description: 'For home builders: who pays for each house (buyer, bank, investor), the draws, what the bank holds back, and which invoice each piece became. Also adds “added days” and “who pays” to change orders. Needs Project tools.',
+    defaultOn: false,
+    requires: 'projectTools',
+  },
   tradePapers: {
     label: 'Trade partner papers',
     description: 'Insurance, workers’ comp, license and W-9 for each crew and subcontractor, with a copy of each paper. You get a warning when you schedule a crew on a job or a work order and a date has run out. An owner can choose to stop it instead.',

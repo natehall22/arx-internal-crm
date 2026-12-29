@@ -4,6 +4,7 @@ import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { customerDocumentFolder, isCustomerDocumentCategory } from '@/lib/customer-documents'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { loadProperty } from '@/lib/properties-db'
@@ -40,6 +41,15 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
   const found = await findStorageObjectByRecordPrefix(ctx.admin, FILES_BUCKET, customerDocumentFolder(ctx.viewer.orgId, params.id), documentId)
   if (!found) return NextResponse.json({ error: 'Upload not found in storage. Try uploading again.' }, { status: 400 })
+  // Already saved (a double tap, a retry): that document is the answer.
+  let saved
+  try {
+    saved = await savedUpload(ctx.admin, ctx.viewer.orgId, 'documents', found.storagePath)
+  } catch {
+    return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+  }
+  if (saved?.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
+  if (saved) return NextResponse.json({ id: saved.id })
   // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
   const content = await checkStoredUpload(ctx.admin, FILES_BUCKET, found.storagePath, 'document', found.mimeType ?? (typeof body?.mime_type === 'string' ? body.mime_type : null))
   if (!content.ok) {
@@ -66,9 +76,10 @@ export async function POST(request: Request, { params }: { params: { id: string 
     .select('id')
     .single()
   if (error || !data) {
-    await ctx.admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    const { row } = await settleFailedSave(ctx.admin, { orgId: ctx.viewer.orgId, table: 'documents', storagePath: found.storagePath, error })
+    if (row) return NextResponse.json({ id: row.id })
     console.error('[customer-documents] finalize failed', error)
-    return NextResponse.json({ error: error?.code === '23505' ? 'That upload was already saved' : 'Could not save the document' }, { status: error?.code === '23505' ? 409 : 500 })
+    return NextResponse.json({ error: 'Could not save the document' }, { status: 500 })
   }
   return NextResponse.json({ id: (data as { id: string }).id }, { status: 201 })
 }

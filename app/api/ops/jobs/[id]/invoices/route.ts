@@ -1,3 +1,4 @@
+import { outsidePayers } from '@/lib/funding/invoice-payer'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { isTimeAndMaterialsJob, syncTimeAndMaterialsCommissionBase } from '@/lib/job-commission-base'
 import { NextResponse } from 'next/server'
@@ -18,6 +19,7 @@ import { loadBatchNumbers } from '@/lib/service-billing-db'
 import { loadInvoiceOwed } from '@/lib/invoice-balance'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { LotPoRequiredError } from '@/lib/lot-jobs'
+import { BILL_FROM_PLAN, jobsWithFundingPlan } from '@/lib/funding/plan-db'
 import { checkLeftoverPick, invoiceLotWork, type LeftoverPick } from '@/lib/lot-work-db'
 
 // GET - List all invoices for a job
@@ -53,6 +55,8 @@ export async function GET(
     }
 
     const invoices = await getInvoicesForJob(adminClient, params.id)
+    // The ones a bank or investor pays: whose name and email the card uses instead of the client's.
+    const billedTo = Object.fromEntries(Array.from(await outsidePayers(adminClient, profile.org_id, invoices.map((i: { id: string }) => i.id)), ([id, p]) => [id, { name: p.name, email: p.email }]))
     const depositInfo = await getDepositInfo(adminClient, params.id)
     // The job's customer PO (editable on the card) and the master invoice each invoice is grouped under, if any.
     const { data: poRow } = await adminClient.from('production_jobs').select('customer_po').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
@@ -60,7 +64,7 @@ export async function GET(
     // What each owes by THE balance rule (lib/invoice-balance.ts): the card shows "Paid (job collected)" instead of "Sent" at $0.
     const owedMap = await loadInvoiceOwed(adminClient, profile.org_id, invoices as JobInvoice[])
     const owed = Object.fromEntries(Array.from(owedMap).map(([id, o]) => [id, o.balanceCents]))
-    return NextResponse.json({ invoices, depositInfo, customerPo: (poRow as { customer_po?: string | null } | null)?.customer_po ?? null, batchNumbers, owed, canVoidPaid: await canVoidPaidInvoices(adminClient, params.id) })
+    return NextResponse.json({ invoices, billedTo, depositInfo, customerPo: (poRow as { customer_po?: string | null } | null)?.customer_po ?? null, batchNumbers, owed, canVoidPaid: await canVoidPaidInvoices(adminClient, params.id), ...((await jobsWithFundingPlan(adminClient, profile.org_id, [params.id])).size > 0 ? { fundingPlan: true } : {}) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs/[id]/invoices:', error)
@@ -108,6 +112,11 @@ export async function POST(
     const hourly = await isTimeAndMaterialsJob(adminClient, profile.org_id, params.id)
     if (hourly && invoice_kind !== 'custom') {
       return NextResponse.json({ error: 'This job is billed by the hour — bill hours from Hours to bill; use a custom amount for extras' }, { status: 409 })
+    }
+
+    // A job with a funding plan is billed line by line from it: "Final" would bill the money the bank still holds.
+    if (['deposit', 'final', 'standard'].includes(invoice_kind) && (await jobsWithFundingPlan(adminClient, profile.org_id, [params.id])).size > 0) {
+      return NextResponse.json({ error: BILL_FROM_PLAN, code: 'funding_plan' }, { status: 409 })
     }
 
     // A builder's lot: bill every un-invoiced work line as ONE invoice (needs the builder's PO # first).

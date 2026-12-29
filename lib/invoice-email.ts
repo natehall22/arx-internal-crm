@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { buyerEmailsOf } from '@/lib/funding/invoice-payer'
 import { escapeHtml } from '@/lib/html'
 import { formatCurrency } from '@/lib/job-payments'
 import { lotPoRefusal } from '@/lib/lot-jobs'
@@ -68,7 +69,7 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
   ${company.address ? `<div style="font-size:13px;color:#374151;white-space:pre-line;">${escapeHtml(company.address)}</div>` : ''}
   ${contact ? `<div style="font-size:13px;color:#374151;">${contact}</div>` : ''}
   <h1 style="font-size:22px;margin:24px 0 4px;">Invoice ${escapeHtml(invoice.invoice_number)}</h1>
-  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${billTo.address ? ` · ${escapeHtml(billTo.address)}` : ''}</div>
+  <div style="font-size:14px;color:#374151;">${escapeHtml(billTo.name)}${billTo.address ? ` · ${escapeHtml(billTo.address)}` : ''}</div>${(billTo.reference ?? []).map((l) => `<div style="font-size:14px;color:#374151;">${escapeHtml(l)}</div>`).join('')}
   ${invoice.customer_po ? `<div style="font-size:14px;color:#111827;font-weight:700;">PO # ${escapeHtml(invoice.customer_po)}</div>` : ''}
   <div style="font-size:14px;color:#374151;margin-bottom:16px;">${escapeHtml(due)}</div>
   ${pay}
@@ -84,6 +85,7 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
     company.legalName,
     `Invoice ${invoice.invoice_number} — ${due}`,
     `${billTo.name}${billTo.address ? `, ${billTo.address}` : ''}`,
+    ...(billTo.reference ?? []),
     ...(invoice.customer_po ? [`PO # ${invoice.customer_po}`] : []),
     '',
     ...doc.items.map((it) => `${it.description}${it.service_date ? ` (${dateLabel(it.service_date)})` : ''}: ${invoiceItemQtyLabel(it)} × ${invoiceItemPriceLabel(it)} = ${money(it.line_total_cents)}`),
@@ -125,6 +127,21 @@ export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string,
   return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company: companyIdentity(org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo')).company }
 }
 
+/** The job's own customer, or the buyer on its funding plan, has this email address. A failed read throws: nothing is sent on a guess. */
+async function isClientEmail(admin: SupabaseClient, orgId: string, jobId: string | null, address: string): Promise<boolean> {
+  if (!jobId) return false
+  const db = orgDb(admin, orgId)
+  const { data: job, error } = await db.from('production_jobs').select('customer_id').eq('id', jobId).maybeSingle()
+  if (error) throw new Error(`invoice email: ${error.message}`)
+  const customerId = (job as { customer_id: string | null } | null)?.customer_id
+  const same = (e: string | null | undefined) => !!e && normalizeEmail(e) === normalizeEmail(address)
+  if ((await buyerEmailsOf(admin, orgId, jobId)).some(same)) return true
+  if (!customerId) return false
+  const { data: c, error: customerError } = await db.from('customers').select('email').eq('id', customerId).maybeSingle()
+  if (customerError) throw new Error(`invoice email: ${customerError.message}`)
+  return same((c as { email: string | null } | null)?.email)
+}
+
 export type SendInvoiceResult = { ok: true; invoice: JobInvoice } | { ok: false; status: 400 | 409 | 503; error: string }
 
 /**
@@ -146,13 +163,17 @@ export async function sendCustomerInvoice(
   if (poRefusal) return { ok: false, status: 409, error: poRefusal }
   const doc = await loadInvoiceDocument(admin, orgId, invoice)
   const address = (to ?? doc.billTo.email ?? '').trim()
+  // A bank's invoice goes to the bank with no pay link, and never to the client's own address (an old tab still offers it).
+  const outside = !!doc.billTo.reference
+  if (outside && !isUsableCustomerEmail(address)) return { ok: false, status: 400, error: `${doc.billTo.name} has no email address. Add one under Funding, or type one here.` }
+  if (outside && (await isClientEmail(admin, orgId, invoice.job_id, address))) return { ok: false, status: 409, error: `This invoice is billed to ${doc.billTo.name}, so it is not emailed to the client. Use ${doc.billTo.name}'s email address.` }
   if (!isUsableCustomerEmail(address)) return { ok: false, status: 400, error: 'This customer has no email address' }
   if (doc.items.length === 0 || invoice.total_cents <= 0) return { ok: false, status: 400, error: 'This invoice has nothing to bill' }
   const sender = await resolveInvoiceSender(admin, orgId, address)
   if (!sender.ok) return sender
   // A draft is issued AFTER the email goes out: render the issue / due day it is about to get, so the first email names the terms.
   const dates = invoice.status === 'draft' ? await issueDatesFor(admin, doc.invoice) : null
-  const mail = renderInvoiceEmail(dates ? { ...doc, invoice: { ...doc.invoice, issued_at: dates.issuedAt, due_at: dates.dueAt } } : doc, { payUrl: doc.isPaid ? null : opts.payUrl ?? null })
+  const mail = renderInvoiceEmail(dates ? { ...doc, invoice: { ...doc.invoice, issued_at: dates.issuedAt, due_at: dates.dueAt } } : doc, { payUrl: doc.isPaid || outside ? null : opts.payUrl ?? null })
   await getMailTransport(orgId).sendMail({
     from: sender.from,
     to: address,
@@ -190,6 +211,7 @@ export async function emailInvoicePayLink(
   if (invoice.status === 'void') return { ok: false, status: 409, error: 'This invoice is void' }
   if (invoice.batch_id) return { ok: false, status: 409, error: ON_MASTER_INVOICE }
   const doc = await loadInvoiceDocument(admin, orgId, invoice)
+  if (doc.billTo.reference) return { ok: false, status: 409, error: `This invoice is billed to ${doc.billTo.name}, not the client, so it has no pay link.` }
   if (doc.isPaid) return { ok: false, status: 409, error: 'This invoice is already paid' }
   const address = (to ?? doc.billTo.email ?? '').trim()
   if (!isUsableCustomerEmail(address)) return { ok: false, status: 400, error: 'This customer has no email address' }

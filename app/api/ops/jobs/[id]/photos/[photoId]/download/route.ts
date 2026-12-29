@@ -2,6 +2,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isCostFile } from '@/lib/files/cost-files'
 import { signStoredDocument } from '@/lib/files/stored-document'
 
 export const runtime = 'nodejs'
@@ -26,7 +27,8 @@ export async function GET(
     if (wantOriginal && photo && !photo.original_path) return NextResponse.json({ error: 'This photo has no separate original file.' }, { status: 404 })
     if (wantOriginal && photo?.original_path) photo.storage_path = photo.original_path
 
-    if (!photo?.storage_path) {
+    // A photo row is not proof of what its path is: never a supplier cost file.
+    if (!photo?.storage_path || isCostFile(photo)) {
       return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
     }
 

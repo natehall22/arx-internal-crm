@@ -37,6 +37,8 @@ export type RemoteChangeOrderInput = {
   isCommissionable: boolean
   /** Who the job-feed note is written as. */
   activityUserId: string | null
+  /** Added days and who pays, already checked (lib/funding/change-orders.ts changeOrderExtraColumns). */
+  extraColumns?: { added_days?: number; funding_payer_id?: string }
 }
 
 export type RemoteChangeOrderResult =
@@ -82,6 +84,7 @@ export async function createRemoteChangeOrder(admin: SupabaseClient, input: Remo
       payment_method: input.paymentMethod || null,
       is_commissionable: input.isCommissionable,
       created_by: input.createdBy,
+      ...(input.extraColumns ?? {}),
     })
     .select('*')
     .single()

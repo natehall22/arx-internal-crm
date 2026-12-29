@@ -2605,6 +2605,9 @@ const SCREENS: Screen[] = [
         await p.waitForSelector('text=Stay signed in')
       } },
     ] },
+  // Changes to saved pins that waited with no signal (2026-12-28): refused, and someone else's newer value kept.
+  { name: 'queued-edits', path: '/dev-harness/queued-edits', ready: 'text=12 waiting to send',
+    states: [{ name: 'remove-asks-first', run: async (p) => { await p.getByRole('button', { name: 'Remove' }).click(); await p.waitForSelector('text=It was not saved, and it will be gone from this phone.') } }] },
   { name: 'unsent-doors-reload', path: '/dev-harness/unsent-doors-reload', ready: 'text=Someone else signed in on this phone' },
   { name: 'moved-host-pending', path: '/dev-harness/moved-host-pending', ready: 'text=Try again' },
   { name: 'moved-host-attention', path: '/dev-harness/moved-host-attention', ready: 'text=Continue anyway to crm.example.test' },

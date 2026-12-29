@@ -40,9 +40,9 @@ export const JOB_FIELD_LABELS: Record<string, string> = {
 }
 
 /** Fields that are money: shown only to a viewer who may see the job's money (raw values are stored, filtered on read). */
-export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept', 'vendor_bill'])
+export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept', 'permit_fee', 'permit_reinspection_fee', 'permit_fee_cost', 'funding_plan', 'vendor_bill'])
 /** Money-access fields whose values are words, not amounts (lot PO billing, lib/lot-po-billing-db.ts): hidden like money, never shown as $. */
-const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept', 'vendor_bill'])
+const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept', 'funding_plan', 'vendor_bill'])
 
 const STATUS_WORDS: Record<string, string> = {
   sold: 'Sold',
@@ -146,7 +146,7 @@ export type JobHistoryEntry = { id: string; source: JobChangeSource; at: string;
 
 /** Fields that hold an instant (shown as a date and time in the company zone) and fields that hold a calendar day. */
 const INSTANT_FIELDS: ReadonlySet<string> = new Set(['started_at', 'completed_at', 'finance_submitted_at'])
-const DAY_FIELDS: ReadonlySet<string> = new Set(['trade_date'])
+const DAY_FIELDS: ReadonlySet<string> = new Set(['trade_date', 'permit_applied_on', 'permit_issued_on', 'permit_expires_on', 'permit_inspection_date'])
 
 function inZone(v: unknown, tz: string, pattern: string, bareDay: boolean): unknown {
   if (typeof v !== 'string' || !v) return v

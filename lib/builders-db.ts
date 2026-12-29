@@ -195,7 +195,7 @@ async function owedByCustomer(admin: SupabaseClient, orgId: string, today: strin
   })
   if (!loaded) return null
   const rows = new Map<string, typeof loaded.rows>()
-  for (const r of loaded.rows) rows.set(r.customerId, [...(rows.get(r.customerId) ?? []), r])
+  for (const r of loaded.rows) if (!r.billedTo) rows.set(r.customerId, [...(rows.get(r.customerId) ?? []), r])
   const out = new Map<string, BuilderMoney>()
   rows.forEach((list, id) => {
     const t = unpaidTotals(list, today)
@@ -338,8 +338,9 @@ export async function loadBuilderPanel(admin: SupabaseClient, access: BuilderVie
       ? loadUnpaidInvoices(admin, orgId, { customerId, jobIds })
           .then((loaded) => {
             if (!loaded) return null
-            const t = unpaidTotals(loaded.rows, today)
-            const invoices = loaded.rows.map((r) => ({ id: r.id, number: r.invoiceNumber, balanceCents: r.balanceCents, due: r.dueAt ? formatYmdWeekday(String(r.dueAt).slice(0, 10)) : null, overdue: unpaidTotals([r], today).overdueCount > 0 }))
+            const rows = loaded.rows.filter((r) => !r.billedTo) // a bank's draw is not the builder owing
+            const t = unpaidTotals(rows, today)
+            const invoices = rows.map((r) => ({ id: r.id, number: r.invoiceNumber, balanceCents: r.balanceCents, due: r.dueAt ? formatYmdWeekday(String(r.dueAt).slice(0, 10)) : null, overdue: unpaidTotals([r], today).overdueCount > 0 }))
             return { owedCents: t.owedCents, overdueCents: t.overdueCents, count: t.count, invoices, ...(loaded.capped ? { capped: true } : {}) }
           })
           .catch((e) => { console.error('builders: unpaid failed', e); return null })

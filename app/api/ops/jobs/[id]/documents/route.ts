@@ -3,7 +3,10 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { DocumentRole, LinkedRecordType, newDocumentInsert } from '@/lib/files/documents'
+import { COST_FILE_CATEGORY, withoutCostFiles } from '@/lib/files/cost-files'
+import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
@@ -48,8 +51,11 @@ export async function GET(
     const baseCols = 'id, title, filename, category, document_role, version, status, is_protected, created_at, updated_at, parent_document_id, version_note'
     // The 50-row cap counts CURRENT files only; older versions (shown under History) are read separately, so they can never
     // push a current file off the list.
+    // Supplier receipts and bills are left out for people who may not see job costs.
+    const seesCosts = await maySeeCostFiles(supabase, profile)
     const load = async (cols: string) => {
-      const base = () => supabase.from('documents').select(cols).eq('job_id', jobId).eq('org_id', profile.org_id).is('deleted_at', null).order('updated_at', { ascending: false })
+      const all = () => supabase.from('documents').select(cols).eq('job_id', jobId).eq('org_id', profile.org_id).is('deleted_at', null).order('updated_at', { ascending: false })
+      const base = () => (seesCosts ? all() : withoutCostFiles(all()))
       const [cur, old] = await Promise.all([base().neq('status', 'superseded').limit(50), base().eq('status', 'superseded').limit(200)])
       if (cur.error || old.error) return { data: null, error: cur.error || old.error }
       return { data: [...(cur.data ?? []), ...(old.data ?? [])], error: null }
@@ -100,6 +106,11 @@ export async function POST(
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     const category = String(formData.get('category') || 'misc')
+    // A cost file from the general upload needs the cost files' own permission.
+    if (category === COST_FILE_CATEGORY) {
+      const refused = await costFileRefusal(supabase, profile)
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
+    }
     const titleRaw = formData.get('title')
     const descriptionRaw = formData.get('description')
     const documentRoleRaw = formData.get('document_role')
@@ -184,7 +195,8 @@ export async function POST(
       .single()
 
     if (insertError) {
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
+      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath, error: insertError })
+      if (row) return NextResponse.json({ document: row })
       return NextResponse.json({ error: insertError.message }, { status: 500 })
     }
 

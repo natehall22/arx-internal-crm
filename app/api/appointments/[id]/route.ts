@@ -7,6 +7,7 @@ import { formatDateTimeInTimezone } from '@/lib/timezone'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
 import { CREDIT_KEPT_NOTE, syncLeadCredit } from '@/lib/lead-credit-sync'
+import { moveLeadVisitTime } from '@/lib/lead-visit'
 import { computeInspectionFeedbackPromptAt } from '@/lib/scheduling-prompt'
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { holdInsideSales } from '@/lib/close-visit'
@@ -271,6 +272,7 @@ export async function PATCH(
         const { message, status: httpStatus } = mapScheduledAppointmentUpdateError(deleteError)
         return NextResponse.json({ error: message }, { status: httpStatus })
       }
+      await moveLeadVisitTime(adminClient, profile.org_id, appointment, null)
 
       return NextResponse.json({
         success: true,
@@ -584,6 +586,7 @@ export async function PATCH(
       return NextResponse.json({ error: message }, { status })
     }
 
+    if (updateData.scheduled_for) await moveLeadVisitTime(adminClient, profile.org_id, appointment, updateData.scheduled_for)
     if (updateData.scheduled_for && appointment.appointment_type === 'close' && appointment.opportunity_id) await holdInsideSales(adminClient, profile.org_id, appointment.opportunity_id as string)
 
     const calendarSync: { warnings: string[] } = { warnings: [] }
