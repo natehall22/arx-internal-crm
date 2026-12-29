@@ -15,8 +15,7 @@ it('the latest definition of every function', () => {
   expect(latest.size).toBeGreaterThan(100)
   for (const known of ['service_plan_save', 'payroll_add_recurring_commission', 'payroll_add_commission_changes']) expect(latest.has(known)).toBe(true)
   const raising = Array.from(latest).filter(([, body]) => /errcode\s*=\s*('40001'|'?serialization_failure)|raise\s+(exception\s+)?serialization_failure/i.test(body)).map(([name]) => name)
-  // payroll_add_commission_changes: replaced by migration 202612290510 (its own branch). Delete this line once that is on main.
-  expect(raising.filter((n) => n !== 'payroll_add_commission_changes')).toEqual([])
+  expect(raising).toEqual([])
 })
 
 it('the app takes the old and the new code alike', () => {

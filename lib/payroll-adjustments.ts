@@ -127,14 +127,11 @@ export async function voidAdjustment(admin: SupabaseClient, orgId: string, id: s
   if (adj.kind === 'advance' || adj.kind === 'advance_recovery') return { ok: false, status: 409, error: 'That line belongs to an advance. Stop the advance from the Advances list instead.' }
   const { data: period } = await admin.from('payroll_periods').select('status, lock_claimed_at').eq('id', adj.payroll_period_id as string).eq('org_id', orgId).maybeSingle()
   if (!period || !periodIsEditable(period)) return { ok: false, status: 409, error: 'That week is already approved (or being approved)' }
-  const { error } = await admin.from('payroll_adjustments').update({ status: 'void' }).eq('id', id).eq('org_id', orgId).eq('status', 'pending')
+  // The database refuses this write once an approval holds the week (trg_guard_claimed_period), so a removal that went through came
+  // before the approval, which then counts without the line. No row changed = it was paid or removed in the meantime.
+  const { data: removed, error } = await admin.from('payroll_adjustments').update({ status: 'void' }).eq('id', id).eq('org_id', orgId).eq('status', 'pending').select('id')
   if (isPeriodClaimedError(error)) return { ok: false, status: 409, error: periodRefusalMessage(error) }
   if (error) return { ok: false, status: 500, error: 'Could not remove the fix' }
-  // Re-check: if an approval claimed the week between the read and the write, put the line back (the check was frozen).
-  const { data: after } = await admin.from('payroll_periods').select('status, lock_claimed_at').eq('id', adj.payroll_period_id as string).eq('org_id', orgId).maybeSingle()
-  if (!after || !periodIsEditable(after)) {
-    await admin.from('payroll_adjustments').update({ status: 'pending' }).eq('id', id).eq('org_id', orgId).eq('status', 'void')
-    return { ok: false, status: 409, error: 'That week is already approved (or being approved)' }
-  }
+  if (!removed?.length) return { ok: false, status: 409, error: 'That line was just paid or removed. Reload the week to see it.' }
   return { ok: true }
 }
