@@ -4,7 +4,7 @@ import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { customerDocumentFolder, isCustomerDocumentCategory } from '@/lib/customer-documents'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
-import { savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { loadProperty } from '@/lib/properties-db'
@@ -48,6 +48,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
   } catch {
     return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
   }
+  if (saved?.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
   if (saved) return NextResponse.json({ id: saved.id })
   // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
   const content = await checkStoredUpload(ctx.admin, FILES_BUCKET, found.storagePath, 'document', found.mimeType ?? (typeof body?.mime_type === 'string' ? body.mime_type : null))
@@ -75,7 +76,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     .select('id')
     .single()
   if (error || !data) {
-    const { row } = await settleFailedSave(ctx.admin, { orgId: ctx.viewer.orgId, table: 'documents', storagePath: found.storagePath })
+    const { row } = await settleFailedSave(ctx.admin, { orgId: ctx.viewer.orgId, table: 'documents', storagePath: found.storagePath, error })
     if (row) return NextResponse.json({ id: row.id })
     console.error('[customer-documents] finalize failed', error)
     return NextResponse.json({ error: 'Could not save the document' }, { status: 500 })

@@ -6,8 +6,9 @@ import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
-import { savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
-import { buildSoftDeleteDocumentUpdate, newDocumentInsert } from '@/lib/files/documents'
+import { linkCostFile } from '@/lib/files/cost-file-link'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
+import { newDocumentInsert } from '@/lib/files/documents'
 import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
@@ -101,14 +102,10 @@ export async function POST(
     }
 
     // Each step is safe to repeat (a double tap, a retry, two at once): the file's document, then its link to the cost line.
-    const linked = async () => {
-      const { data, error } = await supabase.from('cost_attachments').select('*').eq('id', attachmentId).eq('org_id', profile.org_id).maybeSingle()
-      if (error) throw new Error(`Could not check the upload: ${error.message}`)
-      return data
-    }
     let document = await savedUpload(supabase, profile.org_id, 'documents', found.storagePath)
-    if (document?.deleted_at) return NextResponse.json({ error: 'That upload did not finish. Try uploading again.' }, { status: 409 })
+    if (document?.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
 
+    let savedHere = false
     if (!document) {
       // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
       const content = await checkStoredUpload(supabase, FILES_BUCKET, found.storagePath, 'document', mimeType || found.mimeType)
@@ -144,40 +141,14 @@ export async function POST(
         .select('*')
         .single()
 
-      document = documentError ? (await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath })).row : inserted
+      document = documentError ? (await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath, error: documentError })).row : inserted
+      savedHere = !documentError
       if (!document) return NextResponse.json({ error: documentError?.message || 'Could not save the file' }, { status: 500 })
     }
 
-    const already = await linked()
-    if (already) return NextResponse.json({ attachment: already, document })
-
-    const { data: attachment, error: attachmentError } = await supabase
-      .from('cost_attachments')
-      .insert({
-        id: attachmentId,
-        org_id: profile.org_id,
-        job_cost_line_id: jobCostLineId,
-        document_id: document.id,
-        created_by: profile.id,
-      })
-      .select('*')
-      .single()
-
-    if (attachmentError) {
-      // The twin linked it first: that is the answer (a failed check throws, and the file stays).
-      const twin = await linked()
-      if (twin) return NextResponse.json({ attachment: twin, document })
-      // Really failed: take the document off the list, then its file.
-      const { error: undoError } = await supabase
-        .from('documents')
-        .update(buildSoftDeleteDocumentUpdate({ deletedBy: profile.id, reason: 'Upload did not finish' }))
-        .eq('id', document.id)
-        .eq('org_id', profile.org_id)
-      if (!undoError) await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-      return NextResponse.json({ error: attachmentError.message }, { status: 500 })
-    }
-
-    return NextResponse.json({ attachment, document })
+    const link = await linkCostFile(supabase, { orgId: profile.org_id, userId: profile.id, attachmentId, costLineId: jobCostLineId, documentId: document.id, savedHere })
+    if (!link.ok) return NextResponse.json({ error: link.error }, { status: 500 })
+    return NextResponse.json({ attachment: link.attachment, document })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to finalize cost attachment upload'
     return NextResponse.json({ error: message }, { status: 500 })

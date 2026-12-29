@@ -8,7 +8,7 @@ import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
-import { savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert, type DocumentRole, type LinkedRecordType } from '@/lib/files/documents'
 
 export const runtime = 'nodejs'
@@ -117,6 +117,7 @@ export async function POST(
     const saved = await savedUpload(supabase, profile.org_id, 'documents', found.storagePath)
     if (saved) {
       if (isCostFile(saved) && !(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Upload not found in storage. Try uploading again.' }, { status: 400 })
+      if (saved.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
       return NextResponse.json({ document: saved })
     }
 
@@ -157,7 +158,7 @@ export async function POST(
       .single()
 
     if (insertError) {
-      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath })
+      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath, error: insertError })
       if (row) return NextResponse.json({ document: row })
       return NextResponse.json({ error: insertError.message }, { status: 500 })
     }

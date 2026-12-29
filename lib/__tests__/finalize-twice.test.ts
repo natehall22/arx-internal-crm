@@ -10,6 +10,7 @@ const mockState: { client: unknown; meet: (() => Promise<void>) | null } = { cli
 const mockProfile = { id: 'u1', org_id: 'o1', role: 'admin', custom_role_id: null, category_limit: null, is_super_admin: false }
 const mockSetter = { ...mockProfile, id: 'u2', role: 'setter' }
 let mockAs = mockProfile
+jest.setTimeout(20_000)
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: mockAs.id }, profile: mockAs }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockState.client }))
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null, getOrgFeatures: async () => ({}) }))
@@ -25,6 +26,10 @@ import { POST as cost } from '@/app/api/ops/jobs/[id]/cost-attachments/finalize/
 import { POST as customerDoc } from '@/app/api/customers/[id]/documents/finalize/route'
 import { POST as jobPhoto } from '@/app/api/ops/jobs/[id]/photos/finalize/route'
 import { POST as reportPhoto } from '@/app/api/inspection-reports/[id]/photos/route'
+import { POST as jobDocForm } from '@/app/api/ops/jobs/[id]/documents/route'
+import { POST as replaceForm } from '@/app/api/ops/jobs/[id]/documents/[documentId]/replace/route'
+import { POST as costForm } from '@/app/api/ops/jobs/[id]/cost-attachments/route'
+import { UPLOAD_REMOVED } from '@/lib/files/finalize-once'
 import { finalizeJobPhotoUpload, finalizeVisitPhotoUpload } from '@/lib/job-photo-upload'
 
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -36,8 +41,9 @@ const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])
 
 let db: ReturnType<typeof createFakeDb>
 let stored: Set<string>
-/** Tables whose insert (or every read) fails. */
-let failInsert: Set<string>
+/** Tables whose insert fails with this code; `lands` = the row is written that many ms later all the same (its answer was lost). */
+let failInsert: Map<string, { code: string; lands?: number }>
+/** Tables whose every read fails. */
 let failRead: Set<string>
 let slowInsert: number
 
@@ -55,7 +61,7 @@ beforeEach(() => {
   clearFakeHeads()
   mockAs = mockProfile
   mockState.meet = null
-  failInsert = new Set(); failRead = new Set(); slowInsert = 0
+  failInsert = new Map(); failRead = new Set(); slowInsert = 0
   stored = new Set()
   db = createFakeDb({
     customers: [{ id: 'c1', org_id: 'o1', name: 'A' }],
@@ -77,7 +83,11 @@ beforeEach(() => {
       const insert = b.insert as (v: unknown) => Record<string, unknown>
       const select = b.select as (...a: unknown[]) => unknown
       b.insert = (v: unknown) => {
-        if (failInsert.has(t)) return no('XX000')
+        const fail = failInsert.get(t)
+        if (fail) {
+          if (fail.lands != null) setTimeout(() => void (insert(v) as unknown as PromiseLike<unknown>).then(() => undefined), fail.lands)
+          return no(fail.code)
+        }
         if (!slowInsert) return insert(v)
         return { select: () => ({ single: async () => { await new Promise((r) => setTimeout(r, slowInsert)); return (insert(v).select as () => { single: () => unknown })().single() } }) }
       }
@@ -136,17 +146,44 @@ describe.each(CASES)('$name', (c) => {
     expect(stored.has(c.path)).toBe(true)
   })
 
-  it('a save that really fails removes its own upload and leaves nothing listed', async () => {
-    failInsert.add(c.failTable ?? c.table)
-    const res = await c.call()
-    expect(res.status).toBe(500)
-    expect(stored.has(c.path)).toBe(false)
-    expect(saved().filter((r) => !r.deleted_at)).toEqual([])
+  const fails = (code: string, lands?: number) => failInsert.set(c.failTable ?? c.table, { code, lands })
+  const listed = () => saved().filter((x) => !x.deleted_at)
+
+  it('a save the database refuses leaves nothing listed; the upload goes unless a row still points to it', async () => {
+    fails('23514')
+    expect((await c.call()).status).toBe(500)
+    expect(listed()).toEqual([])
+    expect(stored.has(c.path)).toBe(!!c.failTable)
     expect(tables().documents.find((d) => d.id === OLD)!.status).toBe('active')
   })
 
+  it.each(['57014', '55P03', '08006', '', 'PGRST003'])('error "%s" says nothing about the row: the file stays and the retry saves it', async (code) => {
+    fails(code)
+    expect((await c.call()).ok).toBe(false)
+    expect(stored.has(c.path)).toBe(true)
+    if (c.failTable) expect(listed()).toHaveLength(1)
+    expect(tables().documents.find((d) => d.id === OLD)!.status).toBe('active')
+    failInsert.clear()
+    const again = await c.call()
+    expect(again.ok).toBe(true)
+    expect(c.id(await again.json())).toBe(ID)
+    expect(listed()).toHaveLength(1)
+  })
+
+  it('the answer was lost and the row lands 50 ms later: the file is there, and a retry answers it', async () => {
+    fails('', 50)
+    await c.call()
+    await new Promise((r) => setTimeout(r, 80))
+    failInsert.clear()
+    expect(stored.has(c.path)).toBe(true)
+    expect(listed()).toHaveLength(1)
+    const again = await c.call()
+    expect(c.id(await again.json())).toBe(ID)
+    if (c.name === 'new version') expect(tables().documents.filter((d) => d.status === 'active').map((d) => d.id)).toEqual([ID])
+  })
+
   it('the save failed and nobody can say whether a row points to the file: it is kept', async () => {
-    failInsert.add(c.failTable ?? c.table)
+    fails('23514')
     const from = (mockState.client as { from: (t: string) => Record<string, unknown> }).from
     // Reads of the table work until the insert has failed.
     ;(mockState.client as { from: unknown }).from = (t: string) => {
@@ -155,8 +192,7 @@ describe.each(CASES)('$name', (c) => {
       b.insert = (v: unknown) => { if (failInsert.has(t)) failRead.add(t); return insert(v) }
       return b
     }
-    const res = await c.call()
-    expect(res.status).toBe(500)
+    expect((await c.call()).ok).toBe(false)
     expect(failRead.size).toBe(1)
     expect(stored.has(c.path)).toBe(true)
   })
@@ -176,7 +212,7 @@ describe('a new version', () => {
     expect(tables().documents.filter((d) => d.status === 'active').map((d) => d.id)).toEqual([ID])
   })
 
-  it('two different files at once: one wins, the other is refused and only its own upload goes', async () => {
+  it('two different files at once: one wins, the other is refused; both files stay (a twin may still be saving the other)', async () => {
     const other = `o1/jobs/j1/documents/${OTHER}_b.pdf`
     put(path); put(other)
     twoMeet()
@@ -184,7 +220,41 @@ describe('a new version', () => {
     expect(both.map((r) => r.status).sort()).toEqual([200, 409])
     const kept = tables().documents.filter((d) => d.status === 'active')
     expect(kept).toHaveLength(1)
-    expect(Array.from(stored)).toEqual([kept[0].storage_path])
+    expect(Array.from(stored).sort()).toEqual([other, path].sort())
+    expect(await both.find((r) => r.status === 409)!.json()).toEqual({ error: 'A newer version was just uploaded. Refresh to see it.' })
+  })
+
+  it('a statement timeout with the twin 100 ms behind: one current version, its file kept', async () => {
+    put(path)
+    failInsert.set('documents', { code: '57014', lands: 100 })
+    const res = await call()
+    expect(res.status).toBe(200)
+    expect((await res.json()).document.id).toBe(ID)
+    expect(stored.has(path)).toBe(true)
+    expect(tables().documents.filter((d) => d.status === 'active').map((d) => d.id)).toEqual([ID])
+  })
+
+  it('the row lands after everyone stopped looking: the next call puts the old version back under it', async () => {
+    put(path)
+    failInsert.set('documents', { code: '', lands: 2600 })
+    expect((await call()).status).toBe(503)
+    expect(tables().documents.find((d) => d.id === OLD)!.status).toBe('active')
+    await new Promise((r) => setTimeout(r, 900))
+    failInsert.clear()
+    expect((await call()).status).toBe(200)
+    expect(tables().documents.filter((d) => d.status === 'active').map((d) => d.id)).toEqual([ID])
+    expect(stored.has(path)).toBe(true)
+  })
+
+  it('the old version is taken but no newer one is there: "try again", never "a newer version"; a leftover child costs no file', async () => {
+    put(path)
+    tables().documents.push({ id: OTHER, org_id: 'o1', job_id: 'j1', category: 'misc', storage_path: 'o1/jobs/j1/documents/left.pdf', status: 'archived', deleted_at: '2026-12-01', parent_document_id: OLD })
+    // Marked replaced by someone between this call's read and its own mark.
+    mockState.meet = async () => { tables().documents.find((d) => d.id === OLD)!.status = 'superseded' }
+    const res = await call()
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toMatch(/Try again/)
+    expect(stored.has(path)).toBe(true)
   })
 
   it('an id already used for something else is refused and nothing changes', async () => {
@@ -193,6 +263,59 @@ describe('a new version', () => {
     expect((await call()).status).toBe(404)
     expect(stored.has(path)).toBe(true)
     expect(tables().documents.find((d) => d.id === OLD)!.status).toBe('active')
+  })
+})
+
+describe('a file taken off the list since', () => {
+  const gone = { org_id: 'o1', status: 'archived', deleted_at: '2026-12-29' }
+  it.each([
+    ['job document', () => `o1/jobs/j1/documents/${ID}_a.pdf`, 'j1', () => jobDoc(json({ documentId: ID, category: 'misc' }), { params: { id: 'j1' } })],
+    ['customer document', () => `o1/customers/c1/documents/${ID}_a.pdf`, null, () => customerDoc(json({ documentId: ID, category: 'misc' }), { params: { id: 'c1' } })],
+    ['cost receipt', () => `o1/jobs/j1/costs/${OTHER}_a.pdf`, 'j1', () => cost(json({ attachmentId: OTHER, documentId: ID, job_cost_line_id: 'line1' }), { params: { id: 'j1' } })],
+  ])('%s: 409 with the same words, nothing written, the file stays', async (_n, path, job_id, go) => {
+    put(path())
+    tables().documents.push({ ...gone, id: ID, job_id, customer_id: 'c1', category: 'misc', storage_path: path() })
+    const res = await go()
+    expect([res.status, await res.json()]).toEqual([409, { error: UPLOAD_REMOVED }])
+    expect(stored.has(path())).toBe(true)
+    expect(db.writes).toEqual([])
+  })
+})
+
+it('the cost line refuses the link, but the receipt was saved by an earlier try: it stays listed', async () => {
+  const path = `o1/jobs/j1/costs/${OTHER}_a.pdf`
+  put(path)
+  tables().documents.push({ id: ID, org_id: 'o1', job_id: 'j1', category: 'cost_attachment', storage_path: path, status: 'active', deleted_at: null })
+  failInsert.set('cost_attachments', { code: '23503' })
+  expect((await cost(json({ attachmentId: OTHER, documentId: ID, job_cost_line_id: 'line1' }), { params: { id: 'j1' } })).status).toBe(500)
+  expect(tables().documents.find((d) => d.id === ID)).toMatchObject({ status: 'active', deleted_at: null })
+  expect(stored.has(path)).toBe(true)
+})
+
+describe('the older one-request uploads keep the same rule', () => {
+  const form = (fields: Record<string, string> = {}) => {
+    const f = new FormData()
+    f.set('file', new File([PDF.slice()], 'a.pdf', { type: 'application/pdf' }))
+    for (const [k, v] of Object.entries(fields)) f.set(k, v)
+    return new Request('http://x/api', { method: 'POST', body: f })
+  }
+  const WAYS: Array<[string, string, () => Promise<Response>]> = [
+    ['job document', 'documents', () => jobDocForm(form(), { params: { id: 'j1' } })],
+    ['new version', 'documents', () => replaceForm(form(), { params: { id: 'j1', documentId: OLD } })],
+    ['cost receipt', 'documents', () => costForm(form({ job_cost_line_id: 'line1' }), { params: { id: 'j1' } })],
+    ['cost receipt, its link', 'cost_attachments', () => costForm(form({ job_cost_line_id: 'line1' }), { params: { id: 'j1' } })],
+  ]
+  it.each(WAYS)('%s: refused = cleaned up; unclear = the file stays', async (_n, table, go) => {
+    failInsert.set(table, { code: '23514' })
+    expect((await go()).ok).toBe(false)
+    expect(stored.size).toBe(table === 'documents' ? 0 : 1)
+    expect(tables().documents.filter((d) => !d.deleted_at).map((d) => [d.id, d.status])).toEqual([[OLD, 'active']])
+    stored.clear()
+    failInsert.set(table, { code: '57014' })
+    expect((await go()).ok).toBe(false)
+    expect(stored.size).toBe(1)
+    failInsert.clear()
+    expect((await go()).ok).toBe(true)
   })
 })
 

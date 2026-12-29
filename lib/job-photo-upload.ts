@@ -174,7 +174,7 @@ async function finalizePhoto(
 
   if (error || !photo) {
     // Two at once: the other one saved it, so its file stays.
-    const settled = await settleFailedSave(admin, { orgId: args.orgId, table: 'photos', storagePath: found.storagePath, alsoRemove: originalPath && originalPath !== found.storagePath ? [originalPath] : [] })
+    const settled = await settleFailedSave(admin, { orgId: args.orgId, table: 'photos', storagePath: found.storagePath, error, alsoRemove: originalPath && originalPath !== found.storagePath ? [originalPath] : [] })
     if (settled.row) return { photo: settled.row }
     if (settled.removed) await removePhotoPreview(admin, found.storagePath)
     return { error: error?.message || 'Failed to save photo', status: 500 }

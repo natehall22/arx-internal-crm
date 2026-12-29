@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -161,7 +162,7 @@ export async function signCrewDrawing(admin: SupabaseClient, orgId: string, jobI
     .is('deleted_at', null)
     .maybeSingle()
   // The stored path must sit in this company's folder (a row's storage_path can be edited; never sign another company's file).
-  if (error || !doc || !pathInOrg(doc.storage_path, orgId)) return null
+  if (error || !doc || isCostFile(doc) || !pathInOrg(doc.storage_path, orgId)) return null
   const { data: signed, error: signErr } = await admin.storage.from(FILES_BUCKET).createSignedUrl(doc.storage_path, 60 * 10)
   if (signErr || !signed?.signedUrl) return null
   return signed.signedUrl

@@ -168,7 +168,7 @@ function fakeAdmin(objects: Record<string, { size: number; mimetype: string; hea
         createSignedUrls: async (paths: string[]) => { signCalls.push(paths); return { data: paths.map((p) => (objects[p] ? { path: p, error: null, signedUrl: `signed:${p}` } : { path: p, error: 'Either the object does not exist or you do not have access to it', signedUrl: null })), error: null } },
       }),
     },
-    from: () => ({ select: () => { const q: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) }; q.eq = () => q; return q }, insert: (row: unknown) => ({ select: () => ({ single: async () => (opts.insertError ? { data: null, error: { message: 'boom' } } : { data: row, error: null }) }) }) }),
+    from: () => ({ select: () => { const q: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) }; q.eq = () => q; return q }, insert: (row: unknown) => ({ select: () => ({ single: async () => (opts.insertError ? { data: null, error: { message: 'boom', code: '23514' } } : { data: row, error: null }) }) }) }),
   }
   return { admin: admin as never, removed, signCalls }
 }

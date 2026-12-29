@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
+import { saveNewVersion } from '@/lib/files/replace-version'
 import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
 import { isCostFile } from '@/lib/files/cost-files'
 import { mayAttachCostFiles, maySeeCostFiles } from '@/lib/cost-file-access'
@@ -99,48 +100,13 @@ export async function POST(
       versionNote: versionNoteRaw ? String(versionNoteRaw) : null,
     })
 
-    // Conditional: a second tab (or a double tap) that replaces the same version finds it already superseded and stops,
-    // instead of leaving two current versions.
-    const { data: superseded, error: supersedeError } = await supabase
-      .from('documents')
-      .update(versionPayloads.previousDocumentUpdate)
-      .eq('id', existingDocumentId)
-      .eq('org_id', profile.org_id)
-      .eq('status', 'active')
-      .select('id')
-
-    if (supersedeError) {
-      return NextResponse.json({ error: supersedeError.message }, { status: 500 })
+    const saved = await saveNewVersion(supabase, { orgId: profile.org_id, previousId: existingDocumentId, newId: newDocumentId, storagePath, insert: versionPayloads.newDocumentInsert, repeatable: false })
+    if (!saved.ok) {
+      // Another version came first: this id was made here and never written, so nothing can point to the file.
+      if (saved.lost) await supabase.storage.from(FILES_BUCKET).remove([storagePath])
+      return NextResponse.json({ error: saved.error }, { status: saved.status })
     }
-    if (!superseded || superseded.length === 0) {
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
-      return NextResponse.json({ error: 'A newer version was just uploaded. Refresh to see it.' }, { status: 409 })
-    }
-
-    const { data: newDocument, error: newDocumentError } = await supabase
-      .from('documents')
-      .insert({
-        id: newDocumentId,
-        ...versionPayloads.newDocumentInsert,
-      })
-      .select('*')
-      .single()
-
-    if (newDocumentError) {
-      // best-effort rollback to previous status
-      await supabase
-        .from('documents')
-        .update({ status: 'active' })
-        .eq('id', existingDocumentId)
-        .eq('org_id', profile.org_id)
-        .eq('status', 'superseded')
-
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
-
-      return NextResponse.json({ error: newDocumentError.message }, { status: 500 })
-    }
-
-    return NextResponse.json({ document: newDocument })
+    return NextResponse.json({ document: saved.document })
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to replace document version' },

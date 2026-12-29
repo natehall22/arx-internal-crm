@@ -654,7 +654,7 @@ export async function importBatch(admin: SupabaseClient, orgId: string, userId: 
           if (ins.error.code === '23505') {
             // Same id = this item already ran (cut off before it was marked done). Same hash = someone brought it over meanwhile.
             const { data: mine, error: mineError } = await db.from('documents').select('id, sha256').eq('id', item.payload.documentId).maybeSingle()
-            if (mineError) out = { status: 'failed', error: 'Could not check this file. Try again.' } // its file stays
+            if (mineError) out = { status: 'failed', error: 'Could not check this file. Start a new import and add it again; a file you already have is left out.' } // its file stays
             else if (mine && (mine as { sha256: string }).sha256 === item.payload.sha256) out = { status: 'done', target_table: 'documents', target_id: item.payload.documentId, applied: { customer_id: customerId, deleted_at: null } }
             else {
               await admin.storage.from(FILES_BUCKET).remove([item.payload.storagePath])

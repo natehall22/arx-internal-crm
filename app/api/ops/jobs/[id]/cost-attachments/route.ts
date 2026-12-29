@@ -4,6 +4,8 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildCostAttachmentStoragePath } from '@/lib/files/storage'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
+import { linkCostFile } from '@/lib/files/cost-file-link'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
@@ -99,7 +101,7 @@ export async function POST(
       uploadedBy: profile.id,
     })
 
-    const { data: document, error: documentError } = await supabase
+    const { data: inserted, error: documentError } = await supabase
       .from('documents')
       .insert({
         id: documentId,
@@ -108,34 +110,12 @@ export async function POST(
       .select('*')
       .single()
 
-    if (documentError) {
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
-      return NextResponse.json({ error: documentError.message }, { status: 500 })
-    }
+    const document = documentError ? (await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath, error: documentError })).row : inserted
+    if (!document) return NextResponse.json({ error: documentError?.message || 'Could not save the file' }, { status: 500 })
 
-    const { data: attachment, error: attachmentError } = await supabase
-      .from('cost_attachments')
-      .insert({
-        id: attachmentId,
-        org_id: profile.org_id,
-        job_cost_line_id: jobCostLineId,
-        document_id: document.id,
-        created_by: profile.id,
-      })
-      .select('*')
-      .single()
-
-    if (attachmentError) {
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
-      await supabase
-        .from('documents')
-        .update({ status: 'archived' })
-        .eq('id', document.id)
-        .eq('org_id', profile.org_id)
-      return NextResponse.json({ error: attachmentError.message }, { status: 500 })
-    }
-
-    return NextResponse.json({ attachment, document })
+    const link = await linkCostFile(supabase, { orgId: profile.org_id, userId: profile.id, attachmentId, costLineId: jobCostLineId, documentId: document.id, savedHere: true })
+    if (!link.ok) return NextResponse.json({ error: link.error }, { status: 500 })
+    return NextResponse.json({ attachment: link.attachment, document })
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to upload cost attachment' },

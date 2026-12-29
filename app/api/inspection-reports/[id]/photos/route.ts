@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       .single()
     if (insertError || !row) {
       // Two at once: the other one saved it, so its file stays.
-      const { row: saved } = await settleFailedSave(admin, { orgId: profile.org_id, table: 'inspection_report_photos', storagePath, bucket: REPORT_BUCKET })
+      const { row: saved } = await settleFailedSave(admin, { orgId: profile.org_id, table: 'inspection_report_photos', storagePath, error: insertError, bucket: REPORT_BUCKET })
       if (saved) {
         const { data: signedSaved } = await admin.storage.from(REPORT_BUCKET).createSignedUrl(storagePath, PHOTO_SIGNED_URL_TTL)
         return NextResponse.json({ photo: { id: saved.id, storage_path: saved.storage_path, width: saved.width, height: saved.height, created_at: saved.created_at, url: signedSaved?.signedUrl ?? null } })
