@@ -10,7 +10,7 @@ export function cssString(s: string): string {
   return `"${Array.from(s).map((ch) => (/[A-Za-z0-9 ]/.test(ch) ? ch : `\\${ch.codePointAt(0)!.toString(16)} `)).join('')}"`
 }
 
-// Set as raw HTML below: React would escape the quotes, the browser would drop the font rule, and the page would fall back to Times.
+// Set as raw HTML below: React would escape the quotes, and the browser would drop the font rule.
 const CSS = `
 .inv { font-family: var(--font-inter, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: ${INK}; font-size: 14px; line-height: 1.5; min-height: 100vh; background: #f7f6f2; padding: 20px 16px 48px; -webkit-text-size-adjust: 100%; }
 .inv * { box-sizing: border-box; }

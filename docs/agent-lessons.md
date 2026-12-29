@@ -24,7 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
-- 2026-12-29 · The printed invoice came out in Times: React escapes the quotes inside a `<style>` child, the browser drops the font rule, and it shows only on the first load, not in dev navigation. A style with quotes goes in as raw HTML, with anything a person typed coded first (`cssString`).
+- 2026-12-29 · React escapes the quotes inside a `<style>` child on the server, so a font rule with a quoted name is dropped and the page takes whatever font is around it (a test file saved with no app styles even showed Times). A style with quotes goes in as raw HTML, with anything a person typed coded first (`cssString`).
 - 2026-12-29 · A stored moment (`sent_at`) handed to a day formatter prints "Invalid Date". Turn it into a day in the company's time zone first, and test one sent late in the evening.
 - 2026-12-29 · An error from a write is not proof that nothing was saved: the answer can be lost after the save. Before undoing the step in front of it, read the row again; and make the "already done" path finish what the first try may have left. Test the lost answer, then the retry.
 - 2026-12-29 · A box filled from the record once keeps the old value after a "someone changed this" refusal, and saving on leaving it puts the old value back. Reset the box when the record's version changes; and a button disabled by the box's own save loses the tap that left the box.
