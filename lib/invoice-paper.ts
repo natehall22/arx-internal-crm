@@ -76,16 +76,18 @@ function pricedRows(doc: InvoiceDocument): Pick<InvoicePaperView, 'columns' | 'r
   }
 }
 
-/** The work with no price per line: a quantity only where it is not 1, an amount only for a credit, and no column that nothing fills. */
+/** The work with no price per line: a quantity only where it is not 1, an amount only for a credit, and no column that nothing fills. A line billed by itself (hours, a visit) reads in full beside them. */
 function workRows(doc: InvoiceDocument): Pick<InvoicePaperView, 'columns' | 'rows' | 'amounts'> {
   const amounts = doc.items.some((it) => it.line_total_cents !== null)
-  const quantities = doc.items.some((it) => quantityNote(it.qty))
+  const prices = doc.items.some((it) => it.unit_price_cents !== null)
+  const quantities = prices || doc.items.some((it) => quantityNote(it.qty))
   return {
-    columns: ['Description', ...(quantities ? ['Qty'] : []), ...(amounts ? ['Amount'] : [])],
+    columns: ['Description', ...(quantities ? ['Qty'] : []), ...(prices ? ['Unit price'] : []), ...(amounts ? ['Amount'] : [])],
     amounts,
     rows: doc.items.map((it) => {
-      const small = quantityNote(it.qty)
-      return { ...lineWords(it), cells: quantities ? [small ? invoiceItemQtyLabel(it) : ''] : [], small, amount: it.line_total_cents === null ? '' : formatCurrency(it.line_total_cents) }
+      const price = it.unit_price_cents === null ? '' : invoiceItemPriceLabel({ unit: it.unit, unit_price_cents: it.unit_price_cents })
+      const qty = price || quantityNote(it.qty) ? invoiceItemQtyLabel(it) : ''
+      return { ...lineWords(it), cells: [...(quantities ? [qty] : []), ...(prices ? [price] : [])], small: price ? `${qty} × ${price}` : quantityNote(it.qty), amount: it.line_total_cents === null ? '' : formatCurrency(it.line_total_cents) }
     }),
   }
 }

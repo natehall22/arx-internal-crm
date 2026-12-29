@@ -115,7 +115,7 @@ export default function ProposalContentCard({ proposalWord = 'Proposal' }: { pro
               <input type="checkbox" checked={form.showLinePrices} onChange={(e) => setForm({ ...form, showLinePrices: e.target.checked })} className="mt-1 h-5 w-5" />
               <span className="flex flex-col gap-1 text-ink">
                 <span className="text-ui-base font-semibold text-ink">Show line prices to customers, on quotes and invoices</span>
-                <span className="text-ui-sm text-ink">Off: customers see each item and quantity without its price on the {proposalWord.toLowerCase()} PDF, the online {proposalWord.toLowerCase()} page, the approved copy and the invoice for a fixed-price job. Invoices for hourly work, service visits and builders’ lots always show their prices. The total, tax, deposit, discounts and recurring service prices always show.</span>
+                <span className="text-ui-sm text-ink">Off: customers see each item and quantity without its price on the {proposalWord.toLowerCase()} PDF, the online {proposalWord.toLowerCase()} page, the approved copy and the invoice for a fixed-price job. Hourly work, service visits, builders’ lot work and invoices without a job always show their prices. The total, tax, deposit, discounts and recurring service prices always show.</span>
               </span>
             </label>
 

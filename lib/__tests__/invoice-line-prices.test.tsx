@@ -47,7 +47,7 @@ const SECRETS = ['1234567', '12,345.67', '1153', '11.53', '189092', '1,890.92']
 const clean = (s: string) => { for (const x of SECRETS) expect(s).not.toContain(x) }
 
 describe('when a price per line shows', () => {
-  const rule = (o: Partial<Parameters<typeof hidesLinePrices>[0]>) => hidesLinePrices({ settings: {}, jobId: 'j', items: LINES as never, ...o })
+  const rule = (o: Partial<Parameters<typeof hidesLinePrices>[0]>) => hidesLinePrices({ settings: {}, jobId: 'j', ...o })
   it('a fixed-price job hides them, also when the settings are blank or cannot be read', () => {
     for (const settings of [{}, null, undefined, { proposalContent: { showLinePrices: false } }]) expect(rule({ settings })).toBe(true)
     expect(rule({ billingMode: 'fixed' })).toBe(true)
@@ -56,12 +56,6 @@ describe('when a price per line shows', () => {
     ['the owner turned them on', { settings: ON }],
     ['the job is billed by the hour', { billingMode: 'time_materials' }],
     ['no job', { jobId: null }],
-    ['an hours line', { items: [...LINES, { unit: 'hour' }] as never }],
-    ['a service visit', { items: [{ work_order_id: 'w' }] as never }],
-    ['a dated visit', { items: [{ service_date: '2026-12-02' }] as never }],
-    ['a plan', { items: [{ service_plan_id: 'p' }] as never }],
-    ['a plan month', { items: [{ billing_month: '2026-12-01' }] as never }],
-    ["a builder's lot work", { items: [...LINES, { lot_work_line_id: 'l' }] as never }],
   ])('shows: %s', (_n, o) => expect(rule(o)).toBe(false))
 })
 
@@ -129,10 +123,34 @@ describe('a fixed-price job invoice', () => {
   })
 })
 
+describe('a line billed by itself on a fixed-price job', () => {
+  it.each([
+    ['hours', { unit: 'hour' }], ['a service visit', { work_order_id: 'w' }], ['a dated visit', { service_date: '2026-12-02' }],
+    ['a plan', { service_plan_id: 'p' }], ['a plan month', { billing_month: '2026-12-01' }], ["a builder's lot work", { lot_work_line_id: 'l' }],
+  ])('%s: only that line names its price, everywhere', async (_n, mark) => {
+    const db = world([...LINES, { description: 'Extra', qty: 6.5, unit_price_cents: 8_519, ...mark }], { tax: 7 })
+    const doc = await load(db)
+    const v = invoicePaper(doc)
+    expect(v.columns).toEqual(['Description', 'Qty', 'Unit price', 'Amount'])
+    expect(v.rows.map((r) => [r.cells[1], r.amount])).toEqual([['', ''], ['', ''], [expect.stringContaining('$85.19'), '$553.74']])
+    expect(v.totals[1].label).toBe('Sales tax (7%)')
+    const mail = renderInvoiceEmail(doc)
+    const { default: Page } = await import('@/app/portal/invoices/[id]/page')
+    for (const s of [JSON.stringify(doc), paperHtml(doc), mail.html, mail.text, renderToStaticMarkup(await Page({ params: { id: 'inv' } }))]) clean(s)
+    for (const s of [paperHtml(doc), mail.html, mail.text]) expect(s).toContain('$553.74')
+  })
+
+  it('every line billed by itself: the invoice reads as it always has, taxed amount included', async () => {
+    const doc = await load(world([{ description: 'Sod', qty: 10, unit_price_cents: 900, lot_work_line_id: 'a', taxable: true }, { description: 'Mulch', qty: 2, unit_price_cents: 5_000, lot_work_line_id: 'b' }], { tax: 7 }))
+    expect(doc.linePricesHidden).toBeUndefined()
+    expect(invoicePaper(doc).totals[1].label).toBe('Sales tax (7% of $90.00)')
+  })
+})
+
 describe('prices stay', () => {
   it('billed by the hour, the owner setting, no job, and the insurance carrier copy', async () => {
     const hourly = [{ description: 'Crew', qty: 14.5, unit_price_cents: 8_500, unit: 'hour' }]
-    expect(invoicePaper(await load(world(hourly))).rows[0]).toMatchObject({ cells: ['14.5 hrs', '$85.00/hr'], amount: '$1,232.50' })
+    expect(invoicePaper(await load(world(hourly, { job: { billing_mode: 'time_materials' } }))).rows[0]).toMatchObject({ cells: ['14.5 hrs', '$85.00/hr'], amount: '$1,232.50' })
     for (const doc of [await load(world(LINES, { job: { billing_mode: 'time_materials' } })), await load(world(LINES, { settings: ON })), await load(world(LINES, { job: null })), await load(world(), { office: true, linePrices: true })]) {
       expect(doc.linePricesHidden).toBeUndefined()
       expect(invoicePaper(doc)).toMatchObject({ columns: ['Description', 'Qty', 'Unit price', 'Amount'], rows: [{ amount: '$12,345.67' }, { cells: ['164', '$11.53'], amount: '$1,890.92' }] })

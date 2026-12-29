@@ -1,11 +1,13 @@
 /**
- * May the platform (PRODUCT_NAME) ever use this company's AI activity (counts and outcomes, never the content listed below) to improve
+ * May the platform (PRODUCT_NAME) ever use this company's records and AI activity (never what is listed below) to improve
  * The Gopher? (server only). Owner decisions 2026-12-22: every company is opted in by default (missing = allowed), and
  * ONLY the platform turns it off or on per company, on /support -> Plans; the company itself never sees or changes it.
  *
- * PROMISED on the public Privacy page (components/landing/legal/words.ts), whatever this flag says: customer names, notes and
- * prices, Google account information, changes an AI app prepared (`ai_changes`), typed feedback reasons and old AI chats are
- * NEVER used to train or improve AI. That promise wins over this flag: a future export must leave them out for every company.
+ * PROMISED on the public Privacy page (components/landing/legal/words.ts, Nathan 2026-12-29), whatever this flag says. Any
+ * future export must: remove customer names, phone numbers, emails and street addresses first; leave out information from
+ * connected Google or Microsoft accounts, signed documents, payroll and payment details; use only what was entered after the
+ * owners were told (the page takes effect on EFFECTIVE there); and leave a company out when it asks (turn this flag off).
+ * A lawyer reads the plan before the first training run.
  *
  * Nothing reads this to train or export yet. Capture (lib/ai/feedback.ts, ai_audit_log, ai_changes) runs regardless:
  * it is the company's own audit trail. This flag only says whether those rows may ever leave that purpose.

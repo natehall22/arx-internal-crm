@@ -1,5 +1,5 @@
 /**
- * The product's own Terms of Service and Privacy Policy, for the companies that subscribe (wording approved by Nathan, 2026-12-28).
+ * The product's own Terms of Service and Privacy Policy, for the companies that subscribe (wording approved by Nathan, 2026-12-28; AI wording 2026-12-29).
  * Shown at /terms and /privacy only when lib/front-page.ts says the new front page shows; every other address keeps its page as it was.
  * Change a promise here only when the product or the owner's rule has really changed.
  */
@@ -30,7 +30,7 @@ export const TERMS: Legal = {
     { title: '1. Your data is yours', body: ['You own what you put in: customers, photos, prices, documents and records. You let us store, copy and process it so we can run the service, keep it secure and support you. We do not sell it. You confirm that you have the right to put it in.', 'Your customers are your customers. We do not market to them.'] },
     { title: '2. The service', body: [`${P} is software for running a contracting business: customers, quotes, schedules, jobs, invoices and reports. Which features you have depends on your order. We add, change and sometimes retire features. If we retire one you pay for, we will tell you first. The software belongs to ${P}, and you may use it while you subscribe.`] },
     { title: '3. Your account', body: ['You decide who gets a login and what each person can see. Keep logins private and turn off people who leave. You are responsible for what is done under your logins. Tell us right away if you think someone got in who should not have.'] },
-    { title: '4. AI features', body: ['Some features use AI to save time on drafts and summaries. AI can make mistakes, so give each draft a quick look before you use it. You can also connect your own AI app. It sees only what your login is allowed to see, and a change it prepares is made only after a person approves it. That app’s own terms cover what it does with the information you send it.', 'We may use records of how AI features are used to make them better, but not your customer names, notes or prices. The Privacy Policy explains how.'] },
+    { title: '4. AI features', body: ['Some features use AI to save time on drafts and summaries. AI can make mistakes, so give each draft a quick look before you use it. You can also connect your own AI app. It sees only what your login is allowed to see, and a change it prepares is made only after a person approves it. That app’s own terms cover what it does with the information you send it.', 'We may use records and work in the CRM to improve our AI, as the Privacy Policy explains.'] },
     { title: '5. Quotes, contracts and signatures', body: ['You can send documents for online approval and signature. The wording is yours, including any notice your state requires. We provide the tool, not legal advice.'] },
     { title: '6. Pay calculations', body: ['The CRM can work out hours, commissions and pay from what you enter. You are the employer. Check the numbers before you pay anyone. Taxes, wage rules and filings are your responsibility.'] },
     { title: '7. Measurements', body: ['Roof, yard and other measurements are estimates made from maps, aerial images and what your team draws. Confirm them before you order materials or commit to a price.'] }, // roofing-ok: the product's own terms, for every trade
@@ -57,7 +57,7 @@ export const TERMS: Legal = {
 
 export const PRIVACY: Legal = {
   title: 'Privacy Policy',
-  intro: [`${COMPANY} (“${P}”, “we”) makes the CRM that contractors use to run their business. This page says what we collect, why, and who sees it.`, 'The short version: we do not sell personal information, we do not market to your customers, and we do not use customer names, notes or prices to train AI.'],
+  intro: [`${COMPANY} (“${P}”, “we”) makes the CRM that contractors use to run their business. This page says what we collect, why, and who sees it.`, 'The short version: we do not sell personal information and we do not market to your customers.'],
   sections: [
     { title: 'If a contractor sent you here', body: [`If you are a customer of a company that uses ${P}, that company decides what it keeps about you and why. We hold it for them. Ask that company to see, fix or delete your information. If you ask us, we will pass it on to them.`] },
     {
@@ -77,9 +77,9 @@ export const PRIVACY: Legal = {
       body: [
         'Some features use AI to save time on drafts and summaries. For those, we send our AI provider, OpenAI, the text or picture the task needs.',
         'You can also connect your own AI app, such as Claude or ChatGPT. It receives what its user asks for, within what that user is allowed to see, and that app’s own privacy policy applies.',
-        'We do not use customer names, notes, prices or information from Google accounts to train AI.',
-        'To make our AI features better, we may look at how they are used across all companies: which task ran, when, what it cost and whether the draft helped. That does not include the text sent or the answers.',
-        'Changes your AI app prepares, notes left with feedback and older AI chats are kept as your company’s own record. We do not use them to improve AI.',
+        'We may use the work companies do in the CRM, such as notes, quotes, prices, measurements and which drafts were useful, to build and improve our own AI. Before we do, we remove customer names, phone numbers, emails and street addresses. One company’s prices and records are never shown to another company.',
+        'We do not use information from connected Google or Microsoft accounts, signed documents, payroll or payment details to train AI.',
+        'A company can ask us to leave its information out at any time by emailing us, and we will.',
       ],
     },
     { title: 'Google and Microsoft calendars', body: [`If you connect a calendar, we read your busy times and events so we can schedule around them, and we add, change or remove the events that the CRM creates. You can disconnect at any time. ${P}’s use of information received from Google APIs follows the Google API Services User Data Policy, including its Limited Use requirements.`] },
