@@ -550,7 +550,7 @@ export default function CanvassPage() {
       const keepOnPhone = () => {
         addEdit(selectedPin, leadData, knockedAt, repGeoSnapshot)
         apiSuccess = true
-        void syncLeads()
+        if (isOnline) void syncLeads()
       }
 
       if (wantsSchedule || (isOnline && selectedPin.synced)) {

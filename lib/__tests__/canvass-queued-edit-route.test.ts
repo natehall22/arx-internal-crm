@@ -92,6 +92,16 @@ it('transferred to someone else meanwhile: a setter’s blank never erases what 
   expect(db.tables.canvass_knocks[0]).toMatchObject({ user_id: 'ann' })
 })
 
+it('the 14-day take-over rule counts from the knock, not from when the signal came back', async () => {
+  const day = 24 * 60
+  Object.assign(lead(), { owner_user_id: 'bob', updated_at: ago(15 * day) })
+  await send({ canvass_disposition: 'hot_lead', ...waited(2 * day, { canvass_disposition: ['not_home'] }) })
+  expect(lead().owner_user_id).toBe('bob')
+  Object.assign(lead(), { updated_at: ago(17 * day) })
+  await send({ canvass_disposition: 'go_back', ...waited(2 * day, { canvass_disposition: ['hot_lead'] }) })
+  expect(lead().owner_user_id).toBe('ann')
+})
+
 it('an online save is as it was', async () => {
   Object.assign(lead(), { canvass_disposition: 'not_interested', updated_at: ago(0) })
   await send({ canvass_disposition: 'hot_lead', knocked_at: ago(0) })

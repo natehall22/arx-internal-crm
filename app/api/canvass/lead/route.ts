@@ -572,7 +572,8 @@ export async function POST(request: Request) {
           !!existingLead.owner_user_id && existingLead.owner_user_id !== profile.id
         const isStale =
           !!lastKnockAt &&
-          Date.now() - new Date(lastKnockAt).getTime() >= REASSIGN_AFTER_DAYS * 86_400_000
+          // A change that waited counts from when the rep was at the door, not from when the signal came back.
+          Date.now() - (queuedEdit?.ageMs ?? 0) - new Date(lastKnockAt).getTime() >= REASSIGN_AFTER_DAYS * 86_400_000
 
         if (isDifferentRep && isStale && existingLead.owner_user_id) {
           const reassignedAt = new Date().toISOString()
