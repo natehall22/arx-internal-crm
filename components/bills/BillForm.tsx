@@ -225,7 +225,7 @@ export default function BillForm({ jobId, onClose, onSaved, onOpen }: { jobId: s
             <span className="min-w-0 flex-1 truncate text-ui-base font-semibold text-ink">{file.name}</span>
             <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setFile(null)}>Take off</Button>
           </div>
-        ) : <FileDropZone compact multiple={false} accept="application/pdf,image/*" label="Drop the bill here, or tap to pick a PDF or photo" onFiles={(f) => setFile(f[0] ?? null)} />}
+        ) : <FileDropZone compact multiple={false} accept="application/pdf,image/*" label="Drop the bill here, or tap to pick it" onFiles={(f) => setFile(f[0] ?? null)} />}
 
         <PickBox label="Supplier" placeholder="Type a name" typed={supplierTyped} onType={(v) => { setSupplierTyped(v); changed() }} error={error?.field === 'supplier' ? error.text : null}
           picked={supplier ? { id: supplier.id, title: supplier.name } : newSupplier ? { id: 'new', title: newSupplier, detail: 'New supplier' } : null}
@@ -234,7 +234,7 @@ export default function BillForm({ jobId, onClose, onSaved, onOpen }: { jobId: s
           extra={q.length >= 2 && !exact ? { label: `Add “${supplierTyped.trim()}” as a new supplier`, onPick: () => void addSupplier(supplierTyped.replace(/\s+/g, ' ').trim()) } : null}
           onPick={(id) => { const s = form.suppliers.find((x) => x.id === id); if (s) pickSupplier(s) }} onClear={() => { setSupplier(null); setNewSupplier(null); changed() }} />
 
-        <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 min-[380px]:grid-cols-2">
           <Field label="Their invoice number">{(f) => <Input {...f} autoComplete="off" maxLength={60} value={number} onChange={(e) => { setNumber(e.target.value); changed() }} />}</Field>
           <Field label="Total" error={error?.field === 'amount' ? error.text : null}>{(f) => <Input {...f} inputMode="decimal" autoComplete="off" placeholder="0.00" className="tabular-nums" value={amount} onChange={(e) => { setAmount(e.target.value); changed() }} />}</Field>
           <Field label="Date on the bill" error={error?.field === 'date' ? error.text : null}>{(f) => <Input {...f} type="date" value={date} onChange={(e) => { setDate(e.target.value); fillDue(e.target.value, supplier?.terms ?? NO_TERMS); changed() }} />}</Field>
@@ -284,7 +284,7 @@ function Terms({ supplier: s, onSaved }: { supplier: EntrySupplier; onSaved: (t:
     onSaved({ days: how === 'days' ? Number(n) : null, day: how === 'day' ? Number(n) : null })
     setOpen(false)
   }
-  if (!open) return <p className="-mt-3 flex flex-wrap items-center gap-x-2 text-ui-sm text-ink">{said ? `${s.name}: ${said}.` : `Same due date rule every time for ${s.name}?`}<button type="button" className="min-h-tap font-semibold underline" onClick={() => setOpen(true)}>{said ? 'Change' : 'Set it'}</button></p>
+  if (!open) return <p className="-mt-3 flex flex-wrap items-center gap-x-2 text-ui-sm text-ink">{said ? `Usually ${said}.` : `Same due date rule every time for ${s.name}?`}<button type="button" className="min-h-tap font-semibold underline" onClick={() => setOpen(true)}>{said ? 'Change' : 'Set it'}</button></p>
   return (
     <div className="-mt-1 flex flex-col gap-2 rounded-box bg-inset p-3" data-testid="bill-terms">
       <p className="text-ui-base font-semibold text-ink">{s.name} bills are due</p>
@@ -353,7 +353,7 @@ function Question({ ask, name, cents, busy, shell, onAnswer, onBack, onOpen }: {
   ), (
     <>
       {stop ? null : <Button loading={!!busy} disabled={!c} onClick={() => c && (c.kind === 'bill' ? onOpen(c.id) : onAnswer({ tie: c.id, tie_cents: c.amountCents, not: undefined }))}>{busy ?? (differs ? `Yes, change it to ${usd(cents)}` : choices.length > 1 && !c ? 'Pick one' : 'Yes, this is the bill for it')}</Button>}
-      <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: undefined, tie_cents: undefined, not: choices.map((x) => x.id) })}>No, it’s a new cost</Button>
+      <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: undefined, tie_cents: undefined, not: choices.map((x) => x.id) })}>{stop ? 'It’s not for this cost' : 'No, it’s a new cost'}</Button>
       {back}
     </>
   ), 'bill-question')

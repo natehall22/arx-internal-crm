@@ -221,7 +221,7 @@ describe('DELETE cost line', () => {
     const sb = fakeSupabase({
       job_cost_lines: [
         { data: { id: 'line-1', description: 'Shingles', amount: 1, cost_type: 'material', approved: true } },
-        { data: null },
+        { data: [{ id: 'line-1' }] },
       ],
     })
     mockClient.mockReturnValue(sb)

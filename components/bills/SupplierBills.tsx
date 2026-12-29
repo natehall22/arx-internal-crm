@@ -76,7 +76,7 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
               </div>
             ))}
           </dl>
-          <FilterBar search={search} onSearch={setSearch} searchPlaceholder="Supplier, job, number or amount" />
+          <FilterBar search={search} onSearch={setSearch} searchPlaceholder="Supplier, job or amount" />
           {groups.length ? (
             <ul data-testid="suppliers" className="overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
               {groups.map((g) => <Supplier key={g.vendorId} g={g} today={today} open={!!search.trim() || groups.length === 1 || opened.has(g.vendorId)} onToggle={() => toggle(g.vendorId)} onBill={setBill} />)}
@@ -103,15 +103,14 @@ function Supplier({ g, today, open, onToggle, onBill }: { g: SupplierGroup; toda
   return (
     <li data-testid="supplier" className="border-b border-surface-line last:border-b-0">
       <button type="button" aria-expanded={open} onClick={onToggle} className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-3 py-3 text-left text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-4">
-        <span className="min-w-0">
-          <span className="block break-words text-base font-semibold">{g.name}</span>
-          <span className="block text-ui-sm">{[live ? plural(live, 'bill') : null, live ? next : null, credits ? `${usd(g.creditCents)} credit` : null].filter(Boolean).join(' · ')}</span>
-        </span>
-        <span className="text-right">
-          <span className="block text-base font-semibold tabular-nums sm:text-lg">{usd(g.openCents)}</span>
+        <span className="min-w-0 break-words text-base font-semibold">{g.name}</span>
+        <span className="text-right text-base font-semibold tabular-nums sm:text-lg">{usd(g.openCents)}</span>
+        <ChevronDown aria-hidden="true" className={cn('row-span-2 h-5 w-5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} strokeWidth={1.75} />
+        {/* Its own line, so a long name keeps the width of a small phone. */}
+        <span className="col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="text-ui-sm">{[live ? plural(live, 'bill') : null, live ? next : null, credits ? `${usd(g.creditCents)} credit` : null].filter(Boolean).join(' · ')}</span>
           {g.lateCount ? <Badge tone="danger" className="whitespace-nowrap tabular-nums">{g.lateCents === g.openCents ? 'All late' : `${usd(g.lateCents)} late`}</Badge> : null}
         </span>
-        <ChevronDown aria-hidden="true" className={cn('h-5 w-5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} strokeWidth={1.75} />
       </button>
       {open ? <Rows bills={g.bills} today={today} onBill={onBill} className="border-t border-surface-line bg-inset px-3 sm:px-4" /> : null}
     </li>
@@ -131,8 +130,10 @@ function Rows({ bills, today, onBill, supplier = false, className }: { bills: re
               <span className="min-w-0 break-words font-semibold underline decoration-[var(--ui-line-strong,#cfccc4)] underline-offset-4">{supplier ? `${b.vendorName}${b.billNumber ? ` #${b.billNumber}` : ''}` : b.billNumber ? `#${b.billNumber}` : b.isCredit ? 'Credit' : 'No number'}</span>
               <span className="text-right font-semibold tabular-nums sm:order-1">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owed || b.amountCents)}</span>
               <span className="col-span-2 min-w-0 break-words text-ui-sm sm:col-span-1 sm:text-ui-base">{forText(b)}</span>
-              <span className="order-2"><Badge tone={BILL_TONE[billState(b, today)]} className="whitespace-nowrap">{billPill(b, today)}</Badge></span>
-              <span className="order-3 text-right text-ui-sm sm:text-left">{owed === 0 ? (b.billDate ? formatDateShort(b.billDate) : '') : [b.okToPay ? 'OK to pay' : 'Not OK’d', held].filter(Boolean).join(' · ')}</span>
+              <span className="col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:contents">
+              <span data-testid="bill-pill" className="sm:order-2"><Badge tone={BILL_TONE[billState(b, today)]} className="whitespace-nowrap">{billPill(b, today)}</Badge></span>
+              <span data-testid="bill-facts-line" className="text-ui-sm sm:order-3">{owed === 0 ? (b.billDate ? formatDateShort(b.billDate) : '') : [b.okToPay ? 'OK to pay' : 'Not OK’d', held].filter(Boolean).join(' · ')}</span>
+              </span>
             </button>
           </li>
         )

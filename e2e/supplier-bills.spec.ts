@@ -49,6 +49,10 @@ for (const width of [320, 0]) {
     await expect(suppliers.nth(0).getByTestId('bill-line')).toHaveCount(3)
     await noSideways(page)
     await inside(page.getByTestId('suppliers'))
+    for (const l of await page.getByTestId('bill-line').all()) {
+      const [pill, facts] = [(await l.getByTestId('bill-pill').boundingBox())!, (await l.getByTestId('bill-facts-line').boundingBox())!]
+      expect(pill.x + pill.width <= facts.x + 0.5 || pill.y + pill.height <= facts.y + 0.5).toBe(true) // never one over the other
+    }
     await inside(page.getByTestId('bill-page-totals'))
     await bigEnough(page.locator('main'))
     await page.getByRole('searchbox').fill('raman 5520')
@@ -65,7 +69,7 @@ for (const width of [320, 0]) {
     await open(page)
     const d = await fill(page, '88300')
     await expect(d.getByLabel('Due', { exact: true })).toHaveValue('2027-01-10')
-    await expect(d.getByText('Tryon Building Supply: due the 10th of the next month.')).toBeVisible()
+    await expect(d.getByText('Usually due the 10th of the next month.')).toBeVisible()
     await expect(d.getByTestId('bill-goes')).toHaveText('Goes to QuickBooks within about 10 minutes. Don’t type it there.')
     await noSideways(page)
     await inside(d)

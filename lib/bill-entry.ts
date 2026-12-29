@@ -58,8 +58,8 @@ export function dueFromTerms(billDate: string, t: BillTerms): string | null {
   if (t.day === null) return null
   const [y, m] = billDate.split('-').map(Number)
   const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate() // the month after the bill's
-  const next = new Date(Date.UTC(y, m, Math.min(t.day, last)))
-  return next.toISOString().slice(0, 10)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${m === 12 ? y + 1 : y}-${two(m === 12 ? 1 : m + 1)}-${two(Math.min(t.day, last))}`
 }
 
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
