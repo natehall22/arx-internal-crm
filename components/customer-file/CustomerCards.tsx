@@ -20,6 +20,8 @@ import type { Category } from '@/lib/categories'
 import { loadCustomerMessageState } from '@/lib/customer-messages-db'
 import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/customer-access'
 import { getOrgFeatures } from '@/lib/org-features-server'
+import { withoutCostFiles } from '@/lib/files/cost-files'
+import { maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { loadPortalAccessState } from '@/lib/portal/invite'
 import { loadCustomerPriceListId, loadPriceLists } from '@/lib/price-list-server'
 import { isReferralManagerRole } from '@/lib/referral-links'
@@ -48,12 +50,15 @@ async function loadTextingCard(viewer: ThreadViewer, customerId: string) {
   return loadCustomerTextingState(admin, viewer.orgId, customerId, access.own)
 }
 
-async function loadTaxExemptionCard(orgId: string, customerId: string) {
+async function loadTaxExemptionCard(orgId: string, customerId: string, profile: Parameters<typeof maySeeCustomerCostFiles>[1]) {
   const admin = createServiceClient()
   if (!(await loadOrgSalesTax(admin, orgId))) return null
+  // This list holds the customer's job files too: supplier cost files only for people who may see them.
+  const files = orgDb(admin, orgId).from('documents').select('id, title, filename').eq('customer_id', customerId).is('deleted_at', null)
+  const seesCosts = await maySeeCustomerCostFiles(admin, profile)
   const [initial, { data: docs }] = await Promise.all([
     loadCustomerTaxExemption(admin, orgId, customerId),
-    orgDb(admin, orgId).from('documents').select('id, title, filename').eq('customer_id', customerId).is('deleted_at', null).order('created_at', { ascending: false }).limit(50),
+    (seesCosts ? files : withoutCostFiles(files)).order('created_at', { ascending: false }).limit(50),
   ])
   const documents = ((docs ?? []) as Array<{ id: string; title: string | null; filename: string | null }>).map((d) => ({ id: d.id, label: d.title || d.filename || 'File' }))
   return { initial, documents }
@@ -114,7 +119,7 @@ export default async function CustomerCards({
   const features = await getOrgFeatures(viewer.orgId)
   const [taxExemption, priceList, messages, texting, portalState] = await Promise.all([
     // Sales tax exemption / price list: billing staff only.
-    canViewJobBilling ? loadTaxExemptionCard(viewer.orgId, customer.id).catch(() => null) : Promise.resolve(null),
+    canViewJobBilling ? loadTaxExemptionCard(viewer.orgId, customer.id, profile).catch(() => null) : Promise.resolve(null),
     canViewJobBilling ? loadPriceListCard(viewer.orgId, customer.id).catch(() => null) : Promise.resolve(null),
     loadCustomerMessagesCard(viewer, customer.id).catch(() => null),
     loadTextingCard(viewer, customer.id).catch(() => null),

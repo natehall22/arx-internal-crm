@@ -35,6 +35,7 @@ import { buildRecords } from '@/lib/customer-file/records'
 import { mayStartDeal } from '@/lib/customer-file/abilities'
 import { mayQuote } from '@/lib/customer-file/quote-href'
 import { loadCustomerDocuments } from '@/lib/customer-documents'
+import { maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { filesDocHref } from '@/lib/files/files-object'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { creditLaneWords } from '@/lib/sale-credit-words'
@@ -274,6 +275,6 @@ async function People({ ctx, companyType, closerWord }: { ctx: FileContext; comp
 async function Documents({ ctx, customerId, known, allHref }: { ctx: FileContext; customerId: string; known: CustomerAccess | null; allHref: string }) {
   const admin = fileDb()
   const access = ctx.tabs.includes('files') ? known ?? (await resolveCustomerAccess(admin, ctx.viewer, customerId).catch(() => null)) : null
-  const docs = access?.documents ? await loadCustomerDocuments(admin, ctx.viewer.orgId, customerId, access.own).catch(() => []) : []
+  const docs = access?.documents ? await loadCustomerDocuments(admin, ctx.viewer.orgId, customerId, access.own, { seesCosts: () => maySeeCustomerCostFiles(admin, ctx.profile) }).catch(() => []) : []
   return <FilesCard customerId={customerId} docs={docs} allHref={allHref} />
 }

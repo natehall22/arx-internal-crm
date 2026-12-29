@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatDate as formatCalendarDay } from '@/lib/format'
 import { JOB_DOCUMENT_CATEGORIES, documentCategoryLabel, groupDocumentVersions, isDrawingCategory, parseRevisionNote } from '@/lib/files/drawings'
+import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
 
 type PhotoRow = {
   id: string
@@ -80,6 +81,8 @@ interface JobFileWorkspaceCardProps {
   userRole: string
   /** When passed from server (`/ops/jobs/[id]`), aligns with jobs:financials:view; otherwise falls back to legacy roles. */
   canSeeJobFinancialAmounts?: boolean
+  /** May attach receipts to a cost line or replace one: the routes' own rule (lib/cost-file-access.ts mayAttachCostFiles). */
+  canAddCostFiles?: boolean
   jobStatus?: string | null
   customerEmail?: string | null
   registerOpenCostAttachmentShortcut?: (openPicker: (() => void) | null) => void
@@ -144,6 +147,7 @@ export default function JobFileWorkspaceCard({
   jobId,
   userRole,
   canSeeJobFinancialAmounts,
+  canAddCostFiles = true,
   jobStatus,
   customerEmail,
   registerOpenCostAttachmentShortcut,
@@ -412,7 +416,7 @@ export default function JobFileWorkspaceCard({
     if (!registerOpenCostAttachmentShortcut) return
 
     const openCostAttachmentPicker = () => {
-      if (tableUnavailable || uploadingCostAttachment || !selectedCostLineId) return
+      if (tableUnavailable || uploadingCostAttachment || !selectedCostLineId || !canAddCostFiles) return
       costAttachmentInputRef.current?.click()
     }
 
@@ -420,7 +424,7 @@ export default function JobFileWorkspaceCard({
     return () => {
       registerOpenCostAttachmentShortcut(null)
     }
-  }, [registerOpenCostAttachmentShortcut, tableUnavailable, uploadingCostAttachment, selectedCostLineId])
+  }, [registerOpenCostAttachmentShortcut, tableUnavailable, uploadingCostAttachment, selectedCostLineId, canAddCostFiles])
 
   useEffect(() => {
     if (!registerOpenAddCostShortcut) return
@@ -786,7 +790,7 @@ export default function JobFileWorkspaceCard({
     setCostDropActive(false)
   }
 
-  const hasAttachableCostLines = costLines.some((line) => !isSystemCostLine(line))
+  const hasAttachableCostLines = canAddCostFiles && costLines.some((line) => !isSystemCostLine(line))
 
   const onCostDragEnter = (e: DragEvent<HTMLDivElement>) => {
     if (!hasFilePayload(e) || tableUnavailable || uploadingCostAttachment || !hasAttachableCostLines) return
@@ -877,7 +881,7 @@ export default function JobFileWorkspaceCard({
 
   /** Replace Version on the current version only (a drawing asks for its revision date + note first). */
   const replaceControl = (doc: DocumentRow, className: string) =>
-    doc.status !== 'active' ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
+    doc.status !== 'active' ? null : !canAddCostFiles && doc.category === COST_FILE_CATEGORY ? null : doc.is_protected && !canReplaceProtectedDocuments ? (
       <span className="text-xs text-gray-700">Restricted (protected doc)</span>
     ) : (
       <label className={className}>

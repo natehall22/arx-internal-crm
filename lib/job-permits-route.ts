@@ -6,6 +6,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { maySeeCostFiles } from '@/lib/cost-file-access'
 import type { PermitCtx, PermitFail } from '@/lib/job-permits-db'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -33,7 +34,7 @@ export async function permitDoor(jobId: string, needs: 'see' | 'edit'): Promise<
     return no('Could not load. Try again.', 500)
   }
   if (!job) return no('Job not found', 404)
-  return { ok: true, admin, profile, canEdit: access.canEditJobs, ctx: { orgId: profile.org_id, userId: profile.id, jobId, canSeeMoney: access.canViewJobFinancials } }
+  return { ok: true, admin, profile, canEdit: access.canEditJobs, ctx: { orgId: profile.org_id, userId: profile.id, jobId, canSeeMoney: access.canViewJobFinancials, seesCostFiles: await maySeeCostFiles(admin, profile) } }
 }
 
 export const jobNotFound = () => NextResponse.json({ error: 'Job not found' }, { status: 404 })

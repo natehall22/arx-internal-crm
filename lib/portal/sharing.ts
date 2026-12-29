@@ -8,17 +8,21 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
+import { isCostFile } from '@/lib/files/cost-files'
+import { maySeeCostFiles, maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { seesCompanyJobBoard, type ThreadViewer } from '@/lib/threads/visibility'
 
 export type ShareResult = { ok: true; shared: boolean } | { ok: false; status: 400 | 403 | 404 | 409; error: string }
 
-export async function setSharedWithCustomer(admin: SupabaseClient, viewer: ThreadViewer, id: string, shared: boolean): Promise<ShareResult> {
+export async function setSharedWithCustomer(admin: SupabaseClient, viewer: ThreadViewer, profile: Parameters<typeof maySeeCostFiles>[1], id: string, shared: boolean): Promise<ShareResult> {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, status: 404, error: 'Not found' }
   const db = orgDb(admin, viewer.orgId)
-  const { data } = await db.from('documents').select('id, customer_id, job_id').eq('id', id).is('deleted_at', null).maybeSingle()
-  const row = data as { id: string; customer_id: string | null; job_id: string | null } | null
+  const { data } = await db.from('documents').select('id, customer_id, job_id, category, storage_path').eq('id', id).is('deleted_at', null).maybeSingle()
+  const row = data as { id: string; customer_id: string | null; job_id: string | null; category: string | null; storage_path: string | null } | null
   if (!row) return { ok: false, status: 404, error: 'Not found' }
+  // A supplier cost file is shown to (or hidden from) a customer only by someone who may see job costs.
+  if (isCostFile(row) && !(await (row.job_id ? maySeeCostFiles : maySeeCustomerCostFiles)(admin, profile))) return { ok: false, status: 404, error: 'Not found' }
   if (row.customer_id && !row.job_id) {
     const access = await resolveCustomerAccess(admin, viewer, row.customer_id)
     if (!access?.editDocuments) return { ok: false, status: 404, error: 'Not found' }
