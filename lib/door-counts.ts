@@ -217,11 +217,15 @@ function missingReceivedAt(error: unknown): boolean {
 }
 
 const PIECE_MS = 30 * 24 * 60 * 60_000
-/** `[start, end)` cut into touching pieces of at most 30 days, oldest first. */
+/** "All time" on the dashboard and Sisu starts in 2020: without a cap that is 86 reads, most of them for empty years. */
+const MAX_PIECES = 13
+/** `[start, end)` cut into touching pieces, oldest first: 30 days each, longer when the window would need more than MAX_PIECES. */
 export function splitWindow(startIso: string, endIso: string): Array<[string, string]> {
+  const start = Date.parse(startIso)
   const end = Date.parse(endIso)
+  const piece = Math.max(PIECE_MS, Math.ceil((end - start) / MAX_PIECES))
   const cuts = [startIso]
-  for (let t = Date.parse(startIso) + PIECE_MS; t < end; t += PIECE_MS) cuts.push(new Date(t).toISOString())
+  for (let t = start + piece; t < end; t += piece) cuts.push(new Date(t).toISOString())
   return cuts.map((a, i) => [a, cuts[i + 1] ?? endIso])
 }
 
@@ -229,7 +233,8 @@ export function splitWindow(startIso: string, endIso: string): Array<[string, st
  * Board doors in a window `[start, end)`, read from `canvass_knocks` with each knock's pin. Reads a full day before
  * `start` so a chain of visits (8:40, 9:30, 10:20) is judged from its first knock. Service-role
  * client: canvass_knocks has no member policies. `repeatMinutes` left out = read from the company's settings.
- * A long window is read in 30-day pieces, side by side: one page after another took a dozen waits for a year of doors, each page
+ * Throws when any read fails, the company's settings included: a count someone is paid on is never made on a guessed repeat window.
+ * A long window is read in pieces, side by side: one page after another took a dozen waits for a year of doors, each page
  * slower than the last (the database walks past every row before it). The same rows come back in the same order.
  */
 export async function loadBoardDoors(
@@ -240,7 +245,8 @@ export async function loadBoardDoors(
 ): Promise<BoardDoor[]> {
   let repeatMinutes = opts.repeatMinutes
   if (repeatMinutes === undefined) {
-    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    if (error) throw new Error(`doors: company settings not readable: ${error.message}`)
     repeatMinutes = doorRepeatMinutes((data as { settings?: unknown } | null)?.settings)
   }
   const basis = opts.basis ?? 'knock'

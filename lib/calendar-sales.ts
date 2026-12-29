@@ -182,7 +182,7 @@ export async function fetchSalesCalendarSlice(
   if (wide || teamLaneFullOrg) {
     const { data: cr, error: caError } = await supabase
       .from('close_appointments')
-      .select('id, opportunity_id, scheduled_for, scheduled_appointment_id')
+      .select('id, opportunity_id, scheduled_for, scheduled_appointment_id, outcome_submitted_at')
       .eq('org_id', orgId)
       .gte('scheduled_for', start.toISOString())
       .lte('scheduled_for', end.toISOString())
@@ -190,7 +190,8 @@ export async function fetchSalesCalendarSlice(
     if (caError) {
       console.warn('close_appointments calendar query (non-fatal):', caError.message)
     } else {
-      closeRows = cr || []
+      // An answer whose visit was taken off the calendar is a record, not a visit to show.
+      closeRows = (cr || []).filter((r) => r.scheduled_appointment_id || !r.outcome_submitted_at)
     }
   }
 

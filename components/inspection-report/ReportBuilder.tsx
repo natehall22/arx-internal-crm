@@ -142,16 +142,18 @@ export default function ReportBuilder(props: Props) {
 
   // ---------------- autosave ----------------
   const savingNowRef = useRef(false)
+  const savedDocRef = useRef(props.initialDoc) // the doc `baseUpdatedAtRef` is the version of
   const saveDoc = useCallback(async () => {
     if (!aliveRef.current) return // component unmounted — never let a zombie retry win later
     if (savingNowRef.current) return // single-flight; the retry timer re-enters
     savingNowRef.current = true
     setSaveState('saving')
+    const sent = docRef.current
     try {
       const res = await fetch(`/api/inspection-reports/${props.reportId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doc: docRef.current, base_updated_at: baseUpdatedAtRef.current }),
+        body: JSON.stringify({ doc: sent, base_updated_at: baseUpdatedAtRef.current }),
       })
       if (res.status === 409) {
         // another device changed this report — reload rather than silently overwrite
@@ -161,7 +163,10 @@ export default function ReportBuilder(props: Props) {
       }
       if (!res.ok) throw new Error('save failed')
       const data = await res.json().catch(() => null)
-      if (data?.updated_at) baseUpdatedAtRef.current = data.updated_at
+      if (data?.updated_at) {
+        baseUpdatedAtRef.current = data.updated_at
+        savedDocRef.current = sent
+      }
       setSaveState('saved')
     } catch {
       if (!aliveRef.current) return
@@ -559,6 +564,9 @@ export default function ReportBuilder(props: Props) {
     }
     try {
       setBusy('Preparing photos…')
+      // The PDF is stamped with the saved version it shows; not saved right now (no signal) = no stamp, and its photos are never cleaned up.
+      if (savedDocRef.current !== d) await saveDoc()
+      const docVersion = savedDocRef.current === d ? baseUpdatedAtRef.current : null
       let logoPng: Uint8Array | null = null
       try {
         if (!props.useBundledLogo) throw new Error('no bundled logo')
@@ -645,7 +653,7 @@ export default function ReportBuilder(props: Props) {
         throw new Error('Network error — check your connection and hit Build PDF again; your photos and edits are saved.')
       }
       const slug = reportSlug(d, props.companyShortName, timeZone)
-      const reg = await postStage({ stage: 'register', slug })
+      const reg = await postStage({ stage: 'register', slug, doc_version: docVersion })
       const { bucket, path, token } = await reg.json()
       const { error: upErr } = await uploadToSignedUrl(bucket, path, token, new Blob([bytes as BlobPart], { type: 'application/pdf' }), {
           contentType: 'application/pdf',
@@ -668,7 +676,7 @@ export default function ReportBuilder(props: Props) {
       console.error(e)
       notify('PDF generation failed: ' + (e instanceof Error ? e.message : 'unknown error'))
     }
-  }, [getOriginalBytes, props.reportId, pumpUploads, showToast])
+  }, [getOriginalBytes, props.reportId, pumpUploads, saveDoc, showToast])
 
   // Synchronous window.open inside the tap's call stack — iOS Safari blocks popups opened
   // after an await, so the redirect happens server-side (?redirect=1 → 302 to signed URL).

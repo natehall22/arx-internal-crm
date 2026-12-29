@@ -65,6 +65,29 @@ test('the ramp gate writes the board count into the week row (and nothing else a
   expect([row!.week_starts_at, row!.week_ends_at]).toEqual([wk.weekStartsAt, wk.weekEndsAt]) // same week boundaries
 })
 
+test('company settings that fail to load: the gate skips the person and logs it, and writes no week on a guessed repeat rule', async () => {
+  const { knocks, leads } = fixture()
+  const db = createFakeDb(
+    {
+      orgs: [{ id: ORG, settings: {}, setter_ramp_weekly_floor_amount: 500, setter_ramp_week3_avg_target: 10, setter_ramp_avg_window_weeks: 4 }],
+      setter_ramp_enrollments: [{ id: 'e1', org_id: ORG, user_id: REP, start_date: START, status: 'active' }],
+      canvass_knocks: knocks, leads, scheduled_appointments: [], setter_ramp_weekly_status: [],
+    },
+    { relations: { canvass_knocks: { leads: { table: 'leads', fk: 'lead_id' } } } }
+  )
+  // The ramp's own columns load; the settings read right after them does not.
+  let orgReads = 0
+  const client = db.client as unknown as { from: (t: string) => unknown }
+  const from = client.from.bind(client)
+  const down: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'timeout' } }) : () => down) })
+  client.from = (t) => (t === 'orgs' && ++orgReads > 1 ? down : from(t))
+  const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+  expect(await syncOrgSetterRampGates(db.client, ORG)).toEqual({ enrollmentsSynced: 1, weeksSynced: 0 })
+  expect(db.tables.setter_ramp_weekly_status).toEqual([])
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('knocks fetch failed for rep-1'), expect.stringContaining('settings not readable'))
+  log.mockRestore()
+})
+
 describe('the field-update email and the morning update count the same board doors', () => {
   const at = (min: number) => new Date(Date.parse('2026-12-15T15:00:00.000Z') + min * 60_000).toISOString() // Tue 10am ET
   const knocks = [

@@ -83,7 +83,9 @@ export async function fetchPeriodMetricRows(
     )
 
   // The company's repeat window and contact dispositions (a return visit that made contact keeps the visit a contact).
-  const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  // Unreadable = an error, like any other read here: heats and contests pay on these doors, never on a guessed repeat window.
+  const { data: orgRow, error: orgError } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  if (orgError) throw new Error(`period metrics: company settings not readable: ${orgError.message}`)
   const settings = (orgRow as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings
   const contactIds = getContactDispositionIdSet(settings?.canvass_dispositions as never)
 

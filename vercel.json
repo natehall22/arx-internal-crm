@@ -12,10 +12,6 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/cleanup-inspection-photos",
-      "schedule": "0 3 * * *"
-    },
-    {
       "path": "/api/cron/sync-setter-ramp",
       "schedule": "0 * * * *"
     },

@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
-import { calendarConnectedUserIds } from '@/lib/calendar/connection'
-
-import { canReceiveCanvassAppointment } from '@/lib/canvass-appointment-eligibility'
+import { loadSchedulingPeople } from '@/lib/scheduling-people'
 import {
   fetchOrgAppointmentTypesFromTable,
   getInspectionDurationFromTable,
@@ -99,39 +97,15 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    const { data: usersRaw } = await admin
-      .from('users')
-      .select('id, full_name, role, can_receive_appointments, active')
-      .eq('org_id', profile.org_id)
-      .order('full_name', { ascending: true })
-
-    const filteredUsers = (usersRaw || []).filter(canReceiveCanvassAppointment)
-
-    // Only this company's users (the token table spans every company).
-    const candidateIds = filteredUsers.map((u) => u.id)
-    const calendarUserIds = await calendarConnectedUserIds(admin, candidateIds)
-
-    const usersWithCalendar = filteredUsers
-      .filter((u) => calendarUserIds.has(u.id))
-      .map((u) => ({
-        id: u.id,
-        full_name: u.full_name,
-        has_calendar: true as const,
-      }))
-
-    const { data: teams } = await admin
-      .from('teams')
-      .select('id, name')
-      .eq('org_id', profile.org_id)
-      .order('name', { ascending: true })
+    const { users, teams } = await loadSchedulingPeople(admin, profile.org_id)
 
     const appointmentTypeRows = await fetchOrgAppointmentTypesFromTable(admin, profile.org_id)
     const inspectionDurationMinutes = getInspectionDurationFromTable(appointmentTypeRows, 60)
 
     return NextResponse.json({
       allowed: true,
-      teams: teams || [],
-      users: usersWithCalendar,
+      teams,
+      users,
       inspectionDurationMinutes,
     })
   } catch (e) {

@@ -24,6 +24,16 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
+- 2026-12-28 · Before an answer reopens a closed record, find out who closed it: undo only what the same answer did, never what the office decided by hand (won by hand, cancelled job).
+- 2026-12-28 · A fact that protects one state (an approved quote keeps a deal won) must be tied to that state, or it also freezes the opposite one (kept it lost).
+- 2026-12-28 · A "counts from the release" date is set in the merge commit, one constant with one test at its edge, never guessed while building.
+- 2026-12-28 · A take-over or clean-up of a half-made row names everything that makes the row real (linked AND answered), not only the first.
+- 2026-12-28 · A form whose answer can be changed: test every answer corrected to every other against main (said no, then needs another visit, left the deal lost).
+- 2026-12-28 · "Already saved" is not "already finished": a retry that skips the later steps leaves them undone for good. Make each step safe to repeat (an id derived from the thing), stop the write at every point in a test, and end the reminder last.
+- 2026-12-28 · Equal counts do not prove the same items (one photo swapped for another). Name the version the copy was made from and compare that before deleting originals.
+- 2026-12-28 · The screen that offers an action and the route that does it ask one list of people, from one function.
+- 2026-12-28 · Moving an answer to its own table moves every date read off the old column (sits, "Lost this week" by `inspection_outcome_at`). List the SQL readers of the DATE, not only of the answer. A list read newest first with NULLs puts the unanswered row on top: filter `not null` in the query.
 - 2026-12-28 · A one-time address flag (?from=...) must be removed from the address after use, or a reload or bookmark replays it.
 - 2026-12-28 · "When no page was asked for": middleware stamps `?next=` on every signed-out visit, including the home page the company address opens. Test the redirect from the address a person really types, not only the sign-in form's input.
 - 2026-12-28 · "Take the paid card off" checked one card, then loaded "the current card" again and removed that, so a card saved in between was lost. Check then remove must act on the id that was checked, only while it is still live; test a save landing between the two.

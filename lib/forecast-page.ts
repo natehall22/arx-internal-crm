@@ -124,9 +124,17 @@ export async function loadForecastShape(admin: SupabaseClient, orgId: string, pr
   return (await yearOfDoors()).length >= MIN_DOORS ? 'field' : 'quotes'
 }
 
+/** The company's own row: its settings and its clock. */
+async function readCompany(admin: SupabaseClient, orgId: string): Promise<{ settings: Record<string, unknown>; timezone: unknown }> {
+  const { data, error } = await admin.from('orgs').select('settings, timezone').eq('id', orgId).single()
+  if (error) throw error
+  return { settings: (data?.settings ?? {}) as Record<string, unknown>, timezone: data?.timezone }
+}
+
 /** The open deals alone (the list a row opens): the same shape and the same rows as the page, without the rest of it. */
 export async function loadForecastDeals(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ForecastPage['deals']> {
-  const deals = loadForecastDealList(admin, orgId, startForecastReads(admin, orgId), viewerId, now.getTime())
+  const settings = readCompany(admin, orgId).then((c) => c.settings)
+  const deals = loadForecastDealList(admin, orgId, startForecastReads(admin, orgId), viewerId, now.getTime(), settings)
   const shapeRead = readOrgFeatureSettings(admin, orgId).then((f) => loadForecastShape(admin, orgId, resolveOrgProfile(f, f.entitlements), now, yearOfDoors(admin, orgId, now)))
   const [list, shape] = await Promise.all([deals, shapeRead])
   const rows = buildForecastRows(list, { shape, now: now.getTime(), averageSale: null })
@@ -136,14 +144,13 @@ export async function loadForecastDeals(admin: SupabaseClient, orgId: string, vi
 export async function loadForecastPage(admin: SupabaseClient, orgId: string, viewer: { id: string; canSaveGoal: boolean }, now = new Date()): Promise<ForecastPage> {
   // The deal reads need nothing first, so they go out with the company's own row; every wait below runs beside them.
   const reads = startForecastReads(admin, orgId)
-  const dealsRead = loadForecastDealList(admin, orgId, reads, viewer.id, now.getTime())
+  const companyRead = readCompany(admin, orgId)
+  const dealsRead = loadForecastDealList(admin, orgId, reads, viewer.id, now.getTime(), companyRead.then((c) => c.settings))
   dealsRead.catch(() => undefined)
   // The one plan and profile reader; it throws, and so does this: a guess at the kind of company would draw the wrong page.
-  const [{ data: org, error }, features] = await Promise.all([admin.from('orgs').select('settings, timezone').eq('id', orgId).single(), readOrgFeatureSettings(admin, orgId)])
-  if (error) throw error
-  const settings = (org?.settings ?? {}) as Record<string, unknown>
+  const [{ settings, timezone }, features] = await Promise.all([companyRead, readOrgFeatureSettings(admin, orgId)])
   const profile = resolveOrgProfile(features, features.entitlements)
-  const zone = orgTimeZone(org?.timezone)
+  const zone = orgTimeZone(timezone)
   const today = ymdInZone(now, zone)
   const nowIso = now.toISOString()
   const yearAgo = new Date(now.getTime() - 365 * DAY).toISOString()
