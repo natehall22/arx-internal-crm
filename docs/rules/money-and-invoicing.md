@@ -326,8 +326,8 @@ Switch `fundingPlan` (`ORG_FEATURE_DEFS`, default OFF, needs `projectTools`; hom
 - **A line is one invoice.** The bank approves less: the line becomes the approved amount and the rest becomes its own line ("Draw 4 (rest)"), for the bank again or the buyer.
 - **Released held money** is a `release` line: never counted as placed (it is already inside its draw), never more than is held.
 - **With a plan on,** Full / Deposit / Final and the master invoice refuse (`jobsWithFundingPlan`): they would bill held money early.
-- **Money already on the job** is offered before a plan invoice is sent ("Use it for this invoice?"); a person says yes (`applyJobMoney`: issued without an email, then THE apply). Never by itself.
-- **Too much on the plan** (a credit): lower a line, else pull back an asked one, else release less (`funding_lower_held`). Owed back = billed more than the contract, never held or only-asked money.
+- **Money already on the job** is offered before a plan invoice is sent ("Use it for this invoice?"); a person says yes (`applyJobMoney`: issued without an email, then THE apply). Never by itself, and only money from whoever owes that line (`paidBy`): the buyer's never pays the bank's draw.
+- **Too much on the plan** (a credit): lower a line, else pull back an asked one, else lower a held money line not billed yet, else release less (`funding_lower_held`, which refuses unless it is still exactly as much over as the person saw). Owed back = billed more than the contract, never held or only-asked money.
 - **Who paid:** `loadInvoicePayers` reads the invoice's plan line: bank = `financing` (no homeowner receipt), bank that pays the client = the client, paid short = whoever was marked for the rest.
 - **Off the plan stays visible:** "Not placed" (contract less lines), too much on the plan (lower a line, or owed back), an invoice no line holds, a draw voided after its held money was released. All warn; none changes the contract.
 - **Who:** `fundingAccess`: billing permission (`money:record`), field roles refused before any grant.

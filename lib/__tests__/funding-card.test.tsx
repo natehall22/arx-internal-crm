@@ -146,7 +146,7 @@ it('money already on the job is offered before the invoice is sent; saying no se
   await open()
   fireEvent.click(screen.getByRole('button', { name: 'Send invoice' }))
   let sheet = await screen.findByRole('dialog')
-  expect(sheet.textContent).toContain('$25,000 from the customer is already on this job')
+  expect(sheet.textContent).toContain('$25,000 from the bank is already on this job')
   expect(sheet.textContent).toContain('The other $47,000 stays to be paid.')
   fireEvent.click(within(sheet).getByRole('button', { name: 'No, send the invoice' }))
   expect(await screen.findByText('send i-d4 to draws@bank.test')).toBeTruthy()
@@ -157,6 +157,14 @@ it('money already on the job is offered before the invoice is sent; saying no se
   sheet = await screen.findByRole('dialog')
   fireEvent.click(within(sheet).getByRole('button', { name: 'Use it' }))
   await waitFor(() => expect(posts).toEqual([{ action: 'use_job_money', line_id: 'd4', cents: 2500000 }]))
+})
+
+it('only the line’s own payer’s money is offered: the buyer’s never pays the bank’s draw, it goes straight to Send', async () => {
+  state = { ...(harnessFunding('attention') as object), jobMoney: [{ payer: 'homeowner', cents: 900000 }] }
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: 'Send invoice' }))
+  expect(await screen.findByText('send i-d4 to draws@bank.test')).toBeTruthy()
+  expect(posts).toEqual([])
 })
 
 it('a cancelled job shows its plan and offers no change', async () => {

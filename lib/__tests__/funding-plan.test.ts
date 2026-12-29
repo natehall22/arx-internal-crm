@@ -53,6 +53,17 @@ it('too much on the plan: lower, then pull back, then less held; owed back only 
   expect(o(85000)).toMatchObject({ held: [{ cents: 10000 }], owedBackCents: 5000 })
 })
 
+it('all held money is on its own line already: the box says to lower that line, then what the bank holds', () => {
+  const draw = line('a', 'bank', 100000, { held_cents: 10000, asked_on: '2026-01-01', approved_on: '2026-01-02' })
+  const back = (cents: number, more: Partial<FundingLineRow> = {}) => line('Held money', 'bank', cents, { kind: 'release', held_from_payer_id: 'bank', held_cents: 0, ...more })
+  const o = (l: FundingLineRow) => view({ contract: 95000, lines: [draw, l], invoices: [inv('a', 90000)] }).over
+  expect(o(back(10000))).toMatchObject({ cents: 5000, held: [], heldLines: [{ label: 'Held money', cents: 5000, asked: false }], owedBackCents: 0 })
+  expect(o(back(10000, { asked_on: '2026-01-05' }))!.heldLines).toMatchObject([{ asked: true }])
+  expect(o(back(7000))).toMatchObject({ held: [{ cents: 3000 }], heldLines: [{ cents: 2000 }] })
+  // Lowered by that much, the next step is the bank's held money.
+  expect(o(back(5000))).toMatchObject({ held: [{ cents: 5000 }], heldLines: [] })
+})
+
 it('held money counts only once its draw is billed, and drops as it is given back', () => {
   const draw = line('a', 'bank', 100000, { held_cents: 10000, asked_on: '2026-01-01', approved_on: '2026-01-02' })
   const back = line('r', 'bank', 4000, { kind: 'release', held_from_payer_id: 'bank', held_cents: 0 })

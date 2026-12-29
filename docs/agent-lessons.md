@@ -505,3 +505,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
 - 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
 - 2026-12-28 · A function passed into a call higher up can use a `const` declared lower down (type check and source-text tests both pass, the page crashes): run the page function in a test.
+- 2026-12-29 · "Take $X off" is safe to tap twice only if it also says what the person saw before it; a limit check alone lets the second tap through.
+- 2026-12-29 · A test that renames tables runs last and waits on the same joined read the app uses, not on a plain one.
+- 2026-12-29 · The whole-repo guards are in `__tests__/` AND `lib/__tests__/` (phone-grid, org-brand): run both by path before a push.

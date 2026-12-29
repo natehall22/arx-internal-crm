@@ -6,6 +6,8 @@
  * What is NEVER stored: billed and paid. They are read from the line's one live invoice, so a voided, edited or undone invoice
  * shows at once. All money is whole cents; billed + held is always exactly the line's amount.
  */
+import type { PaymentPayer } from '@/lib/types/job-payments'
+
 export type PayerKind = 'buyer' | 'bank' | 'investor' | 'own_money'
 export type LineKind = 'deposit' | 'draw' | 'change_order' | 'final' | 'release' | 'other'
 
@@ -81,6 +83,8 @@ export type FundingLine = {
   payerKind: PayerKind
   /** The bank pays the client, who then pays us. */
   viaClient: boolean
+  /** Whose money pays this line, as the payments list says it (whoever was marked for the rest, once paid short). */
+  paidBy: PaymentPayer
   amountCents: number
   heldCents: number
   /** Asked for and approved, before held money; null = not yet. */
@@ -131,6 +135,8 @@ export type FundingView = {
     pullBackCents: number
     /** On money still held: that much less is ever released. */
     held: Array<{ payerId: string; name: string; cents: number }>
+    /** On held money already on its own line, not billed: lower that line first, then what the payer holds. `asked` = pull it back first. */
+    heldLines: Array<{ id: string; label: string; cents: number; asked: boolean }>
     /** Billed for more than the contract. Never counts held or only-asked money. */
     owedBackCents: number
   } | null
@@ -150,6 +156,12 @@ export function splitEvenly(totalCents: number, n: number): number[] {
   const count = Math.max(1, Math.floor(n))
   const each = Math.floor(totalCents / count)
   return Array.from({ length: count }, (_, i) => (i === count - 1 ? totalCents - each * (count - 1) : each))
+}
+
+/** Who the payments list means by each payer of a plan. The bank paying the client = the client pays us. */
+export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer {
+  if (p.pays === 'client' || p.kind === 'buyer') return 'homeowner'
+  return p.kind === 'bank' ? 'financing' : 'other'
 }
 
 export const needsApproval = (kind: PayerKind) => kind === 'bank' || kind === 'investor'
@@ -187,6 +199,7 @@ export function buildFundingView(input: {
       return {
         id: l.id, version: l.version, label: l.label, kind: l.kind,
         payerId: l.payer_id, payerName: p?.name ?? 'Unknown', payerKind: kind, viaClient: p?.pays === 'client' && needsApproval(kind),
+        paidBy: paymentPayerOf(payer.get(l.short_payer_id ?? '') ?? p ?? { kind: 'buyer', pays: 'us' }),
         amountCents: l.amount_cents, heldCents: held, netCents: net, state,
         askedCents: l.asked_cents, approvedCents: l.approved_cents, partApproved: l.approved_cents !== null && l.asked_cents !== null && l.approved_cents < l.asked_cents,
         askedOn: l.asked_on, approvedOn: l.approved_on,
@@ -256,6 +269,7 @@ export function buildFundingView(input: {
     if (t > 0) { pullBack.push({ id: l.id, label: l.label }); pullBackCents += t }
   }
   const held = payers.map((p) => ({ payerId: p.id, name: p.name, cents: take(p.releasableCents) })).filter((h) => h.cents > 0)
+  const heldLines = lines.filter((l) => l.kind === 'release' && !l.invoice).map((l) => ({ id: l.id, label: l.label, cents: take(l.amountCents), asked: !l.can.edit })).filter((h) => h.cents > 0)
   const billedCents = input.invoices.filter((i) => !i.extraWork).reduce((t, i) => t + i.totalCents - i.taxCents, 0)
   return {
     contractCents: input.contractCents,
@@ -267,7 +281,7 @@ export function buildFundingView(input: {
     payers: payers.map(({ overReleased: _over, ...p }) => p),
     lines,
     changeOrdersToPlace,
-    over: overCents > 0 ? { cents: overCents, lowerCents, pullBack, pullBackCents, held, owedBackCents: Math.max(0, billedCents - input.contractCents) } : null,
+    over: overCents > 0 ? { cents: overCents, lowerCents, pullBack, pullBackCents, held, heldLines, owedBackCents: Math.max(0, billedCents - input.contractCents) } : null,
     otherInvoices: input.invoices.filter((i) => !i.lineId && !i.extraWork).map((i) => ({ id: i.id, number: i.number, cents: i.totalCents - i.taxCents, description: i.description, status: i.status })),
     overReleasedCents: payers.reduce((t, p) => t + p.overReleased, 0),
   }

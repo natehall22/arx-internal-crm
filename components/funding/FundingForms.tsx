@@ -123,7 +123,7 @@ export function StartForm({ start, act, onClose }: { start: NonNullable<ReadySta
           {rows.map((r, i) => (
             <div key={r.id} className="flex flex-col gap-2 rounded-box bg-inset p-3">
               <p className="text-ui-base text-ink">{start.invoices[i].number}, <strong className="tabular-nums">{usd(start.invoices[i].cents)}</strong></p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="Name on the plan">{(f) => <Input {...f} value={r.label} maxLength={120} onChange={(e) => set(r.id, { label: e.target.value })} />}</Field>
                 {loan ? <Field label="Who pays it">{(f) => <Select {...f} value={r.by} onChange={(e) => set(r.id, { by: e.target.value })}><option value="buyer">Buyer</option><option value="bank">Bank</option></Select>}</Field> : null}
               </div>
@@ -178,7 +178,7 @@ export function PayerForm({ payer, view, act, onClose }: { payer: FundingPayer |
       {kind !== 'own_money' ? (
         <>
           <Field label="Contact">{(f) => <Input {...f} value={contact} maxLength={120} onChange={(e) => setContact(e.target.value)} />}</Field>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Email">{(f) => <Input {...f} type="email" value={email} maxLength={200} onChange={(e) => setEmail(e.target.value)} />}</Field>
             <Field label="Phone">{(f) => <Input {...f} type="tel" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />}</Field>
           </div>
@@ -291,9 +291,9 @@ export function AdoptForm({ invoice, payers, act, onClose }: { invoice: FundingV
 }
 
 /** "$25,000 is already on this job. Use it for this invoice?" Two answers; nothing happens without one. */
-export function JobMoneyForm({ line, money, act, onClose, onSend }: { line: FundingLine; money: NonNullable<ReadyState['jobMoney']>; act: Act; onClose: () => void; onSend: () => void }) {
+export function JobMoneyForm({ line, money, act, onClose, onSend }: { line: FundingLine; money: ReadyState['jobMoney'][number]; act: Act; onClose: () => void; onSend: () => void }) {
   const bills = line.invoice?.owedCents ?? line.netCents
-  const from = money.payers.length === 1 ? ` from the ${paymentPayerLabel('home_builder', money.payers[0]).toLowerCase()}` : ''
+  const from = ` from the ${paymentPayerLabel('home_builder', money.payer).toLowerCase()}`
   const left = bills - money.cents
   const save = async () => {
     const r = await act('use_job_money', { line_id: line.id, cents: money.cents }, left > 0 ? 'Used. Send the invoice for the rest.' : 'Used for this invoice')

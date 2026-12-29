@@ -113,8 +113,10 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
     ...(view.billedUnpaidCents > 0 ? [['Billed, not paid', view.billedUnpaidCents] as [string, number]] : []),
     ['Held back', view.heldCents],
   ]
-  // Money already on the job is offered before the invoice goes out, so nobody is billed for what they paid.
-  const send = (l: FundingLine) => setOpen({ what: state.jobMoney ? 'money' : 'send', line: l })
+  // Money already on the job is offered before the invoice goes out, so nobody is billed for what they paid. Only this line's own
+  // payer's money: the buyer's never pays the bank's draw.
+  const moneyFor = (l: FundingLine) => state.jobMoney.find((m) => m.payer === l.paidBy && m.cents > 0)
+  const send = (l: FundingLine) => setOpen({ what: moneyFor(l) ? 'money' : 'send', line: l })
   const afterInvoice = () => { close(); void load(); onChanged?.() }
 
   return (
@@ -199,7 +201,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {open?.what === 'release' ? <ReleaseForm payers={releasable} act={act} onClose={close} /> : null}
       {invoice ? <AdoptForm invoice={invoice} payers={view.payers} act={act} onClose={close} /> : null}
       {line ? <LineSheet key={line.id} line={line} view={view} stages={state.stages} can={can} startAtStep={open?.what === 'line' && !!open.step} act={act} onClose={close} onSend={() => send(line)} onPay={(id) => setOpen({ what: 'pay', invoiceId: id })} /> : null}
-      {open?.what === 'money' && state.jobMoney ? <JobMoneyForm line={open.line} money={state.jobMoney} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line: open.line })} /> : null}
+      {open?.what === 'money' && moneyFor(open.line) ? <JobMoneyForm line={open.line} money={moneyFor(open.line)!} act={act} onClose={close} onSend={() => setOpen({ what: 'send', line: open.line })} /> : null}
       {open?.what === 'send' && open.line.invoice ? <SendInvoiceModal invoiceId={open.line.invoice.id} defaultEmail={emailFor(open.line)} onClose={close} onSent={afterInvoice} /> : null}
       {open?.what === 'pay' ? <ApplyPaymentModal invoiceId={open.invoiceId} onClose={close} onApplied={afterInvoice} /> : null}
     </section>
@@ -240,9 +242,10 @@ function Alerts({ view, can, act, onAdd, onAdopt }: { view: NonNullable<ReadySta
             {view.over.held.map((h) => (
               <li key={h.payerId} className="flex flex-wrap items-center justify-between gap-2">
                 <span>Release {usd(h.cents)} less of what {h.name} holds.</span>
-                {can ? <Button variant="secondary" size="sm" onClick={() => void act('lower_held', { payer_id: h.payerId, amount_cents: h.cents }, 'Held money lowered').then((r) => setError(r.ok ? null : r.error ?? null))}>Lower it</Button> : null}
+                {can ? <Button variant="secondary" size="sm" onClick={() => void act('lower_held', { payer_id: h.payerId, amount_cents: h.cents, over_cents: view.over!.cents }, 'Held money lowered').then((r) => setError(r.ok ? null : r.error ?? null))}>Lower it</Button> : null}
               </li>
             ))}
+            {view.over.heldLines.map((h) => <li key={h.id}>{h.asked ? `Pull back ${h.label} and lower it by ${usd(h.cents)}.` : `Lower the held money line by ${usd(h.cents)}.`}</li>)}
             {view.over.owedBackCents > 0 ? <li>{usd(view.over.owedBackCents)} is already billed, so it is owed back.</li> : null}
           </ul>
         </div>
