@@ -67,7 +67,8 @@ export default function JobInvoicesCard({
   const [billedTo, setBilledTo] = useState<Record<string, { name: string; email: string | null }>>({})
   const [owedById, setOwedById] = useState<Record<string, number>>({})
 
-  const loadData = async () => {
+  /** The invoices just read, or null when they could not be. */
+  const loadData = async (): Promise<JobInvoice[] | null> => {
     try {
       const response = await fetch(`/api/ops/jobs/${jobId}/invoices`, {
         cache: 'no-store',
@@ -85,12 +86,14 @@ export default function JobInvoicesCard({
         if (data.depositInfo) {
           setDepositInfo(data.depositInfo)
         }
+        return data.invoices || []
       }
     } catch (error) {
       console.error('Error loading invoices:', error)
     } finally {
       setLoading(false)
     }
+    return null
   }
 
   useEffect(() => {
@@ -133,6 +136,15 @@ export default function JobInvoicesCard({
     await loadData()
     router.refresh()
     onInvoiceChange?.()
+  }
+
+  const isVoidNow = async (invoiceId: string) => {
+    const isVoid = !!(await loadData())?.some((i) => i.id === invoiceId && i.status === 'void')
+    if (isVoid) {
+      router.refresh()
+      onInvoiceChange?.()
+    }
+    return isVoid
   }
 
   const handleViewPdf = async (invoiceId: string) => {
@@ -355,7 +367,7 @@ export default function JobInvoicesCard({
           invoiceId={voiding.id}
           invoiceNumber={voiding.invoice_number}
           onChanged={handleVoided}
-          onRefused={() => void loadData()}
+          isVoidNow={() => isVoidNow(voiding.id)}
           onClose={() => setVoiding(null)}
         />
       )}
