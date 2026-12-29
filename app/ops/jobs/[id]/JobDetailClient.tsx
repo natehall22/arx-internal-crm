@@ -1,6 +1,6 @@
 'use client'
 
-import { JOB_ACTION_EVENT, takeJobAction, useInvoicesChanged, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
+import { fireInvoicesChanged, JOB_ACTION_EVENT, takeJobAction, useInvoicesChanged, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
 import { JobPanel, JobRow, JobTabBar, JumpRow, openRowsAround, useJobTabs } from '@/components/job/JobTabs'
 import { BuildOverview, NeedsList, RecentActivity, RecordTiles, type TileValue } from '@/components/job/JobOverview'
 import { ok, recentLines, useJobOverview, type ActivityLine, type Read } from '@/components/job/useJobOverview'
@@ -41,6 +41,7 @@ import JobTradesCard, { type JobTradeView } from '@/components/ops/JobTradesCard
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import { summaryOutstandingCents } from '@/lib/job-payments'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
+import FundingCard from '@/components/funding/FundingCard'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
@@ -2257,6 +2258,7 @@ export default function JobDetailClient({
         <JobPanel tab="money" active={activeTab === 'money'} mounted={seen('money')}>
             <div className="border-b border-surface-line px-4 py-2 print:hidden">
               <JumpRow onGo={(a) => selectJobTab('money', a)} parts={[
+                ...(canViewJobBilling && orgFeatures.fundingPlan ? [{ label: 'Funding', anchor: 'funding-section' }] : []),
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 ...(orgFeatures.jobCosts ? [{ label: 'Job costs', anchor: 'job-costs-ledger' }] : []),
                 ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
@@ -2274,6 +2276,11 @@ export default function JobDetailClient({
             {billingSlot ? (
               <div data-job-tab="money" id="billing-setup-section">
                 {billingSlot}
+              </div>
+            ) : null}
+            {canViewJobBilling && orgFeatures.fundingPlan ? (
+              <div data-job-tab="money" id="funding-section" className="scroll-mt-32 lg:scroll-mt-20 [&:not(:has(section))]:hidden">
+                <FundingCard jobId={job.id} customerEmail={job.customer?.email} refreshKey={paymentsRefreshKey} onChanged={() => { fireInvoicesChanged(); void reloadJob() }} />
               </div>
             ) : null}
             <div data-job-tab="money" id="payments-section" className="scroll-mt-32 lg:scroll-mt-20" data-fix="awaiting_payment collected_but_short">

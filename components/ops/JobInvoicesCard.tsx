@@ -59,6 +59,7 @@ export default function JobInvoicesCard({
   const [savedPo, setSavedPo] = useState('')
   const [batchNumbers, setBatchNumbers] = useState<Record<string, string>>({})
   // What each invoice owes by THE balance rule (the API's `owed`), so a paid job's invoice never reads "Sent".
+  const [fundingPlan, setFundingPlan] = useState(false)
   const [owedById, setOwedById] = useState<Record<string, number>>({})
 
   const loadData = async () => {
@@ -73,6 +74,7 @@ export default function JobInvoicesCard({
         setSavedPo(data.customerPo || '')
         setBatchNumbers(data.batchNumbers || {})
         setOwedById(data.owed || {})
+        setFundingPlan(data.fundingPlan === true)
         if (data.depositInfo) {
           setDepositInfo(data.depositInfo)
         }
@@ -365,6 +367,7 @@ export default function JobInvoicesCard({
           saleAmountCents={saleAmountCents}
           remainingContractCents={remainingContractCents}
           depositInfo={depositInfo}
+          fundingPlan={fundingPlan}
           onClose={() => setShowCreateModal(false)}
           onCreated={handleInvoiceCreated}
         />

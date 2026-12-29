@@ -35,6 +35,7 @@ export const JOB_ANCHOR_TABS: Record<string, JobTab> = {
   'job-schedule': 'crews',
   'materials-section': 'materials',
   'purchase-orders-section': 'materials',
+  'funding-section': 'money',
   'payments-section': 'money',
   'invoices-section': 'money',
   'change-orders-section': 'money',

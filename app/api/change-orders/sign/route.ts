@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { tryOrgAppUrl } from '@/lib/company-links'
 import { generateChangeOrderPdf } from '@/lib/contracts/generateChangeOrderPdf'
+import { afterChangeOrderSigned } from '@/lib/funding/change-orders'
 import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { buildChangeOrderSignedEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (changeOrder.status === 'completed') {
+      await afterChangeOrderSigned(supabase, String(changeOrder.org_id), String(changeOrder.id))
       await finishEvidence(supabase, changeOrder)
       return alreadySigned(changeOrder, token)
     }
@@ -148,6 +150,7 @@ export async function POST(request: NextRequest) {
         console.error('[Change Order Sign] job sync error:', jobSync.error)
       }
     }
+    await afterChangeOrderSigned(supabase, String(changeOrder.org_id), String(changeOrder.id))
 
     let pdfUrl: string | null = null
     let pdfStoragePath: string | null = null
@@ -176,6 +179,7 @@ export async function POST(request: NextRequest) {
         repSignature: changeOrder.rep_signature_data || '',
         originalContractDate: changeOrder.original_contract_date || null,
         documentName: await changeOrderDocumentName(supabase, changeOrder.org_id, changeOrder.original_contract_id),
+        addedDays: changeOrder.added_days ?? null,
       }, documentBrand)
 
       const fileName = `${String(changeOrder.co_number || 'co').replace(/-/g, '_')}_${Date.now()}.pdf`

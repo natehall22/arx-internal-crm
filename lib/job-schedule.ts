@@ -185,6 +185,14 @@ export function setStageWorkdays(stages: ReadonlyArray<ScheduleStage>, key: stri
   return { stages: next, changed: next.filter((s, i) => s.start !== stages[i].start || s.workdays !== stages[i].workdays).map((s) => s.key) }
 }
 
+/**
+ * A signed change order adds work days: every step not started yet starts that many work days later. Steps that are done, or already
+ * under way (their start day has come), stay. Same order as given.
+ */
+export function addDaysToSchedule(stages: ReadonlyArray<ScheduleStage>, days: number, todayYmd: string): ScheduleStage[] {
+  return stages.map((s) => (s.doneAt || s.start <= todayYmd || days <= 0 ? { ...s } : { ...s, start: addWorkdays(s.start, days) }))
+}
+
 export function scheduleSpan(stages: ReadonlyArray<ScheduleStage>): { start: string; end: string } | null {
   if (stages.length === 0) return null
   let start = stages[0].start

@@ -1,10 +1,11 @@
 import type { Page } from '@playwright/test'
 
 import { clientOrgProfile, resolveOrgProfile } from '../lib/org-profile'
+import { harnessFunding } from './funding-fixtures'
 import { HARNESS_BUDGET, HARNESS_PAYMENTS_0037, HARNESS_TRADES_0037, SUPPLIER_VIEW_0037 } from './fixtures'
 
 /** Every read the tabbed job page makes, for one job state of /dev-harness/job-tabs. */
-export async function mockJobTabs(page: Page, state: string) {
+export async function mockJobTabs(page: Page, state: string, funding: Parameters<typeof harnessFunding>[0] = 'full') {
   const collected = state === 'paid' ? 1632500 : state === 'sold' ? 0 : 163250
   const sale = state === 'build' ? 145000000 : 1632500
   const got = state === 'build' ? 64500000 : collected
@@ -34,6 +35,8 @@ export async function mockJobTabs(page: Page, state: string) {
     if (u.endsWith('/work-orders')) return json({ workOrders: [] })
     if (u.endsWith('/daily-logs') || u.endsWith('/logs')) return json({ ready: true, logs: [] })
     if (u.endsWith('/selections')) return json({ ready: true, canEdit: true, repName: 'Dana', selections: [] })
+    if (u.endsWith('/funding')) return json(harnessFunding(funding))
+    if (u === '/api/change-orders/choices') return json(state === 'build' ? { addedDays: true, payers: [{ id: 'buyer', name: 'Daniel and Christine Hartwell' }, { id: 'bank', name: 'First Community Bank' }] } : { addedDays: false, payers: [] })
     if (u.endsWith('/schedule')) return json({ ready: true, canEdit: true, templates: [], stages })
     if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], view: { ...HARNESS_BUDGET.view, totalBudget: 1100000, totalActual: 512000, totalVariance: 588000 } }) : json({})
     if (u.endsWith('/lot-work')) return json({ lines: [], workToBillCents: 0, po: 'PO-7781', canEdit: true, mayChangePrice: false, catalog: [] })

@@ -13,6 +13,8 @@ interface CreateInvoiceModalProps {
   /** Contract balance not yet on a non-void invoice (for custom / validation hints) */
   remainingContractCents: number
   depositInfo: DepositInfo
+  /** The job is billed from its funding plan: full, deposit and final step aside ("Final" would bill held money early). */
+  fundingPlan?: boolean
   onClose: () => void
   onCreated: () => void
 }
@@ -25,6 +27,7 @@ export default function CreateInvoiceModal({
   saleAmountCents,
   remainingContractCents,
   depositInfo,
+  fundingPlan = false,
   onClose,
   onCreated,
 }: CreateInvoiceModalProps) {
@@ -97,8 +100,8 @@ export default function CreateInvoiceModal({
   }
 
   const remainingBalance = saleAmountCents - depositInfo.appliedDepositCents
-  const canCreateDeposit = depositInfo.hasDeposit && !depositInfo.hasActiveDepositInvoice
-  const canCreateFinal = depositInfo.hasActiveDepositInvoice && remainingBalance > 0
+  const canCreateDeposit = !fundingPlan && depositInfo.hasDeposit && !depositInfo.hasActiveDepositInvoice
+  const canCreateFinal = !fundingPlan && depositInfo.hasActiveDepositInvoice && remainingBalance > 0
   const showCustomAmount = saleAmountCents <= 0 || remainingContractCents > 0
 
   return (
@@ -248,7 +251,7 @@ export default function CreateInvoiceModal({
           )}
 
           {/* Standard/Full Invoice Option */}
-          <button
+          {fundingPlan ? <p className="text-base text-ink">This job has a funding plan. Bill draws, the deposit and the final payment from Funding.</p> : <button
             onClick={() => handleCreate('standard')}
             disabled={creating}
             className={`w-full p-4 rounded-lg text-left transition disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 ${
@@ -270,7 +273,7 @@ export default function CreateInvoiceModal({
                 ⚠ Deposit payment will not be auto-applied
               </div>
             )}
-          </button>
+          </button>}
         </div>
 
         <div className="mt-6 flex justify-end">
