@@ -3,6 +3,8 @@
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -66,7 +68,7 @@ export default function MyPayClient() {
     }
   }
 
-  if (error) return <div className="rounded-ui border border-danger p-4 text-ink">{error} <Button variant="secondary" size="sm" onClick={load}>Try again</Button></div>
+  if (error) return <Card className="border-danger p-4">{error} <Button variant="secondary" size="sm" onClick={load}>Try again</Button></Card>
   if (!data) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-16 w-2/3" /><Skeleton className="h-40" /></div>
 
   const disputeFor = (j: MyPayJob, periodId?: string) => data.disputes.find((d) => sameDisputeLine(d, { label: disputeLabelFor(j.lineKind, j.title), jobId: j.jobId, periodId }))
@@ -75,7 +77,7 @@ export default function MyPayClient() {
     const isOpen = !!open[j.key]
     return (
       <div key={j.key} className="border-b border-surface-line last:border-b-0">
-        <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[4rem] w-full items-start gap-3 px-4 py-3 text-left">
+        <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[3.5rem] w-full items-start gap-3 px-4 py-3 text-left hover:bg-inset">
           <span className="min-w-0 flex-1">
             <span className="block break-words font-semibold text-ink">{(j.typeWord ?? j.lineKind) !== 'Commission' ? `${j.typeWord ?? j.lineKind} · ` : ''}{j.title}</span>
             <span className="block text-ui-sm text-ink-muted">{j.why}</span>
@@ -86,7 +88,7 @@ export default function MyPayClient() {
           <div className="px-4 pb-3">
             {j.math ? <p className="break-words text-ui-base text-ink">{j.math}</p> : null}
             {note ? (
-              <p className="mt-2 rounded-ui bg-surface-subtle p-3 text-ui-base text-ink"><b>You asked:</b> {note.message}<br />{STATUS_TEXT[note.status] ?? note.status}{note.reply ? ` — “${note.reply}”` : ''}</p>
+              <p className="mt-2 rounded-box bg-inset p-3 text-ui-base text-ink"><b>You asked:</b> {note.message}<br />{STATUS_TEXT[note.status] ?? note.status}{note.reply ? ` — “${note.reply}”` : ''}</p>
             ) : (
               <button type="button" onClick={() => { setAsking({ row: j, periodId }); setMessage('') }} className="mt-2 min-h-tap text-ui-base font-semibold text-brand-700 underline underline-offset-2">Something&apos;s wrong?</button>
             )}
@@ -97,39 +99,44 @@ export default function MyPayClient() {
   }
   const group = (title: string, sub: string, rows: React.ReactNode[], emptyText: string) => (
     <section className="flex flex-col gap-2">
-      <h2 className="text-ui-lg font-semibold text-ink">{title} <span className="text-ui-base font-normal text-ink-muted">{sub}</span></h2>
-      <div className="rounded-ui border border-surface-line bg-surface">{rows.length ? rows : <p className="p-4 text-ui-base text-ink-muted">{emptyText}</p>}</div>
+      <h2 className="text-ui-lg font-semibold text-ink">{title} <span className="text-ui-base font-normal text-ink">{sub}</span></h2>
+      <Card className="overflow-hidden">{rows.length ? rows : <p className="p-4 text-ui-base text-ink">{emptyText}</p>}</Card>
     </section>
   )
 
   const h = data.headline
   return (
-    <div className="flex flex-col gap-5">
-      <header>
-        <p className="text-ui-base text-ink-muted">{data.name} · My pay</p>
+    <div className="flex flex-col gap-4">
+      <PageHeader title="My pay" subtitle={data.name} className="pb-0" />
+      <Card className="p-4 sm:p-5">
         <p className="text-[2.5rem] font-extrabold leading-tight tabular-nums text-ink">{formatMoney(h.amount)}</p>
-        <p className="text-ui-base text-ink-muted">{h.state === 'approved' ? `Approved · paid ${formatDateWeekday(h.payDate)}` : `This week so far · paid ${formatDateWeekday(h.payDate)}`}</p>
-      </header>
+        <p className="text-ui-base text-ink">{h.state === 'approved' ? `Approved · paid ${formatDateWeekday(h.payDate)}` : `This week so far · paid ${formatDateWeekday(h.payDate)}`}</p>
+        {data.nextWeekFixes.length ? (
+          <p className="mt-3 border-t border-surface-line pt-3 text-ui-base text-ink">
+            <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${[f.label, f.reason].filter(Boolean).join(' — ')})` : ''}`).join('; ')}
+          </p>
+        ) : null}
+      </Card>
 
-      {data.nextWeekFixes.length ? (
-        <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base text-ink">
-          <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${[f.label, f.reason].filter(Boolean).join(' — ')})` : ''}`).join('; ')}
-        </p>
-      ) : null}
-
-      {group('This week', formatMoney(h.amount), data.thisWeek.map((j) => row(j, data.currentPeriodId ?? undefined)), 'Nothing on this week’s check yet.')}
-      {group('Coming', data.comingTotal ? `about ${formatMoney(data.comingTotal)}` : '', data.coming.map((j) => row(j)), 'Nothing waiting.')}
-      {data.paid.length ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-ui-lg font-semibold text-ink">Paid</h2>
-          {data.paid.map((p) => (
-            <div key={p.periodId} className="rounded-ui border border-surface-line bg-surface">
-              <p className="flex justify-between border-b border-surface-line px-4 py-3 font-semibold text-ink"><span>{formatDateWeekday(p.payDate)}</span><span className="flex items-center gap-3"><a href={`/api/me/pay/sheet?period=${p.periodId}`} className="inline-flex min-h-tap items-center text-ui-base font-semibold text-brand-700 underline underline-offset-2">Pay sheet</a><span className="tabular-nums">{formatMoney(p.total)}</span></span></p>
-              {p.lines.map((j) => row(j, p.periodId))}
-            </div>
-          ))}
-        </section>
-      ) : <EmptyState title="No paid checks yet" body="Your approved checks will show here, line by line." />}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
+          {group('This week', formatMoney(h.amount), data.thisWeek.map((j) => row(j, data.currentPeriodId ?? undefined)), 'Nothing on this week’s check yet.')}
+          {group('Coming', data.comingTotal ? `about ${formatMoney(data.comingTotal)}` : '', data.coming.map((j) => row(j)), 'Nothing waiting.')}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {data.paid.length ? (
+            <section className="flex flex-col gap-2">
+              <h2 className="text-ui-lg font-semibold text-ink">Paid</h2>
+              {data.paid.map((p) => (
+                <Card key={p.periodId} className="overflow-hidden">
+                  <p className="flex flex-wrap justify-between gap-x-3 border-b border-surface-line px-4 py-2 font-semibold text-ink"><span className="inline-flex min-h-tap items-center">{formatDateWeekday(p.payDate)}</span><span className="flex items-center gap-3"><a href={`/api/me/pay/sheet?period=${p.periodId}`} className="inline-flex min-h-tap items-center text-ui-base font-semibold text-brand-700 underline underline-offset-2">Pay sheet</a><span className="tabular-nums">{formatMoney(p.total)}</span></span></p>
+                  {p.lines.map((j) => row(j, p.periodId))}
+                </Card>
+              ))}
+            </section>
+          ) : <EmptyState title="No paid checks yet" body="Your approved checks will show here, line by line." />}
+        </div>
+      </div>
 
       <Dialog open={!!asking} onOpenChange={(o) => !o && setAsking(null)}>
         <DialogContent title="Something's wrong?" description={asking?.row.title}>

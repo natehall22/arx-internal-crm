@@ -4,6 +4,8 @@ import { alertClass, statusClass } from '@/lib/color-code'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatTiles } from '@/components/ui/stat-tiles'
+import { Card } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { bonusApprovedSoFar, bonusTiles, computeBonusStats, type BonusShow } from '@/lib/bonus-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
@@ -194,7 +196,7 @@ function statusChip(status: BonusStatus): { label: string; className: string } {
 
 function BonusLineSkeleton() {
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 animate-pulse">
+    <div className="animate-pulse rounded-card border border-surface-line bg-surface p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="h-6 w-28 rounded-full bg-gray-200" />
         <div className="h-8 w-20 rounded bg-gray-200" />
@@ -236,15 +238,15 @@ function BonusLineCard({
   const showActions = showPendingActions
 
   return (
-    <div data-fix={isPending ? 'count:pay-approvals sisu:sisu-cash-lines' : undefined} className="relative rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+    <Card data-fix={isPending ? 'count:pay-approvals sisu:sisu-cash-lines' : undefined} className="relative flex flex-col p-4">
       {(actionState === 'confirming' || justReviewed) && (
         <div
-          className={`absolute inset-0 z-10 flex items-center justify-center rounded-2xl ${
+          className={`absolute inset-0 z-10 flex items-center justify-center rounded-card ${
             justReviewed ? 'bg-emerald-50/90' : 'bg-white/80'
           }`}
         >
           {actionState === 'confirming' ? (
-            <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
               <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-400 border-t-indigo-600" />
               Confirming…
             </div>
@@ -266,17 +268,17 @@ function BonusLineCard({
         >
           {chip.label}
         </span>
-        <p className="text-2xl font-black text-gray-900">{formatAmount(line.amount)}</p>
+        <p className="text-ui-xl font-bold tabular-nums text-ink">{formatAmount(line.amount)}</p>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <p className="text-base font-bold text-gray-900">{line.user.full_name}</p>
-        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-sm font-semibold text-gray-800">
+        <p className="text-base font-bold text-ink">{line.user.full_name}</p>
+        <span className="rounded-full bg-inset px-2 py-0.5 text-sm font-semibold text-ink">
           {displayRole(line.user.role)}
         </span>
       </div>
 
-      <p className="mt-2 text-sm text-gray-800">
+      <p className="mt-2 text-sm text-ink">
         {line.period.period_label}
         {line.period.scheduled_pay_date
           ? ` · pays ${formatDateShort(line.period.scheduled_pay_date)}`
@@ -284,11 +286,11 @@ function BonusLineCard({
       </p>
 
       {line.description && (
-        <p className="mt-3 text-sm text-gray-900 line-clamp-2">{line.description}</p>
+        <p className="mt-3 text-sm text-ink line-clamp-2">{line.description}</p>
       )}
 
       {!isPending && line.reviewed_at && (
-        <p className="mt-3 text-sm text-gray-800">
+        <p className="mt-3 text-sm text-ink">
           {line.reviewer?.full_name ? `Reviewed by ${line.reviewer.full_name}` : 'Reviewed'}
           {' · '}
           {formatDateShort(line.reviewed_at)}
@@ -296,49 +298,28 @@ function BonusLineCard({
       )}
 
       {showActions && (
-        <div className="mt-5 border-t border-gray-200 pt-4">
+        <div className="mt-auto border-t border-surface-line pt-3">
           <input
             type="text"
             value={note}
             onChange={(event) => setNote(event.target.value)}
             placeholder="Add a note (optional)"
-            className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder-gray-600 outline-none transition focus:border-brand-700"
+            className="min-h-[44px] w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-base text-ink placeholder-gray-600 outline-none transition focus:border-brand-700"
           />
           <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => onApprove(note)}
-              disabled={actionState === 'confirming'}
-              className="min-h-[44px] rounded-xl bg-emerald-700 px-5 py-2 text-sm font-bold text-white transition hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-            >
-              Approve
-            </button>
-            <button
-              type="button"
-              onClick={() => onReject(note)}
-              disabled={actionState === 'confirming'}
-              className="min-h-[44px] rounded-xl border border-red-300 bg-red-50 px-5 py-2 text-sm font-bold text-red-900 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-            >
-              Reject
-            </button>
+            <Button type="button" onClick={() => onApprove(note)} disabled={actionState === 'confirming'}>Approve</Button>
+            <Button type="button" variant="secondary" className="text-danger" onClick={() => onReject(note)} disabled={actionState === 'confirming'}>Reject</Button>
           </div>
         </div>
       )}
 
       {showMarkPaid && (
-        <div className="mt-5 border-t border-gray-200 pt-4">
-          <button
-            type="button"
-            onClick={onMarkPaid}
-            disabled={actionState === 'confirming'}
-            className="min-h-[44px] rounded-xl border border-brand-200 bg-brand-50 px-5 py-2 text-sm font-bold text-brand-900 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-          >
-            Mark Paid
-          </button>
-          <p className="mt-1 text-sm text-gray-800">Confirms payment was delivered to rep.</p>
+        <div className="mt-auto border-t border-surface-line pt-3">
+          <Button type="button" variant="secondary" onClick={onMarkPaid} disabled={actionState === 'confirming'}>Mark Paid</Button>
+          <p className="mt-1 text-sm text-ink">Confirms payment was delivered to rep.</p>
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -532,33 +513,29 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
   }
 
   return (
-    <div className="space-y-6 text-gray-900">
-      <div>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="look-h1 text-ui-title text-ink">Bonuses</h1>
-          {pendingCount > 0 && (
-            <span className="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-black text-amber-900">
-              {pendingCount} pending
-            </span>
-          )}
-        </div>
-        <p className="mt-2 max-w-2xl text-sm text-gray-800">
-          {bonusIntro(features)}
-        </p>
-      </div>
+    <div className="flex flex-col gap-4 text-ink">
+      <PageHeader
+        title="Bonuses"
+        subtitle={bonusIntro(features)}
+        meta={pendingCount > 0 ? (
+          <span className="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-900">
+            {pendingCount} pending
+          </span>
+        ) : undefined}
+        className="pb-0"
+      />
 
       <section aria-label="Bonuses at a glance"><StatTiles phoneRow tiles={tiles} className="sm:grid-cols-3" /></section>
 
-      <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
+      <div className="flex gap-1 overflow-x-auto border-b border-surface-line [&>*]:shrink-0">
         {STATUS_FILTERS.map((filter) => (
           <button
             key={filter.key}
             type="button"
             onClick={() => { setWeekOnly(false); setStatusFilter(filter.key) }}
-            className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              statusFilter === filter.key
-                ? 'bg-brand-800 text-white'
-                : 'text-gray-800 hover:bg-gray-100 hover:text-gray-900'
+            aria-pressed={statusFilter === filter.key}
+            className={`min-h-[44px] border-b-2 px-4 text-ui-sm text-ink ${
+              statusFilter === filter.key ? 'border-accent font-bold' : 'border-transparent font-medium hover:bg-inset'
             }`}
           >
             {filter.label}
@@ -580,30 +557,30 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       )}
 
       {!isFullAdmin && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
+        <div className="rounded-box border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
           Showing bonuses for the people on your team.
         </div>
       )}
 
       {loading ? (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
           <BonusLineSkeleton />
           <BonusLineSkeleton />
           <BonusLineSkeleton />
         </div>
       ) : shownLines.length === 0 ? (
         statusFilter === 'pending_approval' ? (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-6 py-10 text-center">
+          <div className="rounded-card border border-emerald-200 bg-emerald-50 px-6 py-10 text-center">
             <p className="text-lg font-semibold text-emerald-900">✓ All clear</p>
             <p className="mt-1 text-sm text-emerald-900">No bonuses waiting for approval.</p>
           </div>
         ) : (
-          <div className="rounded-2xl border border-gray-200 bg-white px-6 py-10 text-center text-sm text-gray-800">
+          <Card className="px-6 py-10 text-center text-sm">
             No bonus lines found.
-          </div>
+          </Card>
         )
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {shownLines.map((line) => (
             <BonusLineCard
               key={line.id}

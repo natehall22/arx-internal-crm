@@ -55,7 +55,7 @@ export default function PayrollStatementView({
   savingOverrideKey,
 }: Props) {
   if (loading) {
-    return <p className="text-sm text-gray-700 py-8 text-center">Loading statement…</p>
+    return <p className="text-sm text-ink py-8 text-center">Loading statement…</p>
   }
   if (error) {
     return (
@@ -66,7 +66,7 @@ export default function PayrollStatementView({
   }
   if (!statement) {
     return (
-      <p className="text-sm text-gray-700 py-8 text-center">
+      <p className="text-sm text-ink py-8 text-center">
         Select a period to view the commission statement.
       </p>
     )
@@ -84,7 +84,7 @@ export default function PayrollStatementView({
     <div className="space-y-6">
       {totals.hasDeficit && (
         <div
-          className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-red-900"
+          className="rounded-card border border-red-300 bg-red-50 px-4 py-3 text-red-900"
           role="alert"
         >
           <p className="font-semibold">Deficit — {ADJ_WORD.toLowerCase()} exceed earnings</p>
@@ -113,7 +113,7 @@ export default function PayrollStatementView({
       </div>
 
       <section>
-        <h2 className="text-lg font-semibold text-gray-900 mb-3">Projected breakdown</h2>
+        <h2 className="text-lg font-semibold text-ink mb-3">Projected breakdown</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <BreakdownChip label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
           <BreakdownChip label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
@@ -142,8 +142,8 @@ export default function PayrollStatementView({
 
       {periodUnits && periodUnits.total > 0 && (
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Sit &amp; sale pay</h2>
-          <div className="rounded-lg border bg-gray-50/50 p-4 max-sm:p-3 text-sm space-y-4">
+          <h2 className="text-lg font-semibold text-ink mb-3">Sit &amp; sale pay</h2>
+          <div className="rounded-card border border-surface-line bg-surface shadow-card p-4 max-sm:p-3 text-sm space-y-4">
             {periodUnits.components.map((row) => (
               <Row
                 key={row.unitType}
@@ -154,9 +154,9 @@ export default function PayrollStatementView({
             <Row label="Sit / sale subtotal" value={formatPayrollMoney(periodUnits.total)} bold />
 
             {periodUnits.lines.length > 0 && (
-              <div className="overflow-x-auto border rounded-lg bg-white">
+              <div className="overflow-x-auto rounded-box border border-surface-line bg-surface">
                 <table className={`min-w-full text-sm ${PHONE_CARDS}`}>
-                  <thead className="bg-gray-50 text-left text-gray-600">
+                  <thead className="bg-inset text-left text-ink">
                     <tr>
                       <th className="px-3 py-2 font-medium">Customer</th>
                       <th className="px-3 py-2 font-medium">Pay type</th>
@@ -167,9 +167,9 @@ export default function PayrollStatementView({
                   <tbody className="divide-y">
                     {periodUnits.lines.map((line) => (
                       <tr key={`${line.unitType}-${line.opportunityId}-${line.contractId ?? 'sit'}`}>
-                        <td className="px-3 py-2 font-medium text-gray-900">{line.customerName}</td>
-                        <td data-label="Pay type" className="px-3 py-2 text-gray-600">{line.payTypeLabel}</td>
-                        <td data-label="Date" className="px-3 py-2 tabular-nums text-gray-600">{line.eventDate || '—'}</td>
+                        <td className="px-3 py-2 font-medium text-ink">{line.customerName}</td>
+                        <td data-label="Pay type" className="px-3 py-2 text-ink">{line.payTypeLabel}</td>
+                        <td data-label="Date" className="px-3 py-2 tabular-nums text-ink">{line.eventDate || '—'}</td>
                         <td data-label="Amount" className="px-3 py-2 text-right tabular-nums font-medium">
                           {formatPayrollMoney(line.amount)}
                         </td>
@@ -185,8 +185,8 @@ export default function PayrollStatementView({
 
       {hourly && (
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Hourly earnings</h2>
-          <div className="rounded-lg border bg-gray-50/50 p-4 text-sm space-y-2">
+          <h2 className="text-lg font-semibold text-ink mb-3">Hourly earnings</h2>
+          <div className="rounded-card border border-surface-line bg-surface shadow-card p-4 text-sm space-y-2">
             <Row
               label="Regular"
               value={`${hourly.regularHours} hrs × ${formatPayrollMoney(hourly.hourlyRate)} = ${formatPayrollMoney(hourly.regularEarnings)}`}
@@ -197,24 +197,24 @@ export default function PayrollStatementView({
             />
             <Row label="Hourly subtotal" value={formatPayrollMoney(hourly.total)} bold />
             {hourly.notes && (
-              <p className="text-gray-600 pt-2 border-t">Notes: {hourly.notes}</p>
+              <p className="text-ink pt-2 border-t">Notes: {hourly.notes}</p>
             )}
           </div>
         </section>
       )}
 
       <section>
-        <h2 className="text-lg font-semibold text-gray-900 mb-3">Deals</h2>
+        <h2 className="text-lg font-semibold text-ink mb-3">Deals</h2>
         {deals.length === 0 ? (
-          <p className="text-sm text-gray-700 rounded-lg border border-dashed p-6 text-center">
+          <p className="text-sm text-ink rounded-card border border-dashed border-surface-line p-6 text-center">
             {hasNonCommissionEarnings
               ? 'No job commission payouts this period. Customer-level sit/sale and hourly earnings are shown above.'
               : 'No payout lines for this period yet. Lock the period after jobs are ready, or confirm payout lines were generated.'}
           </p>
         ) : (
-          <div className="overflow-x-auto border rounded-lg">
+          <div className="overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card">
             <table className={`min-w-full text-sm ${PHONE_CARDS}`}>
-              <thead className="bg-gray-50 text-left text-gray-600">
+              <thead className="bg-inset text-left text-ink">
                 <tr>
                   <th className="px-3 py-2 font-medium">Customer</th>
                   <th className="px-3 py-2 font-medium">Status</th>
@@ -232,14 +232,14 @@ export default function PayrollStatementView({
                 {deals.map((d) => {
                   const key = overrideKey(d.jobId, d.role)
                   return (
-                    <tr key={`${d.jobId}-${d.role}`} className="text-gray-900">
+                    <tr key={`${d.jobId}-${d.role}`} className="text-ink">
                       <td className="px-3 py-2">
                         <div className="break-words font-medium">{d.customerName || '—'}</div>
-                        <div className="break-words text-xs text-gray-700">{[d.jobNumber, d.address].filter(Boolean).join(' · ')}</div>
+                        <div className="break-words text-sm text-ink">{[d.jobNumber, d.address].filter(Boolean).join(' · ')}</div>
                       </td>
                       <td data-label="Status" className="px-3 py-2">
                         <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${holdStatusClass(d.holdStatus)}`}
+                          className={`inline-flex rounded-full px-2 py-0.5 text-sm font-medium ${holdStatusClass(d.holdStatus)}`}
                         >
                           {holdStatusLabel(d.holdStatus)}
                         </span>
@@ -277,7 +277,7 @@ export default function PayrollStatementView({
                               type="button"
                               disabled={savingOverrideKey === key}
                               onClick={() => onSaveOverride(d.jobId, d.role)}
-                              className="text-xs text-brand-700 hover:text-brand-900 max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
+                              className="text-sm text-brand-700 hover:text-brand-900 max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                             >
                               Save
                             </button>
@@ -300,14 +300,14 @@ export default function PayrollStatementView({
 
       {bonuses.length > 0 && (
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Bonuses</h2>
-          <ul className="text-sm space-y-2 border rounded-lg divide-y">
+          <h2 className="text-lg font-semibold text-ink mb-3">Bonuses</h2>
+          <ul className="text-sm space-y-2 divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">
             {bonuses.map((b) => (
               <li
                 key={b.id}
                 className="px-4 py-2 flex justify-between gap-4 border-l-4 border-l-green-500"
               >
-                <span className="text-gray-700">{b.description || b.bonusType}</span>
+                <span className="text-ink">{b.description || b.bonusType}</span>
                 <span className="tabular-nums font-medium text-green-700">
                   {formatPayrollMoney(b.amount)}
                 </span>
@@ -319,11 +319,11 @@ export default function PayrollStatementView({
 
       {chargebacks.length > 0 && (
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">{ADJ_WORD}</h2>
-          <ul className="text-sm space-y-2 border rounded-lg divide-y">
+          <h2 className="text-lg font-semibold text-ink mb-3">{ADJ_WORD}</h2>
+          <ul className="text-sm space-y-2 divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">
             {chargebacks.map((c) => (
               <li key={c.chargebackId} className="px-4 py-2 flex justify-between gap-4">
-                <span className="min-w-0 break-words text-gray-700">{`${payWord('advance_recovered', labels)}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
+                <span className="min-w-0 break-words text-ink">{`${payWord('advance_recovered', labels)}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
                 <span className="tabular-nums font-medium text-red-700">
                   −{formatPayrollMoney(c.appliedAmount)}
                 </span>
@@ -362,10 +362,10 @@ function SummaryCard({
   highlight?: boolean
 }) {
   return (
-    <div className="rounded-lg border bg-white px-4 py-3 max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-3 max-sm:py-2">
-      <p className="text-xs font-medium text-gray-700 uppercase tracking-wide">{label}</p>
+    <div className="rounded-card border border-surface-line bg-surface px-4 py-3 shadow-card max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-3 max-sm:py-2">
+      <p className="text-sm font-medium text-ink uppercase tracking-wide">{label}</p>
       <p
-        className={`mt-1 text-lg font-semibold tabular-nums max-sm:mt-0 max-sm:text-right max-sm:text-base ${highlight ? 'text-brand-800' : 'text-gray-900'}`}
+        className={`mt-1 text-lg font-semibold tabular-nums max-sm:mt-0 max-sm:text-right max-sm:text-base ${highlight ? 'text-brand-800' : 'text-ink'}`}
       >
         {value}
       </p>
@@ -375,8 +375,8 @@ function SummaryCard({
 
 function BreakdownChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border bg-white px-3 py-2">
-      <p className="text-xs text-gray-700">{label}</p>
+    <div className="rounded-box border border-surface-line bg-surface px-3 py-2">
+      <p className="text-sm text-ink">{label}</p>
       <p className="font-medium tabular-nums">{value}</p>
     </div>
   )
@@ -392,8 +392,8 @@ function Row({
   bold?: boolean
 }) {
   return (
-    <div className={`flex justify-between gap-4 max-sm:flex-wrap max-sm:gap-x-3 max-sm:[&>span:last-child]:ml-auto ${bold ? 'font-semibold text-gray-900' : ''}`}>
-      <span className="text-gray-600">{label}</span>
+    <div className={`flex justify-between gap-4 max-sm:flex-wrap max-sm:gap-x-3 max-sm:[&>span:last-child]:ml-auto ${bold ? 'font-semibold text-ink' : ''}`}>
+      <span className="text-ink">{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>
   )

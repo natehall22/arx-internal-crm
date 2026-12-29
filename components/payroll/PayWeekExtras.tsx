@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -52,11 +53,11 @@ export function AdvancesSection({ advances, directory, canEdit, draft, onChanged
   if (advances.length === 0 && !canEdit) return null
   return (
     <section aria-labelledby="adv-h">
-      <h2 id="adv-h" className="mb-2 text-ui-lg font-semibold text-ink">Advances</h2>
+      <h2 id="adv-h" className="mb-2 text-ui-base font-semibold text-ink">Advances</h2>
       {advances.length > 0 ? (
-        <div className="rounded-ui border border-surface-line bg-surface">
+        <Card className="overflow-hidden">
           {advances.map((a) => (
-            <div key={a.id} className="border-b border-surface-line p-4 last:border-b-0">
+            <div key={a.id} className="border-b border-surface-line px-4 py-3 last:border-b-0">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="font-semibold text-ink">{a.name}</span>
                 <span className="tabular-nums font-semibold text-ink">{formatMoney(a.outstanding)} still owed</span>
@@ -73,9 +74,9 @@ export function AdvancesSection({ advances, directory, canEdit, draft, onChanged
               ) : null}
             </div>
           ))}
-        </div>
+        </Card>
       ) : null}
-      {canEdit ? <Button className="mt-2" variant="secondary" onClick={() => setOpen(true)}>Record an advance</Button> : null}
+      {canEdit ? <Button className="mt-2 w-full" variant="secondary" onClick={() => setOpen(true)}>Record an advance</Button> : null}
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o) }}>
         <DialogContent title="Record an advance" description="Money given ahead of pay. It comes back out of future checks by the rule you pick, as a line on the check.">
           <label className="flex flex-col gap-1.5 text-ui-sm font-semibold text-ink">Who
