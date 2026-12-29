@@ -307,11 +307,16 @@ export async function computeStandings(admin: SupabaseClient, contest: ContestRo
   return base.map((b) => ({ ...b, value: value.get(b.userId) ?? 0, saleIds: contest.metric === 'sales' ? saleOpportunityIds(rows, new Set([b.userId])) : [] }))
 }
 
+/** A season's weekly contests. A failed read throws: "no weeks" would settle the season early or without its points. */
+async function loadSeasonWeeks(admin: SupabaseClient, orgId: string, seasonId: string): Promise<Array<{ id: string; status: string }>> {
+  const { data, error } = await orgDb(admin, orgId).from('sisu_contests').select('id, status').eq('parent_id', seasonId)
+  if (error) throw new Error(`season weeks not readable: ${error.message}`)
+  return (data ?? []) as Array<{ id: string; status: string }>
+}
+
 /** Season: points from the settled weekly heats (their places) and the season total of the metric. */
 async function seasonRows(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date) {
-  const db = orgDb(admin, contest.org_id)
-  const { data: kids } = await db.from('sisu_contests').select('id, status').eq('parent_id', contest.id)
-  const settledIds = ((kids ?? []) as Array<{ id: string; status: string }>).filter((k) => k.status === 'settled').map((k) => k.id)
+  const settledIds = (await loadSeasonWeeks(admin, contest.org_id, contest.id)).filter((k) => k.status === 'settled').map((k) => k.id)
   const weekly = await loadEntrants(admin, contest.org_id, settledIds)
   const totals = await computeStandings(admin, contest, entrants, names, now)
   return totals.map((t) => ({
@@ -610,8 +615,8 @@ export async function settleContest(admin: SupabaseClient, contest: ContestRow, 
   }
   try {
     if (mine.format === 'season') {
-      const { data: kids } = await db.from('sisu_contests').select('id, status').eq('parent_id', mine.id)
-      if (((kids ?? []) as Array<{ status: string }>).some((k) => k.status !== 'settled' && k.status !== 'cancelled')) {
+      const weeks = await loadSeasonWeeks(admin, mine.org_id, mine.id)
+      if (weeks.some((k) => k.status !== 'settled' && k.status !== 'cancelled')) {
         await release(mine.placed_at ? 'settling' : 'open')
         return 'waiting'
       }

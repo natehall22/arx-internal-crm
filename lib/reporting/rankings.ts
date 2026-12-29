@@ -159,7 +159,9 @@ export type RankArgs = {
 async function loadCustomRoleNames(admin: SupabaseClient, orgId: string, people: OrgPerson[]) {
   const names = new Map<string, { name: string | null; display_name: string | null }>()
   if (!people.some((p) => p.custom_role_id)) return names
-  const { data } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId)
+  const { data, error } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId)
+  // Without the names an inside sales person lands in the closer lane and loses the sits they booked.
+  if (error) throw new Error(`rankings: custom roles not readable: ${error.message}`)
   for (const r of (data ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) names.set(r.id, r)
   return names
 }
