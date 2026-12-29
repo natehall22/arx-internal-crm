@@ -10,12 +10,13 @@
 --   (The app before this one does not know PT409: it marks the job for the morning retry, which writes the line.)
 --   And payroll_adjustments.removed_at: when a line was removed. "Raise and its take-back both removed" and "raise removed, then a real drop
 --   removed" are the same two rows, and owe different money when the base drops again; the time a line was removed says whether it still
---   stood when the next one was written, and so which part of the base that one covered. The database fills it (a trigger, its own
---   clock, the same one as created_at), so every version of the app does. Lines removed before this have none and behave as before.
+--   stood when the next one was written, and so which part of the base that one covered. The database fills it (a trigger, the
+--   database's clock), so every version of the app does. Lines removed before this have none and behave as before.
 -- One nullable column, one trigger, one function replaced (same signature, search_path and grants); no row touched.
 -- Rollback: drop trigger trg_payroll_adjustment_removed_at on payroll_adjustments; drop function payroll_adjustment_removed_at();
 --   alter table payroll_adjustments drop column removed_at; run the payroll_add_commission_changes block of 202611120030_hourly_billing.sql again.
 begin;
+set local lock_timeout = '5s';
 
 alter table public.payroll_adjustments add column if not exists removed_at timestamptz null;
 comment on column public.payroll_adjustments.removed_at is 'When the line was removed (status void). Filled by the database; null = not removed, or removed before 202612290510.';
@@ -26,7 +27,7 @@ set search_path = public, pg_temp
 as $$
 begin
   if new.status <> 'void' then new.removed_at := null;
-  elsif old.status <> 'void' then new.removed_at := now();
+  elsif old.status <> 'void' then new.removed_at := clock_timestamp(); -- not now(): that is when the transaction began, which can be before a line written meanwhile
   end if;
   return new;
 end;
