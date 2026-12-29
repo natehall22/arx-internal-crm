@@ -158,6 +158,7 @@ const PLAIN_JOB_PROBLEM: Partial<Record<FixKey, string>> = { awaiting_payment: '
 /** Everything else: how its sentence ends and what the button says. Unlisted queues use their title and "Open". */
 const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
   'contracts-to-finish': ['signed contract waiting for its price or credit', 'Finish sale'],
+  'draws-waiting': ['bank draw needs a follow-up', 'Open plan'],
   'leads-waiting': ['waiting for a call', 'Call'],
   'no-outcome': ['no outcome logged', 'Log outcome'],
   'outcomes-to-log': ['no outcome logged', 'Log outcome'],

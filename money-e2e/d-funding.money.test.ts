@@ -7,6 +7,7 @@
 import { admin, cents, exec, makeCompany, makeUser, must, sql, type Company } from './world'
 import { seedSignedRoofingJob, signChangeOrder, type RoofingDeal } from './roofing'
 import { signInAs } from './auth-mock'
+import { loadDrawsQueue } from '@/lib/funding/today'
 import { addedDaysOf, afterChangeOrderSigned, confirmAddedDays, waitingAddedDays, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
 import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChangeOrder } from '@/lib/funding/plan-db'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
@@ -523,6 +524,34 @@ it('D27 deleting a job takes its plan with it (nothing left behind, nothing bloc
   const { job } = await planned(200000, { draws: [10000000, 10000000] })
   exec(`delete from production_jobs where id='${job}'`)
   expect(sql<any>(`select (select count(*)::int from job_funding_payers where job_id='${job}') p, (select count(*)::int from job_funding_lines where job_id='${job}') l`)).toEqual([{ p: 0, l: 0 }])
+})
+
+it('D28 Today: draws with no answer for days and approved money not billed, per company, never a cancelled or answered one', async () => {
+  const homes = await makeCompany('Today Homes', BUILDER)
+  const keep = co
+  co = homes
+  try {
+    const { job } = await planned(500000, { draws: [1000000, 1000000, 1000000, 1000000] })
+    const now = new Date('2026-12-28T17:00:00Z')
+    const ask = async (label: string, on: string) => { const l = await line(job, label); await ok(job, 'ask', { line_id: l.id, on }); return l }
+    await ask('Draw 1', '2026-12-24')
+    await ask('Draw 2', '2026-12-25')
+    const three = await ask('Draw 3', '2026-12-01')
+    const a = await ok(job, 'approve', { line_id: three.id, approved_cents: 1000000, on: '2026-12-26' })
+    let q = await loadDrawsQueue(admin(), homes.id, now)
+    expect(q.items.map((i) => [i.title, i.detail])).toEqual([
+      ['Hart Family, Draw 3', 'First Bank · $9,000 · approved 2 days ago, not billed'],
+      ['Hart Family, Draw 1', 'First Bank · $9,000 · asked 4 days ago, no answer'],
+    ])
+    await send(a.invoiceId!)
+    q = await loadDrawsQueue(admin(), homes.id, now)
+    expect(q.count).toBe(1)
+    await voidInvoice(admin(), a.invoiceId!, 'x')
+    expect((await loadDrawsQueue(admin(), homes.id, now)).count).toBe(2)
+    expect((await loadDrawsQueue(admin(), (await makeCompany('No draws')).id, now)).count).toBe(0)
+  } finally {
+    co = keep
+  }
 })
 
 describe('change orders: added days and who pays', () => {
