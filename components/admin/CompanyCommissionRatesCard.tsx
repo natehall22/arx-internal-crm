@@ -212,13 +212,13 @@ export default function CompanyCommissionRatesCard() {
         The org-wide derived pay lines added on top of the base commission: inspection and
         self-generated. Each is a percent of a job&apos;s commissionable base and applies only
         when no explicit per-job override exists. A rate of 0 disables that line entirely.
-        Changes are effective-dated — the resolver always uses the latest row on or before a
-        job&apos;s sale date, so a later scheduled row can shadow one you just saved (see the
+        Changes are effective-dated. The latest row on or before a
+        job&apos;s sale date is always used, so a later scheduled row can shadow one you just saved (see the
         warning below if that applies).
       </p>
       <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
         <strong>The manager override is not set here.</strong> It is paid per manager and per
-        production lane from an effective-dated overlay assignment — set it in{' '}
+        production lane from an effective-dated overlay assignment. Set it in{' '}
         <span className="font-semibold">Manager override</span> on the User Assignments tab
         below.
       </p>
