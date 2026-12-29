@@ -1,6 +1,8 @@
 /** @jest-environment node */
 /** Supplier bills page: the pure rules, who may open it, the menu, and what QuickBooks is sent. */
-import { alreadyOnJob, billMatches, dueFromTerms, groupBySupplier, nearlySameName, termsText, whereBillGoes, type BillRow } from '@/lib/bill-entry'
+import { readFileSync } from 'fs'
+
+import { alreadyOnJob, billMatches, dueFromTerms, groupBySupplier, inFilter, nearlySameName, termsText, whereBillGoes, type BillRow } from '@/lib/bill-entry'
 import type { EffectivePermissionsResult } from '@/lib/effective-permissions'
 import { navContextFor } from '@/lib/nav-context'
 import { menuGroups, visibleNav } from '@/lib/nav-config'
@@ -11,7 +13,7 @@ import { sortBills } from '@/lib/trade-bills'
 import { mayOpenBills } from '@/lib/trade-bills-access'
 
 const today = '2026-12-28'
-const row = (o: Partial<BillRow>): BillRow => ({ id: 'x', vendorId: 'v1', vendorName: 'Tryon', billNumber: null, billDate: null, dueDate: null, isCredit: false, amountCents: 10000, heldCents: 0, settledCents: 0, okToPay: false, waitsOnDraw: false, jobId: 'j', visitId: null, ref: '26-1', customer: null, address: null, ...o })
+const row = (o: Partial<BillRow>): BillRow => ({ id: 'x', vendorId: 'v1', vendorName: 'Tryon', billNumber: null, billDate: null, dueDate: null, isCredit: false, amountCents: 10000, heldCents: 0, settledCents: 0, okToPay: false, waitsOnDraw: false, quickBooks: null, jobId: 'j', visitId: null, ref: '26-1', customer: null, address: null, ...o })
 
 describe('the list', () => {
   it('one group per supplier with what is open, late and next due; late first; a credit is not owed', () => {
@@ -88,6 +90,27 @@ describe('who', () => {
     }
     expect(menu(true, true)).toContain('/ops/bills')
     for (const off of [menu(false, true), menu(true, false), menu(true), menu(undefined, true)]) expect(off).toEqual(menu(true, true).filter((h) => h !== '/ops/bills'))
+  })
+})
+
+describe('what the review found', () => {
+  it('(M3) never says "stays here" about a bill that may go later; off says only what is so', () => {
+    expect(whereBillGoes({ state: 'none', startDate: null }, today)).toEqual({ sent: false, text: 'Not sent to QuickBooks for now. If sending is turned on later, bills dated after the start date go too.' })
+    expect(whereBillGoes({ state: 'off', startDate: null }, today).text).toBe('Not sent to QuickBooks: sending bills is turned off.')
+  })
+  it('(L2) the database stores every column of the one cost writer’s row, and no other', async () => {
+    const { costLineRow } = await import('@/lib/job-cost-ledger')
+    const row = await costLineRow({} as never, { orgId: 'o', jobId: 'j', userId: 'u', description: 'd', amount: 1, costType: 'material', vendorId: 'v', source: 'vendor_bill', incurredOn: '2026-12-01', costCode: 'c' })
+    const sql = readFileSync('supabase/migrations/202612290520_all_bills.sql', 'utf8')
+    const stored = sql.match(/insert into public\.job_cost_lines \(([^)]+)\)/)![1].split(',').map((c) => c.trim())
+    expect(stored.filter((c) => c !== 'purchase_order_bill_id').sort()).toEqual(Object.keys(row).sort())
+    expect(sql.match(/insert into public\.job_cost_lines/g)).toHaveLength(1)
+  })
+  it('the top cards: late, due soon, OK to pay, and everything owed', () => {
+    const list = [row({ id: 'late', dueDate: '2026-12-01' }), row({ id: 'soon', dueDate: today, okToPay: true }), row({ id: 'far', dueDate: '2027-03-01' }), row({ id: 'held', dueDate: '2026-12-01', heldCents: 10000, okToPay: true }), row({ id: 'credit', isCredit: true })]
+    const by = (f: Parameters<typeof inFilter>[1]) => list.filter((b) => inFilter(b, f, today)).map((b) => b.id)
+    expect([by('late'), by('soon'), by('ok'), by('owed').length]).toEqual([['late'], ['soon'], ['soon'], 5])
+    expect(groupBySupplier([...list, row({ id: 'none' })], today)[0].noDue).toBe(1)
   })
 })
 

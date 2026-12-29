@@ -144,7 +144,7 @@ describe('the bill for a cost that is already there', () => {
     const b = await saved(j.jobId, 4120, { bill_number: 'T-1', tie: id, tie_cents: 412000 })
     expect(b.costLineId).toBe(id)
     expect(await cost(j.jobId)).toBe(421900)
-    expect(lines(j.jobId)).toEqual(before.map((x: any) => (x.l.id === id ? { l: { ...x.l, purchase_order_bill_id: b.billId } } : x)))
+    expect(lines(j.jobId)).toEqual(before.map((x: any) => (x.l.id === id ? { l: { ...x.l, purchase_order_bill_id: b.billId, vendor_id: abc } } : x)))
     await voidIt(b.billId)
     expect(lines(j.jobId)).toEqual(before)
   })
@@ -323,7 +323,7 @@ describe('who', () => {
     expect(await found(mine.jobNumber)).toEqual([mine.jobId])
     expect(await found(theirs.jobNumber)).toEqual([])
     // The number is taken on a job they can't see: said, with no way in and nothing about it.
-    expect((await enter(mine.jobId, 22, { bill_number: 'LIM-2' })).body.ask).toEqual({ kind: 'entered', bill: { id: null, amountCents: 0, dueDate: null, job: null } })
+    expect((await enter(mine.jobId, 22, { bill_number: 'LIM-2' })).body.ask).toEqual({ kind: 'entered', bill: { id: null, number: null, amountCents: 0, dueDate: null, job: null, credit: false } })
   })
   it('F15 two companies: nothing of one is seen, matched or changed from the other', async () => {
     const j = await newJob()
@@ -414,6 +414,8 @@ describe('terms and the update itself', () => {
   it('F21 run twice it changes nothing; before it, the page says not ready and bills on a job work as always; then on again', async () => {
     const file = (f: string) => readFileSync(`supabase/${f}`, 'utf8')
     const kept = () => JSON.stringify([sql(`select id, supplier_order_id, amount, status, cost_line_id from purchase_order_bills order by id`), sql(`select id, amount, status, approved, purchase_order_bill_id from job_cost_lines order by id`)])
+    // Taking it off refuses while a live bill is matched to a cost (scenario G17); here none is.
+    exec(`update purchase_order_bills set tied_cost = null where tied_cost is not null`)
     const before = kept()
     exec(file('migrations/202612290520_all_bills.sql'))
     expect(kept()).toBe(before)

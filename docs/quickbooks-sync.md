@@ -140,4 +140,4 @@ Migration order (Phase 1, both BEFORE the code): 202611210010 (additive columns)
 
 ## Supplier bills page (2026-12-29)
 - A bill with a due date sends it (`DueDate`). A bill with none is sent byte for byte as before (`bill-entry.test.ts`, money suite F18). Vendor credits have no due date in QuickBooks.
-- A bill matched to a cost already on the job is sent like any bill: typed, mirrored and imported costs never went to QuickBooks. The one exception: that cost's EARLIER bill was sent and then voided here. The new one waits in Needs you (`earlier_bill`) until an owner deletes the first in QuickBooks and presses Skip on its line, then Retry.
+- A bill matched to a cost already on the job is sent like any bill: typed, mirrored and imported costs never went to QuickBooks. The one exception: that cost's EARLIER bill was sent and then voided here. The new one waits in Needs you (`earlier_bill`) until an owner deletes the first in QuickBooks and presses Skip on its line, then Retry. If that line was never made, the sender makes it.

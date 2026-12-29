@@ -5,18 +5,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import BillSheet from '@/components/project-tools/BillSheet'
 import { api } from '@/components/project-tools/ui'
-import { BILL_TONE, usd, useBills } from '@/components/project-tools/VendorBillsCard'
+import { billTone, usd, useBills } from '@/components/project-tools/VendorBillsCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { FilterBar } from '@/components/ui/filter-bar'
 import { PageHeader } from '@/components/ui/page-header'
-import { billMatches, groupBySupplier, type BillRow, type SupplierGroup } from '@/lib/bill-entry'
+import { billMatches, groupBySupplier, inFilter, type BillFilter, type BillRow, type SupplierGroup } from '@/lib/bill-entry'
 import type { BillsPage } from '@/lib/bills-page-db'
 import { cn } from '@/lib/cn'
 import { formatDateDue, formatDateShort } from '@/lib/format'
-import { billPill, billState, creditLeftCents, owedCents, payableCents } from '@/lib/trade-bills'
+import { BILL_IN_BOOKS, billPill, billState, creditLeftCents, owedCents, payableCents } from '@/lib/trade-bills'
 import BillForm from './BillForm'
 
 type Ready = Extract<BillsPage, { ready: true }>
@@ -28,6 +28,7 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
   const [page, setPage] = useState(initial)
   const [failed, setFailed] = useState(initial === null)
   const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<BillFilter>('owed')
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const [bill, setBill] = useState<string | null>(startBill)
   const [adding, setAdding] = useState(startAdd)
@@ -50,15 +51,17 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
 
   const { bills, today, canEdit } = page
   const add = canEdit ? <Button onClick={() => setAdding({ jobId: null })}>+ Add bill</Button> : undefined
-  const shown = search.trim() ? bills.filter((b) => billMatches(b, search)) : bills
+  const shown = bills.filter((b) => inFilter(b, filter, today) && (!search.trim() || billMatches(b, search)))
+  /** Something was asked for: every group is open, so the answer is on the screen. */
+  const narrowed = !!search.trim() || filter !== 'owed'
   const groups = groupBySupplier(shown, today)
   const all = groupBySupplier(bills, today)
   const sum = (pick: (b: BillRow) => number) => bills.reduce((a, b) => a + pick(b), 0)
-  const totals: Array<[string, number]> = [
-    ['Owed', sum(owedCents)],
-    ['Late', all.reduce((a, g) => a + g.lateCents, 0)],
-    ['Due in 7 days', sum((b) => (billState(b, today) === 'due_soon' ? payableCents(b) : 0))],
-    ['OK to pay', sum((b) => (b.okToPay ? payableCents(b) : 0))],
+  const totals: Array<[BillFilter, string, number]> = [
+    ['owed', 'Owed', sum(owedCents)],
+    ['late', 'Late', all.reduce((a, g) => a + g.lateCents, 0)],
+    ['soon', 'Due in 7 days', sum((b) => (billState(b, today) === 'due_soon' ? payableCents(b) : 0))],
+    ['ok', 'OK to pay', sum((b) => (b.okToPay ? payableCents(b) : 0))],
   ]
   const toggle = (id: string) => setOpened((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
 
@@ -68,20 +71,26 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
       {failed ? <p role="alert" className="text-ui-base font-semibold text-ink">Couldn’t read the bills again. <button type="button" className="min-h-tap underline" onClick={() => void reload()}>Try again</button></p> : null}
       {bills.length ? (
         <>
-          <dl data-testid="bill-page-totals" className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-            {totals.map(([label, cents]) => (
-              <div key={label} className="min-w-0 rounded-card border border-surface-line bg-surface px-3 py-2.5 shadow-card sm:px-4 sm:py-3">
-                <dt className="text-ui-sm text-ink">{label}</dt>
-                <dd className={cn('text-base font-semibold tabular-nums min-[380px]:text-xl', label === 'Late' && cents > 0 ? 'text-danger' : 'text-ink')}>{usd(cents)}</dd>
-              </div>
+          <div role="group" aria-label="Show" data-testid="bill-page-totals" className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+            {totals.map(([key, label, cents]) => (
+              <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(filter === key ? 'owed' : key)}
+                className={cn('min-w-0 rounded-card border bg-surface px-3 py-2.5 text-left shadow-card hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-4 sm:py-3', filter === key ? 'border-accent ring-1 ring-inset ring-accent' : 'border-surface-line')}>
+                <span className={cn('block text-ui-sm text-ink', filter === key && 'font-semibold')}>{label}</span>
+                <span className={cn('block text-base font-semibold tabular-nums min-[380px]:text-xl', key === 'late' && cents > 0 ? 'text-danger' : 'text-ink')}>{usd(cents)}</span>
+              </button>
             ))}
-          </dl>
-          <FilterBar search={search} onSearch={setSearch} searchPlaceholder="Supplier, job or amount" />
+          </div>
+          <FilterBar search={search} onSearch={setSearch} searchPlaceholder="Supplier, job or invoice number" />
           {groups.length ? (
             <ul data-testid="suppliers" className="overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
-              {groups.map((g) => <Supplier key={g.vendorId} g={g} today={today} open={!!search.trim() || groups.length === 1 || opened.has(g.vendorId)} onToggle={() => toggle(g.vendorId)} onBill={setBill} />)}
+              {groups.map((g) => <Supplier key={g.vendorId} g={g} today={today} open={narrowed || groups.length === 1 || opened.has(g.vendorId)} onToggle={() => toggle(g.vendorId)} onBill={setBill} />)}
             </ul>
-          ) : <p role="status" className="py-4 text-ui-base text-ink">No open bill matches “{search.trim()}”.</p>}
+          ) : (
+            <p role="status" className="py-4 text-ui-base text-ink">
+              {search.trim() ? `No open bill matches “${search.trim()}”${filter === 'owed' ? '' : ` under ${totals.find(([k]) => k === filter)![1]}`}.` : filter === 'late' ? 'Nothing is late.' : filter === 'soon' ? 'Nothing is due in the next 7 days.' : 'No bill is marked OK to pay.'}{' '}
+              {filter !== 'owed' ? <button type="button" className="min-h-tap font-semibold underline" onClick={() => setFilter('owed')}>Show all</button> : null}
+            </p>
+          )}
         </>
       ) : (
         <EmptyState icon={<ReceiptText className="h-6 w-6" strokeWidth={1.75} />} title="No open bills" action={add}
@@ -99,7 +108,7 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
 function Supplier({ g, today, open, onToggle, onBill }: { g: SupplierGroup; today: string; open: boolean; onToggle: () => void; onBill: (id: string) => void }) {
   const live = g.bills.filter((b) => !b.isCredit).length
   const credits = g.bills.length - live
-  const next = !g.oldestDue ? 'No due date' : !g.nextDue ? null : `Next due ${formatDateDue(g.nextDue, today)}`
+  const next = !g.nextDue ? null : `Next due ${formatDateDue(g.nextDue, today)}`
   return (
     <li data-testid="supplier" className="border-b border-surface-line last:border-b-0">
       <button type="button" aria-expanded={open} onClick={onToggle} className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-3 py-3 text-left text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-4">
@@ -108,7 +117,7 @@ function Supplier({ g, today, open, onToggle, onBill }: { g: SupplierGroup; toda
         <ChevronDown aria-hidden="true" className={cn('row-span-2 h-5 w-5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} strokeWidth={1.75} />
         {/* Its own line, so a long name keeps the width of a small phone. */}
         <span className="col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <span className="text-ui-sm">{[live ? plural(live, 'bill') : null, live ? next : null, credits ? `${usd(g.creditCents)} credit` : null].filter(Boolean).join(' · ')}</span>
+          <span className="text-ui-sm">{[live ? plural(live, 'bill') : null, live ? next : null, g.noDue ? `${g.noDue} with no due date` : null, credits ? `${usd(g.creditCents)} credit` : null].filter(Boolean).join(' · ')}</span>
           {g.lateCount ? <Badge tone="danger" className="whitespace-nowrap tabular-nums">{g.lateCents === g.openCents ? 'All late' : `${usd(g.lateCents)} late`}</Badge> : null}
         </span>
       </button>
@@ -126,13 +135,14 @@ function Rows({ bills, today, onBill, supplier = false, className }: { bills: re
         const held = b.heldCents > 0 && owed > 0 ? `${usd(b.heldCents)} held` : null
         return (
           <li key={b.id} data-testid="bill-line">
-            <button type="button" onClick={() => onBill(b.id)} className="grid min-h-tap w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-left text-ui-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_7rem_7.5rem_7.5rem]">
+            <button type="button" onClick={() => onBill(b.id)} className="grid min-h-tap w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-left text-ui-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_6.5rem_7.5rem_8.5rem] lg:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_7rem_7.5rem_8.5rem_10rem]">
               <span className="min-w-0 break-words font-semibold underline decoration-[var(--ui-line-strong,#cfccc4)] underline-offset-4">{supplier ? `${b.vendorName}${b.billNumber ? ` #${b.billNumber}` : ''}` : b.billNumber ? `#${b.billNumber}` : b.isCredit ? 'Credit' : 'No number'}</span>
               <span className="text-right font-semibold tabular-nums sm:order-1">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owed || b.amountCents)}</span>
               <span className="col-span-2 min-w-0 break-words text-ui-sm sm:col-span-1 sm:text-ui-base">{forText(b)}</span>
               <span className="col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:contents">
-              <span data-testid="bill-pill" className="sm:order-2"><Badge tone={BILL_TONE[billState(b, today)]} className="whitespace-nowrap">{billPill(b, today)}</Badge></span>
-              <span data-testid="bill-facts-line" className="text-ui-sm sm:order-3">{owed === 0 ? (b.billDate ? formatDateShort(b.billDate) : '') : [b.okToPay ? 'OK to pay' : 'Not OK’d', held].filter(Boolean).join(' · ')}</span>
+              <span data-testid="bill-pill" className="sm:order-2"><Badge tone={billTone(b, today)} className="whitespace-nowrap">{billPill(b, today)}</Badge></span>
+              <span data-testid="bill-facts-line" className="text-ui-sm sm:order-3">{owed === 0 ? (b.billDate ? formatDateShort(b.billDate) : '') : [b.okToPay ? 'OK to pay' : 'Not OK to pay yet', held].filter(Boolean).join(' · ')}</span>
+              {b.quickBooks ? <span data-testid="bill-books" className={cn('basis-full text-ui-sm sm:order-4 sm:max-lg:col-span-full', b.quickBooks === 'needs_you' && 'font-semibold text-danger')}>{b.quickBooks === 'sent' ? BILL_IN_BOOKS.sent : `QuickBooks: ${BILL_IN_BOOKS[b.quickBooks].toLowerCase()}`}</span> : null}
               </span>
             </button>
           </li>

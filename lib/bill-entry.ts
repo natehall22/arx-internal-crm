@@ -4,12 +4,14 @@
  */
 import { formatDate, formatDateShort } from '@/lib/format'
 import { addDaysYmd } from '@/lib/service-plans'
-import { billState, creditLeftCents, owedCents, payableCents, type TradeBill } from '@/lib/trade-bills'
+import { billState, creditLeftCents, owedCents, payableCents, type BillInBooks, type TradeBill } from '@/lib/trade-bills'
 
 /* ---- The list --------------------------------------------------------------------------------------------------------------------- */
 
 export type BillRow = Pick<TradeBill, 'id' | 'vendorId' | 'vendorName' | 'billNumber' | 'billDate' | 'dueDate' | 'isCredit' | 'amountCents' | 'heldCents' | 'settledCents'> & {
   okToPay: boolean
+  /** Null = this company does not send its bills to QuickBooks. */
+  quickBooks: BillInBooks | null
   waitsOnDraw: boolean
   /** The job it is for, or the visit whose order it is on. Both null = its job was deleted. */
   jobId: string | null
@@ -20,17 +22,18 @@ export type BillRow = Pick<TradeBill, 'id' | 'vendorId' | 'vendorName' | 'billNu
   address: string | null
 }
 
-export type SupplierGroup = { vendorId: string; name: string; bills: BillRow[]; openCents: number; lateCents: number; lateCount: number; creditCents: number; /** The oldest due date with something to pay (it decides the order), and the next one still to come. */ oldestDue: string | null; nextDue: string | null }
+export type SupplierGroup = { vendorId: string; name: string; bills: BillRow[]; openCents: number; lateCents: number; lateCount: number; creditCents: number; /** The oldest due date with something to pay (it decides the order), and the next one still to come. */ oldestDue: string | null; nextDue: string | null; /** Bills to pay with no due date on them. */ noDue: number }
 
 /** Late suppliers first (the most overdue on top), then by the next due date, then by name. Bills in the order they come (sorted by `sortBills`). */
 export function groupBySupplier(bills: readonly BillRow[], today: string): SupplierGroup[] {
   const by = new Map<string, SupplierGroup>()
   for (const b of bills) {
-    const g = by.get(b.vendorId) ?? { vendorId: b.vendorId, name: b.vendorName, bills: [], openCents: 0, lateCents: 0, lateCount: 0, creditCents: 0, oldestDue: null, nextDue: null }
+    const g = by.get(b.vendorId) ?? { vendorId: b.vendorId, name: b.vendorName, bills: [], openCents: 0, lateCents: 0, lateCount: 0, creditCents: 0, oldestDue: null, nextDue: null, noDue: 0 }
     g.bills.push(b)
     g.openCents += owedCents(b)
     g.creditCents += creditLeftCents(b)
     if (billState(b, today) === 'overdue') { g.lateCents += payableCents(b); g.lateCount += 1 }
+    if (!b.dueDate && payableCents(b) > 0) g.noDue += 1
     if (b.dueDate && payableCents(b) > 0) {
       if (!g.oldestDue || b.dueDate < g.oldestDue) g.oldestDue = b.dueDate
       if (b.dueDate >= today && (!g.nextDue || b.dueDate < g.nextDue)) g.nextDue = b.dueDate
@@ -38,6 +41,14 @@ export function groupBySupplier(bills: readonly BillRow[], today: string): Suppl
     by.set(b.vendorId, g)
   }
   return Array.from(by.values()).sort((a, b) => Number(b.lateCount > 0) - Number(a.lateCount > 0) || (a.oldestDue ?? '9999').localeCompare(b.oldestDue ?? '9999') || a.name.localeCompare(b.name))
+}
+
+/** The four cards on top of the page, each also a filter of the list. */
+export const BILL_FILTERS = ['owed', 'late', 'soon', 'ok'] as const
+export type BillFilter = (typeof BILL_FILTERS)[number]
+export function inFilter(b: BillRow, f: BillFilter, today: string): boolean {
+  if (f === 'owed') return true
+  return f === 'late' ? billState(b, today) === 'overdue' : f === 'soon' ? billState(b, today) === 'due_soon' : b.okToPay && payableCents(b) > 0
 }
 
 /** Every word typed must be somewhere on the bill: supplier, number, job, customer, address, or the amount. */
@@ -91,13 +102,16 @@ export function nearlySameName(a: string, b: string): boolean {
 
 /* ---- Where a bill goes ------------------------------------------------------------------------------------------------------------- */
 
-/** `none` no QuickBooks · `off` sending bills is off · `reconnect` / `setup` it waits in line · `on` it goes. */
+/** `none` nothing is sent yet, and may be later · `off` sending bills is turned off, which settles it · `reconnect` / `setup` it waits in line · `on` it goes. */
 export type BillsGoTo = { state: 'none' | 'off' | 'reconnect' | 'setup' | 'on'; startDate: string | null }
+
+/** Does this company send its supplier bills to QuickBooks (now, or as soon as it is connected and set up)? */
+export const sendsBills = (to: BillsGoTo): boolean => to.state === 'on' || to.state === 'reconnect' || to.state === 'setup'
 
 /** Said on the form, always, and it must be true: the same facts the QuickBooks sender goes by (lib/quickbooks/worker.ts, handlers.ts). */
 export function whereBillGoes(to: BillsGoTo, billDate: string | null): { sent: boolean; text: string } {
-  if (to.state === 'none') return { sent: false, text: 'Stays here. It is not sent to QuickBooks.' }
-  if (to.state === 'off') return { sent: false, text: 'Stays here. It is not sent to QuickBooks: sending bills is turned off.' }
+  if (to.state === 'none') return { sent: false, text: 'Not sent to QuickBooks for now. If sending is turned on later, bills dated after the start date go too.' }
+  if (to.state === 'off') return { sent: false, text: 'Not sent to QuickBooks: sending bills is turned off.' }
   if (to.startDate && billDate && billDate < to.startDate) return { sent: false, text: `Stays here. It is dated before ${formatDate(to.startDate)}, the day sending to QuickBooks starts.` }
   if (to.state === 'reconnect') return { sent: true, text: 'Goes to QuickBooks once an owner connects it again. Don’t type it there.' }
   if (to.state === 'setup') return { sent: true, text: 'Goes to QuickBooks once an owner finishes the QuickBooks setup.' }
@@ -108,10 +122,12 @@ export function whereBillGoes(to: BillsGoTo, billDate: string | null): { sent: b
 
 /** Something on the job that may be this bill: a cost with no bill, or a bill saved without its number. */
 export type CostChoice = { kind: 'cost' | 'bill'; id: string; label: string; amountCents: number; supplier: string | null; /** The day it is dated, on the company's calendar. */ day: string | null; /** Payroll approved it: its amount can't change. */ approved: boolean }
-export type EnteredBill = { id: string | null; /** Null id = on a job this person can't see. */ amountCents: number; dueDate: string | null; job: string | null }
+export type EnteredBill = { id: string | null; /** Null id = on a job this person can't see. */ number: string | null; amountCents: number; dueDate: string | null; job: string | null; credit: boolean }
 
 export type EntryAsk =
   | { kind: 'entered'; bill: EnteredBill }
+  /** Nearly the same number: it may be this one. `notId` = what "no, it's another bill" sends. */
+  | { kind: 'near'; bill: EnteredBill; notId: string }
   | { kind: 'cost'; choices: CostChoice[] }
   | { kind: 'approved'; costCents: number }
   | { kind: 'over'; message: string; billedCents: number }

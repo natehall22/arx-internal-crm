@@ -43,6 +43,7 @@ import { isRetryable, plainReason, type QbCallError, type QbResult } from './fau
 import type { QbLinks } from './links'
 import type { QbSettings } from './mapping'
 import type { OutboxRow } from './outbox'
+import { enqueueRecordEvent } from '@/lib/integrations'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type Outcome =
@@ -719,16 +720,20 @@ async function earlierCopyStands(ctx: HandlerCtx, b: { id: string; tiedCostId?: 
   if (error) throw new Error(`earlier bills: ${error.message}`)
   for (const old of (data ?? []) as Array<{ id: string }>) {
     if (!(await ctx.links.get('purchase_order_bills', old.id, 'Bill'))) continue
-    const gone = await db.from('integration_outbox').select('id').eq('provider', 'quickbooks').eq('entity_table', 'purchase_order_bills').eq('entity_id', old.id).eq('event_type', 'bill.voided').eq('status', 'skipped').not('skipped_by', 'is', null).limit(1)
-    if (gone.error) throw new Error(`earlier bills: ${gone.error.message}`)
-    if (!gone.data?.length) return true
+    const line = await db.from('integration_outbox').select('id, status, skipped_by').eq('provider', 'quickbooks').eq('entity_table', 'purchase_order_bills').eq('entity_id', old.id).eq('event_type', 'bill.voided').order('created_at', { ascending: false }).limit(1)
+    if (line.error) throw new Error(`earlier bills: ${line.error.message}`)
+    const said = (line.data ?? [])[0] as { status: string; skipped_by: string | null } | undefined
+    if (said?.status === 'skipped' && said.skipped_by) continue
+    // Its line was never made, or closed itself before the bill had gone: make it (again), so there is something for the owner to skip.
+    if (!said || said.status === 'skipped') await enqueueRecordEvent(ctx.admin, ctx.orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: old.id })
+    return true
   }
   return false
 }
 
 const billRecorded: EventHandler = async (ctx, row) => {
   if (row.entity_table !== 'purchase_order_bills') return badEvent(row)
-  if (!ctx.settings.bills.enabled) return { kind: 'skipped', code: 'bills_off', message: 'Vendor bills are turned off for QuickBooks.' }
+  if (!ctx.settings.bills.enabled) return { kind: 'skipped', code: 'bills_off', message: 'Supplier bills are turned off for QuickBooks.' }
   const b = await loadBill(ctx.admin, ctx.orgId, row.entity_id)
   if (!b) return needsYou('not_found', 'This bill is no longer in the CRM.')
   if (b.voided) return { kind: 'skipped', code: 'voided', message: 'This bill was voided in the CRM before it was sent.' }

@@ -127,7 +127,7 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
       {whereBills ? (
         <WhereBillsDialog ask={whereBills} onClose={() => setWhereBills(null)}
           onHere={async () => { await toggle('tradeBills', true); setWhereBills(null) }}
-          onQuickBooks={() => { setWhereBills(null); toast.success('Trade bills stays off. Keep entering bills in QuickBooks.') }} />
+          onQuickBooks={() => { setWhereBills(null); toast.success('Supplier bills stays off here. Keep entering bills in QuickBooks.') }} />
       ) : null}
     </Card>
   )

@@ -9,6 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { recordScopeOf, refInScope } from '@/lib/category-scope'
+import { sendsBills } from '@/lib/bill-entry'
+import { loadBillsGoTo } from '@/lib/bills-go-to'
 import { resolveCostFileAccess } from '@/lib/cost-file-access'
 import { currentVersions } from '@/lib/files/replace-version'
 import { isCostCodeSlug, type CostCode } from '@/lib/cost-codes'
@@ -30,6 +32,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { houseByCode, isBillPayMethod, sortBills, type BidLine, type BillPayment, type HouseCode, type TradeBill } from '@/lib/trade-bills'
 import { ymdInZone } from '@/lib/timezone'
 import { loadDraws } from '@/lib/trade-bills-draws'
+import { loadBillsInBooks } from '@/lib/quickbooks/bill-state'
 import { mayOpenBills } from '@/lib/trade-bills-access'
 import { billCodes, billsPageReady, knownCode, tradeBillsReady } from '@/lib/trade-bills-ready'
 import { papersNote } from '@/lib/trade-papers'
@@ -52,7 +55,7 @@ const cents = (v: unknown): number => Math.round((Number(v) || 0) * 100)
 
 /** The door of everything about supplier bills, before any one job: the switch, then who (`mayOpenBills`). */
 export async function billsDoor(admin: SupabaseClient, profile: BillsProfile): Promise<{ ok: true; canEdit: boolean } | BillsFail> {
-  if (!(await isOrgFeatureOn(profile.org_id, 'tradeBills'))) return fail(403, 'Trade bills are turned off for this company')
+  if (!(await isOrgFeatureOn(profile.org_id, 'tradeBills'))) return fail(403, 'Supplier bills are turned off for this company')
   const may = mayOpenBills(profile, await resolveEffectivePermissionNames(admin, profile.id, profile))
   return may.see ? { ok: true, canEdit: may.edit } : fail(403, 'Forbidden')
 }
@@ -166,6 +169,8 @@ export async function loadBillsView(ctx: BillsCtx, /** Opened away from the job:
   const now = await currentVersions(admin, orgId, ctx.files.see ? [...attached.map((a) => String(a.document_id)), ...uniq('waiver_document_id')] : [])
   const docIds = Array.from(new Set(Array.from(now.values())))
   const people = Array.from(new Set([...payments.map((p) => str(p.created_by)), ...uniq('ok_to_pay_by')].filter(Boolean))) as string[]
+  const goesTo = page ? await loadBillsGoTo(admin, orgId) : null
+  const books = goesTo && sendsBills(goesTo) ? await loadBillsInBooks(admin, orgId, rows.map((r) => ({ id: String(r.id), billDate: str(r.bill_date) })), goesTo.startDate) : null
   const [docs, names] = await Promise.all([
     selectIn<Row>(docIds, (chunk, from, to) => db.from('documents').select('id, filename, status').is('deleted_at', null).in('id', chunk).order('id').range(from, to)),
     selectIn<Row>(people, (chunk, from, to) => db.from('users').select('id, full_name').in('id', chunk).order('id').range(from, to)),
@@ -199,6 +204,8 @@ export async function loadBillsView(ctx: BillsCtx, /** Opened away from the job:
       costType: String(r.cost_type),
       costLineId: str(r.cost_line_id),
       tiedCostCents: r.tied_cost ? cents((r.tied_cost as Row).amount) : null,
+      partOfCost: !!(r.tied_cost as Row | null | undefined)?.part,
+      quickBooks: books?.get(id) ?? null,
       waitsOn: waits ? { id: waits, label: draw?.label ?? 'A draw', over: draw ? draw.over : 'removed' } : null,
       waiver: waiver ? docOf.get(waiver) ?? null : null,
       files: Array.from(new Set(attached.filter((a) => a.job_cost_line_id === r.cost_line_id).map((a) => now.get(String(a.document_id)) ?? ''))).filter((d) => d !== waiver).map((d) => docOf.get(d)).filter((d): d is NonNullable<typeof d> => !!d),
@@ -272,7 +279,7 @@ const SAID: Record<string, [number, string]> = {
 async function run(ctx: BillsCtx, fn: string, args: Row): Promise<Done | BillsFail> {
   const { data, error } = await ctx.admin.rpc(fn, { p_org: ctx.orgId, p_user: ctx.userId, ...args })
   if (error) {
-    if (isMissingFunctionNamed(error, fn)) return fail(503, 'Trade bills are not switched on yet (database update pending).')
+    if (isMissingFunctionNamed(error, fn)) return fail(503, 'Supplier bills are not switched on yet (database update pending).')
     const key = Object.keys(SAID).find((k) => error.message?.includes(k))
     if (!key) {
       console.error('[trade-bills]', fn, error)
@@ -343,7 +350,7 @@ export const BILL_ACTIONS = {
     const check = !credit && i.method === 'check' ? text(i.check_number, 40) : null
     if (check && i.confirm_check !== true) {
       const { data, error } = await orgDb(ctx.admin, ctx.orgId).from('vendor_bill_payments').select('check_number, client_key').eq('bill_id', String(i.bill_id)).is('voided_at', null).not('check_number', 'is', null)
-      if (error) return isMissingTable(error) ? fail(503, 'Trade bills are not switched on yet (database update pending).') : fail(503, 'Could not check the check number. Try again.')
+      if (error) return isMissingTable(error) ? fail(503, 'Supplier bills are not switched on yet (database update pending).') : fail(503, 'Could not check the check number. Try again.')
       // The same form again (a retry) is not a second check.
       if (((data ?? []) as Row[]).some((p) => p.client_key !== i.key && String(p.check_number).toLowerCase() === check.toLowerCase())) return { ...fail(409, 'This check is already recorded. Record it again?'), needsConfirm: true as const }
     }

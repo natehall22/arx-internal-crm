@@ -39,6 +39,7 @@ const PENDING = {
   'purchase_order_bills.waiver_document_id': 'migration 202612290310 is waiting for the owner; lib/funding/draw-request-db.ts reads the other waivers without it, trade bills only ask once vendor_bill_payments exists',
   'purchase_order_bills.version': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
   'purchase_order_bills.tied_cost': 'migration 202612290520 (supplier bills page) is waiting for the owner; lib/trade-bills-ready.ts billsPageReady answers not ready without it',
+  'purchase_order_bills.entered_as': 'migration 202612290520 is waiting for the owner; only read once billsPageReady says yes (lib/bill-entry-db.ts)',
   'vendors.bill_due_days': 'migration 202612290520 is waiting for the owner; only read once billsPageReady says yes (lib/bill-entry-db.ts)',
   'vendors.bill_due_day': 'migration 202612290520 is waiting for the owner; only read once billsPageReady says yes (lib/bill-entry-db.ts)',
   sub_contractor_papers: 'live (migration 202612290300); only here until snapshot.json is refreshed',

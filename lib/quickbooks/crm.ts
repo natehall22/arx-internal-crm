@@ -212,6 +212,6 @@ export async function loadBill(admin: SupabaseClient, orgId: string, id: string)
     voided: b.status === 'void',
     poNumber: s((po as { po_number?: unknown } | null)?.po_number),
     dueDate: day(b.due_date),
-    tiedCostId: b.tied_cost ? s(b.cost_line_id) : null,
+    tiedCostId: b.tied_cost && !(b.tied_cost as { part?: unknown }).part ? s(b.cost_line_id) : null,
   }
 }

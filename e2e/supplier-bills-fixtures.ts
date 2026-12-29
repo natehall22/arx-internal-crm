@@ -9,7 +9,7 @@ import { harnessRooferBills } from './bills-fixtures'
 
 /** Made-up company, suppliers and customers for the Supplier bills page: late, due soon, held, a credit, a visit, long names. */
 export const BILLS_TODAY = '2026-12-28'
-const base = { isCredit: false, heldCents: 0, settledCents: 0, okToPay: false, waitsOnDraw: false, visitId: null, address: null, billDate: '2026-12-01' }
+const base = { isCredit: false, heldCents: 0, settledCents: 0, okToPay: false, waitsOnDraw: false, quickBooks: 'sent' as const, visitId: null, address: null, billDate: '2026-12-01' }
 const row = (id: string, vendor: [string, string], billNumber: string | null, amountCents: number, dueDate: string | null, job: [string, string], over: Partial<BillRow> = {}): BillRow => ({ ...base, id, vendorId: vendor[0], vendorName: vendor[1], billNumber, amountCents, dueDate, jobId: `job-${job[0]}`, ref: job[0], customer: job[1], ...over })
 const TRYON: [string, string] = ['v1', 'Tryon Building Supply']
 const QUEEN: [string, string] = ['v2', 'Queen City Gutters, Siding and Sheet Metal Company']
@@ -19,11 +19,11 @@ const RIDGE: [string, string] = ['v5', 'Blue Ridge Skylights']
 
 export const OPEN_BILLS: BillRow[] = sortBills([
   row('b1', TRYON, '88213', 412000, '2026-12-19', ['26-0041', 'Marcus Bell'], { okToPay: true }),
-  row('b2', TRYON, '88467', 286540, '2027-01-04', ['26-0044', 'Dana Whitfield']),
+  row('b2', TRYON, '88467', 286540, '2027-01-04', ['26-0044', 'Dana Whitfield'], { quickBooks: 'waiting' }),
   row('b3', TRYON, 'CR-551', 18500, null, ['26-0041', 'Marcus Bell'], { isCredit: true }),
   row('b4', QUEEN, 'QC-2026-000471', 1328075, '2026-12-24', ['26-0037', 'Hollis Property Management & Restoration'], { heldCents: 132807, okToPay: true }),
   row('b5', LAKE, '5520', 345000, '2026-12-31', ['26-0046', 'Priya Raman'], { okToPay: true }),
-  row('b6', DUMP, null, 48500, null, ['26-0046', 'Priya Raman']),
+  row('b6', DUMP, null, 48500, null, ['26-0046', 'Priya Raman'], { quickBooks: 'needs_you' }),
   row('b7', RIDGE, 'S-119', 96000, '2027-01-15', ['V-2210', 'Lee Park'], { jobId: null, visitId: 'w1' }),
 ], BILLS_TODAY)
 const PAID_BILLS: BillRow[] = [row('p1', TRYON, '87990', 512300, '2026-12-10', ['26-0033', 'Harold Benson'], { settledCents: 512300, okToPay: true }), row('p2', DUMP, 'D-88', 45000, '2026-12-05', ['26-0031', 'Cedar Homes'], { settledCents: 45000, billDate: '2026-11-20' })]
@@ -48,7 +48,9 @@ export const ASKS: Record<string, EntryAsk> = {
   DIFF: { kind: 'cost', choices: [cost('c1', 398000)] },
   MANY: { kind: 'cost', choices: [cost('c1', 412000, { supplier: null }), cost('c2', 398000), cost('c3', 61250, { label: 'Extra ridge cap, second delivery' })] },
   PAYROLL: { kind: 'cost', choices: [cost('c1', 398000, { approved: true })] },
-  DUP: { kind: 'entered', bill: { id: 'b1', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell' } },
+  LESS: { kind: 'cost', choices: [cost('c1', 1000000, { label: 'Framing package' })] },
+  DUP: { kind: 'entered', bill: { id: 'b1', number: 'DUP', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell', credit: false } },
+  NEAR: { kind: 'near', notId: 'b1', bill: { id: 'b1', number: '00NEAR', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell', credit: false } },
   OVER: { kind: 'over', message: 'Bills would total $6,240.00, $1,240.00 more than this order ($5,000.00). Record it anyway?', billedCents: 212000 },
 }
 
@@ -60,7 +62,7 @@ export const MAPPING = {
 
 /** The bill sheet's data, with the page's own names. */
 const roofer = harnessRooferBills()
-const SHEET = { ...roofer, bills: roofer.bills.map((b) => (b.id === 'b1' ? { ...b, vendorName: TRYON[1], billNumber: '88213', amountCents: 412000, settledCents: 0, payments: [], dueDate: '2026-12-19', poId: null, poLabel: '', files: [{ documentId: 'd1', filename: 'Tryon 88213.pdf' }] } : b)) }
+const SHEET = { ...roofer, bills: roofer.bills.map((b) => (b.id === 'b1' ? { ...b, vendorName: TRYON[1], billNumber: '88213', amountCents: 412000, settledCents: 0, payments: [], dueDate: '2026-12-19', quickBooks: 'sent' as const, poId: null, poLabel: '', files: [{ documentId: 'd1', filename: 'Tryon 88213.pdf' }] } : b)) }
 
 export type Sent = Array<{ path: string; body: Record<string, unknown> }>
 /** The page's own little server. `sent` = every write, in order. */

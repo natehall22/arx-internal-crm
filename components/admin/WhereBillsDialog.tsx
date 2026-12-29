@@ -28,7 +28,7 @@ export async function readWhereBills(): Promise<'no' | 'failed' | WhereBills> {
 }
 
 /**
- * "Where do you enter supplier bills?" One answer, so no bill is typed twice or sent twice. Here = the QuickBooks setting "Vendor bills" goes on
+ * "Where do you enter supplier bills?" One answer, so no bill is typed twice or sent twice. Here = the QuickBooks setting for sending bills goes on
  * (the one that is there already) and Trade bills too. In QuickBooks = Trade bills stays off.
  */
 export default function WhereBillsDialog({ ask, onHere, onQuickBooks, onClose }: { ask: WhereBills; /** Turn Trade bills on. */ onHere: () => Promise<void>; onQuickBooks: () => void; onClose: () => void }) {
@@ -67,17 +67,17 @@ export default function WhereBillsDialog({ ask, onHere, onQuickBooks, onClose }:
         <p className="text-ui-base text-ink">Pick one place, so no bill is entered twice.</p>
         <div role="radiogroup" aria-label="Where do you enter supplier bills?" className="flex flex-col gap-2">
           {choice('here', 'Here', `Type each bill once in ${PRODUCT_NAME}. It goes to QuickBooks for you.`)}
-          {choice('quickbooks', 'In QuickBooks', 'Keep entering bills there. Trade bills stays off here.')}
+          {choice('quickbooks', 'In QuickBooks', 'Keep entering bills there. Supplier bills stays off here.')}
         </div>
         {where === 'here' && ask.settings ? (
           <Field label="QuickBooks account for bills" hint="Your bookkeeper knows which one. It is often Job Materials or Cost of Goods Sold.">
             {(f) => <Select {...f} value={account} disabled={busy} onChange={(e) => { setAccount(e.target.value); setError(null) }}><option value="">Pick an account</option>{ask.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>}
           </Field>
         ) : null}
-        {where === 'here' && !ask.settings ? <p className="text-ui-base text-ink">QuickBooks isn’t answering, so bills stay here for now. To send them, turn on Vendor bills in Settings, QuickBooks once it is connected again.</p> : null}
+        {where === 'here' && !ask.settings ? <p className="text-ui-base text-ink">QuickBooks isn’t answering, so bills stay here for now. To send them, turn on sending bills in Settings, QuickBooks once it is connected again.</p> : null}
         {where === 'here' && ask.settings && !ask.settings.confirmedAt ? <p className="text-ui-base text-ink">Bills start going once you finish the QuickBooks setup in Settings.</p> : null}
         {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
-        <Button loading={busy} disabled={!where} onClick={() => void save()}>{where === 'quickbooks' ? 'Keep Trade bills off' : where === 'here' ? 'Turn on Trade bills' : 'Pick one'}</Button>
+        <Button loading={busy} disabled={!where} onClick={() => void save()}>{where === 'quickbooks' ? 'Keep Supplier bills off' : where === 'here' ? 'Turn on Supplier bills' : 'Save'}</Button>
       </DialogContent>
     </Dialog>
   )

@@ -60,6 +60,8 @@ describe('QuickBooks outbox: who can enqueue', () => {
       'lib/invoices.ts',
       'lib/job-commission-base.ts',
       'lib/purchase-orders-db.ts',
+      // Only the "voided" line of a bill that is still there, so an owner has something to skip.
+      'lib/quickbooks/handlers.ts',
     ])
   })
 

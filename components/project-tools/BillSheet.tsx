@@ -12,9 +12,9 @@ import { Field, Input, Select } from '@/components/ui/field'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { formatDate, formatDateShort } from '@/lib/format'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
-import { BILL_PAY_METHOD_LABEL, BILL_PAY_METHODS, billPill, creditLeftCents, owedCents, payableCents, type BillPayMethod, type TradeBill } from '@/lib/trade-bills'
+import { BILL_IN_BOOKS, BILL_PAY_METHOD_LABEL, BILL_PAY_METHODS, billPill, creditLeftCents, owedCents, payableCents, type BillPayMethod, type TradeBill } from '@/lib/trade-bills'
 import type { BillsView } from '@/lib/trade-bills-db'
-import { usd, type BillAct } from './VendorBillsCard'
+import { billTone, usd, type BillAct } from './VendorBillsCard'
 
 type Ready = Extract<BillsView, { ready: true }>
 const typed = (cents: number) => (cents / 100).toFixed(2)
@@ -78,7 +78,7 @@ export default function BillSheet({ jobId, job, bill: b, view, startWithPayment,
   }
   const voidIt = async () => {
     if (b.payments.length) return setError('A payment is recorded on this bill. Take the payment off first.')
-    const cost = !b.costLineId ? '' : b.tiedCostCents == null ? 'Its cost comes off the job.' : `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${usd(b.tiedCostCents)}.`}`
+    const cost = !b.costLineId ? '' : b.tiedCostCents == null ? 'Its cost comes off the job.' : b.partOfCost ? `Its ${usd(b.amountCents)} goes back to the cost it was part of.` : `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${usd(b.tiedCostCents)}.`}`
     if (!(await confirmDialog({ title: 'Void this bill?', description: `Do this only if it was entered by mistake. ${cost}`, confirmLabel: 'Void bill', destructive: true }))) return
     if (await save('void', {}, 'Bill voided')) onClose()
   }
@@ -92,6 +92,7 @@ export default function BillSheet({ jobId, job, bill: b, view, startWithPayment,
     ...(b.isCredit ? [['Left to use', usd(creditLeftCents(b))] as [string, string]] : [['Still owed', usd(owedCents(b))] as [string, string]]),
     ...(b.billNumber ? [['Their invoice number', b.billNumber] as [string, string]] : []),
     ...(b.billDate ? [['Bill date', formatDate(b.billDate)] as [string, string]] : []),
+    ...(b.quickBooks ? [['QuickBooks', b.quickBooks === 'needs_you' ? 'Needs you: an owner looks in Settings, QuickBooks' : BILL_IN_BOOKS[b.quickBooks]] as [string, string]] : []),
     ...(b.poLabel ? [['Purchase order', b.poLabel] as [string, string]] : []),
   ]
   const heldChanged = held.trim() !== (b.heldCents ? typed(b.heldCents) : '')
@@ -99,7 +100,7 @@ export default function BillSheet({ jobId, job, bill: b, view, startWithPayment,
   return (
     <Dialog open onOpenChange={(o) => { if (!o) { saveDue(); onClose() } }}>
       <DialogContent title={b.vendorName} showClose>
-        <div className="flex flex-wrap gap-2"><Badge tone="neutral">{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn && b.waitsOn.over !== 'removed' ? <Badge tone={b.waitsOn.over ? 'success' : 'warning'}>{b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`}</Badge> : null}</div>
+        <div className="flex flex-wrap gap-2"><Badge tone={billTone(b, view.today)}>{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn && b.waitsOn.over !== 'removed' ? <Badge tone={b.waitsOn.over ? 'success' : 'warning'}>{b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`}</Badge> : null}</div>
         <dl data-testid="bill-facts" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-ui-base text-ink">
           {job ? <div className="contents"><dt className="self-center">For</dt><dd className="min-w-0 break-words text-right font-semibold">{job.href ? <Link href={job.href} className="inline-flex min-h-tap items-center underline">{job.label}</Link> : job.label}</dd></div> : null}
           {rows.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd className="min-w-0 break-words text-right font-semibold tabular-nums">{v}</dd></div>)}

@@ -16,6 +16,10 @@ export const isBillPayMethod = (v: unknown): v is BillPayMethod => (BILL_PAY_MET
 export type BillPayment = { id: string; amountCents: number; paidOn: string; method: BillPayMethod | 'credit'; checkNumber: string | null; note: string | null; by: string | null }
 export type BillFile = { documentId: string; filename: string }
 
+/** Where a bill stands with QuickBooks (lib/quickbooks/bill-state.ts). Only for a company that sends its bills there. */
+export type BillInBooks = 'waiting' | 'sent' | 'needs_you' | 'not_sent'
+export const BILL_IN_BOOKS: Readonly<Record<BillInBooks, string>> = { waiting: 'Waiting', sent: 'In QuickBooks', needs_you: 'Needs you', not_sent: 'Not sent' }
+
 export type TradeBill = {
   id: string
   /** Null = it was entered with no purchase order. */
@@ -37,6 +41,9 @@ export type TradeBill = {
   costLineId: string | null
   /** It was matched to a cost already on the job; that cost as it was before, which voiding brings back. */
   tiedCostCents?: number | null
+  /** It took only part of that cost, which dropped by as much. */
+  partOfCost?: boolean
+  quickBooks?: BillInBooks | null
   waitsOn: { id: string; label: string; /** Nothing to wait for any more: the draw was paid, or taken off the plan. */ over: 'paid' | 'removed' | null } | null
   waiver: BillFile | null
   files: BillFile[]

@@ -13,7 +13,9 @@ import type { BillsView } from '@/lib/trade-bills-db'
 import BillSheet from './BillSheet'
 import { api, Card } from './ui'
 
-export const BILL_TONE: Record<BillState, StatusTone> = { credit: 'info', paid: 'success', held: 'success', overdue: 'danger', due_soon: 'warning', open: 'neutral' }
+const BILL_TONE: Record<BillState, StatusTone> = { credit: 'info', paid: 'success', held: 'success', overdue: 'danger', due_soon: 'warning', open: 'neutral' }
+/** A bill to pay with no due date stands out: nobody will be told when it is late. */
+export const billTone = (b: Parameters<typeof billState>[0], today: string): StatusTone => (billState(b, today) === 'open' && !b.dueDate ? 'warning' : BILL_TONE[billState(b, today)])
 export const usd = (cents: number): string => formatPrice(cents / 100)
 export type BillAct = (action: string, input: Record<string, unknown>, done?: string) => Promise<{ ok: boolean; error?: string; openCents?: number; needsConfirm?: boolean }>
 
@@ -21,7 +23,7 @@ export type BillAct = (action: string, input: Record<string, unknown>, done?: st
 function facts(b: TradeBill): string {
   return [
     b.billNumber ? `#${b.billNumber}` : null,
-    owedCents(b) === 0 ? null : b.okToPay ? 'OK to pay' : 'Not OK’d',
+    owedCents(b) === 0 ? null : b.okToPay ? 'OK to pay' : 'Not OK to pay yet',
     b.waitsOn && b.waitsOn.over !== 'removed' && owedCents(b) > 0 ? (b.waitsOn.over ? `${b.waitsOn.label} is paid` : `Waits on ${b.waitsOn.label}`) : null,
     b.heldCents > 0 && owedCents(b) > 0 ? `${usd(b.heldCents)} held` : null,
   ].filter(Boolean).join(' · ')
@@ -99,7 +101,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
   const lead = live.find((b) => b.okToPay && payableCents(b) > 0)?.id ?? null
 
   return (
-    <Card title="Bills" testId="bills-card" subtitle={view.bills.length ? undefined : view.canAdd ? 'No supplier bills on this job yet.' : 'No vendor bills yet. Add one on its purchase order, under Materials & POs.'} action={view.canAdd ? <Button asChild size="sm" variant="secondary"><Link href={`/ops/bills?add=1&job=${jobId}`}>+ Add bill</Link></Button> : undefined}>
+    <Card title="Supplier bills" testId="bills-card" subtitle={view.bills.length ? undefined : view.canAdd ? 'No supplier bills on this job yet.' : 'No supplier bills yet. Add one on its purchase order, under Materials & POs.'} action={view.canAdd ? <Button asChild size="sm" variant="secondary"><Link href={`/ops/bills?add=1&job=${jobId}`}>+ Add bill</Link></Button> : undefined}>
       {view.bills.length ? (
         <>
           <dl data-testid="bill-totals" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -121,7 +123,7 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
                 </span>
                 <span className="order-2 text-right font-semibold tabular-nums sm:order-none">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owedCents(b) || b.amountCents)}</span>
                 <span className="order-4 col-span-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
-                  <span className="justify-self-start"><Badge tone={BILL_TONE[billState(b, view.today)]} className="whitespace-nowrap">{billPill(b, view.today)}</Badge></span>
+                  <span className="justify-self-start"><Badge tone={billTone(b, view.today)} className="whitespace-nowrap">{billPill(b, view.today)}</Badge></span>
                   <span className="empty:hidden sm:w-full">
                     {view.canEdit && payableCents(b) > 0 ? <Button size="sm" variant={b.id === lead ? 'primary' : 'secondary'} className="relative z-10 sm:w-full" onClick={() => setOpen({ id: b.id, pay: true })}>Record payment</Button> : null}
                   </span>

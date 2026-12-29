@@ -8,19 +8,17 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { alreadyOnJob, type BillsGoTo, type EntryAsk, type EntrySupplier } from '@/lib/bill-entry'
+import { alreadyOnJob, type BillsGoTo, type EnteredBill, type EntryAsk, type EntrySupplier } from '@/lib/bill-entry'
+import { loadBillsGoTo } from '@/lib/bills-go-to'
 import { recordScopeOf } from '@/lib/category-scope'
 import { cleanQuery, runSearch } from '@/lib/global-search'
 import { enqueueRecordEvent } from '@/lib/integrations'
 import { costLineRow, isDealerFeeCostLine, loadJobCostLedger, normalizeJobCostType, resolveVendorId } from '@/lib/job-cost-ledger'
 import { ownScopeOfProfile } from '@/lib/closer-scope'
-import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { billCostDescription, centsToDollars, checkBillAgainstPo, dollarsToCents, isUuid } from '@/lib/purchase-orders'
 import { listPurchaseOrders, refreshPoStatus, type PurchaseOrder } from '@/lib/purchase-orders-db'
-import { loadConnection } from '@/lib/quickbooks/connection'
-import { mappingReady, readQbSettings, salesTaxFrom } from '@/lib/quickbooks/mapping'
 import { addDaysYmd, isYmd } from '@/lib/service-plans'
 import { isMissingFunctionNamed } from '@/lib/supabase/errors'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -47,18 +45,6 @@ async function mayEnter(admin: SupabaseClient, profile: BillsProfile): Promise<{
 }
 
 /* ---- What the form needs ----------------------------------------------------------------------------------------------------------- */
-
-/** Where this company's bills go, by the same facts the QuickBooks worker goes by. */
-export async function loadBillsGoTo(admin: SupabaseClient, orgId: string): Promise<BillsGoTo> {
-  const [features, conn, org] = await Promise.all([loadOrgFeatures(admin, orgId), loadConnection(admin, orgId), admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()])
-  if (org.error) throw new Error(`bills go to: ${org.error.message}`)
-  const raw = (org.data as { settings?: unknown } | null)?.settings
-  const s = readQbSettings(raw)
-  if (!features.quickbooks || !conn || conn.status === 'disconnected') return { state: 'none', startDate: null }
-  if (!s.bills.enabled) return { state: 'off', startDate: s.startDate }
-  if (!mappingReady(s, salesTaxFrom(raw))) return { state: 'setup', startDate: s.startDate }
-  return { state: conn.status === 'needs_reconnect' ? 'reconnect' : 'on', startDate: s.startDate }
-}
 
 export type JobPick = { id: string; number: string | null; customer: string | null; address: string | null; cancelled: boolean }
 export type EntryForm = { today: string; suppliers: EntrySupplier[]; goesTo: BillsGoTo; job: JobPick | null }
@@ -140,9 +126,9 @@ export type Entered = { ok: true; /** True = nothing left to ask; not saved (a c
 
 /**
  * { key, vendor_id | vendor_name, bill_number?, bill_date, due_date?, amount, job_id, cost_type, check_only?,
- *   tie? + tie_cents? (yes, this is the bill for that cost), not? (ids the person said no to), over_billed_cents? (yes, over the order) }
+ *   tie? + tie_cents? (yes, this is the bill for that cost; part = only part of it), not? (costs and bills the person said it is not), over_billed_cents? (yes, over the order) }
  */
-export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i: Row): Promise<Entered | Fail> {
+export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i: Row, /** It is looking a second time. */ looked = false): Promise<Entered | Fail> {
   const may = await mayEnter(admin, profile)
   if (!may.ok) return may
   const orgId = profile.org_id
@@ -173,47 +159,57 @@ export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i:
     vendor = data as { id: string; name: string }
   }
 
-  // The same form again (a double tap, a lost answer): the bill it saved, before any question. The database checks its details.
-  const prior = await db.from('purchase_order_bills').select('id, vendor_id').eq('client_key', i.key).maybeSingle()
+  const costType = normalizeJobCostType(i.cost_type, 'material')
+  const part = i.part === true
+  /** Exactly what is on the form. The same form again must say the same, or it is not "saved". */
+  const enteredAs = { supplier: vendor.id ?? vendor.name.toLowerCase(), number, date: i.bill_date, due, cents: amountCents, job: jobId, kind: costType }
+
+  // The same form again (a double tap, a lost answer): the bill it saved, before any question, and never a second one.
+  const prior = await db.from('purchase_order_bills').select('id, status, cost_line_id, supplier_order_id, entered_as').eq('client_key', i.key).limit(1)
   if (prior.error) return fail(503, AGAIN)
-  const repeat = prior.data as { id: string; vendor_id: string } | null
-  if (repeat && !vendor.id) vendor = { id: repeat.vendor_id, name: vendor.name }
+  const was = ((prior.data ?? []) as Row[])[0]
+  if (was) {
+    if (was.status !== 'active') return fail(...SAID.bill_taken_off)
+    const before = (was.entered_as ?? {}) as Row
+    if (Object.entries(enteredAs).some(([k, v]) => (before[k] ?? null) !== v)) return fail(...SAID.bill_differs)
+    return finish(admin, orgId, jobId, { id: String(was.id), cost_line_id: str(was.cost_line_id), order_id: str(was.supplier_order_id), again: true })
+  }
 
   const [orders, zone] = await Promise.all([listPurchaseOrders(admin, orgId, { jobId }, { showMoney: true }), loadOrgTimeZone(admin, orgId)])
   const po = vendor.id ? orderFor(orders, vendor.id) : null
   const tie = isUuid(i.tie) ? i.tie : null
-  if (!repeat) {
-    if (number && vendor.id) {
-      const same = await admin.rpc('find_vendor_bill', { p_org: orgId, p_vendor: vendor.id, p_number: number })
-      if (same.error) return fail(503, AGAIN)
-      if (same.data) return entered(admin, profile, String(same.data))
-    }
-    const [ledger, bills] = await Promise.all([
-      loadJobCostLedger(admin, orgId, [jobId]),
-      fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, vendor_id, bill_number, amount, is_credit, bill_date, cost_line_id').eq('job_id', jobId).eq('status', 'active').order('id').range(from, to)),
-    ])
-    const choices = alreadyOnJob(
-      { vendorId: vendor.id, vendorName: vendor.name, billNumber: number, amountCents },
-      (ledger.get(jobId)?.lines ?? []).filter((l) => !isDealerFeeCostLine(l)).map((l) => ({ id: l.id, description: l.description, amountCents: cents(l.amount), vendorId: l.vendor_id, vendorName: l.vendor_name, source: l.source, approved: l.approved, day: l.created_at ? ymdInZone(new Date(l.created_at), zone) : null })),
-      bills.map((b) => ({ id: String(b.id), vendorId: String(b.vendor_id), vendorName: vendor.name, billNumber: str(b.bill_number), amountCents: cents(b.amount), isCredit: b.is_credit === true, billDate: str(b.bill_date), costLineId: str(b.cost_line_id) }))
-    )
-    if (tie) {
-      const cost = choices.find((c) => c.kind === 'cost' && c.id === tie)
-      if (!cost) return fail(...SAID.cost_gone)
-      if (cost.amountCents !== i.tie_cents) return fail(...SAID.cost_changed)
-      if (cost.approved && cost.amountCents !== amountCents) return fail(409, 'Payroll already approved this cost.', { ask: { kind: 'approved', costCents: cost.amountCents } })
-    } else {
-      const no = new Set(Array.isArray(i.not) ? i.not : [])
-      const left = choices.filter((c) => !no.has(c.id))
-      if (left.length) return fail(409, 'Is this the bill for it?', { ask: { kind: 'cost', choices } })
-    }
-    if (po) {
-      const over = checkBillAgainstPo(po.totalCents, po.billedCents, amountCents)
-      if (over.message && i.over_billed_cents !== po.billedCents) return fail(409, over.message, { ask: { kind: 'over', message: over.message, billedCents: po.billedCents } })
-    }
+  const not = (Array.isArray(i.not) ? i.not : []).filter(isUuid).slice(0, 200)
+  if (number && vendor.id) {
+    const same = await admin.rpc('find_vendor_bill', { p_org: orgId, p_vendor: vendor.id, p_number: number, p_not: not })
+    if (same.error) return fail(503, AGAIN)
+    const hit = ((same.data ?? []) as Array<{ id: string; exact: boolean }>)[0]
+    if (hit) return entered(admin, profile, hit.id, hit.exact)
+  }
+  const [ledger, bills] = await Promise.all([
+    loadJobCostLedger(admin, orgId, [jobId]),
+    fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, vendor_id, bill_number, amount, is_credit, bill_date, cost_line_id').eq('job_id', jobId).eq('status', 'active').order('id').range(from, to)),
+  ])
+  const choices = alreadyOnJob(
+    { vendorId: vendor.id, vendorName: vendor.name, billNumber: number, amountCents },
+    (ledger.get(jobId)?.lines ?? []).filter((l) => !isDealerFeeCostLine(l)).map((l) => ({ id: l.id, description: l.description, amountCents: cents(l.amount), vendorId: l.vendor_id, vendorName: l.vendor_name, source: l.source, approved: l.approved, day: l.created_at ? ymdInZone(new Date(l.created_at), zone) : null })),
+    bills.map((b) => ({ id: String(b.id), vendorId: String(b.vendor_id), vendorName: vendor.name, billNumber: str(b.bill_number), amountCents: cents(b.amount), isCredit: b.is_credit === true, billDate: str(b.bill_date), costLineId: str(b.cost_line_id) }))
+  )
+  if (tie) {
+    const cost = choices.find((c) => c.kind === 'cost' && c.id === tie)
+    if (!cost) return fail(...SAID.cost_gone)
+    if (cost.amountCents !== i.tie_cents) return fail(...SAID.cost_changed)
+    if (part && amountCents >= cost.amountCents) return fail(400, 'This bill is not less than that cost, so it is the whole of it.')
+    if (cost.approved && cost.amountCents !== amountCents) return fail(409, 'Payroll already approved this cost.', { ask: { kind: 'approved', costCents: cost.amountCents } })
+  } else {
+    const no = new Set(not)
+    const left = choices.filter((c) => !no.has(c.id))
+    if (left.length) return fail(409, 'Is this the bill for it?', { ask: { kind: 'cost', choices } })
+  }
+  if (po) {
+    const over = checkBillAgainstPo(po.totalCents, po.billedCents, amountCents)
+    if (over.message && i.over_billed_cents !== po.billedCents) return fail(409, over.message, { ask: { kind: 'over', message: over.message, billedCents: po.billedCents } })
   }
 
-  const costType = normalizeJobCostType(i.cost_type, 'material')
   const extras = await newBillExtras(admin, orgId, { dueDate: due }, po?.lines ?? [])
   if (!extras.ok) return fail(400, extras.message)
   if (i.check_only === true) return { ok: true, checked: true }
@@ -228,34 +224,40 @@ export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i:
   const cost = await costLineRow(admin, { orgId, jobId, userId: profile.id, description: billCostDescription(po?.poNumber ?? null, vendor.name, number), amount, costType, vendorId: vendor.id, source: 'vendor_bill', incurredOn: i.bill_date, costCode })
   const { data, error } = await admin.rpc('enter_vendor_bill', {
     p_org: orgId, p_user: profile.id, p_key: i.key,
-    p_bill: { vendor_id: vendor.id, job_id: jobId, supplier_order_id: po?.id ?? null, bill_number: number, bill_date: i.bill_date, due_date: due, amount, cost_type: costType, cost_code: costCode },
-    p_cost: cost, p_tie: tie, p_tie_amount: tie ? centsToDollars(Number(i.tie_cents) || 0) : null, p_po_billed: po ? centsToDollars(po.billedCents) : null,
+    p_bill: { vendor_id: vendor.id, job_id: jobId, supplier_order_id: po?.id ?? null, bill_number: number, bill_date: i.bill_date, due_date: due, amount, cost_type: costType, cost_code: costCode, entered_as: enteredAs },
+    p_cost: cost, p_tie: tie, p_tie_amount: tie ? centsToDollars(Number(i.tie_cents) || 0) : null, p_part: part, p_not: not, p_po_billed: po ? centsToDollars(po.billedCents) : null,
   })
   if (error) {
     if (isMissingFunctionNamed(error, 'enter_vendor_bill')) return fail(503, NOT_READY)
     const detail = (error as { details?: string }).details ?? ''
-    if (/already_entered/.test(error.message)) return entered(admin, profile, detail)
+    // Somebody saved a bill like it in the meantime: look again, which asks about it. Once: what still stands in the way is said, never a loop.
+    if (/look_again/.test(error.message) || error.code === '23505') return looked ? fail(409, 'A bill like this one was just saved. Look at the list, then save again.') : enterBill(admin, profile, i, true)
     if (/cost_approved/.test(error.message)) return fail(409, 'Payroll already approved this cost.', { ask: { kind: 'approved', costCents: cents(detail) } })
     const key = Object.keys(SAID).find((k) => error.message.includes(k))
     if (key) return fail(...SAID[key])
     console.error('[supplier bills] enter', error.code, error.message)
     return fail(503, AGAIN)
   }
-  const saved = data as { id: string; cost_line_id: string | null; order_id: string | null; again: boolean }
-  // Both are safe to repeat, so a retry also finishes what a lost first try may have left.
+  return finish(admin, orgId, jobId, data as Saved)
+}
+
+type Saved = { id: string; cost_line_id: string | null; order_id: string | null; again: boolean }
+/** After the save. Both steps are safe to repeat, so a retry also finishes what a lost first try may have left. */
+async function finish(admin: SupabaseClient, orgId: string, jobId: string, saved: Saved): Promise<Entered> {
   await enqueueRecordEvent(admin, orgId, { eventType: 'bill.recorded', table: 'purchase_order_bills', id: saved.id })
   if (saved.order_id) await refreshPoStatus(admin, orgId, saved.order_id).catch((e) => console.error('[supplier bills] order status', saved.order_id, e))
   return { ok: true, billId: saved.id, costLineId: saved.cost_line_id, jobId, again: saved.again }
 }
 
-/** "Already entered": which bill, and whether this person may open it. */
-async function entered(admin: SupabaseClient, profile: BillsProfile, billId: string): Promise<Fail> {
-  const said = 'This bill is already entered.'
+/** "Already entered" (or nearly the same number): which bill, and whether this person may open it. */
+async function entered(admin: SupabaseClient, profile: BillsProfile, billId: string, exact: boolean): Promise<Fail> {
+  const said = exact ? 'This bill is already entered.' : 'A bill with nearly the same number is already entered.'
+  const ask = (bill: EnteredBill): EntryAsk => (exact ? { kind: 'entered', bill } : { kind: 'near', bill, notId: billId })
   const access = await billsAccess(admin, profile, { billId })
-  if (!access.ok) return fail(409, said, { ask: { kind: 'entered', bill: { id: null, amountCents: 0, dueDate: null, job: null } } })
-  const { data } = await orgDb(admin, profile.org_id).from('purchase_order_bills').select('amount, due_date').eq('id', billId).maybeSingle()
+  if (!access.ok) return fail(409, said, { ask: ask({ id: null, number: null, amountCents: 0, dueDate: null, job: null, credit: false }) })
+  const { data, error } = await orgDb(admin, profile.org_id).from('purchase_order_bills').select('bill_number, amount, due_date, is_credit').eq('id', billId).maybeSingle()
+  if (error) return fail(503, AGAIN)
   const b = (data ?? {}) as Row
   const job = access.ctx.jobId ? (await jobPicks(admin, profile.org_id, [access.ctx.jobId]))[0] : null
-  return fail(409, said, { ask: { kind: 'entered', bill: { id: billId, amountCents: cents(b.amount), dueDate: str(b.due_date), job: job ? [job.number, job.customer].filter(Boolean).join(', ') : null } } })
+  return fail(409, said, { ask: ask({ id: billId, number: str(b.bill_number), amountCents: cents(b.amount), dueDate: str(b.due_date), job: job ? [job.number, job.customer].filter(Boolean).join(', ') : null, credit: b.is_credit === true }) })
 }
-

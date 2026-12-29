@@ -1049,7 +1049,7 @@ const SCREENS: Screen[] = [
         await p.waitForSelector('text=Send to Concord Lumber Supply')
       } },
       { name: 'receive', run: async (p) => { await p.getByRole('button', { name: 'Mark received' }).click(); await p.waitForSelector('role=dialog[name="Mark received"]') } },
-      { name: 'vendor-bill', run: async (p) => { await p.getByRole('button', { name: 'Add vendor bill' }).click(); await p.waitForSelector('role=dialog[name="Add vendor bill"]') } },
+      { name: 'vendor-bill', run: async (p) => { await p.getByRole('button', { name: 'Add supplier bill' }).click(); await p.waitForSelector('role=dialog[name="Add supplier bill"]') } },
     ] },
   { name: 'supplier-orders', path: '/dev-harness/supplier-orders', ready: 'text=Supplier orders',
     states: [

@@ -24,7 +24,7 @@ import { PickBox } from './PickBox'
 const UNREAD_MS = 600
 const COST_TYPES = ['material', 'subcontractor', 'labor', 'permit', 'other'] as const
 const NO_TERMS: BillTerms = { days: null, day: null }
-type Answer = { tie?: string; tie_cents?: number; not?: string[]; over_billed_cents?: number }
+type Answer = { tie?: string; tie_cents?: number; /** Only part of that cost. */ part?: boolean; not?: string[]; over_billed_cents?: number }
 type Reply = Partial<Entered> & { ask?: EntryAsk }
 
 const jobTitle = (j: JobPick) => [j.number, j.customer].filter(Boolean).join(' · ') || j.address || 'Job'
@@ -206,15 +206,15 @@ export default function BillForm({ jobId, onClose, onSaved, onOpen }: { jobId: s
       <DialogContent title={title} showClose data-testid={testId} className="gap-4 pb-0 sm:max-w-xl sm:pb-0" onInteractOutside={(e) => e.preventDefault()}>
         {children}
         {/* Always in reach of a thumb. */}
-        <div className="sticky bottom-0 -mx-5 mt-auto flex flex-col gap-2 border-t border-surface-line bg-surface px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 sm:flex-row-reverse sm:justify-start sm:rounded-b-ui">{footer}</div>
+        <div className="sticky bottom-0 -mx-5 mt-auto flex flex-col gap-2 border-t border-surface-line bg-surface px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 sm:flex-row-reverse sm:flex-wrap sm:justify-start sm:rounded-b-ui">{footer}</div>
       </DialogContent>
     </Dialog>
   )
   const problem = error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error.text}</p> : null
 
   if (fileLeft) return shell('Bill saved', <><p className="text-ui-base text-ink">The bill is saved, but <strong className="break-all">{file?.name}</strong> is not on it yet.</p>{problem}</>, <><Button loading={!!busy} onClick={() => void retryFile()}>{busy ?? 'Try the file again'}</Button><Button variant="secondary" disabled={!!busy} onClick={() => void close()}>Done without it</Button></>, 'bill-file-left')
-  if (ask) return <Question ask={ask} name={name} cents={cents ?? 0} busy={busy} shell={shell} onBack={() => { if (!going.current) { setAsk(null); setAnswer({}) } }} onOpen={(id) => { if (Date.now() >= readyAt.current) { onClose(); onOpen(id) } }}
-    onAnswer={(a) => void send({ ...answer, ...a })} />
+  if (ask) return <Question ask={ask} name={name} number={number.trim()} cents={cents ?? 0} due={due || null} busy={busy} shell={shell} onBack={() => { if (!going.current) { setAsk(null); setAnswer({}) } }} onOpen={(id) => { if (Date.now() >= readyAt.current) { onClose(); onOpen(id) } }}
+    onAnswer={(a) => void send({ ...answer, ...a, not: a.not ? Array.from(new Set([...(answer.not ?? []), ...a.not])) : answer.not })} />
 
   return shell('Add a supplier bill',
     !form ? (loadError ? <p role="alert" className="text-ui-base text-ink">{loadError} <button type="button" className="min-h-tap font-semibold underline" onClick={load}>Try again</button></p> : <p className="min-h-[24rem] text-ui-base text-ink">Loading…</p>) : (
@@ -302,7 +302,7 @@ function Terms({ supplier: s, onSaved }: { supplier: EntrySupplier; onSaved: (t:
 }
 
 /** The one question at a time, in the same sheet. Nothing is saved until it is answered. */
-function Question({ ask, name, cents, busy, shell, onAnswer, onBack, onOpen }: { ask: EntryAsk; name: string; cents: number; busy: string | null; shell: (title: string, children: React.ReactNode, footer: React.ReactNode, testId: string) => JSX.Element; onAnswer: (a: Answer) => void; onBack: () => void; onOpen: (billId: string) => void }) {
+function Question({ ask, name, number, cents, due, busy, shell, onAnswer, onBack, onOpen }: { ask: EntryAsk; name: string; number: string; cents: number; due: string | null; busy: string | null; shell: (title: string, children: React.ReactNode, footer: React.ReactNode, testId: string) => JSX.Element; onAnswer: (a: Answer) => void; onBack: () => void; onOpen: (billId: string) => void }) {
   const choices = ask.kind === 'cost' ? ask.choices : []
   const [picked, setPicked] = useState<string | null>(choices.length === 1 ? choices[0].id : null)
   const back = <Button variant="ghost" disabled={!!busy} onClick={onBack}>Back to the bill</Button>
@@ -313,11 +313,23 @@ function Question({ ask, name, cents, busy, shell, onAnswer, onBack, onOpen }: {
     </div>
   )
 
-  if (ask.kind === 'entered') {
+  if (ask.kind === 'entered' || ask.kind === 'near') {
     const b = ask.bill
-    return shell('Already entered', b.id ? (
-      <div className="flex flex-col gap-1 text-ui-base text-ink"><p>This {name} bill is already here:</p><p className="text-ui-lg font-semibold tabular-nums">{usd(b.amountCents)}</p><p>{[b.job, b.dueDate ? `due ${formatDate(b.dueDate)}` : null].filter(Boolean).join(' · ')}</p><p className="mt-2">Nothing was added.</p></div>
-    ) : <p className="text-ui-base text-ink">A {name} bill with this number is already entered, on a job you can’t open. Nothing was added.</p>, <>{b.id ? <Button onClick={() => onOpen(b.id!)}>Open that bill</Button> : null}{back}</>, 'bill-entered')
+    const near = ask.kind === 'near'
+    const what = b.credit ? 'credit' : 'bill'
+    const other = near ? <Button variant={b.id ? 'secondary' : 'primary'} loading={!!busy} onClick={() => onAnswer({ not: [ask.notId] })}>{busy ?? 'No, it’s another bill'}</Button> : null
+    // What is saved beside what was typed: a due date typed wrong once is seen here.
+    const rows: Array<[string, string, string]> = [['Number', b.number ?? 'None', number || 'None'], ['Total', usd(b.amountCents), usd(cents)], ['Due', b.dueDate ? formatDate(b.dueDate) : 'No due date', due ? formatDate(due) : 'No due date']]
+    return shell(near ? 'Is it this bill?' : 'Already entered', b.id ? (
+      <div className="flex flex-col gap-3 text-ui-base text-ink">
+        <p>{near ? `A ${name} ${what} with nearly the same number is already here` : `This ${name} ${what} is already here`}{b.job ? <>, for <strong>{b.job}</strong></> : null}.</p>
+        <table data-testid="bill-compare" className="w-full border-collapse text-left tabular-nums">
+          <thead><tr className="text-ui-sm"><th scope="col" className="py-1 pr-2 font-normal"><span className="sr-only">What</span></th><th scope="col" className="py-1 pr-2 font-semibold">Already here</th><th scope="col" className="py-1 font-semibold">You typed</th></tr></thead>
+          <tbody>{rows.map(([k, was, now]) => <tr key={k} className="border-t border-surface-line align-top"><th scope="row" className="py-2 pr-2 text-ui-sm font-normal">{k}</th><td className={cn('break-words py-2 pr-2', was !== now && 'font-semibold')}>{was}</td><td className={cn('break-words py-2', was !== now && 'font-semibold')}>{now}</td></tr>)}</tbody>
+        </table>
+        <p>Nothing was added.</p>
+      </div>
+    ) : <p className="text-ui-base text-ink">A {name} {what} with {near ? 'nearly the same' : 'this'} number is already entered, on a job you can’t open. Nothing was added.</p>, <>{b.id ? <Button onClick={() => onOpen(b.id!)}>Open that {what}</Button> : null}{other}{back}</>, near ? 'bill-near' : 'bill-entered')
   }
   if (ask.kind === 'over') return shell('More than the order', <p className="text-ui-base text-ink">{ask.message}</p>, <><Button loading={!!busy} onClick={() => onAnswer({ over_billed_cents: ask.billedCents })}>{busy ?? 'Yes, save it'}</Button>{back}</>, 'bill-over')
   if (ask.kind === 'approved') return shell('This cost is approved', stopped(ask.costCents), back, 'bill-approved')
@@ -325,13 +337,14 @@ function Question({ ask, name, cents, busy, shell, onAnswer, onBack, onOpen }: {
   const c: CostChoice | undefined = choices.find((x) => x.id === picked)
   const differs = !!c && c.kind === 'cost' && c.amountCents !== cents
   const stop = differs && c.approved
+  const less = differs && !c.approved && cents < c.amountCents
   const line = (x: CostChoice) => (
     <span className="flex min-w-0 flex-1 flex-col text-ui-base text-ink">
       <span className="flex items-baseline justify-between gap-3"><strong className="min-w-0 break-words">{x.supplier ?? 'No supplier on it'}</strong><strong className="shrink-0 tabular-nums">{usd(x.amountCents)}</strong></span>
       <span className="break-words text-ui-sm">{[x.label, x.day ? `${x.kind === 'cost' ? 'added' : 'dated'} ${shortDay(x.day)}` : null].filter(Boolean).join(' · ')}</span>
     </span>
   )
-  return shell('Is this the bill for it?', (
+  return shell('Is this bill for a cost already on the job?', (
     <div className="flex flex-col gap-3">
       <p className="text-ui-base text-ink">{choices.length === 1 ? 'This is already on the job:' : 'These are already on the job. Pick the one this bill is for:'}</p>
       {choices.length === 1 ? <div className="flex rounded-box bg-inset p-3">{line(choices[0])}</div> : (
@@ -347,13 +360,19 @@ function Question({ ask, name, cents, busy, shell, onAnswer, onBack, onOpen }: {
         </ul>
       )}
       {stop ? stopped(c.amountCents)
-        : differs ? <p data-testid="bill-differs" className="rounded-box border border-surface-line p-3 text-ui-base text-ink">The bill is <strong className="tabular-nums">{usd(cents)}</strong>. The cost on the job changes from <strong className="tabular-nums">{usd(c.amountCents)}</strong> to <strong className="tabular-nums">{usd(cents)}</strong>.</p>
-          : <p className="text-ui-base text-ink">{c?.kind === 'bill' ? 'Yes opens that bill. Nothing is added.' : 'Yes keeps one cost on the job. No adds this bill as a new cost.'}</p>}
+        : differs ? (
+          <div data-testid="bill-differs" className="flex flex-col gap-1.5 rounded-box border border-surface-line p-3 text-ui-base text-ink">
+            <p>Yes: the cost goes from <strong className="tabular-nums">{usd(c.amountCents)}</strong> to <strong className="tabular-nums">{usd(cents)}</strong> (<span className="whitespace-nowrap tabular-nums">{cents > c.amountCents ? '+' : '−'}{usd(Math.abs(cents - c.amountCents))}</span>).</p>
+            {less ? <p>Only part of it: <strong className="tabular-nums">{usd(c.amountCents - cents)}</strong> stays there for the next bill. The job’s total stays the same.</p> : null}
+            <p>No: this bill is added as a new cost.</p>
+          </div>
+        ) : <p className="text-ui-base text-ink">{c?.kind === 'bill' ? 'Yes: opens that bill, nothing is added.' : 'Yes: nothing is added.'} No: this bill is added as a new cost.</p>}
     </div>
   ), (
     <>
-      {stop ? null : <Button loading={!!busy} disabled={!c} onClick={() => c && (c.kind === 'bill' ? onOpen(c.id) : onAnswer({ tie: c.id, tie_cents: c.amountCents, not: undefined }))}>{busy ?? (differs ? `Yes, change it to ${usd(cents)}` : choices.length > 1 && !c ? 'Pick one' : 'Yes, this is the bill for it')}</Button>}
-      <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: undefined, tie_cents: undefined, not: choices.map((x) => x.id) })}>{stop ? 'It’s not for this cost' : 'No, it’s a new cost'}</Button>
+      {stop ? null : <Button loading={!!busy} disabled={!c} onClick={() => c && (c.kind === 'bill' ? onOpen(c.id) : onAnswer({ tie: c.id, tie_cents: c.amountCents, part: undefined }))}>{busy ?? (differs ? `Yes, change it to ${usd(cents)}` : 'Yes, this is the bill for it')}</Button>}
+      {less ? <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: c.id, tie_cents: c.amountCents, part: true })}>Only part of it, more bills are coming</Button> : null}
+      <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: undefined, tie_cents: undefined, part: undefined, not: choices.map((x) => x.id) })}>{stop ? 'It’s not for this cost' : 'No, it’s a new cost'}</Button>
       {back}
     </>
   ), 'bill-question')

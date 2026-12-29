@@ -5,13 +5,15 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import type { BillRow } from '@/lib/bill-entry'
+import { sendsBills, type BillRow } from '@/lib/bill-entry'
 import { filterByCustomerScope, inScopeJobIds, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { ilikeContains } from '@/lib/postgrest-quote'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { sortBills } from '@/lib/trade-bills'
 import { billsDoor, type BillsProfile } from '@/lib/trade-bills-db'
+import { loadBillsGoTo } from '@/lib/bills-go-to'
+import { loadBillsInBooks } from '@/lib/quickbooks/bill-state'
 import { billsPageReady } from '@/lib/trade-bills-ready'
 import type { User } from '@/lib/types/database'
 
@@ -58,9 +60,12 @@ export async function loadBillsPage(admin: SupabaseClient, profile: BillsProfile
   } else {
     rows = await fetchSupabaseAllPages<Row>((from, to) => list().order('created_at').order('id').range(from, to))
   }
-  const bills = (await inScope(admin, profile, rows)).map((r): BillRow => ({
+  const mine = await inScope(admin, profile, rows)
+  const goesTo = await loadBillsGoTo(admin, orgId)
+  const books = sendsBills(goesTo) ? await loadBillsInBooks(admin, orgId, mine.map((r) => ({ id: r.id, billDate: r.bill_date })), goesTo.startDate) : null
+  const bills = mine.map((r): BillRow => ({
     id: r.id, vendorId: r.vendor_id, vendorName: r.vendor_name ?? 'Supplier', billNumber: r.bill_number, billDate: r.bill_date, dueDate: r.due_date, isCredit: r.is_credit,
-    amountCents: cents(r.amount), heldCents: cents(r.held_amount), settledCents: cents(r.settled), okToPay: r.ok_to_pay, waitsOnDraw: r.waits_on_draw,
+    amountCents: cents(r.amount), heldCents: cents(r.held_amount), settledCents: cents(r.settled), okToPay: r.ok_to_pay, quickBooks: books?.get(r.id) ?? null, waitsOnDraw: r.waits_on_draw,
     jobId: r.job_id, visitId: r.job_id ? null : r.visit_id, ref: r.job_id ? r.job_number : r.visit_number, customer: r.job_id ? r.job_customer : r.visit_customer, address: r.job_address,
   }))
   return { ok: true, page: { ready: true, today, canEdit: door.canEdit, bills: want.paid ? bills : sortBills(bills, today), more } }

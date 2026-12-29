@@ -104,7 +104,7 @@ export function mappingProblems(s: QbSettings, salesTax: SalesTaxSettings | null
       for (const r of active) if (!s.tax.rateMap[r.id]) p.push({ field: 'tax', message: `Sales tax “${r.name}” (${r.percent}%) is not in the QuickBooks tax code you picked. Pick a code that includes it.` })
     }
   }
-  if (s.bills.enabled && !s.bills.expenseAccountId) p.push({ field: 'bills', message: 'Pick where vendor bills go in QuickBooks (an expense account), or turn vendor bills off.' })
+  if (s.bills.enabled && !s.bills.expenseAccountId) p.push({ field: 'bills', message: 'Pick where supplier bills go in QuickBooks (an expense account), or turn supplier bills off.' })
   return p
 }
 

@@ -10,7 +10,7 @@
  *   - an API-connected vendor is refused (general POs go by email or "I sent it myself").
  * A vendor bill's cost goes into the job ledger through `addJobCostLine` — the one writer — once per bill.
  */
-import { firstForeignRef } from '@/lib/supabase/org-db'
+import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes } from 'crypto'
 
@@ -67,7 +67,7 @@ import { supplierChannelProblem, type SupplierOrderTransmission, type SupplierOr
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { isMissingTable } from '@/lib/supabase/errors'
-import { newBillExtras } from '@/lib/trade-bills-ready'
+import { billsPageReady, newBillExtras } from '@/lib/trade-bills-ready'
 
 export type PoScope = { jobId: string } | { workOrderId: string }
 
@@ -1101,6 +1101,32 @@ export type RecordBillResult =
   | { ok: true; billId: string; costLineId: string | null; status: PoStatus | null; warning: string | null }
   | { ok: false; status: number; message: string; needsConfirm?: boolean; confirmKind?: 'over' | 'duplicate' }
 
+/**
+ * What to ask before a bill goes on an order, when it may be one that is already in: the supplier's same (or nearly the same) number, or the same
+ * amount on this job where that bill has no order or one of the two has no number. Null = nothing to ask; always null for a company without
+ * Supplier bills, or before migration 202612290520 (its order card is as it was).
+ */
+async function alreadyABill(admin: SupabaseClient, orgId: string, po: PurchaseOrder, input: BillInput): Promise<string | null> {
+  if (!(await billsPageReady(admin, orgId))) return null
+  const db = orgDb(admin, orgId)
+  const say = (b: OrderRow, where: string) => `${b.is_credit ? 'A credit' : 'A bill'} from ${po.vendorName}${b.bill_number ? ` with number ${b.bill_number}` : ''} for ${formatMoney(Math.round(n(b.amount) * 100))} is already ${where}. Record this one too? It would count twice if it is the same.`
+  if (input.billNumber) {
+    const { data, error } = await admin.rpc('find_vendor_bill', { p_org: orgId, p_vendor: po.vendorId, p_number: input.billNumber })
+    if (error) throw new Error(`bill number: ${error.message}`)
+    const hit = ((data ?? []) as Array<{ id: string }>)[0]
+    if (hit) {
+      const bill = await db.from('purchase_order_bills').select('bill_number, amount, is_credit, job_id').eq('id', hit.id).maybeSingle()
+      if (bill.error) throw new Error(`bill number: ${bill.error.message}`)
+      if (bill.data) return say(bill.data as OrderRow, (bill.data as OrderRow).job_id === po.jobId ? 'entered on this job' : 'entered on another job')
+    }
+  }
+  if (!po.jobId || input.isCredit) return null
+  const { data, error } = await db.from('purchase_order_bills').select('bill_number, amount, is_credit, supplier_order_id').eq('job_id', po.jobId).eq('vendor_id', po.vendorId).eq('status', 'active').eq('is_credit', false).eq('amount', centsToDollars(input.amountCents)).limit(50)
+  if (error) throw new Error(`bills on the job: ${error.message}`)
+  const same = ((data ?? []) as OrderRow[]).find((b) => !b.supplier_order_id || !b.bill_number || !input.billNumber)
+  return same ? say(same, 'on this job') : null
+}
+
 export async function recordPoBill(
   admin: SupabaseClient,
   orgId: string,
@@ -1124,6 +1150,12 @@ export async function recordPoBill(
   if (!input.isCredit) {
     const check = checkBillAgainstPo(po.totalCents, po.billedCents, input.amountCents)
     if (check.message && !confirm.over) return { ok: false, status: 409, message: check.message, needsConfirm: true, confirmKind: 'over' }
+  }
+
+  // Supplier bills on: the same paper may already be in, from the page or another order. Ask first (one paper for two jobs is a real thing).
+  if (!confirm.duplicate) {
+    const same = await alreadyABill(admin, orgId, po, input)
+    if (same) return { ok: false, status: 409, needsConfirm: true, confirmKind: 'duplicate', message: same }
   }
 
   // The same money entered by hand on the job's cost list = a double count; ask first.

@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A new way in must be asked about from the OLD way in too: the page asked "already entered?", the order card did not, and one paper counted twice. For every duplicate check, enter it through door A then B, and B then A.
+- 2026-12-29 · "The same key again" was looked up together with the supplier, so changing the supplier made a second bill. Look a form's key up by company and key ONLY, and compare everything the form said.
 - 2026-12-29 · A retry after a lost answer must send the SAME answers as the first try: the form cleared "yes, it is that cost" on any error, so the retry looked like another bill. Keep the answers on no answer or a 5xx, and test the second send with the first one saved.
 - 2026-12-29 · A switch read with `useOrgFeatures()` inside a card starts at its default: a default-off part pops in late, and never comes when that read fails. On a page whose server already resolved the switches, pass them down; test the card with the permissions read answering 503.
 - 2026-12-29 · A default Playwright run reuses whatever already answers on port 3111, which may be another worktree's server: you test the wrong app. Start your own server on another port with a temporary config, and check the process's folder first.

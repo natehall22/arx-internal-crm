@@ -12,7 +12,7 @@ import { BILL_DUE_SOON_DAYS } from '@/lib/trade-bills'
 import { loadDraws } from '@/lib/trade-bills-draws'
 import { billsPageReady } from '@/lib/trade-bills-ready'
 
-export const BILLS_DUE_TITLE = 'Vendor bills due'
+export const BILLS_DUE_TITLE = 'Supplier bills due'
 
 type Row = { id: string; job_id: string; job_number: string | null; address_text: string | null; customer_name: string | null; vendor_name: string | null; bill_number: string | null; due_date: string; open_cents: number; ok_to_pay: boolean; waits_on_draw: boolean }
 
@@ -28,7 +28,7 @@ async function stillWaiting(admin: SupabaseClient, orgId: string, rows: readonly
 }
 
 export async function loadBillsDueQueue(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Queue> {
-  const none: Queue = { id: 'bills-due', title: BILLS_DUE_TITLE, count: 0, items: [], empty: 'No vendor bills due this week.' }
+  const none: Queue = { id: 'bills-due', title: BILLS_DUE_TITLE, count: 0, items: [], empty: 'No supplier bills due this week.' }
   const today = await orgTodayYmd(admin, orgId, now)
   const { data, error } = await admin.rpc('vendor_bills_due', { p_org: orgId, p_through: addDaysYmd(today, BILL_DUE_SOON_DAYS) })
   if (isMissingFunctionNamed(error, 'vendor_bills_due')) return none
