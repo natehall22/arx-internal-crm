@@ -194,6 +194,7 @@ it('D6 a draw invoice is voided: the line is approved again, billed again once, 
   let l = await line(job, 'Draw 1')
   expect(l).toMatchObject({ state: 'approved', invoice: null, can: { bill: true, pullBack: true, edit: false } })
   expect((await plan(job)).heldCents).toBe(0)
+  await refused(job, 'approve', { line_id: l.id, approved_cents: 10000000 }, 'already_approved')
   const again = await ok(job, 'bill', { line_id: l.id })
   expect((await ok(job, 'bill', { line_id: l.id }))).toMatchObject({ duplicate: true, invoiceId: again.invoiceId })
   expect(inv(again.invoiceId!).total_cents).toBe(9000000)
@@ -513,6 +514,12 @@ it('D24 signed-in database users cannot read or write the plan, nor call its fun
   expect(can).toEqual([{ r: true, p: 0 }, { r: true, p: 0 }])
   const src = require('fs').readFileSync(`${process.cwd()}/supabase/migrations/202612290100_funding_plan.sql`, 'utf8') as string
   expect(src).toContain("revoke all on function %s from public, anon, authenticated")
+})
+
+it('D27 deleting a job takes its plan with it (nothing left behind, nothing blocks it)', async () => {
+  const { job } = await planned(200000, { draws: [10000000, 10000000] })
+  exec(`delete from production_jobs where id='${job}'`)
+  expect(sql<any>(`select (select count(*)::int from job_funding_payers where job_id='${job}') p, (select count(*)::int from job_funding_lines where job_id='${job}') l`)).toEqual([{ p: 0, l: 0 }])
 })
 
 describe('change orders: added days and who pays', () => {

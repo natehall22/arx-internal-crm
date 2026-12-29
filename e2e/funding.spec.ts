@@ -1,0 +1,40 @@
+import { expect, test } from '@playwright/test'
+
+import { mockJobTabs } from './job-tabs-mocks'
+
+/** Funding on the job's Money tab: the whole plan on a phone with no sideways scroll, 44px taps, and the bank's answer. */
+for (const which of ['full', 'attention', 'empty', 'none'] as const) {
+  test(`funding, ${which}: fits the phone and every button is big enough`, async ({ page }) => {
+    await mockJobTabs(page, 'build', which)
+    await page.goto('/dev-harness/job-tabs?s=build&tab=money')
+    const card = page.getByTestId('funding-card')
+    await expect(card).toBeVisible()
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(wide).toBeLessThanOrEqual(0)
+    for (const b of await card.getByRole('button').all()) {
+      if (!(await b.isVisible())) continue
+      expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+    }
+    // No figure is cut off.
+    for (const f of await card.locator('dd').all()) expect(await f.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  })
+}
+
+test('the bank approves less: the sheet says what will be billed and who pays the rest', async ({ page }) => {
+  await mockJobTabs(page, 'build')
+  await page.goto('/dev-harness/job-tabs?s=build&tab=money')
+  await page.getByTestId('funding-card').getByRole('button', { name: /Bank’s answer/ }).filter({ visible: true }).click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByLabel('Approved').fill('80000')
+  await expect(sheet.getByTestId('funding-will-bill')).toHaveText('Makes an invoice for $72,000.')
+  await expect(sheet.getByText('The other $15,000 becomes its own line')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Make the invoice' })).toBeInViewport()
+})
+
+test('a roofing job has no Funding', async ({ page }) => {
+  await mockJobTabs(page, 'scheduled')
+  await page.goto('/dev-harness/job-tabs?s=scheduled&tab=money')
+  await expect(page.locator('#payments-section')).toBeVisible()
+  await expect(page.locator('#funding-section')).toHaveCount(0)
+  await expect(page.getByTestId('job-jump').getByRole('button', { name: 'Funding' })).toHaveCount(0)
+})

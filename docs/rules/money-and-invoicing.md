@@ -1,6 +1,6 @@
 # Money: commission base, collection, sales tax, invoices, payments, QuickBooks
 
-> Read this when you touch: `lib/job-commission-base.ts`, `lib/job-collection.ts`, `lib/sales-tax*.ts`, `lib/invoices.ts`, `lib/invoice-*.ts`, `lib/job-invoice-tax.ts`, `lib/service-billing*.ts`, `lib/hourly-billing*.ts`, `lib/job-payment-record.ts`, `lib/online-payments/`, `lib/stripe/`, `lib/quickbooks/`, `app/api/webhooks/stripe`, `/pay/[token]`, `job_payments` / `job_invoices` SQL.
+> Read this when you touch: `lib/job-commission-base.ts`, `lib/job-collection.ts`, `lib/sales-tax*.ts`, `lib/invoices.ts`, `lib/invoice-*.ts`, `lib/job-invoice-tax.ts`, `lib/service-billing*.ts`, `lib/hourly-billing*.ts`, `lib/job-payment-record.ts`, `lib/online-payments/`, `lib/stripe/`, `lib/quickbooks/`, `lib/funding/`, `components/funding/`, `app/api/webhooks/stripe`, `/pay/[token]`, `job_payments` / `job_invoices` SQL.
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
@@ -306,3 +306,19 @@ A job marked "paid outside the CRM" (`production_jobs.payroll_settled_externally
 - **App flag:** `saveCard` in `GET /api/canvass/soft-wash` and in the web's in-person sign answer, sent only while `doorCardsOn` (a support session is refused by the step itself). Older apps ignore it; absent = off.
 - **For a later "Sell a service":** add its branch in `loadDoorSale`. A real `scope` column (or one row per sale) is needed before one customer can hold cards for two open door sales: today the newest replaces the older, and the older sale falls back to the pay-link email.
 - Tests: `door-card.test.ts`, `door-card-step.test.tsx`; phone rules in `ARX Sales/LogicTests`.
+
+## Funding plan: who pays for a house, and in what pieces (2026-12-28, home builders)
+
+Switch `fundingPlan` (`ORG_FEATURE_DEFS`, default OFF, needs `projectTools`; home builder profile ON; every other company unchanged). A company with a saved plan (`orgs.plan_entitlements`) gets it only when Support turns it on. Migrations `202612290100_funding_plan.sql` (needs `202612230010` first) and `202612290110_change_order_days.sql` (NOT applied; before them the card, the two change order questions and the invoice column simply do not exist). Rules `lib/funding/plan.ts` (pure); gate, loader and one function per action `lib/funding/plan-db.ts` (`FUNDING_ACTIONS`, `doFundingAction`); change orders `lib/funding/change-orders.ts`; screen `components/funding/` on the job's Money tab; route `/api/ops/jobs/[id]/funding`.
+
+- **Stored:** payers (`job_funding_payers`) and lines (`job_funding_lines`: payer, amount, held, asked / approved day). **Never stored:** billed and paid; they are read from the line's one live invoice (`job_invoices.funding_line_id`, unique while not void) and THE balance rule. A void, an edit or an undone payment shows by itself.
+- **Every write is one SQL function that locks the job** and leaves one money-only history line (`production_job_changes` field `funding_plan`). Invoices are made only by `create_job_invoice_checked`, inside those functions. Nothing there writes `sale_amount`, commission, payments or paid-in-full; held money is still owed, so the house is not paid in full until it arrives.
+- **Billed + held is always exactly the line.** ONE rounding, half a cent up: `heldFor` = SQL `funding_held_for`. The held amount is fixed when the line is asked for or billed; a new percent counts only for lines not asked for. Held applies to draws, change orders and "other", never to a deposit or the final payment.
+- **A line is one invoice.** The bank approves less: the line becomes the approved amount and the rest becomes its own line ("Draw 4 (rest)"), for the bank again or the buyer.
+- **Held money given back** is a `release` line: never counted as placed (it is already inside its draw), never more than is held.
+- **With a plan on,** Full / Deposit / Final and the master invoice refuse (`jobsWithFundingPlan`): they would bill held money early.
+- **Off the plan stays visible:** "Not placed" (contract less lines), too much on the plan (lower a line, or owed back), an invoice no line holds, a draw voided after its held money was given back. All warn; none changes the contract.
+- **Who:** `fundingAccess`: billing permission (`money:record`), field roles refused before any grant.
+- **Change orders:** added days are printed and part of what is signed; who pays is office only. After signing, `afterChangeOrderSigned` places the amount (only if that change order never had a line) and moves the schedule steps not started yet, each once.
+- **Not built:** spec homes (`own_money` payer exists, never invoiced), the printed draw request, billing the bank by name and hiding draws from the client. Until that last one ships a sent draw still says "Bill To" the client and shows in the portal.
+- Tests: `money-e2e/d-funding.money.test.ts` (real database), `lib/__tests__/funding-plan.test.ts`, `funding-card.test.tsx`, `e2e/funding.spec.ts`.

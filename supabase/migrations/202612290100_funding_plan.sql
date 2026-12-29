@@ -63,7 +63,8 @@ create table if not exists public.job_funding_lines (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null references public.orgs(id) on delete cascade,
   job_id uuid not null references public.production_jobs(id) on delete cascade,
-  payer_id uuid not null references public.job_funding_payers(id) on delete restrict,
+  -- A payer is only ever marked removed. No "on delete restrict": deleting a whole job takes its payers and lines together.
+  payer_id uuid not null references public.job_funding_payers(id),
   kind text not null check (kind in ('deposit', 'draw', 'change_order', 'final', 'release', 'other')),
   label text not null check (length(btrim(label)) between 1 and 120),
   amount_cents integer not null check (amount_cents > 0),
@@ -73,7 +74,7 @@ create table if not exists public.job_funding_lines (
   stage_key text null check (stage_key is null or length(stage_key) <= 40),
   change_order_id uuid null references public.job_change_orders(id) on delete set null,
   -- 'release' lines only: whose held money this gives back (the payer of the line may be someone else).
-  held_from_payer_id uuid null references public.job_funding_payers(id) on delete restrict,
+  held_from_payer_id uuid null references public.job_funding_payers(id),
   -- The rest of a line the bank approved less for.
   split_from_id uuid null references public.job_funding_lines(id) on delete set null,
   -- Made from an invoice that existed before the plan: may be taken off the plan again (the invoice stays).
@@ -83,7 +84,7 @@ create table if not exists public.job_funding_lines (
   approved_on date null,
   approved_by uuid null references public.users(id) on delete set null,
   -- The invoice was paid short: who owes the rest.
-  short_payer_id uuid null references public.job_funding_payers(id) on delete restrict,
+  short_payer_id uuid null references public.job_funding_payers(id),
   sort_order integer not null default 0,
   version integer not null default 1,
   create_key text null,
@@ -472,6 +473,8 @@ begin
   end if;
   if p_version is not null and v.version <> p_version then raise exception 'line_changed' using errcode = 'P0001'; end if;
   if i.id is not null then raise exception 'line_billed' using errcode = 'P0001'; end if;
+  -- Approved before and its invoice voided: it is billed again (funding_bill) or pulled back, never approved twice.
+  if v.approved_on is not null then raise exception 'already_approved' using errcode = 'P0001'; end if;
   if v.asked_on is null then raise exception 'not_asked' using errcode = 'P0001'; end if;
   if p_approved is null or p_approved <= 0 then raise exception 'bad_input' using errcode = '22023'; end if;
   if p_approved > v.amount_cents then raise exception 'more_than_asked' using errcode = 'P0001', detail = v.amount_cents::text; end if;
