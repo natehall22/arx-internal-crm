@@ -147,7 +147,7 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
                       W-9 on file
                     </label>
                   )}
-                  <FileDropZone compact multiple={false} accept={PAPER_ACCEPT} disabled={uploading !== null || saving} label={uploading === kind ? 'Uploading…' : files.length ? 'Upload renewal' : 'Drop a copy or tap'} onFiles={(f) => void upload(kind, f[0])} />
+                  <FileDropZone compact multiple={false} accept={PAPER_ACCEPT} disabled={uploading !== null || saving} label={uploading === kind ? 'Uploading…' : files.length ? (kind === 'w9' ? 'Upload a new one' : 'Upload renewal') : 'Drop a copy or tap'} onFiles={(f) => void upload(kind, f[0])} />
                 </div>
                 {files.map((f, i) => (
                   <div key={f.id ?? i} className="flex items-center gap-2">

@@ -45,7 +45,7 @@ beforeEach(() => void jest.spyOn(console, 'error').mockImplementation(() => unde
 
 it('photos in a saved PDF go after 30 days; the PDF stays', async () => {
   seed()
-  expect(await run()).toEqual({ status: 200, body: { deleted: 2, reports: 1 }, left: [] })
+  expect(await run()).toEqual({ status: 200, body: { deleted: 2, reports: 1, abandonedPapers: 0 }, left: [] })
   expect(Array.from(mockFiles)).toEqual([PDF])
 })
 

@@ -67,7 +67,7 @@ import { alertClass, statusClass } from '@/lib/color-code'
 import { LAST_FILTER_VIEW, tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
-import { isNewWork, lastWorkDay, papersExpired } from '@/lib/trade-papers'
+import { isNewWork, lastWorkDay, papersExpired, papersRefuse } from '@/lib/trade-papers'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import { weekdayOfYmd } from '@/lib/payroll-week-schedule'
 import type { RollReason } from '@/lib/work-order-rolls'
@@ -158,7 +158,9 @@ export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null 
 }
 
 /** Why a waiting job has no "Best", in a few words. */
-export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>): string {
+export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>, today: string): string {
+  const fits = crews.filter((c) => crewDoesTrade(card, c, trades))
+  if (card.kind === 'trade' && fits.length && fits.every((c) => papersRefuse(c.papers, today))) return `No Best: papers are out of date for every crew listed for ${card.what.split(' · ')[0]}`
   return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has room on a day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
 }
 
@@ -1040,7 +1042,7 @@ export function MoveSheet({
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <span className="min-w-0 break-words text-ui-base font-semibold">{c.name}</span>
                       {best === c.id ? <span /* ui-ok: why this crew is preselected */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
-                      {papersOut(c.id) ? <span className="w-full break-words text-ui-sm font-semibold text-danger">{picked ? papersOut(c.id)?.text : papersEnded(c) ? 'Papers out of date' : c.papers === 'unread' ? 'Papers not checked' : 'No insurance date'}</span> : null}
+                      {papersOut(c.id) ? <span className="w-full break-words text-ui-sm font-semibold text-danger">{picked ? papersOut(c.id)?.text : papersEnded(c) ? 'Papers out of date' : c.papers === 'unread' ? 'Papers not checked' : 'No insurance date'}</span> : null}{/* roofing-ok: a crew's own liability insurance */}
                     </span>
                     {/* ONE chip, even when both apply: two stacked made a row tall enough to hide behind the Book button. */}
                     {p && p.over > 0 ? (
@@ -1329,7 +1331,7 @@ export function NotAssignedTray({
                             <span aria-hidden="true">→</span>Next week: see days
                           </button>
                         ) : (
-                          <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades)}</p>
+                          <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades, today)}</p>
                         )
                       ) : null}
                       {fit ? (
@@ -1338,10 +1340,11 @@ export function NotAssignedTray({
                           {/* Saturday is a question, never "Best": it is said in full. */}
                           <span title={fit.crewName} className={fit.ask ? 'min-w-0 break-words' : CLAMP}>
                             {fit.ask ? `${fit.ask === 'full' ? 'Weekdays are full' : 'No weekdays left'}. ${jobDates(it.card, fit.day).map(weekdayShort).join(' + ')}? ${fit.crewName}` : `Best: ${fit.crewName} · ${weekdayShort(fit.day)}`} ({Math.round(fit.free * 100) / 100}h {calendars.spareWord(fit.crew)})
-                            {crewPapersWarning(it.card, crews.find((c) => c.id === fit.crew), fit.day) ? <span className="block text-danger">Check their papers</span> : null}
                           </span>
                         </button>
                       ) : null}
+                      {/* Its own line: the suggestion above is cut short on a phone. */}
+                      {fit && crewPapersWarning(it.card, crews.find((c) => c.id === fit.crew), fit.day) ? <p className="px-2 pb-1 text-ui-sm font-semibold text-danger">Check their papers first</p> : null}
                     </li>
                   )
                 })}
