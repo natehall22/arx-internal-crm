@@ -47,7 +47,7 @@ export const REPLACE_SOURCE_BASE_COLUMNS =
  */
 export async function loadReplaceSource(
   supabase: { from: (t: string) => any },
-  args: { orgId: string; jobId: string; documentId: string }
+  args: { orgId: string; jobId: string; documentId: string; /** 'superseded': only to put back one that has nothing after it (lib/files/replace-version.ts replaceDoor). */ status?: 'active' | 'superseded' }
 ): Promise<DocumentRowForVersioning | null> {
   const read = (cols: string) =>
     supabase
@@ -56,7 +56,7 @@ export async function loadReplaceSource(
       .eq('id', args.documentId)
       .eq('org_id', args.orgId)
       .eq('job_id', args.jobId)
-      .eq('status', 'active')
+      .eq('status', args.status ?? 'active')
       .is('deleted_at', null)
       .maybeSingle()
   let { data, error } = await read(`${REPLACE_SOURCE_BASE_COLUMNS}, shared_with_customer`)

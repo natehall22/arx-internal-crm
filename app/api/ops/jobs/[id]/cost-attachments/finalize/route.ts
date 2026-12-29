@@ -6,6 +6,8 @@ import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
 import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
+import { linkCostFile } from '@/lib/files/cost-file-link'
+import { UPLOAD_REMOVED, savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
@@ -99,68 +101,54 @@ export async function POST(
       )
     }
 
-    // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
-    const content = await checkStoredUpload(supabase, FILES_BUCKET, found.storagePath, 'document', mimeType || found.mimeType)
-    if (!content.ok) {
-      if (content.reason === 'unreadable') return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-      return NextResponse.json({ error: 'That kind of file can’t be uploaded here.' }, { status: 400 })
-    }
+    // Each step is safe to repeat (a double tap, a retry, two at once): the file's document, then its link to the cost line.
+    let document = await savedUpload(supabase, profile.org_id, 'documents', found.storagePath)
+    if (document?.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
 
-    const documentPayload = newDocumentInsert({
-      orgId: profile.org_id,
-      jobId,
-      customerId: job.customer_id || null,
-      linkedRecordType: null,
-      linkedRecordId: null,
-      documentRole: null,
-      storagePath: found.storagePath,
-      filename: found.displayFilename,
-      fileSize: found.size ?? fileSize,
-      mimeType: content.mime,
-      category: COST_FILE_CATEGORY,
-      title: null,
-      description: null,
-      uploadedBy: profile.id,
-    })
+    let savedHere = false
+    if (!document) {
+      // What the file really is, from its bytes (never the name or claimed type): active content (SVG, HTML) is refused.
+      const content = await checkStoredUpload(supabase, FILES_BUCKET, found.storagePath, 'document', mimeType || found.mimeType)
+      if (!content.ok) {
+        if (content.reason === 'unreadable') return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+        await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
+        return NextResponse.json({ error: 'That kind of file can’t be uploaded here.' }, { status: 400 })
+      }
 
-    const { data: document, error: documentError } = await supabase
-      .from('documents')
-      .insert({
-        id: documentId,
-        ...documentPayload,
+      const documentPayload = newDocumentInsert({
+        orgId: profile.org_id,
+        jobId,
+        customerId: job.customer_id || null,
+        linkedRecordType: null,
+        linkedRecordId: null,
+        documentRole: null,
+        storagePath: found.storagePath,
+        filename: found.displayFilename,
+        fileSize: found.size ?? fileSize,
+        mimeType: content.mime,
+        category: COST_FILE_CATEGORY,
+        title: null,
+        description: null,
+        uploadedBy: profile.id,
       })
-      .select('*')
-      .single()
 
-    if (documentError) {
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-      return NextResponse.json({ error: documentError.message }, { status: 500 })
-    }
-
-    const { data: attachment, error: attachmentError } = await supabase
-      .from('cost_attachments')
-      .insert({
-        id: attachmentId,
-        org_id: profile.org_id,
-        job_cost_line_id: jobCostLineId,
-        document_id: document.id,
-        created_by: profile.id,
-      })
-      .select('*')
-      .single()
-
-    if (attachmentError) {
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-      await supabase
+      const { data: inserted, error: documentError } = await supabase
         .from('documents')
-        .update({ status: 'archived' })
-        .eq('id', document.id)
-        .eq('org_id', profile.org_id)
-      return NextResponse.json({ error: attachmentError.message }, { status: 500 })
+        .insert({
+          id: documentId,
+          ...documentPayload,
+        })
+        .select('*')
+        .single()
+
+      document = documentError ? (await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath: found.storagePath, error: documentError })).row : inserted
+      savedHere = !documentError
+      if (!document) return NextResponse.json({ error: documentError?.message || 'Could not save the file' }, { status: 500 })
     }
 
-    return NextResponse.json({ attachment, document })
+    const link = await linkCostFile(supabase, { orgId: profile.org_id, userId: profile.id, attachmentId, costLineId: jobCostLineId, documentId: document.id, savedHere })
+    if (!link.ok) return NextResponse.json({ error: link.error }, { status: 500 })
+    return NextResponse.json({ attachment: link.attachment, document })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to finalize cost attachment upload'
     return NextResponse.json({ error: message }, { status: 500 })

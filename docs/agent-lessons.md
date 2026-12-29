@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · "The insert failed, so delete the upload" deleted real files: the second of two taps fails on the id the first one saved. Before removing a file, ask whether a row points to it; not able to ask, or the error was a timeout or had no code (the row may still land) = keep it. Test twice in a row, two at once, and a real failure.
 - 2026-12-29 · "Undo" by deleting a row this request made can delete what a second request already uses. Make the row after the last thing that can refuse, so there is nothing to undo; test with one request held at its slowest call while the other succeeds.
 - 2026-12-29 · A route that answers 400 for every database error tells the phone "never again" about a lock timeout. Split by error code (`isRefusedWrite`): 4xx only for what the data did wrong.
 - 2026-12-29 · A booking wrote the closer and time on the lead before the visit existed, and four refusals later in the route left them there (and a new deal in the refused closer's name). Write what says "booked" after the thing that makes it true, and test every refusal on a record that already existed.

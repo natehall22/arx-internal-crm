@@ -5,10 +5,12 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
-import { createReplacementDocumentVersion, loadReplaceSource } from '@/lib/files/documents'
+import { UPLOAD_REMOVED, type SavedUpload } from '@/lib/files/finalize-once'
+import { followsVersion, replaceDoor, saveNewVersion, tidyVersions } from '@/lib/files/replace-version'
+import { createReplacementDocumentVersion } from '@/lib/files/documents'
 import { revisionVersionNote } from '@/lib/files/drawings'
 import { isCostFile } from '@/lib/files/cost-files'
-import { mayAttachCostFiles, maySeeCostFiles } from '@/lib/cost-file-access'
+import { maySeeCostFiles } from '@/lib/cost-file-access'
 
 export const runtime = 'nodejs'
 
@@ -71,28 +73,26 @@ export async function POST(
           ? body.fileSize
           : null
 
+    // This version is already saved (a double tap, a retry): it is the answer. The same id for anything else is refused.
+    const answer = async (saved: SavedUpload) => {
+      if (saved.job_id !== jobId || !(await followsVersion(supabase, profile.org_id, saved, existingDocumentId)) || (isCostFile(saved) && !(await maySeeCostFiles(supabase, profile)))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+      if (saved.deleted_at) return NextResponse.json({ error: UPLOAD_REMOVED }, { status: 409 })
+      if (saved.status === 'active') await tidyVersions(supabase, profile.org_id, existingDocumentId)
+      return NextResponse.json({ document: saved })
+    }
+    const saved = () => supabase.from('documents').select('*').eq('id', newDocumentId).eq('org_id', profile.org_id).maybeSingle()
+    const before = await saved()
+    if (before.error) return NextResponse.json({ error: 'Couldn’t check the file. Try again.' }, { status: 503 })
+    if (before.data) return answer(before.data)
+
     // Only the current (active) version can be replaced; its share tick is read so the new version keeps it.
-    const existingDocument = await loadReplaceSource(supabase, { orgId: profile.org_id, jobId, documentId: existingDocumentId })
-
-    if (!existingDocument) {
-      return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+    const door = await replaceDoor(supabase, profile, { jobId, documentId: existingDocumentId })
+    if (!door.ok) {
+      // Just replaced? Then this may be the second of two taps.
+      const twin = await saved()
+      return twin.data ? answer(twin.data) : NextResponse.json({ error: door.error }, { status: door.status })
     }
-
-    // A supplier cost file: not there for people who may not see costs; a new version needs the permission to add one.
-    if (isCostFile(existingDocument)) {
-      if (!(await maySeeCostFiles(supabase, profile))) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
-      if (!(await mayAttachCostFiles(supabase, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-
-    if (
-      existingDocument.is_protected &&
-      !['admin', 'owner', 'operations', 'regional_manager'].includes(profile.role)
-    ) {
-      return NextResponse.json(
-        { error: 'Protected document replacement is restricted' },
-        { status: 403 }
-      )
-    }
+    const existingDocument = door.document
 
     const folder = resolveDocumentFolder(existingDocument.linked_record_type)
     const folderPath = `${profile.org_id}/jobs/${jobId}/${folder}`
@@ -122,47 +122,10 @@ export async function POST(
       versionNote,
     })
 
-    // Conditional: a second tab (or a double tap) that replaces the same version finds it already superseded and stops,
-    // instead of leaving two current versions.
-    const { data: superseded, error: supersedeError } = await supabase
-      .from('documents')
-      .update(versionPayloads.previousDocumentUpdate)
-      .eq('id', existingDocumentId)
-      .eq('org_id', profile.org_id)
-      .eq('status', 'active')
-      .select('id')
-
-    if (supersedeError) {
-      return NextResponse.json({ error: supersedeError.message }, { status: 500 })
-    }
-    if (!superseded || superseded.length === 0) {
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-      return NextResponse.json({ error: 'A newer version was just uploaded. Refresh to see it.' }, { status: 409 })
-    }
-
-    const { data: newDocument, error: newDocumentError } = await supabase
-      .from('documents')
-      .insert({
-        id: newDocumentId,
-        ...versionPayloads.newDocumentInsert,
-      })
-      .select('*')
-      .single()
-
-    if (newDocumentError) {
-      await supabase
-        .from('documents')
-        .update({ status: 'active' })
-        .eq('id', existingDocumentId)
-        .eq('org_id', profile.org_id)
-        .eq('status', 'superseded')
-
-      await supabase.storage.from(FILES_BUCKET).remove([found.storagePath])
-
-      return NextResponse.json({ error: newDocumentError.message }, { status: 500 })
-    }
-
-    return NextResponse.json({ document: newDocument })
+    // A file that lost to another version is kept: a twin of this call may still be saving it.
+    const result = await saveNewVersion(supabase, { orgId: profile.org_id, previousId: existingDocumentId, newId: newDocumentId, storagePath: found.storagePath, insert: versionPayloads.newDocumentInsert, repeatable: true })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
+    return NextResponse.json({ document: result.document })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to finalize document replacement'
     return NextResponse.json({ error: message }, { status: 500 })

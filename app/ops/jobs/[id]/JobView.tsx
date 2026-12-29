@@ -1,5 +1,6 @@
 import { mayAttachCostFiles } from '@/lib/cost-file-access'
 import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
+import { filedCopyIds } from '@/lib/contracts/filed-copies'
 import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -183,9 +184,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
 
   // In the customer file: which of the customer's papers are this agreement's filed copy, so Documents counts it once.
   if (headerNext && installationAgreement && newestSaleContract?.pdfUrl) {
-    const filed = () => orgDb(admin, profile.org_id).from('documents').select('id').is('job_id', null).is('deleted_at', null)
-    const found = await Promise.all([filed().eq('linked_record_id', newestSaleContract.id), filed().eq('storage_path', newestSaleContract.pdfUrl)])
-    installationAgreement.filed_doc_ids = found.flatMap((r) => ((r.data ?? []) as Array<{ id: string }>).map((d) => d.id))
+    installationAgreement.filed_doc_ids = await filedCopyIds(admin, profile.org_id, newestSaleContract.id, newestSaleContract.pdfUrl)
   }
 
   const supabaseService = createServiceClient()

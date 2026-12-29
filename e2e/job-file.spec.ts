@@ -42,6 +42,19 @@ for (const [w, h] of [[1440, 900], [1200, 675], [390, 844]]) {
   })
 }
 
+for (const width of [320, 375]) {
+  test(`More never covers the job number at ${width}`, async ({ page }) => {
+    for (const state of ['sold', 'build']) {
+      await open(page, state, width, 740)
+      const more = (await header(page).getByRole('button', { name: /^More/ }).first().boundingBox())!
+      const number = (await header(page).getByText(/^Job \d/).first().boundingBox())!
+      const apart = number.x + number.width <= more.x || number.y >= more.y + more.height || number.y + number.height <= more.y
+      expect(apart, JSON.stringify({ more, number })).toBe(true)
+      expect(number.x + number.width).toBeLessThanOrEqual(width - 16)
+    }
+  })
+}
+
 test('sold: "Order materials" is the gold one and marking them ordered is still beside it', async ({ page }) => {
   await open(page, 'sold', 1440, 900)
   await expect(header(page).getByRole('link', { name: 'Order materials' })).toHaveClass(/look-btn-primary/)
@@ -144,3 +157,16 @@ test('the balance still opens the money', async ({ page }) => {
   await header(page).getByRole('button', { name: /^Balance/ }).click()
   await expect(page.locator('#job-tab-money')).toHaveAttribute('aria-selected', 'true')
 })
+
+for (const [w, h] of [[390, 844], [1440, 900]]) {
+  test(`a file whose new version was never saved can still be replaced at ${w}`, async ({ page }) => {
+    const doc = (id: string, title: string, over: object) => ({ id, title, filename: `${title}.pdf`, version: 1, status: 'active', category: 'drawings', document_role: null, is_protected: false, parent_document_id: null, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z', ...over })
+    await open(page, 'sold', w, h)
+    await page.route('**/api/ops/jobs/*/documents', (r) => r.fulfill({ json: { documents: [doc('left', 'House plans', { status: 'superseded' }), doc('new', 'Permit set', { version: 2, parent_document_id: 'was' }), doc('was', 'Permit set', { status: 'superseded' })] } }))
+    await page.locator('#job-tab-files').click()
+    const row = page.locator('#job-files-section').locator(w < 640 ? '[data-testid="document-row"]' : 'tbody tr').filter({ visible: true })
+    await expect(row.filter({ hasText: 'House plans' }).getByText('New revision')).toBeVisible()
+    await expect(row.filter({ hasText: 'Permit set' })).toHaveCount(1)
+    await expect(page.locator('#job-files-section').getByText('New revision').filter({ visible: true })).toHaveCount(2)
+  })
+}
