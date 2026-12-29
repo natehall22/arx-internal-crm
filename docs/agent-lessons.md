@@ -25,6 +25,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 ## Lessons
 
 - 2026-12-29 · "Nothing changes when a bill is paid" is proved by reading every money number before and after through the app's own readers (job page, board, reports, commission, QuickBooks) and comparing the whole thing, not by checking the one field you thought of.
+- 2026-12-28 · A payment row that is never deleted still reads its full amount after an undo or a refund. Any code that offers or applies "money left" subtracts what was given back.
+- 2026-12-28 · A refusal needs a way out for every case it catches: "undo the payment first" was a dead end for card money and for a finished job. The in-memory database rolls back a refused call, so a test's rival write goes in before the call, never inside it.
+- 2026-12-28 · A default that names a person ("the homeowner paid", "the oldest invoice") is a guess saved as a fact. Start from what the record knows, leave it blank when the read fails, and have the server refuse instead of filling it in.
 - 2026-12-28 · A private file kept in the shared company folder was one edited `storage_path` away from anyone who could insert a photo row. When a new kind of file must stay private, refuse its folder in the shared guard and grep every `createSignedUrl(` / `.download(` that skips the guard.
 - 2026-12-28 · A "stop this booking" setting was checked in one door; the office roll and a longer job went round it. List every caller of the writer, and every field that makes the work new (crew, day, length), before calling a block done; then test Undo with the block on.
 - 2026-12-28 · The crew edit form opened with address, license and notes blank and saved the blanks over the record. For every edit form, check that each field it sends was filled from the record first; two screens must not both write one field from their own copy.
@@ -502,3 +505,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
 - 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
 - 2026-12-28 · A function passed into a call higher up can use a `const` declared lower down (type check and source-text tests both pass, the page crashes): run the page function in a test.
+- 2026-12-28 · The tabbed job was approved from pictures of the standalone page, but every job opens inside the customer file, where it showed a second header card, two gold buttons and the balance twice: take the pictures and run the tests on the page where people really open it.

@@ -112,7 +112,6 @@
     "lib/inspection-report/pdf.ts": 24,
     "lib/inspection-report/types.ts": 13,
     "lib/insurance-call-appointment.ts": 4,
-    "lib/invoices.ts": 6,
     "lib/job-run-sheet.ts": 3,
     "lib/job-status.ts": 1,
     "lib/lead-map-pin.ts": 1,

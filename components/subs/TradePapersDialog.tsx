@@ -138,7 +138,7 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
                 <div className={`flex flex-col gap-2 ${opened === kind ? '' : 'max-sm:hidden'}`}>
                 {kind === 'license' ? <Field label="License number">{(p) => <Input {...p} value={form.license_number} maxLength={80} autoComplete="off" onChange={(e) => setForm({ ...form, license_number: e.target.value })} />}</Field> : null}
                 {/* The date (or the W-9 check) and the copy share a line on a computer. */}
-                <div className="grid items-end gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
                   {column ? (
                     <Field label="Expires">{(p) => <Input {...p} type="date" aria-label={`${PAPER_LABEL[kind]} expires`} value={date} onChange={(e) => setForm({ ...form, [column]: e.target.value })} />}</Field>
                   ) : (

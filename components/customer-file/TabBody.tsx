@@ -53,12 +53,16 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null, 
       }
       // The file's Records list already has this deal's quotes (for whoever may quote) and agreements (whoever has Files).
       return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} listed={{ quotes: mayQuote(ctx.tabs, ctx.viewer), agreements: ctx.tabs.includes('files') }} />
-    case 'job':
+    case 'job': {
+      // The header's next step as it shows it (components/customer-file/FileHeader.tsx): the job demotes its own buttons to match.
+      const later = jobView ? (ctx.nextLater ? await ctx.nextLater : ctx.next) : null
+      const headerNext = later && ctx.tabs.includes(later.tab) && !later.waiting ? later : null
       return ctx.job ? (
         <JobView
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
+          fileHeader={jobView ? { next: headerNext } : undefined}
           overviewSlot={jobView?.overviewSlot}
           overviewEndSlot={jobView?.overviewEndSlot}
           notesSlot={jobView?.notesSlot}
@@ -72,6 +76,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null, 
           filesSlot={<div className="space-y-4 p-4"><Files customerId={customerId} dealId={dealId} inJob /></div>}
         />
       ) : notFound()
+    }
     case 'money':
       return ctx.job ? (
         <MoneyCards jobId={ctx.job.id} customerId={customerId} saleAmount={ctx.job.sale_amount} jobSource={null} customerEmail={ctx.customer.email} canBill={ctx.canViewJobBilling} payrollSentAt={payrollOn ? ctx.job.payroll_sent_at : undefined} />
