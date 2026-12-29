@@ -46,9 +46,9 @@ function seed() {
       rpc: {
         payroll_add_commission_changes: (a: Row, t: Record<string, Row[]>) => {
           for (const l of a.p_lines as Row[]) {
-            const prior = t.payroll_adjustments.reduce((s, x) => s + Number(x.base_delta), 0)
+            const prior = t.payroll_adjustments.filter((x) => x.status !== 'void').reduce((s, x) => s + Number(x.base_delta), 0)
             if (prior !== Number(l.expected_prior)) throw Object.assign(new Error('recompute'), { code: '40001' })
-            t.payroll_adjustments.push({ id: `adj${t.payroll_adjustments.length}`, org_id: ORG, job_id: a.p_job, user_id: l.user_id, amount: l.amount, base_delta: l.base_delta, kind: 'commission_change', status: 'pending' })
+            t.payroll_adjustments.push({ id: `adj${t.payroll_adjustments.length}`, org_id: ORG, job_id: a.p_job, user_id: l.user_id, amount: l.amount, base_delta: l.base_delta, kind: 'commission_change', status: 'pending', created_at: new Date().toISOString() })
           }
           return (a.p_lines as Row[]).length
         },
@@ -135,8 +135,49 @@ it('what happened since stays: the line on a new invoice, that invoice’s mark 
   expect(rows('job_invoices').map((i) => i.status)).toEqual(['void', 'sent'])
 })
 
+/** The job is billed by the hour: three $1,000 invoices, two paid for, the pay of all three approved. */
+function hourly() {
+  Object.assign(rows('production_jobs')[0], { billing_mode: 'time_materials', commission_comp_base: 21000 })
+  Object.assign(rows('job_invoices')[0], { funding_line_id: null })
+  rows('job_invoices').push({ id: 'rest', org_id: ORG, job_id: JOB, status: 'sent', invoice_number: 'INV-R', subtotal_cents: 2000000, total_cents: 2000000, tax_cents: 0 })
+  rows('lot_work_lines').length = 0
+}
+
+it.each([['lot', () => undefined], ['hourly', hourly]])('%s job: the owner removed the pay line the void made; voiding again does not put it back or move the base', async (_n, setUp) => {
+  setUp()
+  await send()
+  expect(rows('payroll_adjustments').map((a) => a.base_delta)).toEqual([-1000])
+  rows('payroll_adjustments')[0].status = 'void'
+  rows('production_jobs')[0].commission_comp_base = 18000 // and corrected the base by hand
+  const before = state()
+  expect((await send()).status).toBe(200)
+  expect(state()).toBe(before)
+})
+
+it.each([['lot', () => undefined], ['hourly', hourly]])('%s job: cut off, then nothing until over an hour later: answers yes and writes nothing at all', async (_n, setUp) => {
+  setUp()
+  Object.assign(rows('job_invoices')[0], { status: 'void', void_reason: 'Wrong lot', voided_at: new Date(Date.now() - 61 * 60_000).toISOString() })
+  rows('production_jobs')[0].commission_comp_base = 18000
+  const before = state()
+  for (const over of [{}, { release_cents: 5000 }]) expect((await send(over)).status).toBe(200)
+  rows('job_invoices')[0].voided_at = null // brought in void, no time saved
+  expect((await send()).status).toBe(200)
+  rows('job_invoices')[0].voided_at = JSON.parse(before).job_invoices[0].voided_at
+  expect(state()).toBe(before)
+  expect(db.writes).toEqual([])
+})
+
+it('pay lines that can’t be read: the records are finished, pay and base are left alone', async () => {
+  Object.assign(rows('job_invoices')[0], { status: 'void', voided_at: new Date().toISOString() })
+  const real = db.client as unknown as { from: (t: string) => unknown }
+  const down: unknown = new Proxy(() => undefined, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => void) => ok({ data: null, error: { code: '57014', message: 'timeout' } }) : () => down) })
+  mockClient = { ...real, from: (t: string) => (t === 'payroll_adjustments' ? down : real.from(t)) }
+  expect((await send()).status).toBe(200)
+  expect([qbVoids().length, rows('lot_work_lines')[0].invoice_id, rows('production_jobs')[0].commission_comp_base, rows('payroll_adjustments').length]).toEqual([1, null, 21000, 0])
+})
+
 it('who may do it is asked first: signed out, no billing, hidden, another company; nothing runs', async () => {
-  rows('job_invoices')[0].status = 'void' // cut off right after
+  Object.assign(rows('job_invoices')[0], { status: 'void', voided_at: new Date().toISOString() }) // cut off right after
   const before = state()
   mockBill = false
   expect((await send()).status).toBe(403)
