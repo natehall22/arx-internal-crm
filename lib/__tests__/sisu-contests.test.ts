@@ -282,6 +282,17 @@ function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
   )
 }
 
+/** The same database, but a select that `fails(table, columns)` picks answers with an error, as a timeout does. */
+function withFailedReads(db: ReturnType<typeof world>, fails: (table: string, cols?: string) => boolean) {
+  const inner = db.client as unknown as { from: (t: string) => { select: (c?: string, o?: unknown) => unknown } }
+  const failed: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'timeout' } }) : () => failed) })
+  const from = (t: string) => {
+    const q = inner.from(t)
+    return { ...q, select: (c?: string, o?: unknown) => (fails(t, c) ? failed : q.select(c, o)) }
+  }
+  return { ...(db.client as object), from } as never
+}
+
 describe('settle (idempotent)', () => {
   beforeEach(() => {
     ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: [...door(R1, 7), ...door(R2, 3), ...door(R3, 3)] }))
@@ -348,10 +359,8 @@ describe('settle (idempotent)', () => {
     // Ana talked to three people. By the default list only Ben's "go back" would be a contact, and he would win.
     const met = (user: string, disposition: string, n: number) => door(user, n).map((d) => ({ ...d, disposition }))
     ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: [...met(R1, 'talked', 3), ...met(R2, 'go_back', 1)] }))
-    const inner = db.client as unknown as { from: (t: string) => { select: (c?: string, o?: unknown) => unknown } }
     let down = true
-    const failed: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'timeout' } }) : () => failed) })
-    const client = { ...(db.client as object), from: (t: string) => { const q = inner.from(t); return t === 'orgs' && down ? { ...q, select: (c?: string, o?: unknown) => (c === 'settings' ? failed : q.select(c, o)) } : q } } as never
+    const client = withFailedReads(db, (t, cols) => down && t === 'orgs' && cols === 'settings')
     await expect(rankReps(client, { orgId: ORG, viewer: { id: ADMIN, role: 'admin' }, period: { start: new Date('2026-12-15T21:00:00Z'), end: new Date(END) }, timeZone: TZ, roster: 'competitors', rankBy: 'contacts' })).rejects.toThrow('settings not readable')
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
     expect((await settleEndedContests(client, ORG, NOW)).settled).toBe(0)
@@ -365,6 +374,76 @@ describe('settle (idempotent)', () => {
     const e = new Map(db.tables.sisu_contest_entrants.map((r) => [r.user_id, r]))
     expect(e.get(R1)).toMatchObject({ place: 1, value: 3, cash_amount: 50 })
     expect(e.get(R2)).toMatchObject({ value: 0, cash_amount: null })
+  })
+
+  it('sat: when the custom roles cannot be read nobody is placed; the next run credits the inside sales person', async () => {
+    const db = world({ custom_roles: [{ id: 'cr1', org_id: ORG, name: 'inside_sales', display_name: 'Inside Sales' }] })
+    db.tables.sisu_contests[0].metric = 'sat'
+    db.tables.users.find((p) => p.id === R2)!.custom_role_id = 'cr1'
+    // Ben (inside sales) booked three that sat; Ana ran two. Without his role name Ben counts as a closer: 0, and Ana wins.
+    const sat = (setter: string | null, closer: string, n: number) => Array.from({ length: n }, (_, i) => ({ opportunity_id: `${closer}-${i}`, setter_user_id: setter, closer_user_id: closer, at: '2026-12-15T22:00:00.000Z' }))
+    ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ sits: [...sat(R2, MGR_A, 3), ...sat(null, R1, 2)] }))
+    // Read 1 is the people list (loadCompetitors); read 2 is the ranking's own, inside the settle.
+    let n = 0
+    const client = withFailedReads(db, (t) => t === 'custom_roles' && ++n === 2)
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    await settleEndedContests(client, ORG, NOW)
+    expect(db.tables.sisu_contest_entrants.filter((e) => e.place === 1).map((e) => e.user_id)).toEqual([])
+    expect(log).toHaveBeenCalledWith('[sisu] contest settle failed:', C1, expect.objectContaining({ message: expect.stringContaining('custom roles not readable') }))
+    log.mockRestore()
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'open', settle_claimed_at: null, placed_at: null })
+    expect([db.tables.payroll_bonus_lines, db.tables.sisu_points_ledger, db.tables.notifications]).toEqual([[], [], []])
+    expect((await settleEndedContests(client, ORG, new Date(NOW.getTime() + 3_600_000))).settled).toBe(1)
+    expect(db.tables.payroll_bonus_lines.map((l) => [l.user_id, l.amount])).toEqual([[R2, 50]])
+  })
+
+  // Read 1 = "is a week still open?" (settleContest); read 2 = the weeks the points come from (seasonRows).
+  it.each([
+    { read: 1, week2: 'settling', was: 'settled before week 2 was in, and paid Ben' },
+    { read: 2, week2: 'settled', was: 'settled with no winner and paid nobody' },
+  ])('season: weeks not readable (read $read; it $was) places nobody; the next run pays the right winner', async ({ read, week2 }) => {
+    const db = world()
+    const W = ['cccccccc-0000-4000-8000-0000000000a1', 'cccccccc-0000-4000-8000-0000000000a2']
+    const [season] = db.tables.sisu_contests
+    season.format = 'season'
+    const week = (id: string, status: string) => ({ ...season, id, format: 'blitz', parent_id: C1, rewards: [], status, settle_claimed_at: status === 'settling' ? new Date(NOW.getTime() - 60_000).toISOString() : null })
+    db.tables.sisu_contests.push(week(W[0], 'settled'), week(W[1], week2))
+    const [base] = db.tables.sisu_contest_entrants
+    const placed = (id: string, contest: string, user: string, place: number | null) => ({ ...base, id, contest_id: contest, user_id: user, place })
+    // Week 1: Ben second. Week 2: Ana first, so Ana wins the season.
+    db.tables.sisu_contest_entrants.push(placed('w1', W[0], R2, 2), placed('w2', W[1], R1, week2 === 'settled' ? 1 : null))
+    let n = 0
+    const client = withFailedReads(db, (t, cols) => t === 'sisu_contests' && cols === 'id, status' && ++n === read)
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    await settleEndedContests(client, ORG, NOW)
+    expect({ status: season.status, claim: season.settle_claimed_at, placedAt: season.placed_at, paid: db.tables.payroll_bonus_lines.map((l) => l.user_id) }).toEqual({ status: 'open', claim: null, placedAt: null, paid: [] })
+    expect(log).toHaveBeenCalledWith('[sisu] contest settle failed:', C1, expect.objectContaining({ message: expect.stringContaining('season weeks not readable') }))
+    log.mockRestore()
+    expect([db.tables.sisu_points_ledger, db.tables.notifications]).toEqual([[], []])
+    // The other run finishes week 2; an hour later the season settles.
+    Object.assign(db.tables.sisu_contests.find((c) => c.id === W[1])!, { status: 'settled', settle_claimed_at: null })
+    db.tables.sisu_contest_entrants.find((e) => e.id === 'w2')!.place = 1
+    expect((await settleEndedContests(client, ORG, new Date(NOW.getTime() + 3_600_000))).settled).toBe(1)
+    expect(db.tables.payroll_bonus_lines.map((l) => [l.user_id, l.amount])).toEqual([[R1, 50]])
+  })
+
+  it('a failure after placing keeps the contest settling (never open again); the retry finishes and pays once', async () => {
+    const db = world()
+    const inner = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    let refuse = true
+    const client = { ...(db.client as object), from: (t: string) => (t === 'sisu_points_ledger' && refuse ? { ...inner.from(t), insert: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) } : inner.from(t)) } as never
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect((await settleEndedContests(client, ORG, NOW)).settled).toBe(0)
+    expect(log).toHaveBeenCalledWith('[sisu] contest settle failed:', C1, expect.objectContaining({ message: 'timeout' }))
+    log.mockRestore()
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settling', settle_claimed_at: null, placed_at: NOW.toISOString() })
+    expect(db.tables.payroll_bonus_lines).toEqual([])
+    refuse = false
+    for (const h of [1, 2]) await settleEndedContests(client, ORG, new Date(NOW.getTime() + h * 3_600_000))
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settled', placed_at: NOW.toISOString() })
+    expect(db.tables.payroll_bonus_lines.map((l) => [l.user_id, l.amount])).toEqual([[R1, 50]])
+    expect(db.tables.sisu_points_ledger).toHaveLength(3)
+    expect(db.tables.notifications).toHaveLength(3)
   })
 
   it('out of time: nothing is half-held (the next run carries on); results messages resume per entrant, never twice', async () => {
@@ -554,6 +633,19 @@ describe('create (one function: rules + audit)', () => {
     expect(db.tables.sisu_audit_log[0]).toMatchObject({ action: 'contest.created', actor_user_id: MGR_A })
     expect(await createContest(db.client, ORG, actor(R1, 'sales_rep'), body, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 403 })
     expect(await createContest(db.client, ORG, actor(MGR_A, 'sales_manager'), { ...body, rewards: [{ place: 1, cash: 25 }] }, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 403 })
+  })
+  it('when the custom roles cannot be read no contest is made; before, the inside sales person was left out without a word', async () => {
+    const db = world({ sisu_contests: [], sisu_contest_entrants: [], custom_roles: [{ id: 'cr1', org_id: ORG, name: 'inside_sales', display_name: 'Inside Sales' }] })
+    Object.assign(db.tables.users.find((p) => p.id === R2)!, { role: 'staff', custom_role_id: 'cr1' }) // on the board only through the custom role
+    let down = true
+    const client = withFailedReads(db, (t) => down && t === 'custom_roles')
+    const create = () => createContest(client, ORG, actor(MGR_A, 'sales_manager'), { name: 'Team doors', format: 'blitz', metric: 'doors', starts_at: '2026-12-16T16:00', ends_at: '2026-12-16T19:00', rewards: [{ place: 1, points: 50 }] }, new Date('2026-12-16T15:00:00Z'))
+    const first = await create().catch((e: Error) => e.message)
+    expect(first).toMatch(/custom roles not readable/)
+    expect([db.tables.sisu_contests, db.tables.sisu_contest_entrants]).toEqual([[], []])
+    down = false
+    expect(await create()).toMatchObject({ ok: true, entrants: 3 })
+    expect(db.tables.sisu_contest_entrants.map((e) => e.user_id).sort()).toEqual([MGR_A, R1, R2].sort())
   })
   it('a season makes its weekly heats with the same entrants', async () => {
     const db = world({ sisu_contests: [], sisu_contest_entrants: [] })
