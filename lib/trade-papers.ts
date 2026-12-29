@@ -57,15 +57,14 @@ export function papersSummary(f: PaperFacts, today: string): PapersSummary | nul
   if (f.ours) return null
   const all = DATED.map((d) => ({ ...d, date: f[d.column], state: paperState(f[d.column], today) }))
   const ended = all.filter((x) => x.state === 'expired')
-  const more = (n: number) => (n > 1 ? ` +${n - 1}` : '')
-  if (ended.length) return { state: 'expired', text: `${PAPER_LABEL[ended[0].kind]} ended${more(ended.length)}` }
+  if (ended.length) return { state: 'expired', text: ended.length > 1 ? `${ended.length} papers ended` : `${PAPER_LABEL[ended[0].kind]} ended` }
   const soon = all.filter((x) => x.state === 'soon').sort((a, b) => String(a.date).localeCompare(String(b.date)))
   if (soon.length) {
     const left = daysBetweenYmd(today, soon[0].date as string)
-    return { state: 'soon', text: `${PAPER_LABEL[soon[0].kind]} ends ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}${more(soon.length)}` }
+    return { state: 'soon', text: `${PAPER_LABEL[soon[0].kind]} ends ${left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}` }
   }
   const gone = [f.insurance_expiry ? null : 'insurance', f.workers_comp_expiry ? null : 'workers_comp', f.w9_on_file ? null : 'w9'].filter(Boolean) as PaperKind[]
-  if (gone.length) return { state: 'missing', text: gone.length === 3 ? 'None on file' : `No ${PAPER_LABEL[gone[0]].replace(/^[A-Z](?!-)/, (c) => c.toLowerCase())}${more(gone.length)}` }
+  if (gone.length) return { state: 'missing', text: gone.length === 3 ? 'None on file' : gone.length === 2 ? '2 not on file' : `No ${PAPER_LABEL[gone[0]].replace(/^[A-Z](?!-)/, (c) => c.toLowerCase())}` }
   return { state: 'ok', text: 'All good' }
 }
 

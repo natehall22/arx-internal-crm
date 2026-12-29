@@ -52,7 +52,7 @@ describe('the papers dialog', () => {
     const { onChanged } = show()
     fireEvent.change(screen.getByLabelText('Workers’ comp good to'), { target: { value: '2027-05-01' } })
     const file = new File(['%PDF-'], 'cert.pdf', { type: 'application/pdf' })
-    await act(async () => void fireEvent.drop(screen.getAllByRole('button', { name: /Add a copy/ })[0], { dataTransfer: { files: [file] } }))
+    await act(async () => void fireEvent.drop(screen.getAllByRole('button', { name: 'Drop a copy or tap' })[0], { dataTransfer: { files: [file] } }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(calls.map((c) => c.body)).toEqual([{ kind: 'insurance', filename: 'cert.pdf', size: 5 }, { kind: 'insurance', paperId: 'p1' }])
     expect(mockPut).toHaveBeenCalledTimes(1)

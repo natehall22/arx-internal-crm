@@ -47,7 +47,7 @@ export const PHONE_WORK_ORDER = {
   assigned_user: { id: 'u1', full_name: LONG_NAMES[2], email: 'maria.fernanda.de.la.cruz@example.test' }, assigned_sub: { id: 's1', company_name: PHONE_SUB_COMPANY, contact_name: LONG_NAMES[0], phone: '(704) 555-0111' }, created_by_user: { full_name: LONG_NAMES[0] },
 }
 export const PHONE_NEW_WORK_ORDER = {
-  customers: [{ id: 'c1', name: LONG_NAMES[1], address_text: LONG_ADDRESS }], projects: [{ id: 'p1', address_text: LONG_ADDRESS, customer_id: 'c1' }], users: [{ id: 'u1', full_name: LONG_NAMES[0], role: 'field_tech' }], subs: [{ id: 's1', company_name: PHONE_SUB_COMPANY, contact_name: LONG_NAMES[2], services: ['gutters'] }],
+  customers: [{ id: 'c1', name: LONG_NAMES[1], address_text: LONG_ADDRESS }], projects: [{ id: 'p1', address_text: LONG_ADDRESS, customer_id: 'c1' }], users: [{ id: 'u1', full_name: LONG_NAMES[0], role: 'field_tech' }], today: '2026-12-28', subs: [{ papers: { insurance_expiry: '2026-12-01', workers_comp_expiry: '2026-12-15', license_expiry: null }, id: 's1', company_name: PHONE_SUB_COMPANY, contact_name: LONG_NAMES[2], services: ['gutters'] }],
 }
 
 const periods = many(30, (i) => ({ id: `pp${i}`, period_label: `Week of October ${(i % 27) + 1} to November ${(i % 27) + 1}, 2026`, cutoff_at: '2026-10-25T23:59:00Z', lock_at: '2026-10-28T23:59:00Z', scheduled_pay_date: '2026-10-30', status: ['open', 'locked', 'paid'][i % 3], locked_at: i % 3 ? '2026-10-28T23:59:00Z' : null, paid_at: i % 3 === 2 ? '2026-10-30T12:00:00Z' : null }))

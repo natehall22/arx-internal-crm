@@ -229,3 +229,14 @@ Seven days of forecast with the booked work: a short strip on Today (owners and 
 ## A deal's next close visit (2026-12-28)
 
 Booked only in `CloseScheduleModal` through `POST /api/inspections/schedule-close`; one booking per visit and time (`claimCloseVisit`), the prompt after it comes from the database trigger. Rules: `sales-and-leads.md` → "Visits, their answers and the next visit". Taking a visit off the calendar never removes the answer of a visit booked from it.
+
+## Trade partner papers (2026-12-28, Nathan)
+
+Insurance, workers' comp, license and W-9 per crew / subcontractor, with a copy of each. Switch `tradePapers` (lib/org-features.ts): on for the original company, roofing and home builders, off for lawn, cleaning and service trades. A saved plan with no answer for it = off until support adds it. Migration `202612290300_trade_partner_papers.sql` (NOT applied): until it runs the screen stays hidden and scheduling is as before.
+
+- **ONE reader / writer** `lib/trade-papers-db.ts`, rules `lib/trade-papers.ts`, routes `/api/admin/subs/papers` and `/api/admin/subs/[id]/papers`. Gate = `SUBS_ADMIN_ROLES`, asked inside each action; every change has a history row (`ai_audit_log`, tools `trade_papers.*`).
+- **A date is the last good day.** Out of date from the day after; "soon" = within 30 days; days are the company's calendar days. Blank = "not on file": shown on the list, never a warning and never a block. Our own crews (`tracks_time`) are never asked for papers.
+- **Scheduling warns** when a paper runs out before the crew's LAST day on the work (a 2-day job counts both): the job page's schedule popup, the Schedule boards (toast, Move sheet), a new work order, and the AI tool's preview. One sentence, `papersNote`. A read that failed says "Couldn't check", never nothing. Visits of a service plan do not warn.
+- **Blocking is an owner setting** (`orgs.settings.tradePapers.blockExpired`, off by default), checked in the staff door `assignInstallTradeAsStaff` and in `createWorkOrder`. A crew's phone roll and the nightly carry-over never stop on it.
+- **Files** live in `project-files` under `<org>/trade-partners/<sub>/papers/`, listed in `sub_contractor_papers` (server only: no browser policy). PDF or picture, judged by its bytes, 20 MB. A W-9 carries a tax id: only `PAYROLL_ADMIN_ROLES` and owners open it; others see that it is on file. Taking a file off the list keeps the row and the file.
+- **Vendors and crews stay two lists, linked** by `vendors.sub_contractor_id` (Settings → Vendors, "Same as subcontractor"; `lib/vendor-link-db.ts`). Never a third list.

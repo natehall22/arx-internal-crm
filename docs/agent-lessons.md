@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · The crew edit form opened with address, license and notes blank and saved the blanks over the record. For every edit form, check that each field it sends was filled from the record first; two screens must not both write one field from their own copy.
+- 2026-12-28 · A plan said the license number was on no screen; it was, in the edit form. Grep the column name before building "missing" fields.
 - 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.
 - 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
 - 2026-12-28 · A width read in `useEffect` can land after the async flags: a phone mounted the computer's button, then swapped it, and read the data twice. Read the width in `useLayoutEffect` when a child with its own load depends on it.

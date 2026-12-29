@@ -80,10 +80,11 @@ describe('the rules', () => {
   })
   it('the pill says the worst thing first; our own crew has none; a blank license is not asked for', () => {
     expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2027-01-02' }), TODAY)).toEqual({ state: 'expired', text: 'Insurance ended' })
-    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2026-12-02' }), TODAY)?.text).toBe('Insurance ended +1')
+    expect(papersSummary(facts({ insurance_expiry: '2026-12-01', workers_comp_expiry: '2026-12-02' }), TODAY)?.text).toBe('2 papers ended')
     expect(papersSummary(facts({ workers_comp_expiry: '2026-12-29' }), TODAY)).toEqual({ state: 'soon', text: 'Workers’ comp ends tomorrow' })
     expect(papersSummary(facts(), TODAY)).toEqual({ state: 'ok', text: 'All good' })
     expect(papersSummary(facts({ w9_on_file: false }), TODAY)).toEqual({ state: 'missing', text: 'No W-9' })
+    expect(papersSummary(facts({ insurance_expiry: null, w9_on_file: false }), TODAY)?.text).toBe('2 not on file')
     expect(papersSummary(facts({ insurance_expiry: null, workers_comp_expiry: null, w9_on_file: false }), TODAY)?.text).toBe('None on file')
     expect(papersSummary(facts({ ours: true, insurance_expiry: '2020-01-01' }), TODAY)).toBeNull()
   })

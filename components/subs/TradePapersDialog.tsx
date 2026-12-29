@@ -124,19 +124,19 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
                   <h3 className="text-ui-base font-semibold text-ink">{PAPER_LABEL[kind]}</h3>
                   {words ? <Badge className={PAPER_PILL[state]}>{words}</Badge> : null}
                 </div>
-                {kind === 'license' ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Field label="License number">{(p) => <Input {...p} value={form.license_number} maxLength={80} autoComplete="off" onChange={(e) => setForm({ ...form, license_number: e.target.value })} />}</Field>
-                    <Field label="License good to">{(p) => <Input {...p} type="date" value={form.license_expiry} onChange={(e) => setForm({ ...form, license_expiry: e.target.value })} />}</Field>
-                  </div>
-                ) : column ? (
-                  <Field label={`${PAPER_LABEL[kind]} good to`}>{(p) => <Input {...p} type="date" value={date} onChange={(e) => setForm({ ...form, [column]: e.target.value })} />}</Field>
-                ) : (
-                  <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
-                    <Checkbox checked={form.w9_on_file} onChange={(e) => setForm({ ...form, w9_on_file: e.target.checked })} />
-                    W-9 on file
-                  </label>
-                )}
+                {kind === 'license' ? <Field label="License number">{(p) => <Input {...p} value={form.license_number} maxLength={80} autoComplete="off" onChange={(e) => setForm({ ...form, license_number: e.target.value })} />}</Field> : null}
+                {/* The date (or the W-9 check) and the copy share a line on a computer. */}
+                <div className="grid items-end gap-2 sm:grid-cols-2">
+                  {column ? (
+                    <Field label="Good to">{(p) => <Input {...p} type="date" aria-label={`${PAPER_LABEL[kind]} good to`} value={date} onChange={(e) => setForm({ ...form, [column]: e.target.value })} />}</Field>
+                  ) : (
+                    <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
+                      <Checkbox checked={form.w9_on_file} onChange={(e) => setForm({ ...form, w9_on_file: e.target.checked })} />
+                      W-9 on file
+                    </label>
+                  )}
+                  <FileDropZone compact multiple={false} accept={PAPER_ACCEPT} disabled={uploading !== null || saving} label={uploading === kind ? 'Uploading…' : files.length ? 'Add a newer copy' : 'Drop a copy or tap'} onFiles={(f) => void upload(kind, f[0])} />
+                </div>
                 {files.map((f) => (
                   <div key={f.id} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 text-ui-sm text-ink">
@@ -150,7 +150,6 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
                     <Button variant="ghost" size="sm" onClick={() => void remove(f.id, f.filename)} aria-label={`Take off ${f.filename}`}>Remove</Button>
                   </div>
                 ))}
-                <FileDropZone compact multiple={false} accept={PAPER_ACCEPT} disabled={uploading !== null || saving} label={uploading === kind ? 'Uploading…' : `${files.length ? 'Add a newer copy' : 'Add a copy'}: drop it here or tap`} onFiles={(f) => void upload(kind, f[0])} />
               </li>
             )
           })}
