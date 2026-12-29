@@ -126,7 +126,7 @@ export function failedNotes(p: Pick<JobPermit, 'pulledBy'>, i: PermitInspection,
 
 /** What a permit's line on the job says: its problem when it has one, else its own status. Problems sort first (`rank`). */
 export function permitBadge(p: JobPermit, todayYmd: string): { label: string; tone: 'danger' | 'warning' | 'success'; rank: number } {
-  if (failedWithoutReinspection(p.inspections).length) return { label: 'Failed', tone: 'danger', rank: 0 }
+  if (failedWithoutReinspection(p.inspections).length) return { label: 'Inspection failed', tone: 'danger', rank: 0 }
   if (p.status === 'denied') return { label: PERMIT_STATUS_LABELS.denied, tone: 'danger', rank: 1 }
   const ends = permitExpiring(p, todayYmd) ? (p.expiresOn as string) : null
   if (ends && ends < todayYmd) return { label: `Expired ${ymdLabel(ends)}`, tone: 'danger', rank: 2 }

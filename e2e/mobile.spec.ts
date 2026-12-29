@@ -767,16 +767,16 @@ const SCREENS: Screen[] = [
   { name: 'invoice-void-keeps-money', path: '/dev-harness/invoice-void', ready: 'text=INV-26-26-0051-002',
     mock: async (p) => {
       await p.route('**/api/ops/jobs/*/invoices', (route) => route.fulfill(json({ invoices: [{ id: 'inv-2', invoice_number: 'INV-26-26-0051-002', status: 'partially_paid', invoice_kind: 'standard', total_cents: 1200000, created_at: '2026-12-12T15:00:00Z', sent_at: '2026-12-12T15:00:00Z', sent_to_email: 'pat@example.test' }, { id: 'inv-3', invoice_number: 'INV-26-26-0051-003', status: 'paid', invoice_kind: 'standard', total_cents: 250000, created_at: '2026-12-13T15:00:00Z', sent_at: '2026-12-13T15:00:00Z', sent_to_email: 'pat@example.test' }], owed: { 'inv-2': 700000, 'inv-3': 0 }, canVoidPaid: true })))
-      await p.route('**/api/invoices/inv-2', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: '$5,000.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 500000 }) }))
+      await p.route('**/api/invoices/inv-2', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'The $5,000.00 paid stays on this job as a credit. Nothing is refunded and the customer isn\'t emailed.', confirm_release_cents: 500000 }) }))
     },
     states: [{ name: 'asks', run: async (p) => {
       await expect(p.getByRole('button', { name: 'Void' })).toHaveCount(2) // the fully paid one too (fixed-price job)
       await p.getByRole('button', { name: 'Void' }).first().click()
       await p.getByLabel('Why are you voiding it?').fill('Wrong invoice')
-      await p.getByRole('button', { name: 'Void it' }).click()
-      await p.waitForSelector('text=ready to go on another invoice')
+      await p.getByRole('button', { name: 'Void invoice' }).click()
+      await p.waitForSelector('text=stays on this job as a credit')
       await expect(p.getByRole('dialog')).toHaveCount(1)
-      await p.getByRole('button', { name: 'Void it, keep the money' }).waitFor()
+      await p.getByRole('button', { name: 'Void invoice' }).waitFor()
       // At 320 the × beside Close keeps its size.
       const size = p.viewportSize()!
       await p.setViewportSize({ width: 320, height: size.height })

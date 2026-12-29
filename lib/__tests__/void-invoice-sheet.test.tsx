@@ -8,7 +8,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => refresh
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({}) }))
 jest.mock('@/components/ui/toast', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 
-const SAYS = '$2,400.00 is on this invoice. It stays on the job, ready to go on another invoice.'
+const SAYS = 'The $2,400.00 paid stays on this job as a credit. Nothing is refunded and the customer isn\'t emailed.'
 type Answer = { status: number; body: Record<string, unknown> }
 let answers: Array<() => Promise<Answer>>
 let sent: Array<Record<string, unknown>>
@@ -59,7 +59,7 @@ const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name 
 it('no money on it: a reason, one tap, done', async () => {
   answers = [say(200)]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(sent).toEqual([{ action: 'void', reason: 'Wrong price' }])
   expect(changed).toHaveBeenCalledTimes(1)
@@ -68,7 +68,7 @@ it('no money on it: a reason, one tap, done', async () => {
 
 it('no reason: says so and sends nothing', async () => {
   await open('  ')
-  tap('Void it')
+  tap('Void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('Say why you are voiding it.')
   expect(sent).toEqual([])
 })
@@ -76,19 +76,19 @@ it('no reason: says so and sends nothing', async () => {
 it('money on it: the same dialog says how much, and yes sends exactly that amount', async () => {
   answers = [say(409, { error: SAYS, confirm_release_cents: 240000 }), say(200)]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   expect(await screen.findByText(SAYS)).toBeInTheDocument()
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
   expect(changed).not.toHaveBeenCalled()
   // The second half of a slow double tap, then a real yes.
-  tap('Void it, keep the money')
+  tap('Void invoice')
   skip += 500
-  tap('Void it, keep the money')
+  tap('Void invoice')
   expect(sent).toHaveLength(1)
   read()
-  tap('Void it, keep the money')
+  tap('Void invoice')
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
   expect(sent[1]).toEqual({ action: 'void', reason: 'Wrong price', release_cents: 240000 })
 })
@@ -97,7 +97,7 @@ it('busy at once: says so, a second tap sends nothing, and it cannot be closed b
   let answer!: (a: Answer) => void
   answers = [() => new Promise<Answer>((r) => { answer = r })]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   const button = screen.getByRole('button', { name: 'Voiding…' })
   expect(button).toBeDisabled()
   fireEvent.submit(button.closest('form')!)
@@ -114,15 +114,15 @@ it('busy at once: says so, a second tap sends nothing, and it cannot be closed b
 it('the amount moved since the question: says so, reads the list again, and the next tap asks again', async () => {
   answers = [say(409, { error: SAYS, confirm_release_cents: 240000 }), say(409, { error: 'The money on this invoice just changed.' }), say(409, { error: SAYS, confirm_release_cents: 300000 })]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   await screen.findByText(SAYS)
   const before = listReads
   read()
-  tap('Void it, keep the money')
+  tap('Void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('just changed')
   expect(screen.queryByText(SAYS)).toBeNull()
   await waitFor(() => expect(listReads).toBe(before + 1))
-  tap('Void it')
+  tap('Void invoice')
   await screen.findByText(SAYS)
   expect(sent[2]).toEqual({ action: 'void', reason: 'Wrong price' })
 })
@@ -130,10 +130,10 @@ it('the amount moved since the question: says so, reads the list again, and the 
 it('no connection: stays open with the reason and the question', async () => {
   answers = [say(409, { error: SAYS, confirm_release_cents: 240000 }), () => Promise.reject(new Error('offline'))]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   await screen.findByText(SAYS)
   read()
-  tap('Void it, keep the money')
+  tap('Void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('No answer yet')
   expect(screen.getByText(SAYS)).toBeInTheDocument()
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
@@ -142,7 +142,7 @@ it('no connection: stays open with the reason and the question', async () => {
 it('it saved but the answer was lost: the list says void, so it is done and the job is read again', async () => {
   answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
   expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
@@ -151,7 +151,7 @@ it('it saved but the answer was lost: the list says void, so it is done and the 
 it('"already void" is done, not a refusal', async () => {
   answers = [() => { status = 'void'; return say(409, { error: 'This invoice is already void' })() }]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
 })
@@ -159,7 +159,7 @@ it('"already void" is done, not a refusal', async () => {
 it('a server error after the void saved stays open, so another tap can finish it', async () => {
   answers = [() => { status = 'void'; return say(500, { error: 'The invoice is void, but it could not be read again.' })() }]
   await open('Wrong price')
-  tap('Void it')
+  tap('Void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('could not be read again')
   expect(changed).toHaveBeenCalledTimes(1)
 })
@@ -168,7 +168,7 @@ it('an answer that never comes: after 30 seconds it can be closed, and closing r
   answers = [() => new Promise<Answer>(() => {})]
   await open('Wrong price')
   jest.useFakeTimers()
-  tap('Void it')
+  tap('Void invoice')
   await act(async () => { await jest.advanceTimersByTimeAsync(29_000) })
   tap('Close')
   expect(screen.getByRole('dialog')).toBeInTheDocument()

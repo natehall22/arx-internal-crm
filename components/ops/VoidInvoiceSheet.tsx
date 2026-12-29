@@ -12,7 +12,7 @@ const LIST_MS = 10_000
 
 /**
  * Void one invoice, in one dialog: why, then Void. When money is on the invoice the server answers how much and where it goes; the same
- * dialog says so and the button becomes "Void it, keep the money", which voids for exactly that amount.
+ * dialog says so, and the next "Void invoice" voids for exactly that amount.
  */
 export default function VoidInvoiceSheet({ invoiceId, invoiceNumber, onChanged, isVoidNow, onClose }: {
   invoiceId: string
@@ -65,7 +65,7 @@ export default function VoidInvoiceSheet({ invoiceId, invoiceNumber, onChanged, 
   }
 
   return (
-    <Sheet title={`Void ${invoiceNumber}?`} save={save} saveLabel={money ? 'Void it, keep the money' : 'Void it'} busyLabel="Voiding…" destructive holdWhileBusy onClose={close}>
+    <Sheet title={`Void invoice ${invoiceNumber}?`} save={save} saveLabel="Void invoice" busyLabel="Voiding…" destructive holdWhileBusy onClose={close}>
       <Field label="Why are you voiding it?">{(f) => <Input {...f} autoFocus autoComplete="off" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
       {money ? <p role="status" className="text-ui-base font-semibold text-ink">{money.says}</p> : null}
     </Sheet>

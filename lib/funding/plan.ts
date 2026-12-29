@@ -116,7 +116,7 @@ export type FundingLine = {
   can: { edit: boolean; remove: boolean; ask: boolean; pullBack: boolean; approve: boolean; bill: boolean; markShort: boolean; matchInvoice: boolean }
 }
 
-export type PayerTotals = { placedCents: number; billedCents: number; paidCents: number; heldCents: number; releasableCents: number }
+export type PayerTotals = { placedCents: number; billedCents: number; paidCents: number; heldCents: number; releasableCents: number; /** Held money already billed back to them. */ givenBackCents: number }
 
 export type FundingView = {
   contractCents: number
@@ -258,6 +258,7 @@ export function buildFundingView(input: {
       paidCents: sum(all, (l) => l.invoice?.paidCents ?? 0),
       // Drops as each piece given back is billed.
       heldCents: Math.max(0, heldByP - billedBack),
+      givenBackCents: billedBack,
       releasableCents: Math.max(0, heldByP - back.reduce((t, r) => t + r.amount_cents, 0)),
       overReleased: Math.max(0, billedBack - heldByP),
     }

@@ -6,10 +6,10 @@ import { HARNESS_BID, HARNESS_HOUSE, harnessBills, harnessRooferBills } from './
 import { HARNESS_BUDGET, HARNESS_PAYMENTS_0037, HARNESS_TRADES_0037, SUPPLIER_VIEW_0037 } from './fixtures'
 
 /** Every read the tabbed job page makes, for one job state of /dev-harness/job-tabs. */
-export async function mockJobTabs(page: Page, state: string, funding: Parameters<typeof harnessFunding>[0] = 'full', /** A roofer with trade bills on and no Project tools (the page's ?bills=1). */ bills = false) {
+export async function mockJobTabs(page: Page, state: string, funding: Parameters<typeof harnessFunding>[0] = 'full', /** A roofer with trade bills on and no Project tools (the page's ?bills=1). */ bills = false, /** Seven-digit money (the page's ?big=1). */ big = false) {
   const collected = state === 'paid' ? 1632500 : state === 'sold' ? 0 : 163250
-  const sale = state === 'build' ? 145000000 : 1632500
-  const got = state === 'build' ? 64500000 : collected
+  const sale = state === 'build' ? (big ? 145000000 : 51200000) : 1632500
+  const got = state === 'build' ? (big ? 64500000 : 28150000) : collected
   const payments = { ...HARNESS_PAYMENTS_0037, payments: got ? [{ ...HARNESS_PAYMENTS_0037.payments[0], amount_cents: got }] : [], collected_cents: got, collected_dollars: got / 100, sale_amount_cents: sale, sale_amount_dollars: sale / 100, remaining_cents: sale - got, remaining_dollars: (sale - got) / 100, payment_count: got ? 1 : 0, paid_in_full: got >= sale, paid_by_payments: got >= sale }
   const done = state === 'unpaid' || state === 'paid'
   const trades = state === 'sold' ? [] : HARNESS_TRADES_0037.trades.map((t) => (done ? { ...t, status: 'completed' } : { ...t, scheduled_date: '2027-01-06' }))
@@ -34,7 +34,7 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
     if (u.endsWith('/invoices')) return json({ invoices: state === 'sold' ? [] : [{ id: 'inv1', invoice_number: 'INV-1001', status: state === 'paid' ? 'paid' : 'sent', kind: 'deposit', total_cents: 163250, due_at: '2027-01-15', created_at: '2026-10-02T12:00:00Z', lines: [] }], owed: { inv1: state === 'paid' ? 0 : 163250 } })
     if (u.endsWith('/documents')) return json({ documents: [{ id: 'd1', file_name: 'HOA approval.pdf', title: 'HOA approval', document_type: 'other', version: 1, status: 'active', category: 'misc', document_role: null, is_protected: false, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z' }] })
     if (u.endsWith('/photos')) return json({ photos: [] })
-    if (u.endsWith('/cost-lines')) return json({ costLines: [], summary: state === 'build' ? { total: 1450000, lineCount: 12 } : { total: 0, lineCount: 0 } })
+    if (u.endsWith('/cost-lines')) return json({ costLines: [], summary: state === 'build' ? { total: big ? 1450000 : HARNESS_BUDGET.view.totalActual, lineCount: 12 } : { total: 0, lineCount: 0 } })
     if (u.endsWith('/history')) return json({ entries: [{ id: 'h1', at: '2026-10-09T15:00:00Z', by: 'Dana Whitfield', lines: ['Materials marked received'], note: null }, { id: 'h2', at: '2026-10-08T15:00:00Z', by: null, lines: ['Status: Sold to Scheduled'], note: null }], total: 2 })
     if (u.endsWith('/notes')) return json({ notes: [{ id: 'n1', note: 'Gate code is 4471. Park on the street.', is_internal: true, created_at: '2026-10-11T14:00:00Z', user: { full_name: 'Dana Whitfield' } }] })
     if (u.endsWith('/work-orders')) return json({ workOrders: [] })
@@ -45,7 +45,7 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
     if (u.endsWith('/schedule')) return json({ ready: true, canEdit: true, templates: [], stages })
     if (u.endsWith('/bills')) return json(state === 'build' ? harnessBills() : bills ? harnessRooferBills() : { ready: false })
     if (u.endsWith('/budget/bid')) return json(HARNESS_BID)
-    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], house: HARNESS_HOUSE, view: { ...HARNESS_BUDGET.view, totalBudget: 1700000, totalActual: 1450000, totalVariance: 250000 } }) : json({})
+    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], house: HARNESS_HOUSE, view: big ? { ...HARNESS_BUDGET.view, totalBudget: 1700000, totalActual: 1450000, totalVariance: 250000 } : HARNESS_BUDGET.view }) : json({})
     if (u.endsWith('/lot-work')) return json({ lines: [], workToBillCents: 0, po: 'PO-7781', canEdit: true, mayChangePrice: false, catalog: [] })
     return json({})
   })

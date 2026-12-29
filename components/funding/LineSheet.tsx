@@ -167,11 +167,20 @@ function AnswerForm({ line: l, view, act, onClose, onDone }: FormProps & { view:
   return (
     <Sheet title={l.label} save={save} saveLabel="Make the invoice" onClose={fin.close}>
       <p className="text-ui-base text-ink">What {l.payerName} approved. Asked for <strong className="tabular-nums">{usd(l.askedCents ?? l.amountCents)}</strong>.</p>
-      <div className="grid grid-cols-2 gap-3">
-        <MoneyField label="Approved" value={approved} onChange={setApproved} />
+      <div className="grid grid-cols-2 items-end gap-3">
+        <MoneyField label={l.kind === 'release' ? 'Approved' : 'Approved, before held back'} value={approved} onChange={setApproved} />
         {l.kind === 'release' ? null : <MoneyField label="Held back" value={typedHeld ?? (usual === null ? '' : dollarsText(usual))} onChange={setTypedHeld} />}
       </div>
-      {cents && held !== null && held < cents ? <p data-testid="funding-will-bill" className="rounded-box bg-inset p-3 text-ui-base text-ink">Makes an invoice for <strong className="tabular-nums">{usd(cents - held)}</strong>{l.viaClient ? ' to the client, who gets the bank’s money' : ''}.</p> : null}
+      {cents && held !== null && held < cents ? (
+        <div data-testid="funding-will-bill" className="rounded-box bg-inset p-3 text-ui-base text-ink">
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+            {([['Approved', cents], ...(l.kind === 'release' ? [] : [['Held back', held]]), ['Invoice amount', cents - held], ['Not approved', left]] as Array<[string, number]>).map(([k, v]) => (
+              <div key={k} className="contents"><dt>{k}</dt><dd className="text-right font-semibold tabular-nums">{usd(v)}</dd></div>
+            ))}
+          </dl>
+          {l.viaClient ? <p className="mt-1">The invoice goes to the client, who gets the bank’s money.</p> : null}
+        </div>
+      ) : null}
       {left > 0 ? (
         <>
           <p className="text-ui-base text-ink">The other <strong className="tabular-nums">{usd(left)}</strong> becomes its own line, so nothing is lost.</p>

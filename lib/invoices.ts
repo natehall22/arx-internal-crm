@@ -1417,7 +1417,7 @@ async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: 
 /** Voiding an invoice with money on it: ask first, naming the amount and where it goes. */
 export class InvoiceMoneyConfirm extends InvoiceRefusal {
   constructor(public onInvoiceCents: number) {
-    super(`${formatCurrency(onInvoiceCents)} is on this invoice. It stays on the job, ready to go on another invoice.`)
+    super(`The ${formatCurrency(onInvoiceCents)} paid stays on this job as a credit. Nothing is refunded and the customer isn't emailed.`)
     this.name = 'InvoiceMoneyConfirm'
   }
 }
