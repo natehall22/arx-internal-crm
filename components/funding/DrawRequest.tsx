@@ -138,7 +138,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
               {d.photos.map((p) => (
                 <li key={p.id} className={`break-inside-avoid ${out.has(p.id) ? 'print:hidden' : ''}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- a private file behind the signed-in file route; every photo must be loaded before printing */}
-                  <img src={p.href} alt={p.caption ?? `Photo ${day(p.on)}`} className={`aspect-[4/3] w-full rounded object-cover ${out.has(p.id) ? 'opacity-40' : ''}`} />
+                  <img src={p.href} alt={p.caption ?? `Photo ${day(p.on)}`} className={`aspect-[4/3] w-full rounded-ui object-cover ${out.has(p.id) ? 'opacity-40' : ''}`} />
                   <p className="mt-1">{p.caption ? `${p.caption}, ` : ''}{day(p.on)}</p>
                   <Button variant="secondary" size="sm" className="mt-1 w-full print:hidden" onClick={() => flip(p.id)}>{out.has(p.id) ? 'Print it' : 'Leave out'}</Button>
                 </li>

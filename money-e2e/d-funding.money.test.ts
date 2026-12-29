@@ -1076,7 +1076,7 @@ describe('the rest of a short draw, and money taken back', () => {
     expect(failed).toBe(false)
     expect(file).toMatchObject({ owedCents: 3000000, owingJobIds: [job] })
     const profile = sql<any>(`select * from users where id='${co.ownerId}'`)[0]
-    const listed = (await listInvoices.run({ admin: admin(), orgId: co.id, profile, userId: co.ownerId } as never, { job_id: job })) as { data: { invoices: Array<{ id: string; billed_to?: string }> } }
+    const listed = (await listInvoices.run({ admin: admin(), orgId: co.id, profile, userId: co.ownerId } as never, { job_id: job } as never)) as { data: { invoices: Array<{ id: string; billed_to?: string }> } }
     expect(Object.fromEntries(listed.data.invoices.map((i) => [i.id, i.billed_to ?? null]))).toEqual({ [one]: 'First Bank', [dep]: null })
   })
 
