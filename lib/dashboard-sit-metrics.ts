@@ -109,7 +109,7 @@ export function pickFirstQualifyingInspection(
  * Pay counts the answers of close visits given from this moment on. Until then a close visit was answered on the inspection form, whose own
  * log still pays; the close form's few older answers never paid and never will.
  */
-export const CLOSE_ANSWER_SITS_FROM = '2026-12-30T05:00:00.000Z' // set at merge: the release time
+export const CLOSE_ANSWER_SITS_FROM = '2026-12-29T01:07:00.000Z' // set at merge: the release time
 
 type CloseAnswerRow = { id: string; opportunity_id: string; outcome: string; outcome_submitted_at: string }
 const closeAnswers = (supabase: SupabaseClient, orgId: string) =>
