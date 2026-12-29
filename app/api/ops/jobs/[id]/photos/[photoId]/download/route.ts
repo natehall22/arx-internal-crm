@@ -2,7 +2,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { FILES_BUCKET } from '@/lib/files/storage'
+import { signStoredDocument } from '@/lib/files/stored-document'
 
 export const runtime = 'nodejs'
 
@@ -30,18 +30,10 @@ export async function GET(
       return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
     }
 
-    const { data: signedUrlData, error: signedUrlError } = await supabase.storage
-      .from(FILES_BUCKET)
-      .createSignedUrl(photo.storage_path, 60 * 10)
-
-    if (signedUrlError || !signedUrlData?.signedUrl) {
-      return NextResponse.json(
-        { error: signedUrlError?.message || 'Could not create photo download link' },
-        { status: 500 }
-      )
-    }
-
-    return NextResponse.redirect(signedUrlData.signedUrl)
+    // The shared signer: this company's folder only, and never a trade partner's papers (a row's storage_path can be edited).
+    const url = await signStoredDocument(supabase, profile.org_id, photo.storage_path, 60 * 10)
+    if (!url) return NextResponse.json({ error: 'Could not open the photo' }, { status: 404 })
+    return NextResponse.redirect(url)
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to open photo' },

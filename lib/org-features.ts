@@ -94,6 +94,10 @@ export const ORG_FEATURE_DEFS = {
     description: 'Budget vs actual by cost code on each job, customer selections with allowances (overages become signed change orders), a stage schedule you can start from a template, and a one-tap daily log with photos.',
     defaultOn: false,
   },
+  tradePapers: {
+    label: 'Trade partner papers',
+    description: 'Insurance, workers’ comp, license and W-9 for each crew and subcontractor, with a copy of each paper. You get a warning when you schedule a crew on a job or a work order and a date has run out. An owner can choose to stop it instead.',
+  },
   masterInvoices: {
     label: 'Master invoices (bill finished jobs together)',
     description: 'For builders: one invoice for several finished houses, with each house\'s job number, lot and PO on its own line, one email, and one payment divided over the houses. Each house keeps its own invoice underneath.',

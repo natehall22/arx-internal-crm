@@ -7,6 +7,7 @@ export type IntegrationProvider = 'quickbooks'
  * invoice.upserted/voided  the job's sale invoice (entity production_jobs) or a CRM invoice (entity job_invoices)
  * payment.recorded       money in; payment.refunded / payment.disputed: money back out (negative job payments, SQL record_job_payment)
  * payment.voided         "Undo payment": the office took back a payment entered by mistake (negative job payment keyed undo:<id>); QuickBooks voids the ORIGINAL Payment
+ * payment.applied        a payment QuickBooks already has was put on another invoice in the CRM; its QuickBooks Payment is linked to that invoice
  * bill.recorded/voided   an approved vendor bill on a purchase order (entity purchase_order_bills)
  */
 export type IntegrationEventType =
@@ -17,6 +18,7 @@ export type IntegrationEventType =
   | 'payment.refunded'
   | 'payment.disputed'
   | 'payment.voided'
+  | 'payment.applied'
   | 'bill.recorded'
   | 'bill.voided'
 

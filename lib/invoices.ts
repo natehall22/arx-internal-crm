@@ -21,12 +21,14 @@ import { normalizeDepositFraction } from './job-pipeline'
 import { invoiceOwed, oldestDueFirst, OPEN_INVOICE_STATUSES } from './invoice-balance'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from './job-collection'
 import { recordJobChanges } from './job-changes'
+import { leftToApply, loadGivenBackCents } from './payment-left'
+import { contractLineForJob, INVOICE_LINE_JOB_COLUMNS, type InvoiceLineJob } from './invoice-line-words'
 import { invoiceItemLineFields, invoicePaidCents, lineTotalCents, CUSTOMER_PAYMENT_METHODS, type CustomerPaymentMethod } from './invoice-lines'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { dueDayFor, loadPaymentTerms } from '@/lib/payment-terms'
 import { ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
-import { enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
+import { enqueuePaymentApplied, enqueuePaymentRecorded, enqueueRecordEvent } from './integrations'
 export { CUSTOMER_PAYMENT_METHODS, CUSTOMER_PAYMENT_METHOD_LABELS, type CustomerPaymentMethod } from './invoice-lines'
 
 /**
@@ -141,7 +143,10 @@ export async function getDepositInfo(
     .eq('job_id', jobId)
     .eq('payment_type', 'deposit')
 
-  const depositPayments = (payments || []).filter(p => p.amount_cents > 0)
+  // Only money still here: a deposit that was undone or refunded is not one (its row keeps the amount it came in with).
+  const received = (payments || []).filter(p => p.amount_cents > 0)
+  const givenBack = await loadGivenBackCents(supabase, jobId, received.map(p => p.id))
+  const depositPayments = received.map(p => ({ ...p, amount_cents: leftToApply(p.amount_cents, 0, givenBack.get(p.id) ?? 0) })).filter(p => p.amount_cents > 0)
   const totalDepositCents = depositPayments.reduce((sum, p) => sum + p.amount_cents, 0)
 
   // Check for active deposit invoice
@@ -343,12 +348,12 @@ export async function createInvoiceForJob(
   await assertLotPo(supabase, jobId)
   if (defaultFromJobTotal) {
     // org-scope-ok: jobId was verified in the caller's company (app/api/ops/jobs/[id]/invoices: production_jobs id + org_id)
-    const { data: job } = await supabase.from('production_jobs').select('sale_amount, job_type, job_source').eq('id', jobId).single()
+    const { data: job } = await supabase.from('production_jobs').select(`sale_amount, ${INVOICE_LINE_JOB_COLUMNS}`).eq('id', jobId).single<InvoiceLineJob & { sale_amount: number | null }>()
     if (job?.sale_amount) {
       const { invoice, duplicate } = await createCheckedJobInvoice(supabase, jobId, {
         kind: 'standard',
         amountCents: Math.round(job.sale_amount * 100),
-        description: job.job_source === 'insurance' ? `${job.job_type || 'Roofing'} - Insurance Claim Amount` : `${job.job_type || 'Roofing'} - Per Contract`,
+        description: await contractLineForJob(supabase, job),
         createdBy,
         checkCover: true,
         capTotal: false,
@@ -429,9 +434,9 @@ export async function createCustomAmountInvoice(
   // org-scope-ok: jobId was verified in the caller's company (app/api/ops/jobs/[id]/invoices: production_jobs id + org_id); job_invoices.org_id filter after migration 202611100040
   const { data: job } = await supabase
     .from('production_jobs')
-    .select('sale_amount, job_type, job_source')
+    .select(`sale_amount, ${INVOICE_LINE_JOB_COLUMNS}`)
     .eq('id', jobId)
-    .single()
+    .single<InvoiceLineJob & { sale_amount: number | null }>()
 
   const saleAmountCents = Math.round((job?.sale_amount || 0) * 100)
   const isInsuranceJob = job?.job_source === 'insurance'
@@ -442,14 +447,11 @@ export async function createCustomAmountInvoice(
     throw new Error(`Amount exceeds full contract amount (${formatCurrency(saleAmountCents)})`)
   }
 
-  const defaultDesc =
-    job?.job_source === 'insurance'
-      ? `${job?.job_type || 'Roofing'} - Insurance Claim Amount`
-      : `${job?.job_type || 'Roofing'} - Per Contract`
+  const typed = lineDescription?.trim()
   const { invoice, duplicate } = await createCheckedJobInvoice(supabase, jobId, {
     kind: 'standard',
     amountCents,
-    description: lineDescription?.trim() || defaultDesc,
+    description: typed || (job ? await contractLineForJob(supabase, job) : 'Contract'),
     createdBy,
     checkCover: !opts.noContractCap,
     capTotal: !opts.noContractCap && !isInsuranceJob,
@@ -544,6 +546,8 @@ export async function createDepositInvoiceV2(
       console.error('Failed to apply payment:', paymentError)
     } else {
       totalApplied += amountToApply
+      const orgId = await orgIdOfInvoice(supabase, invoice)
+      if (orgId) await enqueuePaymentApplied(supabase, orgId, payment.id, invoice.id)
     }
   }
 
@@ -965,6 +969,7 @@ export async function applyPaymentToInvoice(
   if (!Number.isInteger(appliedCents) || appliedCents <= 0) {
     throw new Error('Applied amount must be positive')
   }
+  await refuseMoneyGivenBack(supabase, invoiceId, jobPaymentId, appliedCents)
   const { error } = await supabase.rpc('apply_job_invoice_payment', {
     p_org: orgId,
     p_invoice: invoiceId,
@@ -972,8 +977,14 @@ export async function applyPaymentToInvoice(
     p_applied_cents: appliedCents,
     p_created_by: createdBy ?? null,
   })
-  if (error && isMissingFunction(error)) return legacyApplyPaymentToInvoice(supabase, invoiceId, jobPaymentId, appliedCents, createdBy ?? undefined)
+  if (error && isMissingFunction(error)) {
+    const legacy = await legacyApplyPaymentToInvoice(supabase, invoiceId, jobPaymentId, appliedCents, createdBy ?? undefined)
+    await enqueuePaymentApplied(supabase, orgId, jobPaymentId, invoiceId)
+    return legacy
+  }
   if (error) throw new Error(error.message)
+  // Money that was already in QuickBooks (it waited on the job, or came off a voided invoice) moves there too.
+  await enqueuePaymentApplied(supabase, orgId, jobPaymentId, invoiceId)
   const { data: application } = await supabase
     .from('invoice_payments')
     .select('*')
@@ -982,6 +993,24 @@ export async function applyPaymentToInvoice(
     .maybeSingle()
   if (!application) throw new Error('Failed to apply payment')
   return application as InvoicePayment
+}
+
+/** An undone or refunded payment has no money left to put on an invoice. (Already on this invoice = a repeat; the apply itself answers it.) */
+async function refuseMoneyGivenBack(supabase: SupabaseClient, invoiceId: string, jobPaymentId: string, cents: number): Promise<void> {
+  // org-scope-ok: only sizes the payment; the apply (SQL / legacy) checks it belongs to the invoice's own job in this company
+  const { data, error } = await supabase.from('job_payments').select('amount_cents, job_id').eq('id', jobPaymentId).maybeSingle()
+  if (error) throw new Error(`Could not check the payment: ${error.message}`)
+  const pay = data as { amount_cents: number; job_id: string | null } | null
+  if (!pay?.job_id) return
+  const back = (await loadGivenBackCents(supabase, pay.job_id, [jobPaymentId])).get(jobPaymentId) ?? 0
+  if (back <= 0) return
+  const { data: apps, error: appsError } = await supabase.from('invoice_payments').select('invoice_id, applied_cents').eq('job_payment_id', jobPaymentId)
+  if (appsError) throw new Error(`Could not check the payment: ${appsError.message}`)
+  const mine = (apps ?? []) as Array<{ invoice_id: string; applied_cents: number }>
+  if (mine.some((a) => a.invoice_id === invoiceId)) return
+  const left = leftToApply(pay.amount_cents, mine.reduce((t, a) => t + a.applied_cents, 0), back)
+  if (cents <= left) return
+  throw new InvoiceRefusal(left > 0 ? `Only ${formatCurrency(left)} of this payment is left. The rest was given back.` : 'This payment was undone or refunded, so there is no money left to put on an invoice.')
 }
 
 /**
@@ -993,22 +1022,30 @@ export async function applyPaymentToInvoice(
  * invoices, so it is safe to run again — the duplicate path of recordJobPayment runs it too). Money in only, never a pending (not yet funded) payment; what
  * no open invoice can take stays on the job (THE balance rule, lib/invoice-balance.ts, still counts it). Never throws:
  * the payment is already saved, and a failed apply leaves it shown as available on the invoice.
+ *
+ * `invoiceIds` = the invoices the person picked in Add Payment (a job with two or more open): the money goes on those only,
+ * oldest due first among them, and what they can't take stays on the job. Same steps, each through the same locked apply,
+ * so it needs no database change. Safe to repeat: an invoice this payment is already on is skipped, and the payment's
+ * remainder is read again before every piece, so a double tap never puts it anywhere twice.
  */
 export async function applyJobPaymentToOpenInvoices(
   supabase: SupabaseClient,
   orgId: string,
   jobId: string,
   payment: { id: string; amount_cents: number; funding_status?: string | null },
-  createdBy: string | null
+  createdBy: string | null,
+  invoiceIds?: readonly string[]
 ): Promise<number> {
   if (!(payment.amount_cents > 0) || payment.funding_status === 'pending') return 0
   // THE apply (migration 202612230010): payment row + the job's open invoices locked, so a retry finishes what is left and
   // two payments at once each see what the other applied. Before that migration: the same steps here, unlocked.
-  const { data: rpcApplied, error: rpcError } = await supabase.rpc('apply_job_payment_to_open_invoices', { p_org: orgId, p_job: jobId, p_payment: payment.id, p_created_by: createdBy })
-  if (!rpcError) return Number(rpcApplied) || 0
-  if (!isMissingFunction(rpcError)) {
-    console.error('applyJobPaymentToOpenInvoices failed', jobId, rpcError.message)
-    return 0
+  if (!invoiceIds) {
+    const { data: rpcApplied, error: rpcError } = await supabase.rpc('apply_job_payment_to_open_invoices', { p_org: orgId, p_job: jobId, p_payment: payment.id, p_created_by: createdBy })
+    if (!rpcError) return Number(rpcApplied) || 0
+    if (!isMissingFunction(rpcError)) {
+      console.error('applyJobPaymentToOpenInvoices failed', jobId, rpcError.message)
+      return 0
+    }
   }
   try {
     const { data: invoices, error } = await orgDb(supabase, orgId)
@@ -1017,22 +1054,29 @@ export async function applyJobPaymentToOpenInvoices(
       .eq('job_id', jobId)
       .in('status', [...OPEN_INVOICE_STATUSES])
     if (error) throw new Error(error.message)
-    // org-scope-ok: the payment was just written on this company's job by recordJobPayment
-    const { data: apps, error: appsError } = await supabase.from('invoice_payments').select('applied_cents').eq('job_payment_id', payment.id)
-    if (appsError) throw new Error(appsError.message)
-    let left = payment.amount_cents - ((apps ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + a.applied_cents, 0)
+    const chosen = ((invoices ?? []) as JobInvoice[]).filter((i) => !invoiceIds || invoiceIds.includes(i.id)).sort(oldestDueFirst)
+    const givenBack = (await loadGivenBackCents(supabase, jobId, [payment.id])).get(payment.id) ?? 0
     let applied = 0
-    for (const inv of ((invoices ?? []) as JobInvoice[]).sort(oldestDueFirst)) {
-      if (left <= 0) break
-      const own = await computeInvoiceBalance(supabase, inv.id)
-      const take = Math.min(left, own.balance_cents)
-      if (take <= 0) continue
-      try {
-        await applyPaymentToInvoice(supabase, orgId, inv.id, payment.id, take, createdBy)
-        left -= take
-        applied += take
-      } catch (e) {
-        console.error('applyJobPaymentToOpenInvoices: not applied', inv.id, (e as Error).message)
+    for (const inv of chosen) {
+      // A refusal means someone else's money landed in between: read both balances again and try the new amount.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        // org-scope-ok: the payment was just written on this company's job by recordJobPayment
+        const { data: apps, error: appsError } = await supabase.from('invoice_payments').select('invoice_id, applied_cents').eq('job_payment_id', payment.id)
+        if (appsError) throw new Error(appsError.message)
+        const mine = (apps ?? []) as Array<{ invoice_id: string; applied_cents: number }>
+        const left = leftToApply(payment.amount_cents, mine.reduce((t, a) => t + a.applied_cents, 0), givenBack)
+        if (left <= 0) return applied
+        if (mine.some((a) => a.invoice_id === inv.id)) break
+        const own = await computeInvoiceBalance(supabase, inv.id)
+        const take = Math.min(left, own.balance_cents)
+        if (take <= 0) break
+        try {
+          await applyPaymentToInvoice(supabase, orgId, inv.id, payment.id, take, createdBy)
+          applied += take
+          break
+        } catch (e) {
+          console.error('applyJobPaymentToOpenInvoices: not applied', inv.id, (e as Error).message)
+        }
       }
     }
     return applied
@@ -1267,15 +1311,26 @@ export async function getInvoicesForJob(
   return (data || []) as JobInvoice[]
 }
 
+/** Why this can't be done to the invoice right now, in words for the person who tried (the routes answer 409). */
+export class InvoiceRefusal extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvoiceRefusal'
+  }
+}
+
 /**
- * Void an invoice.
+ * Void an invoice. With money on a job's invoice the person is asked first (InvoiceMoneyConfirm); on yes (`releaseCents` =
+ * the amount they saw) the money comes off it and stays on the job in the same transaction as the void (SQL
+ * `void_job_invoice_keep_money`, migration 202612290050): no payment is changed, undone or refunded. Before that migration
+ * it is refused. Never void around it: the payment would stay attached to a dead invoice and could not go on another.
  */
 export async function voidInvoice(
   supabase: SupabaseClient,
   invoiceId: string,
   reason: string,
   /** `onlyIfStatus`: the void is ONE conditional update (`status = onlyIfStatus`); if the invoice moved on meanwhile (e.g. was sent or paid) it throws and changes nothing. */
-  opts: { onlyIfStatus?: 'draft' | 'sent' | 'partially_paid' } = {}
+  opts: { onlyIfStatus?: 'draft' | 'sent' | 'partially_paid'; releaseCents?: number; userId?: string | null } = {}
 ): Promise<JobInvoice> {
   if (!reason.trim()) {
     throw new Error('Void reason is required')
@@ -1293,26 +1348,35 @@ export async function voidInvoice(
   }
 
   if (invoice.status === 'void') {
-    throw new Error('Invoice is already voided')
+    // The same confirmed tap again: finish what follows the void (each step is safe to repeat) and answer yes.
+    if (opts.releaseCents !== undefined) return finishVoid(supabase, invoiceId)
+    throw new InvoiceRefusal('This invoice is already void')
   }
 
-  if (invoice.status === 'paid') {
-    throw new Error('Cannot void a paid invoice. Refund payments first.')
-  }
-
-  // An invoice without a job with money on it stays (the DB refuses too: job_invoices_void_guard). Money on it = NET
-  // applications (a refund is a negative one, so a fully refunded invoice can be voided) + money paid before an import.
+  // An invoice with money on it stays. Money on it = NET applications (a refund or an undone payment is a negative one, so
+  // an invoice given its money back can be voided). An invoice without a job also counts money paid before an import (the
+  // DB refuses that one too: job_invoices_void_guard); on a job invoice that money is no payment row, so nothing is stuck.
   // org-scope-ok: invoiceId was verified in the caller's company by findOrgInvoice; invoice_payments hang off it
-  const { data: applied } = await supabase.from('invoice_payments').select('applied_cents').eq('invoice_id', invoiceId)
+  const { data: applied, error: appliedError } = await supabase.from('invoice_payments').select('applied_cents').eq('invoice_id', invoiceId)
+  if (appliedError) throw new Error(`Could not check the payments on this invoice: ${appliedError.message}`)
   // org-scope-ok: same verified invoice
   const { data: owner } = await supabase.from('job_invoices').select('*').eq('id', invoiceId).maybeSingle()
   const netApplied = ((applied ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + (Number(a.applied_cents) || 0), 0)
   if (owner && !owner.job_id && invoicePaidCents(owner, netApplied) > 0) {
-    throw new Error("This invoice has a payment on it, so it can't be voided.")
+    throw new InvoiceRefusal("This invoice has a payment on it, so it can't be voided.")
+  }
+  if (invoice.status === 'paid' && !(owner?.job_id && netApplied > 0)) {
+    throw new InvoiceRefusal('This invoice is marked paid and has no payment on it to keep, so it can\'t be voided.')
+  }
+  if (invoice.status === 'paid' && owner?.job_id && !(await canVoidPaidInvoices(supabase, owner.job_id))) throw new InvoiceRefusal(PAID_NOT_FIXED_PRICE)
+  if (owner?.job_id && netApplied > 0) {
+    return voidKeepingMoney(supabase, owner as JobInvoice, reason.trim(), opts)
   }
 
   // org-scope-ok: invoiceId was verified in the caller's company by findOrgInvoice (app/api/invoices/[invoiceId]/*); job_invoices.org_id filter after migration 202611100040
-  let voidQuery = supabase
+  // Conditional on the status just read, so a payment or a send that lands in between wins and the void changes nothing.
+  // org-scope-ok: same verified invoice
+  const { data: updated, error } = await supabase
     .from('job_invoices')
     .update({
       status: 'void',
@@ -1320,18 +1384,76 @@ export async function voidInvoice(
       void_reason: reason.trim(),
     })
     .eq('id', invoiceId)
-  if (opts.onlyIfStatus) voidQuery = voidQuery.eq('status', opts.onlyIfStatus)
-  const { data: updated, error } = opts.onlyIfStatus ? await voidQuery.select().maybeSingle() : await voidQuery.select().single()
+    .eq('status', opts.onlyIfStatus ?? invoice.status)
+    .select()
+    .maybeSingle()
 
-  if (error || !updated) {
-    throw new Error(`Failed to void invoice: ${error?.message || 'Unknown error'}`)
+  if (error) throw new Error(`Failed to void invoice: ${error.message}`)
+  if (!updated) throw new InvoiceRefusal('This invoice just changed, so it was not voided. Refresh the page and try again.')
+
+  return finishVoid(supabase, invoiceId, updated as JobInvoice)
+}
+
+/** What follows every void: QuickBooks, lot work lines freed, lot extras base. Each is safe to repeat. */
+async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: JobInvoice): Promise<JobInvoice> {
+  let row = voided
+  if (!row) {
+    // org-scope-ok: invoiceId was verified in the caller's company by findOrgInvoice
+    const { data, error } = await supabase.from('job_invoices').select('*').eq('id', invoiceId).single()
+    if (error || !data) throw new Error('The invoice is void, but it could not be read again. Refresh the page.')
+    row = data as JobInvoice
   }
-
-  await queueInvoiceForQuickBooks(supabase, updated, 'invoice.voided')
+  await queueInvoiceForQuickBooks(supabase, row, 'invoice.voided')
   await freeLotWorkLines(supabase, invoiceId)
   // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
-  await syncLotExtrasCommissionBase(supabase, (updated as JobInvoice).job_id)
-  return updated as JobInvoice
+  await syncLotExtrasCommissionBase(supabase, row.job_id)
+  return row
+}
+
+/** Voiding an invoice with money on it: ask first, naming the amount and where it goes. */
+export class InvoiceMoneyConfirm extends InvoiceRefusal {
+  constructor(public onInvoiceCents: number) {
+    super(`${formatCurrency(onInvoiceCents)} is on this invoice. It stays on the job, ready to go on another invoice.`)
+    this.name = 'InvoiceMoneyConfirm'
+  }
+}
+
+const PAID_NOT_FIXED_PRICE = "This invoice is fully paid, and this job's commission follows its invoices (it is billed by the hour or has lot work), so it can't be voided."
+
+/**
+ * May a FULLY PAID invoice of this job be voided with its money kept? Only on a fixed-price job with no lot work: there the commission base is the
+ * signed contract, so nothing in commission or payroll moves. SQL void_job_invoice_keep_money refuses the same.
+ */
+export async function canVoidPaidInvoices(supabase: SupabaseClient, jobId: string): Promise<boolean> {
+  // org-scope-ok: jobId was verified in the caller's company (its invoice by findOrgInvoice, or the job route)
+  const { data: job, error } = await supabase.from('production_jobs').select('billing_mode').eq('id', jobId).maybeSingle()
+  if (error || !job || (job as { billing_mode?: string | null }).billing_mode === 'time_materials') return false
+  // org-scope-ok: same verified job
+  const { data: lot, error: lotError } = await supabase.from('lot_work_lines').select('id').eq('job_id', jobId).limit(1)
+  return !lotError && (lot ?? []).length === 0
+}
+
+async function voidKeepingMoney(supabase: SupabaseClient, invoice: JobInvoice, reason: string, opts: { releaseCents?: number; userId?: string | null }): Promise<JobInvoice> {
+  const orgId = (invoice.org_id as string | null | undefined) ?? (await orgIdOfInvoice(supabase, invoice))
+  if (!orgId) throw new Error('Invoice not found')
+  const { data, error } = await supabase.rpc('void_job_invoice_keep_money', {
+    p_org: orgId,
+    p_invoice: invoice.id,
+    p_expected_cents: opts.releaseCents ?? null,
+    p_reason: reason,
+    p_user: opts.userId ?? null,
+  })
+  if (error && isMissingFunction(error)) {
+    throw new InvoiceRefusal(
+      "This invoice has money on it, so it can't be voided yet. First undo the payment: on the job, open Payments and tap Undo payment. Once the job is complete, collected or in an approved pay week, only an owner can undo it. A card or bank payment made online has to be refunded in Stripe."
+    )
+  }
+  if (error?.message?.includes('paid_not_fixed_price')) throw new InvoiceRefusal(PAID_NOT_FIXED_PRICE)
+  if (error?.message?.includes('paid_before_import')) throw new InvoiceRefusal("Part of this invoice was paid before it was brought into this system, and that money can't move to another invoice, so it can't be voided.")
+  if (error?.message?.includes('invoice_changed')) throw new InvoiceRefusal('The money on this invoice just changed, so it was not voided. Refresh the page and try again.')
+  if (error) throw new Error(`Failed to void invoice: ${error.message}`)
+  if (opts.releaseCents === undefined) throw new InvoiceMoneyConfirm(Number((data as { on_invoice_cents?: number } | null)?.on_invoice_cents ?? 0))
+  return finishVoid(supabase, invoice.id)
 }
 
 /**

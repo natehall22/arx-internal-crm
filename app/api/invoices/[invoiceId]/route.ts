@@ -12,6 +12,8 @@ import {
   updateInvoiceItem,
   deleteInvoiceItem,
   voidInvoice,
+  InvoiceMoneyConfirm,
+  InvoiceRefusal,
   duplicateInvoiceAsDraft,
   recordCustomerInvoicePayment,
   CUSTOMER_PAYMENT_METHODS,
@@ -19,6 +21,9 @@ import {
 } from '@/lib/invoices'
 import { sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { recordJobInvoicePayment } from '@/lib/job-invoice-payment'
+import { loadInvoicePayers } from '@/lib/job-open-invoices'
+import { loadPaymentOptions } from '@/lib/payment-options-server'
+import type { PaymentPayer } from '@/lib/types/job-payments'
 import { loadInvoiceOnlineSummary } from '@/lib/online-payments/summary'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { normalizeCustomerPo } from '@/lib/invoice-batch'
@@ -168,10 +173,15 @@ export async function PATCH(
         // "Mark paid": a job invoice records the job payment AND applies it here in one step; an invoice without a job uses the customer-invoice writer.
         const { amount_cents, paid_at, method, note } = body
         if (invoiceCheck.job_id) {
+          // Who paid: what the person said, else what the invoice knows (lib/job-open-invoices.ts). Unknown = refused, never assumed.
+          const offered = (await loadPaymentOptions(adminClient, profile.org_id)).payers
+          const payer = (body.payer ?? (await loadInvoicePayers(adminClient, profile.org_id, invoiceCheck.job_id, [params.invoiceId])).get(params.invoiceId)?.payer) as PaymentPayer | null
+          if (!payer || !offered.includes(payer)) return NextResponse.json({ error: 'Pick who paid. Refresh the page if it does not ask you.' }, { status: 400 })
           const done = await recordJobInvoicePayment(adminClient, profile.org_id, { id: params.invoiceId, job_id: invoiceCheck.job_id, status: invoiceCheck.status }, {
             amountCents: Number(amount_cents),
             paidAt: typeof paid_at === 'string' ? paid_at : '',
             method: ((CUSTOMER_PAYMENT_METHODS as readonly string[]).includes(method) ? method : '') as CustomerPaymentMethod,
+            payer,
             note: typeof note === 'string' ? note : null,
             createdBy: profile.id,
             idempotencyKey: typeof body.idempotency_key === 'string' && body.idempotency_key ? `invoice-pay:${params.invoiceId}:${body.idempotency_key}`.slice(0, 120) : null,
@@ -197,7 +207,10 @@ export async function PATCH(
         if (!reason) {
           return NextResponse.json({ error: 'reason required' }, { status: 400 })
         }
-        const invoice = await voidInvoice(adminClient, params.invoiceId, reason)
+        // Money on the invoice: the first call answers how much and asks; the confirmed one sends that amount back.
+        const release = body.release_cents
+        if (release !== undefined && !(Number.isInteger(release) && release > 0)) return NextResponse.json({ error: 'Refresh the page and try again.' }, { status: 400 })
+        const invoice = await voidInvoice(adminClient, params.invoiceId, reason, { releaseCents: release, userId: profile.id })
         await resyncBase()
         return NextResponse.json({ success: true, invoice })
       }
@@ -248,6 +261,8 @@ export async function PATCH(
     }
 
   } catch (error) {
+    if (error instanceof InvoiceMoneyConfirm) return NextResponse.json({ error: error.message, confirm_release_cents: error.onInvoiceCents }, { status: 409 })
+    if (error instanceof InvoiceRefusal) return NextResponse.json({ error: error.message }, { status: 409 })
     console.error('Error in PATCH /api/invoices/[invoiceId]:', error)
     const message = error instanceof Error ? error.message : 'Internal server error'
     return NextResponse.json({ error: message }, { status: 500 })

@@ -85,6 +85,8 @@ import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
+import ApplyPaymentModal from '@/components/ops/ApplyPaymentModal'
+import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import SuppliersClient from '@/app/admin/suppliers/SuppliersClient'
 import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningForm'
@@ -805,6 +807,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="p-3"><PurchaseOrdersCard jobId="job-1" /></div>
     case 'purchase-orders-sold':
       return <div className="p-3"><PurchaseOrdersCard jobId="job-sold" /></div>
+    case 'invoice-payment':
+      return <ApplyPaymentModal invoiceId="inv-1" onClose={() => {}} onApplied={() => {}} />
+    case 'invoice-void':
+      return <div className="p-3"><JobInvoicesCard jobId="job-1" saleAmount={16325} /></div>
     case 'job-payments':
       return <div className="p-3"><JobPaymentsCard jobId="job-1" saleAmount={16325} /></div>
     case 'pay-banners': {
@@ -992,7 +998,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, tradePapers: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
         </div>
       )
     case 'org-features-plan': {

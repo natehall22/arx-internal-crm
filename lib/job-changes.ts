@@ -13,6 +13,7 @@ import { describeChange, diffFields, sameValue, type FieldChange } from '@/lib/c
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { formatMoney } from '@/lib/format'
 import { chunks } from '@/lib/id-chunks'
+import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { IN_CHUNK, fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -39,9 +40,9 @@ export const JOB_FIELD_LABELS: Record<string, string> = {
 }
 
 /** Fields that are money: shown only to a viewer who may see the job's money (raw values are stored, filtered on read). */
-export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided'])
+export const JOB_MONEY_FIELDS: ReadonlySet<string> = new Set(['acv_amount', 'depreciation_amount', 'supplement_amount', 'deposit_required_percent', 'sale_amount', 'commission_base', 'po_budget', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept'])
 /** Money-access fields whose values are words, not amounts (lot PO billing, lib/lot-po-billing-db.ts): hidden like money, never shown as $. */
-const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided'])
+const MONEY_TEXT_FIELDS: ReadonlySet<string> = new Set(['deposit_required_percent', 'billed_on_lot_po', 'covers_lot_work', 'leftover_billed', 'billed_again', 'invoices_voided', 'invoice_money_kept'])
 
 const STATUS_WORDS: Record<string, string> = {
   sold: 'Sold',
@@ -269,4 +270,41 @@ export function tradeScheduleChanges(tradeName: string, before: TradeScheduleFac
     { trade_crew: after.crew, trade_date: after.scheduled_date, trade_days: n(after.install_days) },
     { trade_crew: `${tradeName} crew`, trade_date: `${tradeName} date`, trade_days: `${tradeName} length (days)` }
   )
+}
+
+/** Long enough for any Undo toast, short enough that an old tab cannot use it (as `justMoved`). */
+const UNDO_WINDOW_MS = 15 * 60_000
+
+/**
+ * Would this save put a trade back exactly as it was before its LAST schedule change, made moments ago (crew, day and length)? That is an
+ * Undo. Judged from the job's own history, so it covers a changed crew and a removed one, not only a moved day. False when it can't be read.
+ */
+export async function undoesLastScheduleChange(
+  admin: SupabaseClient,
+  orgId: string,
+  jobId: string,
+  trade: { trade: string; assigned_sub_id: string | null; scheduled_date: string | null; install_days: number | string | null },
+  back: { subId: string; day: string; days: unknown },
+  now: Date = new Date()
+): Promise<boolean> {
+  const db = orgDb(admin, orgId)
+  const [{ data, error }, { data: crews, error: crewError }, trades] = await Promise.all([
+    db.from('production_job_changes').select('changes').eq('job_id', jobId).eq('source', 'schedule').gte('changed_at', new Date(now.getTime() - UNDO_WINDOW_MS).toISOString()).order('changed_at', { ascending: false }).limit(20),
+    db.from('sub_contractors').select('id, company_name').in('id', [back.subId, trade.assigned_sub_id].filter(Boolean) as string[]),
+    loadOrgTrades(admin, orgId),
+  ])
+  if (error || crewError) return false
+  const label = tradeLabel(trade.trade as never, trades)
+  const LABELS: Record<string, string> = { trade_crew: `${label} crew`, trade_date: `${label} date`, trade_days: `${label} length (days)` }
+  const mine = (f: FieldChange, field: string) => f.field === field && f.label === LABELS[field]
+  const last = ((data ?? []) as Array<{ changes: FieldChange[] | null }>).map((r) => r.changes ?? []).find((c) => c.some((f) => mine(f, f.field)))
+  if (!last) return false
+  const nameOf = (id: string | null) => ((crews ?? []) as Array<{ id: string; company_name: string | null }>).find((c) => c.id === id)?.company_name ?? null
+  const num = (v: unknown) => (v == null || v === '' ? null : Number(v))
+  // What each fact was before that change: its old value, or (not part of the change) what it is now.
+  const before = (field: string, current: unknown) => {
+    const f = last.find((x) => mine(x, field))
+    return f ? f.old ?? null : current
+  }
+  return before('trade_crew', nameOf(trade.assigned_sub_id)) === nameOf(back.subId) && nameOf(back.subId) !== null && before('trade_date', trade.scheduled_date) === back.day && num(before('trade_days', trade.install_days)) === num(back.days)
 }

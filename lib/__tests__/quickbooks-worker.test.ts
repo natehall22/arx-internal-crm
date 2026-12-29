@@ -813,3 +813,116 @@ describe('cancel -> undo with a deposit already paid', () => {
     expect(row.last_error).toMatch(/Receive payment/)
   })
 })
+
+describe('every-invoice mode: QuickBooks follows money moved off a voided invoice', () => {
+  const inv = (id: string, jid: string, total: number) => ({ id, org_id: A, job_id: jid, customer_id: null, invoice_number: `INV-${id}`, status: 'sent', issued_at: '2026-11-07', total_cents: total, tax_cents: 0 })
+  const kept = (jid: string, payment: string, cents_: number) => ({ id: `h-${payment}`, org_id: A, job_id: jid, source: 'billing', changes: [{ field: 'invoice_money_kept', links: [{ payment, cents: cents_ }] }] })
+  /** A $50 card payment sent on invoice "old", then "old" voided in the CRM with the money kept on the job. `move` puts `moved` cents on "new". */
+  async function moved(opts: { move?: number } = {}) {
+    const s = seed(A)
+    const jid = s.ids.jid
+    const w = makeWorld([{ id: A, s, qb: { invoiceMode: 'per_invoice' } }], {
+      job_invoices: [inv('old', jid, 5000), inv('new', jid, 6000)],
+      job_invoice_items: ['old', 'new'].map((i) => ({ id: `l-${i}`, invoice_id: i, description: 'Work', qty: 1, unit_price_cents: i === 'old' ? 5000 : 6000, line_total_cents: i === 'old' ? 5000 : 6000, sort_order: 0 })),
+      job_payments: [{ id: 'p1', job_id: jid, org_id: null, paid_at: '2026-11-08', amount_cents: 5000, payment_type: 'other', method: 'card', idempotency_key: 'stripe:pi_1' }],
+      invoice_payments: [{ id: 'a1', invoice_id: 'old', job_payment_id: 'p1', applied_cents: 5000 }],
+      online_payments: [{ id: 'op1', org_id: A, job_payment_id: 'p1', refunded_cents: 0, disputed_cents: 0 }],
+      production_job_changes: [],
+    })
+    await w.enqueue(A, 'invoice.upserted', 'job_invoices', 'old')
+    await w.enqueue(A, 'invoice.upserted', 'job_invoices', 'new')
+    await w.enqueue(A, 'payment.recorded', 'job_payments', 'p1')
+    await w.run(A)
+    const t = w.fake.tables as Record<string, any[]>
+    t.invoice_payments.length = 0
+    t.job_invoices[0].status = 'void'
+    t.production_job_changes.push(kept(jid, 'p1', 5000))
+    const { enqueuePaymentApplied } = await import('@/lib/integrations')
+    const put = async (cents_: number) => {
+      t.invoice_payments.push({ id: 'a2', invoice_id: 'new', job_payment_id: 'p1', applied_cents: cents_ })
+      await enqueuePaymentApplied(w.fake.client as never, A, 'p1', 'new')
+    }
+    if (opts.move) await put(opts.move)
+    const refund = async (cents_: number, off: number) => {
+      t.job_payments.push({ id: 'r1', job_id: jid, org_id: null, paid_at: '2026-11-10', amount_cents: -cents_, payment_type: 'other', method: 'card', idempotency_key: 'stripe-refund:re_1' })
+      if (off) t.invoice_payments.push({ id: 'a3', invoice_id: 'new', job_payment_id: 'r1', applied_cents: -off })
+      t.online_payments[0].refunded_cents = cents_
+      await w.enqueue(A, 'payment.refunded', 'job_payments', 'r1')
+    }
+    const qb = w.companies[A]
+    const byDoc = (n: string) => qb.all('Invoice').find((i) => i.DocNumber === n)!
+    const linkedTo = () => (qb.all('Payment')[0].Line as any[]).map((l) => [l.LinkedTxn[0].TxnId, cents(l.Amount)])
+    return { w, t, put, refund, qb, byDoc, linkedTo, jid }
+  }
+
+  it('the payment moves to the new invoice, once, whether QuickBooks heard of the void before or after', async () => {
+    for (const voidFirst of [true, false]) {
+      const m = await moved()
+      if (voidFirst) await m.w.enqueue(A, 'invoice.voided', 'job_invoices', 'old')
+      await m.put(5000)
+      if (!voidFirst) { await m.w.run(A); await m.w.enqueue(A, 'invoice.voided', 'job_invoices', 'old') }
+      await m.w.run(A)
+      await m.put(5000).then(() => m.t.invoice_payments.pop()) // the same apply again: the same queue row, nothing written twice
+      await m.w.run(A)
+      expect(m.qb.all('Payment')).toHaveLength(1)
+      expect(m.linkedTo()).toEqual([[m.byDoc('INV-new').Id, 5000]])
+      expect([cents(m.byDoc('INV-new').Balance), cents(m.byDoc('INV-old').TotalAmt)]).toEqual([1000, 0])
+      expect(m.qb.calls.filter((c) => c.op === 'update' && c.entity === 'Payment')).toHaveLength(1)
+      expect(m.w.outbox().filter((o) => o.event_type === 'payment.applied').map((o) => o.status)).toEqual(['completed'])
+    }
+  })
+  it('a payment QuickBooks does not have yet queues nothing; one sale invoice per job moves nothing', async () => {
+    const { enqueuePaymentApplied } = await import('@/lib/integrations')
+    const w = makeWorld([{ id: A }])
+    await enqueuePaymentApplied(w.fake.client as never, A, 'p-new', 'inv')
+    expect(w.outbox()).toHaveLength(0)
+    ;(w.fake.tables.job_payments as any[]).push({ id: 'p1', job_id: w.seeds[0].ids.jid, org_id: null, paid_at: '2026-11-08', amount_cents: 5000, method: 'check' })
+    await w.enqueue(A, 'payment.recorded', 'job_payments', 'p1')
+    await w.run(A)
+    await enqueuePaymentApplied(w.fake.client as never, A, 'p1', 'inv')
+    await w.run(A)
+    expect(w.outbox().find((o) => o.event_type === 'payment.applied')).toMatchObject({ status: 'skipped', error_code: 'one_invoice_per_job' })
+    expect(w.companies[A].calls.some((c) => c.op === 'update')).toBe(false)
+  })
+  it('QuickBooks has no room for it (a person paid the new invoice there): needs you, never silent', async () => {
+    const m = await moved()
+    m.qb.all('Payment').push({ Id: 'hand', SyncToken: '0', TotalAmt: 60, Line: [{ Amount: 60, LinkedTxn: [{ TxnId: m.byDoc('INV-new').Id, TxnType: 'Invoice' }] }] } as never)
+    m.qb.editInQb('Invoice', String(m.byDoc('INV-new').Id), {})
+    await m.put(5000)
+    await m.w.run(A)
+    expect(m.w.outbox().find((o) => o.event_type === 'payment.applied')).toMatchObject({ status: 'failed', error_kind: 'needs_you', error_code: 'payment_not_moved' })
+  })
+  it('refunded after the move and the re-link: a normal Refund Receipt', async () => {
+    const m = await moved({ move: 5000 })
+    await m.w.run(A)
+    await m.refund(2000, 2000)
+    await m.w.run(A)
+    expect(m.qb.all('RefundReceipt')).toHaveLength(1)
+  })
+  it('refunded while it waits on the job, or on the new invoice but not re-linked in QuickBooks: needs you, no Refund Receipt', async () => {
+    const waiting = await moved()
+    await waiting.refund(2000, 0)
+    await waiting.w.run(A)
+    const partly = await moved({ move: 4000 }) // $10 still waits; a $20 refund takes that $10 and $10 off the invoice
+    await partly.w.run(A)
+    await partly.refund(2000, 1000)
+    await partly.w.run(A)
+    const notLinked = await moved({ move: 5000 })
+    notLinked.w.outbox().find((o) => o.event_type === 'payment.applied')!.status = 'failed'
+    await notLinked.refund(2000, 2000)
+    await notLinked.w.run(A)
+    for (const m of [waiting, partly, notLinked]) {
+      expect(m.qb.all('RefundReceipt')).toHaveLength(0)
+      expect(m.w.outbox().find((o) => o.entity_id === 'r1')).toMatchObject({ status: 'failed', error_kind: 'needs_you', error_code: 'refund_after_void' })
+    }
+  })
+  it("another payment's refund on the same job is not held up", async () => {
+    const m = await moved({ move: 5000 })
+    await m.w.run(A)
+    m.t.job_payments.push({ id: 'p2', job_id: m.jid, org_id: null, paid_at: '2026-11-09', amount_cents: 1000, method: 'card', idempotency_key: 'stripe:pi_2' }, { id: 'r2', job_id: m.jid, org_id: null, paid_at: '2026-11-10', amount_cents: -1000, method: 'card', idempotency_key: 'stripe-refund:re_2' })
+    m.t.online_payments.push({ id: 'op2', org_id: A, job_payment_id: 'p2', refunded_cents: 1000, disputed_cents: 0 })
+    await m.w.enqueue(A, 'payment.refunded', 'job_payments', 'r2')
+    await m.w.run(A)
+    expect(m.qb.all('RefundReceipt')).toHaveLength(1)
+  })
+})

@@ -5,7 +5,8 @@
  */
 const recordJobPayment = jest.fn(async () => ({ ok: true, payment: { id: 'pay1' }, duplicate: false }))
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { id: 'u1', org_id: 'org1', role: 'admin' } }) }))
-jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => { const q: Record<string, unknown> = { maybeSingle: async () => ({ data: null, error: null }) }; q.select = q.eq = () => q; return { from: () => q } } }))
+jest.mock('@/lib/job-open-invoices', () => ({ jobDefaultPayer: () => 'homeowner', loadOpenJobInvoices: async () => [] }))
 jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: async () => true }))
 jest.mock('@/lib/payment-options-server', () => ({
   loadPaymentOptions: async () => jest.requireActual('@/lib/payment-options').paymentOptionsFor({ profileId: 'roofing', insuranceOn: true, extended: false }),
