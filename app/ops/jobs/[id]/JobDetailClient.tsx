@@ -1902,7 +1902,7 @@ export default function JobDetailClient({
     <>
           {/* The money, for the people who may see it. Each opens the payments. A read that has not come back shows a dash. */}
           {canViewJobBilling ? (
-            <div data-testid="job-money" className={`grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink ${fileHeader ? MONEY_ACROSS : MONEY_ROWS}`}>
+            <div data-testid="job-money" className={`grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 ${fileHeader ? MONEY_ACROSS : MONEY_ROWS} lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink`}>
               <PanelFact label="Contract" onSelect={openPayments}>
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.sale_amount_cents) : '—'}</span>
               </PanelFact>
