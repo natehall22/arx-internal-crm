@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import BackLink from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,12 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
   const prints = (id: string) => !out.has(id) && !broken.has(id)
   const shown = d.photos.filter((p) => prints(p.id)).length
   const waiversShown = d.waivers.filter((w) => prints(w.id)).length
+  // The page arrives with its photos already loading: one that failed before React was here sent no error to it, so look.
+  const markBroken = useCallback(() => {
+    const failed = Array.from(photoList.current?.querySelectorAll<HTMLImageElement>('img[data-photo]') ?? []).filter((i) => i.complete && i.naturalWidth === 0 && i.currentSrc).map((i) => i.dataset.photo!)
+    if (failed.length > 0) setBroken((s) => new Set([...Array.from(s), ...failed]))
+  }, [])
+  useEffect(() => { markBroken() }, [markBroken])
   /** Prints once every photo that goes on the paper has arrived; one that cannot be opened is left off and said. */
   const print = async () => {
     setPrinting(true)
@@ -42,6 +48,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
       Promise.all(imgs.map((i) => (i.complete ? null : new Promise((done) => { i.addEventListener('load', done, { once: true }); i.addEventListener('error', done, { once: true }) })))),
       new Promise((done) => setTimeout(done, 30_000)),
     ])
+    markBroken()
     setPrinting(false)
     // One frame, so a photo that just failed is off the paper before it prints.
     requestAnimationFrame(() => window.print())
@@ -49,7 +56,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
   const office = [...(company.read ? [] : ['Your company name and address could not be read, so the page has no letterhead. Refresh before you print.']), ...d.missing, ...(broken.size > 0 ? [`${broken.size === 1 ? '1 photo' : `${broken.size} photos`} could not be opened and will not print.`] : [])]
   const rows: DrawRow[] = [...d.earlier, d.line]
   return (
-    <div data-light-only data-testid="draw-request" className="draw-paper min-h-screen bg-white text-gray-900">
+    <div data-light-only data-testid="draw-request" className="draw-paper min-h-screen bg-white print:min-h-0 text-gray-900">
       <div className="mx-auto max-w-[800px] px-4 py-5 text-sm sm:px-8 print:max-w-none print:p-0">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <BackLink href={`/ops/jobs/${jobId}?tab=money#funding-section`} label="Funding" />
@@ -176,7 +183,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
                 <li key={p.id} className={`break-inside-avoid ${prints(p.id) ? '' : 'print:hidden'}`}>
                   {broken.has(p.id) ? <p className="rounded-ui bg-amber-50 p-3 text-base">This photo could not be opened.</p> : (
                     // eslint-disable-next-line @next/next/no-img-element -- a private file behind the signed-in photo route, and every photo must be loaded before printing
-                    <img src={p.href} alt={p.caption ?? `Photo ${day(p.on)}`} data-prints={out.has(p.id) ? 'no' : 'yes'} loading={out.has(p.id) ? 'lazy' : 'eager'} onError={() => setBroken((s) => new Set(s).add(p.id))} className={`rounded-ui object-cover ${out.has(p.id) ? 'h-16 w-20 opacity-60' : 'aspect-[4/3] w-full'}`} />
+                    <img src={p.href} alt={p.caption ?? `Photo ${day(p.on)}`} data-photo={p.id} data-prints={out.has(p.id) ? 'no' : 'yes'} loading={out.has(p.id) ? 'lazy' : 'eager'} onError={() => setBroken((s) => new Set(s).add(p.id))} className={`rounded-ui object-cover ${out.has(p.id) ? 'h-16 w-20 opacity-60' : 'aspect-[4/3] w-full'}`} />
                   )}
                   <p className="mt-1 break-words">{p.caption ? `${p.caption}, ` : ''}{day(p.on)}</p>
                   {broken.has(p.id) ? null : <Button variant="secondary" size="sm" className="mt-1 w-full print:hidden" onClick={() => flip(p.id)}>{out.has(p.id) ? 'Print it' : 'Leave out'}</Button>}

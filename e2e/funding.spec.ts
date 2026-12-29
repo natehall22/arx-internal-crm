@@ -82,6 +82,9 @@ test('the paper: what is missing, the buttons, a photo left out and one that wil
   await expect(page.getByRole('table')).toBeVisible()
   await expect(page.getByText('Figures as of Dec 28, 2026.')).toBeVisible()
   await expect(page.getByText('Lien waiver: Piedmont Framing, signed by Marcus Hale, Nov 12, 2026')).toBeVisible()
+  // Portrait Letter, and no blank sheet at the end.
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1')
+  expect([pdf.match(/\/Type\s*\/Page\b/g)!.length, /MediaBox \[0 0 612 792\]/.test(pdf)]).toEqual([2, true])
 })
 
 test('a roofing job has no Funding', async ({ page }) => {
