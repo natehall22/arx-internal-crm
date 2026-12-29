@@ -30,3 +30,14 @@ test('a roofing job has no Bills', async ({ page }) => {
   await expect(page.locator('#job-bills')).toHaveCount(0)
   await expect(page.getByTestId('job-jump').getByRole('button', { name: 'Bills' })).toHaveCount(0)
 })
+
+test('a roofer with trade bills on: Bills on the Money tab, no budget, nothing cut off', async ({ page }) => {
+  await mockJobTabs(page, 'scheduled', 'none', true)
+  await page.goto('/dev-harness/job-tabs?s=scheduled&tab=money&bills=1')
+  await expect(page.getByTestId('bill-row')).toHaveCount(4)
+  await expect(page.getByTestId('budget-card')).toHaveCount(0)
+  await expect(page.getByTestId('job-jump').getByRole('button', { name: 'Budget' })).toHaveCount(0)
+  await page.getByTestId('job-jump').getByRole('button', { name: 'Bills' }).click()
+  await expect(page.getByTestId('bills-card').getByRole('heading', { name: 'Bills' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})

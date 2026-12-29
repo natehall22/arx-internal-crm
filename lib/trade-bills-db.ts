@@ -1,6 +1,6 @@
 /**
  * Trade bills: THE reader and the one door for every change (rules in lib/trade-bills.ts, SQL in migration 202612290310). Switch
- * `tradeBills`, home builders.
+ * `tradeBills`, any contractor. Cost codes need Project tools, "waits on" needs the funding plan; without them neither is there.
  *
  * Every change is one entry of BILL_ACTIONS behind `billsAccess` (feature, money permission, this company's job, work category), written
  * by one SQL function that locks the bill and adds the history row in the same step. It records what a person did about a bill: no money
@@ -33,7 +33,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { houseByCode, isBillPayMethod, sortBills, type BidLine, type BillPayment, type HouseCode, type TradeBill } from '@/lib/trade-bills'
 import { ymdInZone } from '@/lib/timezone'
 import { loadDraws } from '@/lib/trade-bills-draws'
-import { knownCode, tradeBillsReady } from '@/lib/trade-bills-ready'
+import { billCodes, knownCode, tradeBillsReady } from '@/lib/trade-bills-ready'
 import { papersNote } from '@/lib/trade-papers'
 import { crewPapers } from '@/lib/trade-papers-db'
 import type { User } from '@/lib/types/database'
@@ -44,9 +44,9 @@ export type BillsCtx = { admin: SupabaseClient; orgId: string; userId: string; j
 const fail = (status: number, error: string): BillsFail => ({ ok: false, status, error })
 const cents = (v: unknown): number => Math.round((Number(v) || 0) * 100)
 
-/** Who may open a house's bills: people who record money, and people who see financials (they look only). Field roles never. */
+/** Who may open a job's bills: people who record money, and people who see financials (they look only). Field roles never. */
 export async function billsAccess(admin: SupabaseClient, profile: BillsProfile, jobId: string): Promise<{ ok: true; ctx: BillsCtx } | BillsFail> {
-  if (!(await isOrgFeatureOn(profile.org_id, 'tradeBills')) || !(await isOrgFeatureOn(profile.org_id, 'jobCosts'))) return fail(403, 'Trade bills are turned off for this company')
+  if (!(await isOrgFeatureOn(profile.org_id, 'tradeBills'))) return fail(403, 'Trade bills are turned off for this company')
   if (await resolveIsFieldRole(admin, profile as User)) return fail(403, 'Forbidden')
   // An owner's money OFF switch for this person wins over everything, reports:financials too (as in lib/cost-file-access.ts).
   if ((await resolveOpsAccess(admin, profile.id, profile as User)).permissions.denied?.has(MONEY_RECORD_PERMISSION)) return fail(403, 'Forbidden')
@@ -67,7 +67,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : nul
 export type DrawChoice = { id: string; label: string }
 export type BillsView =
   | { ready: false }
-  | { ready: true; today: string; canEdit: boolean; files: BillsCtx['files']; bills: TradeBill[]; codes: CostCode[]; /** The house's draws, for "Waits on". Empty = no funding plan. */ draws: DrawChoice[] }
+  | { ready: true; today: string; canEdit: boolean; files: BillsCtx['files']; bills: TradeBill[]; /** Empty = no Project tools: nothing about codes shows. */ codes: CostCode[]; /** The job's draws, for "Waits on". Empty = no funding plan. */ draws: DrawChoice[] }
 
 const MISSING_W9 = (name: string) => `No W-9 on file for ${name}`
 
@@ -87,7 +87,7 @@ async function vendorPapers(admin: SupabaseClient, orgId: string, vendors: Reado
   return out
 }
 
-/** Every live bill on the house with its payments, files and warnings. Any read that fails throws: a bill missing a payment looks unpaid. */
+/** Every live bill on the job with its payments, files and warnings. Any read that fails throws: a bill missing a payment looks unpaid. */
 export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
   const { admin, orgId, jobId } = ctx
   if (!(await tradeBillsReady(admin, orgId))) return { ready: false }
@@ -95,7 +95,7 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
   const [zone, today, codes, rows] = await Promise.all([
     loadOrgTimeZone(admin, orgId),
     orgTodayYmd(admin, orgId),
-    loadCostCodes(admin, orgId),
+    billCodes(admin, orgId),
     fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, supplier_order_id, vendor_id, bill_number, bill_date, due_date, amount, is_credit, held_amount, cost_code, cost_type, cost_line_id, ok_to_pay_at, ok_to_pay_by, waits_on_line_id, waiver_document_id, version').eq('job_id', jobId).eq('status', 'active').order('created_at').order('id').range(from, to)),
   ])
   const ids = rows.map((r) => String(r.id))
@@ -124,8 +124,8 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
   const bills = rows.map((r): TradeBill => {
     const id = String(r.id)
     const waiver = now.get(String(r.waiver_document_id)) ?? null
-    const waits = str(r.waits_on_line_id)
-    const draw = waits ? draws.get(waits) : undefined
+    const waits = draws ? str(r.waits_on_line_id) : null
+    const draw = waits ? draws?.get(waits) : undefined
     return {
       id,
       poId: String(r.supplier_order_id),
@@ -140,7 +140,7 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
       heldCents: cents(r.held_amount),
       settledCents: payments.filter((p) => p.bill_id === id || p.credit_bill_id === id).reduce((a, p) => a + cents(p.amount), 0),
       okToPay: r.ok_to_pay_at ? { day: ymdInZone(new Date(String(r.ok_to_pay_at)), zone), by: nameOf(r.ok_to_pay_by) } : null,
-      costCode: str(r.cost_code),
+      costCode: codes.length ? str(r.cost_code) : null,
       costType: String(r.cost_type),
       costLineId: str(r.cost_line_id),
       waitsOn: waits ? { id: waits, label: draw?.label ?? 'A draw', over: draw ? draw.over : 'removed' } : null,
@@ -151,7 +151,7 @@ export async function loadBillsView(ctx: BillsCtx): Promise<BillsView> {
       version: Number(r.version),
     }
   })
-  return { ready: true, today, canEdit: ctx.canEdit, files: ctx.files, bills: sortBills(bills, today), codes, draws: Array.from(draws).filter(([, d]) => !d.over).map(([id, d]) => ({ id, label: d.label })) }
+  return { ready: true, today, canEdit: ctx.canEdit, files: ctx.files, bills: sortBills(bills, today), codes, draws: Array.from(draws ?? []).filter(([, d]) => !d.over).map(([id, d]) => ({ id, label: d.label })) }
 }
 
 /** Ordered, billed, paid and still to come per cost code, for the budget card. Null = the switch is off or the update has not run. */
@@ -210,7 +210,7 @@ const SAID: Record<string, [number, string]> = {
   held_too_much: [409, 'That is more than what is still owed on the bill.'],
   over_open: [409, 'That is more than can be paid on this bill now.'],
   over_credit: [409, 'That is more than what is left of the credit.'],
-  bad_credit: [409, 'A credit can only be used on the same vendor’s bill on this house.'],
+  bad_credit: [409, 'A credit can only be used on the same vendor’s bill on this job.'],
 }
 
 async function run(ctx: BillsCtx, fn: string, args: Row): Promise<Done | BillsFail> {
@@ -247,7 +247,7 @@ export const BILL_ACTIONS = {
   },
   /** { cost_code }: moves the bill, and its one cost line, to another code. Its amount never changes. */
   set_code: async (ctx: BillsCtx, i: Input) => {
-    if (!isCostCodeSlug(i.cost_code) || !(await loadCostCodes(ctx.admin, ctx.orgId)).some((c) => c.code === i.cost_code)) return fail(400, 'Pick a cost code from your list.')
+    if (!isCostCodeSlug(i.cost_code) || !(await billCodes(ctx.admin, ctx.orgId)).some((c) => c.code === i.cost_code)) return fail(400, 'Pick a cost code from your list.')
     return patch(ctx, i, { cost_code: i.cost_code })
   },
   /** { line_id: funding line | null } */
@@ -255,10 +255,10 @@ export const BILL_ACTIONS = {
     const { data } = await orgDb(ctx.admin, ctx.orgId).from('purchase_order_bills').select('waits_on_line_id').eq('id', String(i.bill_id)).maybeSingle()
     const had = str((data as Row | null)?.waits_on_line_id)
     const draws = await loadDraws(ctx.admin, ctx.orgId, ctx.jobId, had ? [had] : [])
-    const next = i.line_id ? draws.get(String(i.line_id)) : null
+    const next = i.line_id ? draws?.get(String(i.line_id)) : null
     if (i.line_id && next?.over === 'paid') return fail(409, 'That draw is already paid, so there is nothing to wait for.')
-    if (i.line_id && (!next || next.over)) return fail(400, 'Pick a draw on this house’s funding plan.')
-    const was = had ? draws.get(had)?.label ?? null : null
+    if (i.line_id && (!next || next.over)) return fail(400, 'Pick a draw on this job’s funding plan.')
+    const was = had ? draws?.get(had)?.label ?? null : null
     return patch(ctx, i, { waits_on_line_id: i.line_id || null, waits_on_label: next?.label ?? null, waits_on_was: was })
   },
   /** { document_id: a file already on this bill | null } */

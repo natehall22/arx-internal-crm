@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 let mockOn = true
-jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ jobCosts: true, projectTools: true, tradeBills: mockOn }), useOrgTimeZone: () => 'America/New_York' }))
+let mockTools = true
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ jobCosts: true, projectTools: mockTools, tradeBills: mockOn }), useOrgTimeZone: () => 'America/New_York' }))
 import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from '@/e2e/bills-fixtures'
 import { HARNESS_BUDGET } from '@/e2e/fixtures'
 import { toast } from '@/components/ui/toast'
@@ -18,6 +19,7 @@ beforeEach(() => {
   posts = []
   urls = []
   mockOn = true
+  mockTools = true
   bills = harnessBills()
   answer = { status: 200, body: { ok: true, changed: true } }
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -32,7 +34,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 const show = async () => {
-  render(<JobProjectTools part="money" jobId="j1" canEdit isOwner />)
+  render(<JobProjectTools part="money" features={{ projectTools: mockTools, tradeBills: mockOn }} jobId="j1" canEdit isOwner />)
   await screen.findByTestId('budget-card')
 }
 const rows = () => screen.getAllByTestId('bill-row').map((r) => r.textContent)
@@ -306,4 +308,20 @@ it('replacing the waiver fails because someone else replaced it first: the messa
   expect(sent).toEqual(['/api/ops/jobs/j1/documents/w1/replace'])
   expect(within(d).getByRole('alert').textContent).toContain('A newer version')
   expect(within(d).queryByText('old waiver.pdf')).toBeNull()
+})
+
+it('without Project tools (a roofer): the bills are there and nothing about budgets, codes, draws or houses is', async () => {
+  mockTools = false
+  const v = harnessBills()
+  bills = { ...v, codes: [], draws: [], bills: v.bills.map((b) => ({ ...b, costCode: null, waitsOn: null })) }
+  render(<JobProjectTools part="money" features={{ projectTools: mockTools, tradeBills: mockOn }} jobId="j1" canEdit isOwner />)
+  await screen.findByTestId('bills-card')
+  expect(urls.every((u) => u.endsWith('/bills'))).toBe(true)
+  expect(screen.queryByTestId('budget-card')).toBeNull()
+  const d = await openBill('Carolina Drywall')
+  expect(within(d).getByLabelText('Due date')).toBeTruthy()
+  expect(within(d).getByLabelText('Held back')).toBeTruthy()
+  expect(within(d).queryByLabelText('Cost code')).toBeNull()
+  expect(within(d).queryByLabelText('Waits on')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/budget|cost code|draw \d|house/i)
 })

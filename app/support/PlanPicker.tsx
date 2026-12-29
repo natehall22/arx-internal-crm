@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { IndustryProfileId } from '@/lib/industry-profiles'
 import { ORG_FEATURE_DEFS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
-import { currentPlan, DOOR_TO_DOOR_LABEL, PLAN_LABELS, planChanges, planLabel, planWarnings, type PlanChoice, type PlanId } from '@/lib/plan-presets'
+import { currentPlan, DOOR_TO_DOOR_LABEL, keptOff, partsOn, PLAN_LABELS, planChanges, planLabel, planWarnings, type PlanChoice, type PlanId } from '@/lib/plan-presets'
 
 const PLAN_IDS: PlanId[] = ['essentials', 'growth']
 
@@ -13,14 +13,16 @@ const PLAN_IDS: PlanId[] = ['essentials', 'growth']
  * Support → Plans: put a company on a plan. Picking one only shows what it would change; nothing is saved until "Save this plan".
  * The single switches below stay for anything out of the ordinary. Mount it with `key={orgId}`.
  */
-export default function PlanPicker({ orgId, companyName, profileId, entitlements, unrestricted, onSaved }: {
+export default function PlanPicker({ orgId, companyName, profileId, entitlements, switches, unrestricted, onSaved }: {
   orgId: string
   companyName: string
   profileId: IndustryProfileId
   entitlements: OrgFeatures
+  /** The company's own saved switches: what is really on, and what this plan would otherwise bring on. */
+  switches: Record<string, unknown>
   /** No plan saved yet: every module allowed. */
   unrestricted: boolean
-  onSaved: (entitlements: OrgFeatures) => void
+  onSaved: (entitlements: OrgFeatures, switches: Record<string, unknown>) => void
 }) {
   const now = unrestricted ? null : currentPlan(entitlements, profileId)
   const [plan, setPlan] = useState<PlanId | null>(now?.plan ?? null)
@@ -32,7 +34,8 @@ export default function PlanPicker({ orgId, companyName, profileId, entitlements
   const choice: PlanChoice | null = plan ? { plan, doorToDoor } : null
   const changes = choice ? planChanges(entitlements, choice, profileId) : null
   const nothing = !!changes && changes.add.length === 0 && changes.remove.length === 0
-  const warnings = changes ? planWarnings(changes.remove) : []
+  const warnings = changes ? planWarnings(changes.remove, partsOn({ profile: profileId, features: switches }, entitlements)) : []
+  const off = choice ? keptOff({ profile: profileId, features: switches }, entitlements, choice) : []
 
   async function save() {
     if (!choice || !changes) return
@@ -40,9 +43,9 @@ export default function PlanPicker({ orgId, companyName, profileId, entitlements
     setError(null)
     setSaved(null)
     try {
-      const res = await fetch('/api/support/plans', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId, ...choice, preview: changes }) })
-      const j = (await res.json().catch(() => ({}))) as { entitlements?: OrgFeatures; error?: string }
-      if (j.entitlements) onSaved(j.entitlements)
+      const res = await fetch('/api/support/plans', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId, ...choice, preview: { ...changes, keptOff: off } }) })
+      const j = (await res.json().catch(() => ({}))) as { entitlements?: OrgFeatures; switches?: Record<string, unknown>; error?: string }
+      if (j.entitlements) onSaved(j.entitlements, j.switches ?? switches)
       if (!res.ok || !j.entitlements) throw new Error(j.error || 'Could not save')
       setSaved(`${companyName} is on ${planLabel(choice)}.`)
     } catch (e) {
@@ -84,13 +87,14 @@ export default function PlanPicker({ orgId, companyName, profileId, entitlements
               {list('Taken out of the plan', changes.remove)}
             </div>
           )}
+          {off.length > 0 ? <div className="mt-3">{list('Set to off in the company’s Settings (the owner can turn it on)', off)}</div> : null}
           {warnings.length > 0 ? (
             <div className="mt-3">
               <p className="text-ui-base font-semibold text-ink">Before you save, check with the company</p>
               <ul className="list-disc pl-5 text-ui-base text-ink">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>
           ) : null}
-          <p className="mt-3 text-ui-sm text-ink">Nothing is deleted. A part added here still follows the company’s own on/off switch. Everything not listed stays as it is.</p>
+          <p className="mt-3 text-ui-sm text-ink">Nothing is deleted. A part added here still follows the company’s own on/off switch. Project tools, Funding plan and Trade bills are allowed by Growth but never switched on by it: the owner turns them on in Settings. Everything not listed stays as it is.</p>
           <Button className="mt-3 min-h-tap" loading={saving} onClick={() => void save()}>Save this plan</Button>
         </div>
       ) : null}

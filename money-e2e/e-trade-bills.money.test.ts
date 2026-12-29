@@ -398,6 +398,36 @@ describe('with the funding plan', () => {
   })
 })
 
+describe('a roofer: trade bills without Project tools or the funding plan', () => {
+  it('E15 due date, OK to pay, held, paid and Today all work; no code is ever written or shown, a stored draw is not shown, and no number moves', async () => {
+    const [was, wasCo] = [job, co]
+    co = await makeCompany('Bills Roofing', { features: { tradeBills: true, quickbooks: true }, quickbooks: qbMapping() })
+    signInAs(co.ownerId)
+    try {
+      job = await seedSignedRoofingJob(co, { n: 1, contractTotal: 16000, salesTax: 0, customerName: 'Lane Family' })
+      await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job.jobId })
+      const abc = (await resolveVendorId(admin(), co.id, 'ABC Supply', null)) as string
+      const o = await order([['Shingles', 4000, 'material', 'whatever']], job.jobId, abc)
+      const id = await addBill(o, 3900, { billNumber: 'INV-9', dueDate: today, costCode: 'labor' }).catch((e) => String(e))
+      expect(id).toContain('not on your list')
+      const b = await addBill(o, 3900, { billNumber: 'INV-9', dueDate: today })
+      const before = await money()
+      expect(await view()).toMatchObject({ ready: true, codes: [], draws: [], bills: [{ costCode: null, dueDate: today, waitsOn: null }] })
+      expect(sql(`select cost_code from job_cost_lines where org_id='${co.id}'`)).toEqual([{ cost_code: null }])
+      expect((await loadBillsDueQueue(admin(), co.id)).items.map((i) => i.note)).toEqual(['$3,900 · due today · not OK’d yet'])
+      exec(`update purchase_order_bills set waits_on_line_id='11111111-1111-4111-8111-111111111111' where id='${b}'`)
+      expect((await bill(b)).waitsOn).toBeNull()
+      expect((await loadBillsDueQueue(admin(), co.id)).items[0].note).not.toContain('draw')
+      await change(b, 'ok_to_pay', { ok: true })
+      await change(b, 'set_held', { amount: 100 })
+      expect((await post({ action: 'set_code', bill_id: b, version: (await bill(b)).version, cost_code: 'labor' })).status).toBe(400)
+      expect((await pay(b, 3800)).status).toBe(200)
+      expect(await money()).toBe(before)
+      expect((await budgetGET(req(), { params: { id: job.jobId } }))!.status).toBe(403)
+    } finally { job = was; co = wasCo; signInAs(co.ownerId) }
+  })
+})
+
 describe('the update itself', () => {
   const file = (f: string) => readFileSync(`supabase/${f}`, 'utf8')
   it('E11 run twice changes nothing; rolled back, bills and costs stay and the app works as before it; then on again', async () => {

@@ -1136,7 +1136,7 @@ export async function recordPoBill(
     }
   }
 
-  // Trade bills (home builders): its due date and cost code. Nothing for anyone else.
+  // Trade bills on: its due date, and its cost code with Project tools. Nothing for anyone else.
   const trade = await newBillExtras(admin, orgId, input, po.lines)
   if (!trade.ok) return { ok: false, status: 400, message: trade.message }
 

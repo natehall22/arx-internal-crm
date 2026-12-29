@@ -8,14 +8,18 @@ import { isYmd } from '@/lib/service-plans'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
-/** On for this company (with job costs) and the database update has run. A read that fails for any other reason throws. */
+/** On for this company (the switch needs job costs, lib/org-features.ts) and the database update has run. A read that fails for any other reason throws. */
 export async function tradeBillsReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
-  const f = await loadOrgFeatures(admin, orgId)
-  if (!f.tradeBills || !f.jobCosts) return false
+  if (!(await loadOrgFeatures(admin, orgId)).tradeBills) return false
   const { error } = await orgDb(admin, orgId).from('vendor_bill_payments').select('id').limit(1)
   if (isMissingTable(error)) return false
   if (error) throw new Error(`trade bills: ${error.message}`)
   return true
+}
+
+/** The company's cost codes for its bills and orders; none at all while Project tools (budgets) is off. */
+export async function billCodes(admin: SupabaseClient, orgId: string): Promise<CostCode[]> {
+  return (await loadOrgFeatures(admin, orgId)).projectTools ? loadCostCodes(admin, orgId) : []
 }
 
 /** The company's code an order line was given: by code, or by its name (typed before there was a list). Null = none: it falls under its cost type. */
@@ -41,7 +45,7 @@ export function mainCode(lines: OrderLines, codes: readonly CostCode[]): string 
 export async function newBillExtras(admin: SupabaseClient, orgId: string, input: { dueDate?: unknown; costCode?: unknown }, lines: OrderLines): Promise<{ ok: true; extra: { due_date: string | null; cost_code: string | null } | null } | { ok: false; message: string }> {
   if (!(await tradeBillsReady(admin, orgId))) return { ok: true, extra: null }
   if (input.dueDate && !isYmd(input.dueDate)) return { ok: false, message: 'Pick a real due date.' }
-  const codes = await loadCostCodes(admin, orgId)
+  const codes = await billCodes(admin, orgId)
   if (input.costCode && !codes.some((c) => c.code === input.costCode)) return { ok: false, message: 'That cost code is not on your list.' }
   const code = (input.costCode as string | undefined) || mainCode(lines, codes)
   return { ok: true, extra: { due_date: (input.dueDate as string | undefined) || null, cost_code: codes.some((c) => c.code === code) ? code : null } }
