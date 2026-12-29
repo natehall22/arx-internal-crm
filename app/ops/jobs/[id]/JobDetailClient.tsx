@@ -1609,18 +1609,18 @@ export default function JobDetailClient({
   // In the customer file the header's next step is the gold one: ours are plain, and one that does the same thing is left out.
   const headerNext = fileHeader?.next ?? null
   const headerGold = !!headerNext && !headerNext.href
-  const inHeader = (id: WorkflowBtnId | JobTab): boolean => {
-    if (!headerNext) return false
-    if (headerNext.act) return id === (headerNext.act === 'collect' ? 'collected' : headerNext.act)
-    if (headerNext.tab === 'money') return id === 'money'
-    if (headerNext.jobTab === 'materials') return id === 'materials' && (typeof lead !== 'string' ? true : orderViaPurchaseOrder)
-    return headerNext.jobTab === 'crews' && id === 'crews'
-  }
+  const sameAsHeader = (id: WorkflowBtnId): boolean =>
+    !headerNext ? false
+    : headerNext.act ? id === (headerNext.act === 'collect' ? 'collected' : headerNext.act)
+    // "Order materials" goes where this button goes only for a company that orders by purchase order; else it records the order.
+    : id === 'materials' && headerNext.jobTab === 'materials' && orderViaPurchaseOrder
+  const headerOpens = (tab: JobTab): boolean => !!headerNext && !headerNext.act && (headerNext.tab === 'money' ? tab === 'money' : headerNext.jobTab === tab)
   const leadButton =
-    lead === null || inHeader(typeof lead === 'string' ? lead : lead.tab) ? null
-    : typeof lead === 'string' ? renderWorkflowButton(job, lead, !headerGold, workflowOptions)
+    lead === null ? null
+    : typeof lead === 'string' ? (sameAsHeader(lead) ? null : renderWorkflowButton(job, lead, !headerGold, workflowOptions))
+    : headerOpens(lead.tab) ? null
     : <Button type="button" variant={headerGold ? 'secondary' : 'primary'} onClick={() => (lead.tab === 'money' ? openPayments() : lead.tab === 'crews' ? goToCrews() : goToMaterials())}>{lead.label}</Button>
-  const otherButtons = workflowIds.filter((id) => id !== lead && id !== 'schedule' && !inHeader(id)).map((id) => renderWorkflowButton(job, id, false, workflowOptions))
+  const otherButtons = workflowIds.filter((id) => id !== lead && id !== 'schedule' && !sameAsHeader(id)).map((id) => renderWorkflowButton(job, id, false, workflowOptions))
   const canPause = job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled
   const overflowAllowed = canPause || cancellableStatus || canDeletePausedJob
   const menuRow = 'w-full min-h-tap px-3 py-2.5 text-left text-ui-base hover:bg-inset disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink'
