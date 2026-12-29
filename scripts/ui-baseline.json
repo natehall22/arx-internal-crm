@@ -517,9 +517,8 @@
     "solid": 1
   },
   "components/InspectionStatusCard.tsx": {
-    "radius": 19,
-    "shadow": 1,
-    "solid": 1
+    "radius": 18,
+    "shadow": 1
   },
   "components/JobNotesReadOnly.tsx": {
     "radius": 2
@@ -767,21 +766,9 @@
     "radius": 64,
     "shadow": 1
   },
-  "components/inspection/CloseVisitDebriefWizard.tsx": {
-    "back": 2,
-    "card": 2,
-    "pill": 1,
-    "radius": 17,
-    "shadow": 1,
-    "solid": 1
-  },
   "components/inspection/InspectionResultReadOnlyCard.tsx": {
-    "radius": 5,
-    "shadow": 1
-  },
-  "components/inspection/close-visit-shared.tsx": {
-    "radius": 2,
-    "solid": 1
+    "pill": 1,
+    "radius": 1
   },
   "components/insurance/DepreciationPackage.tsx": {
     "radius": 3

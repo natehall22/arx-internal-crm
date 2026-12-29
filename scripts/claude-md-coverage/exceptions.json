@@ -241,6 +241,14 @@
     "reason": "Fact corrected 2026-12-27: the job history migration is applied, live since 2026-12-03 (docs/rules/jobs-and-production.md)."
   },
   {
+    "old": "**Known Redundancy:** `compressImage` in `components/inspection/close-visit-shared.tsx` (closer inspection photos) is a second shrinker (12 MP cap, q 0.82 → 0.5);",
+    "reason": "The close visit debrief and its shrinker were deleted 2026-12-28; there is one shrinker (docs/rules/sales-and-leads.md)."
+  },
+  {
+    "old": "fold onto `shrinkImage` when touched.",
+    "reason": "The close visit debrief and its shrinker were deleted 2026-12-28; there is one shrinker (docs/rules/sales-and-leads.md)."
+  },
+  {
     "old": "Thumbnails:",
     "reason": "Owner decision 2026-12-28: lists load a small preview and open the full photo on tap (docs/rules/ui-and-mobile.md)."
   },

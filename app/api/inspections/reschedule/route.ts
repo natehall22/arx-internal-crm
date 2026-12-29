@@ -17,6 +17,7 @@ import {
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 import { inspectionLocalWallClockToUtcIso } from '@/lib/inspection-local-wall-clock'
 import { createServiceClient } from '@/lib/supabase/service'
+import { linkCloseVisit, saveCloseAnswer } from '@/lib/close-visit'
 
 // Helper to get timezone for user
 async function getTimezoneForUser(adminClient: any, userId: string): Promise<string> {
@@ -293,8 +294,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Create status update for original appointment
-    await supabase
+    if (typeKey === 'close' && originalAppointment.opportunity_id) {
+      // A moved close visit is a close answer: on the inspection log it would read as the deal's newest inspection result.
+      const opportunityId: string = originalAppointment.opportunity_id
+      const saved = await saveCloseAnswer(supabase, { orgId: profile.org_id, opportunityId, visit: originalAppointment, outcome: 'rescheduled', notes: notes || null, submittedBy: userId, at: new Date().toISOString() }).catch((e: Error) => ({ error: e.message, status: 500 }))
+      if ('error' in saved) console.error('Reschedule: close answer not saved:', saved.error)
+      await linkCloseVisit(supabase, { orgId: profile.org_id, opportunityId, fromVisitId: original_appointment_id, scheduledForIso: scheduledForISO }, null, newAppointment.id)
+    } else await supabase
       .from('inspection_status_updates')
       .insert({
         org_id: profile.org_id,

@@ -62,7 +62,7 @@ it('a viewer with Files and no Sales gets the page, and an unsigned agreement la
   file(FILES_NO_SALES)
   const first = await page()
   expect(first.agreementHref).toBe('/c/c1/d/d1?open=files#sec-files')
-  expect(first.allHref).toBe('/c/c1/d/d1/job?tab=files')
+  expect(first.jobTab).not.toBe('not tabbed')
   expect(first.notes).toBe(false)
   file(FILES_NO_SALES)
   expect((await page({ openParam: 'files' })).jobTab).toBe('files')
@@ -83,4 +83,6 @@ it('asking for the sales side shows the classic file with its notes; agreements 
   const got = await page({ openParam: 'sales' })
   expect(got.notes).toBe(true)
   expect(got.agreementHref).toBe('/c/c1/d/d1?open=sales#contract-section')
+  // The file has a job: "All files" on the classic page goes to its Files tab.
+  expect(got.allHref).toBe('/c/c1/d/d1/job?tab=files')
 })

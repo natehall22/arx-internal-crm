@@ -326,6 +326,10 @@ export async function POST(request: NextRequest) {
             .eq('org_id', profile.org_id)
             .maybeSingle()
           opportunity = opportunityData
+          // A close visit is answered on the close cards: saved here it would replace the deal's inspection answer (a page left open).
+          if (appointment.appointment_type === 'close' && opportunityData) {
+            return NextResponse.json({ error: 'This is a close visit. Refresh the page and answer it on the close questions.' }, { status: 409 })
+          }
         }
       }
     } else if (directLeadId) {

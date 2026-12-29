@@ -29,6 +29,7 @@ import {
 } from '@/lib/effective-inspection-state'
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgs } from '@/lib/cron-orgs'
+import { comingCloseVisits } from '@/lib/close-visit'
 
 /**
  * One company's pass. Every read and write stays inside `orgId`: the candidate list is fetched per company
@@ -126,8 +127,11 @@ async function promoteForOrg(
   }
 
   const promotedIds = new Set<string>()
+  // Someone is already going back: inside sales waits until that visit is over.
+  const goingBack = await comingCloseVisits(admin, orgId, overdueOpportunities.map((o) => o.id))
 
   for (const opportunity of overdueOpportunities) {
+    if (goingBack.has(opportunity.id)) continue
     const { data: newerInspectionAppointment } = await admin
       .from('scheduled_appointments')
       .select('id')

@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
-import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { bookVisitHref, outcomeSpot } from '@/lib/appointment-outcome'
+import { roofSectionsAvailable } from '@/lib/org-profile'
 import Link from 'next/link'
 import BackLink from '@/components/BackLink'
-import CloseVisitDebriefWizard from '@/components/inspection/CloseVisitDebriefWizard'
 import {
   DEFAULT_INSPECTION_OUTCOMES,
   inspectionOutcomeRequiresCloseSchedule,
@@ -35,6 +36,8 @@ interface Appointment {
   address_text: string | null
   notes: string | null
   status: string
+  appointment_type?: string | null
+  opportunity_id?: string | null
   leads?: {
     homeowner_name: string | null
     phone: string | null
@@ -68,7 +71,9 @@ export default function AppointmentFeedbackPage() {
   const [success, setSuccess] = useState(false)
 
   // Form state — outcome id from org settings (admin Inspection Outcomes)
-  const insuranceOn = useOrgFeatures().insurance
+  const features = useOrgFeatures()
+  const insuranceOn = features.insurance
+  const hasRoofReport = roofSectionsAvailable(useOrgProfile(), features).report
   const [outcomeRows, setOutcomeRows] = useState<InspectionOutcomeConfigRow[]>(() =>
     sortActiveOutcomes([...DEFAULT_INSPECTION_OUTCOMES])
   )
@@ -91,15 +96,6 @@ export default function AppointmentFeedbackPage() {
   const [bestCallWindow, setBestCallWindow] = useState('')
   const [contextLine, setContextLine] = useState('')
   
-  const [schedulingUsers, setSchedulingUsers] = useState<
-    Array<{ id: string; full_name: string; has_calendar?: boolean }>
-  >([])
-  const [schedulingTeams, setSchedulingTeams] = useState<Array<{ id: string; name: string }>>([])
-  const [closeDurationMinutes, setCloseDurationMinutes] = useState(60)
-  const [currentUserRole, setCurrentUserRole] = useState<string | null>(null)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [closeVisitDebrief, setCloseVisitDebrief] = useState<{ opportunityId: string } | null>(null)
-
   useEffect(() => {
     if (appointmentId) {
       loadAppointment()
@@ -110,44 +106,6 @@ export default function AppointmentFeedbackPage() {
       router.replace('/appointments')
     }
   }, [appointmentId, leadId])
-
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      try {
-        const res = await fetch('/api/canvass/data')
-        if (!res.ok) return
-        const data = await res.json()
-        if (cancelled) return
-        if (Array.isArray(data.users)) {
-          setSchedulingUsers(
-            data.users.map((u: { id: string; full_name: string; has_calendar?: boolean }) => ({
-              id: u.id,
-              full_name: u.full_name,
-              has_calendar: u.has_calendar,
-            }))
-          )
-        }
-        if (Array.isArray(data.teams)) {
-          setSchedulingTeams(data.teams.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })))
-        }
-        if (typeof data.closeDurationMinutes === 'number' && data.closeDurationMinutes > 0) {
-          setCloseDurationMinutes(data.closeDurationMinutes)
-        }
-        if (typeof data.currentUserRole === 'string') {
-          setCurrentUserRole(data.currentUserRole)
-        }
-        if (typeof data.currentUserId === 'string') {
-          setCurrentUserId(data.currentUserId)
-        }
-      } catch {
-        /* non-fatal */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -169,6 +127,7 @@ export default function AppointmentFeedbackPage() {
   }, [])
 
   const loadAppointment = async () => {
+    let leaving = false
     try {
       const response = await fetch(`/api/appointments/${appointmentId}`)
       
@@ -187,6 +146,13 @@ export default function AppointmentFeedbackPage() {
       }
 
       const data = await response.json()
+      // A close visit is answered on the close cards, whatever link opened this page.
+      const spot = data.appointment?.appointment_type === 'close' ? outcomeSpot(data.appointment) : null
+      if (spot) {
+        leaving = true
+        router.replace(spot.href)
+        return
+      }
       setAppointment(data.appointment)
     } catch (err) {
       // If we have a lead_id, try to fall back to it
@@ -197,7 +163,7 @@ export default function AppointmentFeedbackPage() {
       }
       setError(err instanceof Error ? err.message : 'Failed to load appointment')
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
 
@@ -227,6 +193,7 @@ export default function AppointmentFeedbackPage() {
     setShowReschedule(isRescheduledOutcomeId(newOutcomeId))
   }
 
+  const sending = useRef(false)
   const handleSubmit = async () => {
     if (!outcome) {
       setError('Please select an outcome')
@@ -254,6 +221,9 @@ export default function AppointmentFeedbackPage() {
       return
     }
 
+    // Off until it fails: a second tap while the next page loads would log the answer twice.
+    if (sending.current) return
+    sending.current = true
     setSubmitting(true)
     setError(null)
 
@@ -319,7 +289,8 @@ export default function AppointmentFeedbackPage() {
           )
         }
 
-        setCloseVisitDebrief({ opportunityId: statusData.opportunity_id })
+        // The answer is saved: the scheduler opens on the close page, and the deal says so when it is left without booking.
+        router.replace(bookVisitHref(statusData.opportunity_id, appointmentId))
         return
       } else if (outcome && isInsuranceFollowUpOutcomeId(outcome)) {
         const insuranceCallIso = easternDatetimeLocalToUtcIso(
@@ -374,7 +345,7 @@ export default function AppointmentFeedbackPage() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit feedback')
-    } finally {
+      sending.current = false
       setSubmitting(false)
     }
   }
@@ -439,36 +410,6 @@ export default function AppointmentFeedbackPage() {
   const showMovingToCloseNote =
     selectedOutcomeRow != null && inspectionOutcomeRequiresCloseSchedule(selectedOutcomeRow)
 
-  const finishCloseVisitDebrief = () => {
-    setCloseVisitDebrief(null)
-    setSuccess(true)
-    setTimeout(() => router.replace(redirectPath), 2000)
-  }
-
-  if (closeVisitDebrief) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="max-w-2xl mx-auto px-4 pt-8 pb-[calc(4rem+var(--safe-area-inset-bottom))]">
-          <div className="mb-6">
-            <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
-          </div>
-          <CloseVisitDebriefWizard
-            opportunityId={closeVisitDebrief.opportunityId}
-            inspectionAppointmentId={appointmentId}
-            currentUserRole={currentUserRole}
-            currentUserId={currentUserId}
-            closeDurationMinutes={closeDurationMinutes}
-            users={schedulingUsers}
-            teams={schedulingTeams}
-            onComplete={finishCloseVisitDebrief}
-            onFinishLater={() => router.push(redirectPath)}
-          />
-        </div>
-      </div>
-    )
-  }
-
   const when = appointmentDate ?? inspectionDate
   const phone = appointment?.leads?.phone || lead?.phone
   const steps: FeedbackStep[] = [
@@ -487,6 +428,11 @@ export default function AppointmentFeedbackPage() {
               </span>
             </button>
           ))}
+          {hasRoofReport && appointment?.opportunity_id ? (
+            <Button asChild variant="secondary" className="min-h-[52px] text-base sm:col-span-2">
+              <Link href={`/opportunities/${appointment.opportunity_id}/report`}>Open roof report</Link>
+            </Button>
+          ) : null}
         </div>
       ),
     },
@@ -573,7 +519,7 @@ export default function AppointmentFeedbackPage() {
           {appointment?.setter?.full_name ? <p>Set by {appointment.setter.full_name}</p> : null}
           {phone ? <p><PhoneLink value={phone} /></p> : null}
         </div>
-        {showMovingToCloseNote && <p className="text-base text-ink">Next you add photos and notes for the closer, and can book the close.</p>}
+        {showMovingToCloseNote && <p className="text-base text-ink">Next you book the close.</p>}
         <label className="block text-base font-semibold text-ink">
           Notes (optional)
           <textarea value={feedbackNotes} onChange={(e) => setFeedbackNotes(e.target.value)} rows={4} className={`${feedbackField} mt-1 resize-none py-3 leading-normal`} />

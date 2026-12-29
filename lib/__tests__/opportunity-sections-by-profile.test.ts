@@ -88,7 +88,8 @@ describe('opportunity / lead page wiring (source guard: every roof-only section 
     expect(view).toMatch(/\{showRoofMeasurements \? \(/)
     expect(view).toMatch(/\{showDesign && \(/)
     expect(view).toMatch(/\{showCloseStatus && \(\s*<div id="close-section"/)
-    expect(view).toContain('hideWhenEmpty={hideInspectionEmptyCard || !isRoofing}')
+    // The old debrief shows only where one was filled in, so it needs no company gate.
+    expect(view).toContain('<InspectionResultReadOnlyCard result={oldDebrief}')
   })
   it('the roof gates come from the one helper and keep roofing unchanged', () => {
     expect(view).toContain('roofSectionsAvailable(orgProfile, orgFeatures)')

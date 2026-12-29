@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
-import { createPortal } from 'react-dom'
 import type { ScheduledAppointment } from '@/lib/types/database'
 import {
   DEFAULT_INSPECTION_OUTCOMES,
@@ -18,7 +17,6 @@ import {
   isInsuranceFollowUpOutcomeId,
   isRescheduledOutcomeId,
 } from '@/lib/insurance-call-booking'
-import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
 
 type AppointmentWithDetails = ScheduledAppointment & {
@@ -61,10 +59,8 @@ interface InspectionStatusCardProps {
     setterFeedback: string
     scheduleFollowUp?: boolean
     followUpDate?: string
-    /** True when outcome is “Moving to Close” (any id/label variant orgs use). */
+    /** True when outcome is “Moving to Close” (any id/label variant orgs use): the host opens the scheduler once the answer is saved. */
     requiresCloseSchedule?: boolean
-    /** Present when requiresCloseSchedule — triggers /api/inspections/schedule-close after status. */
-    closeSchedule?: CloseScheduleConfirm | null
     /** UTC ISO time of the booked inside-sales insurance call (required for insurance follow-up). */
     insuranceCallAt?: string
     /** Structured rep→inside-sales handoff fields for /api/inspections/status. */
@@ -94,15 +90,6 @@ export default function InspectionStatusCard({
   const [snoozing, setSnoozing] = useState(false)
   const [completed, setCompleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [showCloseModal, setShowCloseModal] = useState(false)
-  const [closeSchedulePayload, setCloseSchedulePayload] = useState<CloseScheduleConfirm | null>(null)
-  const [schedulingUsers, setSchedulingUsers] = useState<
-    Array<{ id: string; full_name: string; has_calendar?: boolean }>
-  >([])
-  const [schedulingTeams, setSchedulingTeams] = useState<Array<{ id: string; name: string }>>([])
-  const [closeDurationMinutes, setCloseDurationMinutes] = useState(60)
-  const [schedulePortalReady, setSchedulePortalReady] = useState(false)
-
   // Inside-sales handoff state (insurance call booking + structured context for the call center)
   // — mirrors /appointments/feedback so both feedback surfaces submit the same payload.
   const [insuranceCallDate, setInsuranceCallDate] = useState(() => defaultInsuranceCallDate())
@@ -114,10 +101,6 @@ export default function InspectionStatusCard({
   const [decisionMaker, setDecisionMaker] = useState('')
   const [bestCallWindow, setBestCallWindow] = useState('')
   const [contextLine, setContextLine] = useState('')
-
-  useEffect(() => {
-    setSchedulePortalReady(true)
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -138,38 +121,6 @@ export default function InspectionStatusCard({
     }
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      try {
-        const res = await fetch('/api/canvass/data')
-        if (!res.ok) return
-        const data = await res.json()
-        if (cancelled) return
-        if (Array.isArray(data.users)) {
-          setSchedulingUsers(
-            data.users.map((u: { id: string; full_name: string; has_calendar?: boolean }) => ({
-              id: u.id,
-              full_name: u.full_name,
-              has_calendar: u.has_calendar,
-            }))
-          )
-        }
-        if (Array.isArray(data.teams)) {
-          setSchedulingTeams(data.teams.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })))
-        }
-        if (typeof data.closeDurationMinutes === 'number' && data.closeDurationMinutes > 0) {
-          setCloseDurationMinutes(data.closeDurationMinutes)
-        }
-      } catch {
-        /* non-fatal */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   const selectedOutcomeOption = selectedOutcome
     ? outcomeOptions.find((o) => o.id === selectedOutcome)
     : undefined
@@ -177,18 +128,10 @@ export default function InspectionStatusCard({
     ? inspectionOutcomeRequiresCloseSchedule(selectedOutcomeOption)
     : false
 
-  useEffect(() => {
-    if (!requiresCloseScheduleForSelected) {
-      setCloseSchedulePayload(null)
-      setShowCloseModal(false)
-    }
-  }, [requiresCloseScheduleForSelected])
-
   const isRescheduleSelected = isRescheduledOutcomeId(selectedOutcome)
   // Close scheduling wins if an org outcome somehow matches both (same precedence as /appointments/feedback).
   const showInsuranceCallBooking =
     isInsuranceFollowUpOutcomeId(selectedOutcome) && !requiresCloseScheduleForSelected
-  const showMovingToCloseSchedule = requiresCloseScheduleForSelected
   const showDidntSitHandoff = selectedOutcome === DIDNT_SIT_OUTCOME_ID
   const showCallCenterContext =
     selectedOutcome != null &&
@@ -208,13 +151,6 @@ export default function InspectionStatusCard({
     if (isRescheduleSelected) {
       onReschedule(appointment.id)
       return
-    }
-
-    if (requiresCloseScheduleForSelected) {
-      if (!closeSchedulePayload) {
-        setError('Open “Schedule close” and pick a team or closer and time slot.')
-        return
-      }
     }
 
     if (showInsuranceCallBooking && (!insuranceCallDate || !insuranceCallTime)) {
@@ -258,7 +194,6 @@ export default function InspectionStatusCard({
         notes,
         setterFeedback,
         requiresCloseSchedule: requiresCloseScheduleForSelected,
-        closeSchedule: requiresCloseScheduleForSelected ? closeSchedulePayload : undefined,
         insuranceCallAt,
         handoffContext,
       })
@@ -355,13 +290,7 @@ export default function InspectionStatusCard({
                 <button
                   key={option.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedOutcome(option.id)
-                    if (inspectionOutcomeRequiresCloseSchedule(option)) {
-                      setCloseSchedulePayload(null)
-                      setShowCloseModal(true)
-                    }
-                  }}
+                  onClick={() => setSelectedOutcome(option.id)}
                   className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all text-left ${
                     selectedOutcome === option.id
                       ? 'border-brand-600 bg-brand-50'
@@ -390,39 +319,8 @@ export default function InspectionStatusCard({
             </div>
           </div>
 
-          {/* Moving to Close — same scheduling as /appointments/feedback */}
-          {showMovingToCloseSchedule && (
-            <div className="px-6 py-4 border-t bg-green-50/80">
-              <h3 className="text-sm font-semibold text-green-900 mb-1">Schedule close appointment</h3>
-              <p className="text-xs text-green-800 mb-3">
-                Choose a team (round-robin) or a specific closer, then pick a time—same as canvass scheduling.
-              </p>
-              {closeSchedulePayload ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-green-900">
-                  <span className="font-medium">Ready:</span>
-                  <span>
-                    {closeSchedulePayload.useRoundRobin
-                      ? `Team round-robin · ${closeSchedulePayload.scheduledLocal.replace('T', ' ')}`
-                      : `Closer assigned · ${closeSchedulePayload.scheduledLocal.replace('T', ' ')}`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowCloseModal(true)}
-                    className="text-brand-700 font-medium hover:underline"
-                  >
-                    Change
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowCloseModal(true)}
-                  className="w-full py-3 px-4 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700"
-                >
-                  Schedule close (team or closer)
-                </button>
-              )}
-            </div>
+          {requiresCloseScheduleForSelected && (
+            <p className="border-t px-6 py-4 text-base text-ink">Next you book the close.</p>
           )}
 
           {/* Insurance follow-up — same booking fields as /appointments/feedback */}
@@ -678,23 +576,6 @@ export default function InspectionStatusCard({
           </p>
         </div>
       </div>
-
-      {schedulePortalReady &&
-        createPortal(
-          <CloseScheduleModal
-            open={showCloseModal}
-            onClose={() => setShowCloseModal(false)}
-            onConfirm={(params) => {
-              setCloseSchedulePayload(params)
-              setShowCloseModal(false)
-            }}
-            closeDurationMinutes={closeDurationMinutes}
-            slotKind="close"
-            users={schedulingUsers}
-            teams={schedulingTeams}
-          />,
-          document.body
-        )}
     </div>
   )
 }
