@@ -80,7 +80,7 @@ doors `lib/hourly-billing-access.ts` (bill = money:record; job setup = `jobs:edi
   week = change in the PAID-FOR base (issued pre-tax × share of it collected; billed-but-unpaid counts only once paid; a
   void / refund claws back) × that person's PERCENT rate only (`percentRateOfLine`: flat Change-sheet dollars, flat-rate plans
   and volume bonuses never scale; unknown snapshot shape = 0); negatives carry forward like any fix. Writer SQL
-  `payroll_add_commission_changes` (per-job lock, refuses a stale "base covered so far" → recompute). Refused during an
+  `payroll_add_commission_changes` (per-job lock, refuses a stale "base covered so far" → recompute). A line an owner removed counts as covered (`payroll.md`). Refused during an
   approval (55006) → job marked `commission_change_wait 'approval_running'`, retried by the morning cron and Pay this week;
   pay-week flag off → `'pay_week_off'`, no line, owners see "N commission changes waiting" (Today + morning email;
   docs/payroll-cutover.md step 8). Profit tracker labels T&M revenue "billed so far". Once a job is paid its

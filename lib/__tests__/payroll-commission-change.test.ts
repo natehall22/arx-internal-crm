@@ -7,6 +7,11 @@
  */
 jest.mock('@/lib/payroll-periods', () => ({ ensureNextOpenPeriod: async () => ({ id: 'P2' }) }))
 
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import {
   loadCommissionChangesWaitingQueue,
@@ -75,14 +80,18 @@ describe('only percentage pay scales', () => {
 type Row = Record<string, unknown>
 let claimed = false
 let broken = false
+let oldSql = false
 function fakeAdd(args: Record<string, unknown>, t: Record<string, Row[]>) {
   if (claimed) throw Object.assign(new Error('being approved'), { code: '55006' })
   if (broken) throw Object.assign(new Error('connection reset'), { code: '08006' })
   const lines = args.p_lines as Row[]
   let n = 0
   for (const l of lines) {
-    const prior = (t.payroll_adjustments ?? []).filter((a) => a.job_id === args.p_job && a.user_id === l.user_id && a.kind === 'commission_change' && a.status !== 'void').reduce((s, a) => s + Number(a.base_delta), 0)
-    if (Math.round(prior * 100) !== Math.round(Number(l.expected_prior) * 100)) throw Object.assign(new Error('recompute'), { code: '40001' })
+    const mine = (t.payroll_adjustments ?? []).filter((a) => a.job_id === args.p_job && a.user_id === l.user_id && a.kind === 'commission_change')
+    const sum = (rows: Row[]) => Math.round(rows.reduce((s, a) => s + Number(a.base_delta), 0) * 100)
+    // Migration 202612290510: removed lines count too when the app says what it read (`expected_covered`); before it, live lines only.
+    const [have, said] = oldSql || l.expected_covered == null ? [sum(mine.filter((a) => a.status !== 'void')), l.expected_prior] : [sum(mine), l.expected_covered]
+    if (have !== Math.round(Number(said) * 100)) throw Object.assign(new Error('recompute'), { code: oldSql ? '40001' : 'PT409' })
     ;(t.payroll_adjustments ??= []).push({ id: `adj${t.payroll_adjustments.length + 1}`, org_id: args.p_org, payroll_period_id: args.p_period, user_id: l.user_id, job_id: args.p_job, amount: l.amount, base_delta: l.base_delta, reason: l.reason, kind: 'commission_change', status: 'pending', source_period_id: args.p_source_period })
     n++
   }
@@ -115,6 +124,7 @@ const pay = (db: ReturnType<typeof seed>, id: string, cents: number) => db.table
 beforeEach(() => {
   claimed = false
   broken = false
+  oldSql = false
   process.env.PAYROLL_PAY_WEEK_ENABLED = 'true'
 })
 afterAll(() => {
@@ -334,5 +344,62 @@ describe('a fixed-price job whose base moves after it was paid (money sweep 2026
     db.tables.job_change_orders.push(co('co1', 20000, 18000))
     await syncJobSaleAndCommissionBase(db.client, { orgId: ORG, jobId: FJ })
     expect(db.tables.payroll_adjustments).toEqual([])
+  })
+})
+
+describe('a line an owner removed stays removed', () => {
+  const remove = (db: ReturnType<typeof seed>) => db.tables.payroll_adjustments.forEach((a) => (a.status = 'void'))
+  const live = (db: ReturnType<typeof seed>) => db.tables.payroll_adjustments.filter((a) => a.status !== 'void').map((a) => [a.user_id, a.amount, a.base_delta])
+
+  it.each([false, true])('raise and drop, then only the new difference (old SQL: %s)', async (old) => {
+    oldSql = old
+    const db = seed()
+    addInvoice(db, 'i2', 300000)
+    pay(db, 'pay2', 300000)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    expect(live(db)).toHaveLength(2)
+    remove(db)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    expect(live(db)).toEqual([])
+    addInvoice(db, 'i3', 100000)
+    pay(db, 'pay3', 100000)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    expect(live(db)).toEqual([[CLOSER, 70, 1000], [SETTER, 50, 1000]])
+  })
+
+  it('one person’s line removed, the other’s kept: each follows their own', async () => {
+    const db = seed()
+    addInvoice(db, 'i2', 300000)
+    pay(db, 'pay2', 300000)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    db.tables.payroll_adjustments[0].status = 'void'
+    pay(db, 'refund', -100000)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    expect(live(db)).toEqual([[SETTER, 150, 3000], [CLOSER, -70, -1000], [SETTER, -50, -1000]])
+    const reasons = db.tables.payroll_adjustments.slice(2).map((a) => String(a.reason))
+    expect(reasons[0]).toContain('base already settled $4,000.00') // the closer never got the removed raise: not "paid"
+    expect(reasons[1]).toContain('paid base $4,000.00')
+  })
+
+  it('the earlier lines cannot be read: nothing is written and the job is kept for a retry (a failed read would bring the line back)', async () => {
+    const db = seed()
+    addInvoice(db, 'i2', 300000)
+    pay(db, 'pay2', 300000)
+    await syncCommissionChangesForJob(db.client, ORG, JOB)
+    remove(db)
+    const from = (db.client as unknown as SupabaseClient).from.bind(db.client)
+    const failing = { select: () => failing, eq: () => failing, limit: async () => ({ data: null, error: { message: 'timeout' } }) }
+    const client = Object.assign(Object.create(db.client as object), { from: (t: string) => (t === 'payroll_adjustments' ? failing : from(t)) })
+    await expect(syncCommissionChangesForJob(client, ORG, JOB)).rejects.toThrow('timeout')
+    expect(live(db)).toEqual([])
+    expect(db.tables.production_jobs[0]).toMatchObject({ commission_change_wait: 'retry_error' })
+  })
+
+  it('only a person’s Remove may void one: voidAdjustment is the one place, apart from the advance’s own paid line', () => {
+    const files = execFileSync('git', ['grep', '-lE', 'payroll_adjustments', '--', 'app', 'lib', 'supabase/migrations'], { encoding: 'utf8' }).trim().split('\n').filter((f) => !/__tests__|test-helpers/.test(f))
+    const hits = files.flatMap((f) => (readFileSync(f, 'utf8').match(/payroll_adjustments[^\n;]*(update\(\{[^}]*status: 'void'|set status = 'void')[^\n]*/gi) ?? []).map((m) => `${f}: ${m}`))
+    expect(hits).toHaveLength(2)
+    expect(hits[0]).toContain('lib/payroll-adjustments.ts')
+    expect(hits[1]).toContain('v_adv.paid_adjustment_id')
   })
 })

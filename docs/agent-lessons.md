@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A line an owner removed came back with the next payment: "already covered" left out `void` rows. For every automatic writer, remove its row by hand, run it again, and count. In the same function, never raise 40001 for "someone wrote meanwhile": PostgREST repeats the call by itself forever and the app never hears of it; raise PT409, and test the refusal through the real API, not only in SQL.
 - 2026-12-29 · A switch read with `useOrgFeatures()` inside a card starts at its default: a default-off part pops in late, and never comes when that read fails. On a page whose server already resolved the switches, pass them down; test the card with the permissions read answering 503.
 - 2026-12-29 · A default Playwright run reuses whatever already answers on port 3111, which may be another worktree's server: you test the wrong app. Start your own server on another port with a temporary config, and check the process's folder first.
 - 2026-12-29 · A button that turns into a different question in the same spot is answered by the second half of a slow double tap. Ignore taps for a moment after it changes, and test a tap right after.
