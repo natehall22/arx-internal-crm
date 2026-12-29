@@ -21,7 +21,7 @@ import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
-import { laneForPerson, rankReps, type RankMetric } from '@/lib/reporting/rankings'
+import { laneForPerson, loadCustomRoleNames, rankReps, type RankMetric } from '@/lib/reporting/rankings'
 import {
   CASH_ASK_OFFICE,
   CONTEST_FORMAT_LABELS,
@@ -159,12 +159,7 @@ export const CASH_NEEDS_PAYROLL = 'Cash rewards go on payroll, and this company 
 /** The company's people and who is on a Sisu board (active, shown, with a lane — custom roles included). */
 export async function loadCompetitors(admin: SupabaseClient, orgId: string): Promise<{ people: OrgPerson[]; isCompetitor: (id: string) => boolean; names: Map<string, string> }> {
   const people = await loadOrgPeople(admin, orgId)
-  const customIds = people.some((p) => p.custom_role_id)
-  const roles = new Map<string, { name: string | null; display_name: string | null }>()
-  if (customIds) {
-    const { data } = await orgDb(admin, orgId).from('custom_roles').select('id, name, display_name')
-    for (const r of (data ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) roles.set(r.id, r)
-  }
+  const roles = await loadCustomRoleNames(admin, orgId, people)
   const ok = new Set(
     people
       .filter((p) => p.active !== false && p.show_in_reports !== false)
@@ -648,6 +643,7 @@ export async function settleContest(admin: SupabaseClient, contest: ContestRow, 
         await release('settling')
         return 'waiting'
       }
+      mine.placed_at = nowIso // from here a failure releases to `settling`: a placed contest never opens again
       entrants = await loadEntrants(admin, mine.org_id, [mine.id])
     }
     // Results messages: once per entrant (a conditional flip on `result_notified_at`), so a run that stops part-way
