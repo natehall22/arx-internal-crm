@@ -42,7 +42,7 @@ export default async function PortalInvoicePage({ params }: { params: { id: stri
         <ul className="mt-4 divide-y divide-[#e5e3dc]">
           {doc.items.map((it) => (
             <li key={it.id} className="flex justify-between gap-3 py-2 text-base">
-              <span className="min-w-0 whitespace-pre-line break-words">{it.description}{doc.linePricesHidden && quantityNote(it.qty) ? <span className="block">{quantityNote(it.qty)}</span> : null}</span>
+              <span className="min-w-0 whitespace-pre-line break-words">{it.description}{it.unit_price_cents === null && quantityNote(it.qty) ? <span className="block">{quantityNote(it.qty)}</span> : null}</span>
               {it.line_total_cents === null ? null : <span className="shrink-0 font-semibold tabular-nums">{money(it.line_total_cents)}</span>}
             </li>
           ))}
