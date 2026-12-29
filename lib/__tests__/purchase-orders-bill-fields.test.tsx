@@ -18,7 +18,7 @@ const open = async (extra: object) => {
   }) as never
   if (!globalThis.crypto?.randomUUID) Object.defineProperty(globalThis, 'crypto', { value: require('crypto').webcrypto, configurable: true })
   render(<PurchaseOrdersCard jobId="j1" />)
-  fireEvent.click(await screen.findByText('Add vendor bill'))
+  fireEvent.click(await screen.findByText('Add supplier bill'))
 }
 afterEach(cleanup)
 

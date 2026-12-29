@@ -28,6 +28,7 @@ import SubJobsClient from '@/app/subs/jobs/SubJobsClient'
 import SubWorkOrdersClient from '@/app/subs/work-orders/SubWorkOrdersClient'
 import WorkOrderDetailClient from '@/app/work-orders/[id]/WorkOrderDetailClient'
 import NewWorkOrderClient from '@/app/work-orders/new/NewWorkOrderClient'
+import SupplierBills from '@/components/bills/SupplierBills'
 import BuildersView from '@/components/builders/BuildersView'
 import { EquipmentScreen, type EquipmentData } from '@/components/equipment/EquipmentScreen'
 import FinalPhotosCard from '@/components/ops/FinalPhotosCard'
@@ -37,6 +38,7 @@ import ProjectDetailView from '@/components/projects/ProjectDetailView'
 import PricebookView from '@/components/pricebook/PricebookView'
 import { PageShell } from '@/components/ui/page-shell'
 import { SubPortalLanguageProvider } from '@/lib/i18n/SubPortalLanguageContext'
+import { billsPage } from '@/e2e/supplier-bills-fixtures'
 import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_PROJECT, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
 
 const sub = (node: ReactNode) => <SubPortalLanguageProvider>{node}</SubPortalLanguageProvider>
@@ -51,6 +53,12 @@ export function phoneScreen(screen: string): ReactNode {
   switch (screen) {
     case 'phone-photo-grid': // e2e/photo-previews.spec.ts mocks its photo list and pictures
       return <PageShell width="detail"><FinalPhotosCard jobId="job-grid" trades={[]} roofing roofWork /></PageShell>
+    case 'supplier-bills': // e2e/supplier-bills.spec.ts mocks what it reads and saves
+    case 'supplier-bills-empty':
+    case 'supplier-bills-many':
+    case 'supplier-bills-look':
+    case 'supplier-bills-pending':
+      return <PageShell width="detail"><SupplierBills initial={billsPage(screen.split('-')[2])} startBill={null} startAdd={null} /></PageShell>
     case 'phone-inventory':
       return <PageShell width="detail"><InventoryScreen initial={PHONE_INVENTORY} /></PageShell>
     case 'phone-fleet':

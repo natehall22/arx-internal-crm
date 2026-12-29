@@ -42,7 +42,7 @@ describe('Support → Plans picker', () => {
     render(<PlanPicker {...props} profileId="home_builder" entitlements={before} onSaved={saved} />)
     fireEvent.click(screen.getByRole('button', { name: 'Growth' }))
     const off = screen.getByText('Set to off in the company’s Settings (the owner can turn it on)').parentElement
-    for (const word of ['Project tools', 'Funding plan', 'Trade bills']) expect(off).toHaveTextContent(word)
+    for (const word of ['Project tools', 'Funding plan', 'Supplier bills']) expect(off).toHaveTextContent(word)
     fireEvent.click(screen.getByRole('button', { name: 'Save this plan' }))
     await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.anything(), { projectTools: false }))
     expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body).preview.keptOff.sort()).toEqual(['fundingPlan', 'projectTools', 'tradeBills'])

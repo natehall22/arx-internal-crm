@@ -88,8 +88,8 @@ const VERB: Record<string, string> = {
   'payment.disputed': 'Lost dispute',
   'payment.voided': 'Void payment',
   'payment.applied': 'Move payment to its invoice',
-  'bill.recorded': 'Vendor bill',
-  'bill.voided': 'Vendor bill voided',
+  'bill.recorded': 'Supplier bill',
+  'bill.voided': 'Supplier bill voided',
 }
 
 export async function loadActivity(

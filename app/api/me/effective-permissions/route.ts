@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
+import { mayOpenBills } from '@/lib/trade-bills-access'
 import { requireAuthApi } from '@/lib/auth'
 import { mayAddCustomerByHand } from '@/lib/customer-file/create-customer'
 import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
@@ -96,7 +97,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { timeZone, jobProfit: mayOpenJobProfit(profile as never, perms), roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
+      flags: { timeZone, jobProfit: mayOpenJobProfit(profile as never, perms), bills: orgProfile.features.tradeBills && mayOpenBills(profile as never, perms).see, roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

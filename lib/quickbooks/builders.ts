@@ -231,7 +231,7 @@ export function buildVendorBody(v: CrmVendor, displayName: string, is1099: boole
 
 export function buildBillBody(b: CrmBill, ctx: { settings: QbSettings; vendorRef: string; jobCustomerRef: string | null }): { entity: 'Bill' | 'VendorCredit'; body: Record<string, unknown> } {
   const s = ctx.settings
-  if (!s.bills.expenseAccountId) throw new BuildError('mapping', 'No QuickBooks expense account is chosen for vendor bills.')
+  if (!s.bills.expenseAccountId) throw new BuildError('mapping', 'No QuickBooks expense account is chosen for supplier bills.')
   if (!(b.amountCents > 0)) throw new BuildError('money_mismatch', 'A bill must be more than $0.')
   const entity = b.isCredit ? 'VendorCredit' : 'Bill'
   const description = clip([b.poNumber ? `PO ${b.poNumber}` : null, b.costType, b.notes].filter(Boolean).join(' — ') || 'Vendor bill', 4000)
@@ -240,6 +240,7 @@ export function buildBillBody(b: CrmBill, ctx: { settings: QbSettings; vendorRef
     body: {
       VendorRef: { value: ctx.vendorRef },
       TxnDate: b.billDate,
+      ...(b.dueDate && !b.isCredit ? { DueDate: b.dueDate } : {}),
       // QuickBooks' DocNumber is at most 21 characters; a longer vendor number goes in the memo instead of being cut.
       ...(b.billNumber && b.billNumber.length <= 21 ? { DocNumber: b.billNumber } : {}),
       PrivateNote: clip(`${crmMarker(b.isCredit ? 'cred' : 'bill', b.id)}${b.billNumber && b.billNumber.length > 21 ? ` vendor no. ${b.billNumber}` : ''}`, 4000),

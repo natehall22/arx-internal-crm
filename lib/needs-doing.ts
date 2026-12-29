@@ -1,11 +1,12 @@
 import { loadDrawsQueue } from '@/lib/funding/today'
+import { mayOpenBills } from '@/lib/trade-bills-access'
 import { BILLS_DUE_TITLE, loadBillsDueQueue } from '@/lib/trade-bills-today'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { canSeeAllReminders } from '@/lib/reminders'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { loadNeedsYouForViewer } from '@/lib/data-health'
-import { hasFinancials, hasMoneyRecord, MONEY_RECORD_PERMISSION } from '@/lib/financials-access'
+import { hasFinancials, hasMoneyRecord } from '@/lib/financials-access'
 import { SALE_CREDIT_EDIT_ROLES } from '@/lib/deal-sale-credit'
 import { canBillService } from '@/lib/service-billing-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -104,8 +105,8 @@ export async function loadTodayQueues(
   const doorCollectionsT = invoicesOn && orgProfile.features.servicePlans ? () => invoiceMoneyP.then((money) => (money ? loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null)) : null
   // Bank draws waiting too long, or approved and not billed (companies on the funding plan; money people only).
   const drawsT = invoicesOn && orgProfile.features.fundingPlan ? () => invoiceMoneyP.then((money) => (money ? loadDrawsQueue(admin, profile.org_id).catch((e) => { console.error('today: bank draws failed', e); return loadFailedQueue('draws-waiting', 'Bank draws to follow up') }) : null)) : null
-  // Vendor bills due (companies with trade bills; money people only, and nobody whose money switch an owner turned off).
-  const billsDueT = invoicesOn && !perms.denied?.has(MONEY_RECORD_PERMISSION) && orgProfile.features.tradeBills ? () => invoiceMoneyP.then((money) => (money ? loadBillsDueQueue(admin, profile.org_id).catch((e) => { console.error('today: bills due failed', e); return loadFailedQueue('bills-due', BILLS_DUE_TITLE) }) : null)) : null
+  // Vendor bills due (companies with trade bills; the same people as the Supplier bills page).
+  const billsDueT = invoicesOn && orgProfile.features.tradeBills && mayOpenBills(profile, perms).see ? () => loadBillsDueQueue(admin, profile.org_id).catch((e) => { console.error('today: bills due failed', e); return loadFailedQueue('bills-due', BILLS_DUE_TITLE) }) : null
   // QuickBooks connection needs a person (reconnect): owners only, only while the switch is on.
   const quickBooksQueueT = kind === 'owner' && orgProfile.features.quickbooks ? () => loadQuickBooksNeedsYouQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks check failed', e); return null }) : null
   // QuickBooks: records the CRM could not send without a person (Retry / Skip on Settings → QuickBooks).

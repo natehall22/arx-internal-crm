@@ -33,7 +33,7 @@ The CRM may record that a vendor bill was paid; it pays nobody and sends QuickBo
 | Refund recorded in CRM | Credit memo / refund linked to the invoice | |
 | Stripe fees and payouts, Hearth dealer fee | **Not the CRM's job** | QuickBooks' own bank feed / Stripe app books payouts and fees. The dealer fee stays a profit-side CRM figure and a bookkeeper entry |
 | Vendor (supplier, sub) | Vendor (`Vendor1099` flag for subs) | Created when its first approved bill is sent; matched by name/email first |
-| **Approved** vendor bill from a PO | Bill (ref = bill number), lines -> mapped expense account, Class = job | Only CRM-approved bills. A bill typed in QuickBooks is never re-sent |
+| Supplier bill entered in the CRM (on a PO or not) | Bill (ref = bill number, due date when it has one), lines -> mapped expense account, Class = job | Only CRM-approved bills. A bill typed in QuickBooks is never re-sent |
 | Paying vendors | **In QuickBooks** | No BillPayment writer. Optionally READ BACK "paid" from QB to mark the bill paid in the CRM |
 | Payroll, approved pay week | **Not posted** | The CRM exports the week to the payroll provider (Gusto/ADP); the provider's own QuickBooks sync books it. Subs are sent as vendor bills only if the company chooses |
 | Cost typed in CRM, time, quotes, unbilled POs | Not pushed | |
@@ -137,3 +137,7 @@ Migration order (Phase 1, both BEFORE the code): 202611210010 (additive columns)
 - "Undo payment" in the CRM writes a negative job payment (key `undo:<original id>`) and enqueues **`payment.voided`** (not `payment.refunded`): the handler `paymentVoided` finds the original's `Payment` link and VOIDS it (kept, zeroed, never deleted; no Refund Receipt). Idempotent: a Payment already shown as voided is left alone; a payment never sent has nothing to void; an undone payment that is not yet sent is never created (`paymentHandler` skips it, code `undone`).
 - **UNVERIFIED against Intuit's live API:** that `operation=void` on a Payment zeroes `TotalAmt` and that the "Voided" `PrivateNote` marker appears as the fake QuickBooks company models it (it is modelled on Invoice voids). Check on the sandbox before go-live; if a Payment void behaves differently the handler's "already voided" test is the one line to adjust.
 - **Migration order:** apply `202611220020_record_job_payment_void_event.sql` AFTER `202611210030` and BEFORE the code (the SQL `record_job_payment` validates the event type; without it undo fails).
+
+## Supplier bills page (2026-12-29)
+- A bill with a due date sends it (`DueDate`). A bill with none is sent byte for byte as before (`bill-entry.test.ts`, money suite F18). Vendor credits have no due date in QuickBooks.
+- A bill matched to a cost already on the job is sent like any bill: typed, mirrored and imported costs never went to QuickBooks. The one exception: that cost's EARLIER bill was sent and then voided here. The new one waits in Needs you (`earlier_bill`) until an owner deletes the first in QuickBooks and presses Skip on its line, then Retry. If that line was never made, the sender makes it.

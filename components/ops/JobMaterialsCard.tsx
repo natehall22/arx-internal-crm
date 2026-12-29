@@ -27,6 +27,8 @@ interface CostLine {
   cost_type: string
   approved: boolean
   created_at?: string
+  /** A supplier bill took part of it: this is only the rest. */
+  part_billed?: boolean
   vendors?: { name?: string | null } | null
 }
 
@@ -104,8 +106,9 @@ export default function JobMaterialsCard({
     onLedgerMutated?.()
   }
 
-  const handleDelete = async (lineId: string) => {
-    if (!(await confirmDialog({ title: 'Delete this job cost?', destructive: true }))) return
+  const handleDelete = async (line: CostLine) => {
+    const lineId = line.id
+    if (!(await confirmDialog({ title: 'Delete this job cost?', ...(line.part_billed ? { description: `This is what is left after a supplier bill took part of it. Delete it and this ${formatCurrency(line.amount ?? 0)} is gone, even if that bill is voided.` } : {}), destructive: true }))) return
     try {
       const response = await fetch(`/api/ops/jobs/${jobId}/cost-lines/${lineId}`, { method: 'DELETE' })
       if (response.ok) {
@@ -246,7 +249,7 @@ export default function JobMaterialsCard({
                   {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => handleDelete(line.id)}
+                      onClick={() => handleDelete(line)}
                       className="text-sm text-red-700 hover:text-red-900 min-h-[44px] min-w-[44px] px-3 font-medium rounded-ui border border-gray-300 bg-white sm:px-2 sm:font-normal sm:rounded-none sm:border-0 sm:bg-transparent"
                     >
                       Delete

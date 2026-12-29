@@ -5,7 +5,7 @@
  * (lib/job-cost-ledger.ts); nothing here adds, changes or removes a cost. OK to pay, waiting on a draw and paid are three separate facts.
  */
 import { budgetState, codeForLine, type BudgetRow, type BudgetView, type CostCode } from '@/lib/cost-codes'
-import { formatDateShort } from '@/lib/format'
+import { formatDateShort, formatPrice } from '@/lib/format'
 import { daysBetweenYmd } from '@/lib/service-plans'
 
 export const BILL_PAY_METHODS = ['check', 'ach', 'card', 'cash', 'other'] as const
@@ -16,9 +16,14 @@ export const isBillPayMethod = (v: unknown): v is BillPayMethod => (BILL_PAY_MET
 export type BillPayment = { id: string; amountCents: number; paidOn: string; method: BillPayMethod | 'credit'; checkNumber: string | null; note: string | null; by: string | null }
 export type BillFile = { documentId: string; filename: string }
 
+/** Where a bill stands with QuickBooks (lib/quickbooks/bill-state.ts). Only for a company that sends its bills there. */
+export type BillInBooks = 'waiting' | 'sent' | 'needs_you' | 'not_sent'
+export const BILL_IN_BOOKS: Readonly<Record<BillInBooks, string>> = { waiting: 'Waiting', sent: 'In QuickBooks', needs_you: 'Needs you', not_sent: 'Not sent' }
+
 export type TradeBill = {
   id: string
-  poId: string
+  /** Null = it was entered with no purchase order. */
+  poId: string | null
   poLabel: string
   vendorId: string
   vendorName: string
@@ -34,6 +39,13 @@ export type TradeBill = {
   costCode: string | null
   costType: string
   costLineId: string | null
+  /** It was matched to a cost already on the job; that cost as it was before, which voiding brings back. */
+  tiedCostCents?: number | null
+  /** It took only part of that cost, which dropped by as much. */
+  partOfCost?: boolean
+  /** What was left of that cost: still on the job, taken by another bill, or deleted. */
+  restOfCost?: 'here' | 'billed' | 'gone' | null
+  quickBooks?: BillInBooks | null
   waitsOn: { id: string; label: string; /** Nothing to wait for any more: the draw was paid, or taken off the plan. */ over: 'paid' | 'removed' | null } | null
   waiver: BillFile | null
   files: BillFile[]
@@ -41,6 +53,16 @@ export type TradeBill = {
   /** The vendor's insurance, workers' comp or W-9 needs a look before paying (lib/trade-papers.ts). A warning only. */
   papers: string | null
   version: number
+}
+
+const money = (cents: number) => formatPrice(cents / 100)
+/** What voiding this bill does to the job's costs, as `void_vendor_bill` does it (migration 202612290520). '' = it has no cost. */
+export function voidingDoes(b: Pick<TradeBill, 'amountCents' | 'costLineId' | 'tiedCostCents' | 'partOfCost' | 'restOfCost'>): string {
+  if (!b.costLineId) return ''
+  if (b.tiedCostCents == null) return 'Its cost comes off the job.'
+  if (!b.partOfCost) return `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${money(b.tiedCostCents)}.`}`
+  if (b.restOfCost === 'here') return `Its ${money(b.amountCents)} goes back to the cost it was part of. The job’s total stays the same.`
+  return `The job’s total goes down by ${money(b.amountCents)}: ${b.restOfCost === 'billed' ? 'another bill already took the rest of that cost' : 'the rest of that cost was deleted'}.`
 }
 
 /** Still owed on the bill, held money included. A credit owes nothing. */
