@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
+import { mayAttachCostFiles } from '@/lib/cost-file-access'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import CustomerCards from '@/components/customer-file/CustomerCards'
 import FilesPanel from '@/components/customer-file/FilesPanel'
@@ -174,6 +175,7 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
     .eq('org_id', ctx.viewer.orgId)
     .order('created_at', { ascending: false })
   const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, customerId).catch(() => null)
+  const canAddCostFiles = !!ctx.job && !inJob && (await mayAttachCostFiles(admin, ctx.profile))
   return (
     <div className="space-y-4">
       {here ? (
@@ -186,10 +188,10 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
           </CardContent>
         </Card>
       ) : null}
-      {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} />}
+      {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} profile={ctx.profile} />}
       {inJob && canSendForm ? <div className="flex justify-end"><SendFormButton customerId={customerId} opportunityId={dealId} name={ctx.customer.name} email={ctx.customer.email} /></div> : null}
       {ctx.job && !inJob && (
-        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} claimEvidence={ctx.job.job_source === 'insurance'} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
+        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} canAddCostFiles={canAddCostFiles} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} claimEvidence={ctx.job.job_source === 'insurance'} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
       )}
     </div>
   )

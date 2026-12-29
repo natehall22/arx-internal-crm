@@ -1,5 +1,6 @@
 import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET, safeUploadFilename } from '@/lib/files/storage'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { SCAN_VALUE_KEYS, rowHasContent } from '@/lib/lidar-measure-ingest'
@@ -245,7 +246,7 @@ export async function loadExteriorMeasure(
 
   const photosWithUrls = await Promise.all(
     (photos || []).map(async (photo) => {
-      if (!pathInOrg(photo.storage_path, context.orgId)) return { ...photo, url: null }
+      if (isCostFile(photo) || !pathInOrg(photo.storage_path, context.orgId)) return { ...photo, url: null }
       const { data: signed } = await supabase.storage
         .from(FILES_BUCKET)
         .createSignedUrl(photo.storage_path, 60 * 60 * 24 * 7)

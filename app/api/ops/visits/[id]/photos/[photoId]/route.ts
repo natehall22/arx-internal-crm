@@ -1,6 +1,7 @@
 import { recordHiddenFrom, visitInScope } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 
+import { isCostFile } from '@/lib/files/cost-files'
 import { signStoredDocument } from '@/lib/files/stored-document'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -21,7 +22,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
     .is('deleted_at', null)
     .maybeSingle()
   const path = (photo as { storage_path?: string } | null)?.storage_path
-  if (!path) return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
+  if (!path || isCostFile({ storage_path: path })) return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
   const url = await signStoredDocument(ctx.admin, ctx.orgId, path, 600)
   if (!url) return NextResponse.json({ error: 'Could not open the photo' }, { status: 404 })
   return NextResponse.redirect(url)

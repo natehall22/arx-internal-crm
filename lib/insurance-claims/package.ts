@@ -13,6 +13,7 @@ import { jsPDF } from 'jspdf'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgDb } from '@/lib/supabase/org-db'
+import { isCostFile } from '@/lib/files/cost-files'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { generateCompletionCertificateDocument } from '@/lib/completion-certificate'
 import { findOrgInvoice } from '@/lib/invoices'
@@ -158,7 +159,7 @@ async function loadPackageContext(admin: SupabaseClient, orgId: string, jobId: s
   const roofTags = finalPhotoTagsFor('roofing', { roofing: true }).map((t) => t.value)
   const rank = (t: string | null) => { const i = (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).indexOf(t ?? ''); return i !== -1 ? i : roofTags.includes(t ?? '') ? 10 : 20 }
   const photos = ((ph ?? []) as PhotoRow[])
-    .filter((p) => p.storage_path && (!p.mime_type || p.mime_type.startsWith('image/')))
+    .filter((p) => p.storage_path && !isCostFile(p) && (!p.mime_type || p.mime_type.startsWith('image/')))
     .sort((a, b) => rank(a.photo_tag) - rank(b.photo_tag))
     .slice(0, PACKAGE_MAX_PHOTOS)
   const settings = await loadClaimSettings(admin, orgId)

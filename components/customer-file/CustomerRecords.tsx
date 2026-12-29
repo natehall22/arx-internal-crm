@@ -11,6 +11,7 @@ import { loadCustomerDocuments } from '@/lib/customer-documents'
 import type { CustomerExtras, HeaderExtras } from '@/lib/customer-file/customer-extras'
 import { groupMeasurementHistory, formatSqft } from '@/lib/area-measure'
 import { formatDate } from '@/lib/format'
+import { maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /** Each property's newest saved measurement for the builder's lot rows: id (to reopen it) and a short line ("Measured 4,210 sq ft · Dec 9"). */
@@ -79,9 +80,10 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
 }
 
 /** Customer-level documents (no job): the Files tab and the no-deal customer page. Not for pricing-barred roles. */
-export async function CustomerDocuments({ customerId, orgId, extras }: { customerId: string; orgId: string; extras: CustomerExtras }) {
+export async function CustomerDocuments({ customerId, orgId, extras, profile }: { customerId: string; orgId: string; extras: CustomerExtras; profile: Parameters<typeof maySeeCustomerCostFiles>[1] }) {
   if (!extras.access.documents) return null
-  const docs = await loadCustomerDocuments(createServiceClient(), orgId, customerId, extras.access.own)
+  const admin = createServiceClient()
+  const docs = await loadCustomerDocuments(admin, orgId, customerId, extras.access.own, { seesCosts: () => maySeeCustomerCostFiles(admin, profile) })
   const portalOn = await isOrgFeatureOn(orgId, 'customerPortal')
   return <CustomerDocumentsCard customerId={customerId} initial={docs} canUpload={extras.access.editDocuments} properties={extras.propertyOptions} portalOn={portalOn} />
 }

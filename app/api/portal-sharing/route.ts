@@ -24,7 +24,7 @@ export async function PATCH(request: Request) {
         ? null
         : typeof b.photoId === 'string'
           ? await setPhotoShared(ctx.admin, ctx.viewer, b.photoId, b.shared)
-          : await setSharedWithCustomer(ctx.admin, ctx.viewer, String(b.id ?? ''), b.shared)
+          : await setSharedWithCustomer(ctx.admin, ctx.viewer, ctx.profile, String(b.id ?? ''), b.shared)
   if (!r) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   return r.ok ? NextResponse.json({ shared: r.shared }) : NextResponse.json({ error: r.error }, { status: r.status })
 }
