@@ -1,3 +1,4 @@
+import { buildDrawRequest, type DrawRequest } from '../lib/funding/draw-request'
 import { buildFundingView, type FundingInvoice, type FundingLineRow, type FundingPayer } from '../lib/funding/plan'
 import type { FundingState } from '../lib/funding/plan-db'
 
@@ -26,4 +27,19 @@ export function harnessFunding(which: 'full' | 'attention' | 'empty' | 'none'): 
     ready: true, locked: null, start: null, stages, jobMoney: which === 'attention' ? [{ payer: 'financing', cents: 2500000 }, { payer: 'homeowner', cents: 900000 }] : [],
     view: buildFundingView({ contractCents: 51200000, inCents: which === 'empty' ? 0 : attention ? 27850000 : 28150000, payers: PAYERS, lines, invoices, stages, changeOrders: attention ? [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: 1200000, payerId: null }] : [] }),
   }
+}
+
+/** Draw 4 as the bank gets it, with two things missing. */
+export function harnessDraw(): DrawRequest {
+  const plan = harnessFunding('full')
+  if (!plan.ready || !plan.view) throw new Error('no plan')
+  const photo = (id: string, caption: string | null, on: string) => ({ id, href: '/icon.png', caption, on })
+  return buildDrawRequest(plan.view, 'd4', {
+    client: 'Daniel and Christine Hartwell', address: '12 Elm Street, Concord NC 28025', jobNumber: '26-0037', permitNumber: 'BLD-2026-1184',
+    changeOrders: [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: 1200000, payerId: null }],
+    inspections: [{ id: 'i1', name: 'Framing', permit: 'Building BLD-2026-1184', on: '2026-11-03', result: 'passed' }, { id: 'i2', name: 'Rough electrical', permit: 'Electrical', on: '2026-12-10', result: 'failed' }],
+    waivers: [{ id: 'w1', title: 'Lien waiver: Piedmont Framing', on: '2026-11-12', signed: true }, { id: 'w2', title: 'Lien waiver: Carolina Drywall', on: null, signed: false }],
+    photos: [photo('p1', 'Drywall hung, great room', '2026-12-18'), photo('p2', null, '2026-12-18'), photo('p3', 'Upstairs hall', '2026-12-17'), photo('p4', null, '2026-12-16')],
+    unsignedChangeOrders: [],
+  })!
 }

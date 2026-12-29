@@ -32,6 +32,8 @@ export type DrawRequest = Omit<DrawFacts, 'photos' | 'waivers' | 'inspections'> 
   line: DrawRow
   /** The day it was asked for; null = not marked as asked yet (the page prints today). */
   askedOn: string | null
+  /** Only when less was approved: what was asked for (the line itself is then the approved amount). */
+  askedCents: number | null
   stage: { name: string; done: boolean } | null
   earlier: DrawRow[]
   /** The day of the draw before this one: photos and waivers are the ones since then. */
@@ -105,7 +107,7 @@ export function buildDrawRequest(view: FundingView, lineId: string, facts: DrawF
 
   return {
     ...facts, waivers: waivers.filter((w) => w.signed), photos, inspections: inspections.filter((i) => i.result !== 'scheduled'),
-    payer, viaClient: l.viaClient, line, askedOn: l.askedOn,
+    payer, viaClient: l.viaClient, line, askedOn: l.askedOn, askedCents: l.partApproved ? l.askedCents : null,
     stage: l.stageName ? { name: l.stageName, done: l.stageDone } : null,
     earlier, since,
     originalCents: view.contractCents - changeOrderCents, changeOrderCents, contractCents: view.contractCents,

@@ -9,6 +9,7 @@ import { seedSignedRoofingJob, signChangeOrder, type RoofingDeal } from './roofi
 import { signInAs } from './auth-mock'
 import { loadDrawsQueue } from '@/lib/funding/today'
 import { addedDaysOf, afterChangeOrderSigned, confirmAddedDays, waitingAddedDays, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
+import { loadDrawRequest } from '@/lib/funding/draw-request-db'
 import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChangeOrder } from '@/lib/funding/plan-db'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
@@ -899,6 +900,33 @@ describe('change orders: added days and who pays', () => {
     expect(await changeOrderChoices(admin(), roofer.id, null)).toEqual({ addedDays: false, payers: [] })
     expect(await changeOrderExtraColumns(admin(), roofer.id, null, { addedDays: 4 })).toEqual({ ok: true, columns: {} })
   })
+})
+
+it('D40 the printed draw request reads the real job: draws, change orders, waivers and photos; marks nothing; another company or a buyer line gets nothing', async () => {
+  const { job, d, bank, buyer } = await planned(300000, { deposit: 3000000, draws: [10000000, 10000000] })
+  await draw(job, 'Draw 1')
+  await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
+  await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
+  const doc = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('documents').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, category: 'misc', ...more }).select('id').single(), filename)
+  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' })
+  const photo = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('photos').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, mime_type: 'image/jpeg', ...more }).select('id').single(), filename)
+  await photo('a.jpg', { caption: 'Slab' }); await photo('gone.jpg', { deleted_at: new Date().toISOString() }); await photo('b.pdf', { mime_type: 'application/pdf' })
+  const two = await line(job, 'Draw 2')
+  const ctx = { admin: admin(), orgId: co.id, jobId: job }
+  const before = sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}'`)[0].c
+  const r = (await loadDrawRequest(ctx, two.id))!
+  expect(r).toMatchObject({ client: 'Hart Family', payer: { name: 'First Bank', loan_number: 'L-77' }, askedOn: null, line: { amountCents: 10000000, heldCents: 1000000, netCents: 9000000 },
+    originalCents: 30000000, changeOrderCents: 500000, contractCents: 30500000, askedToDateCents: 20000000, heldToDateCents: 2000000, leftCents: 0, inspections: [] })
+  expect(r.earlier.map((x) => x.label)).toEqual(['Draw 1'])
+  expect(r.waivers.map((w) => w.title)).toEqual(['framer-lien-waiver.pdf'])
+  expect(r.photos.map((x) => x.caption)).toEqual(['Slab'])
+  expect(r.missing).toEqual(['No inspection result on file.', 'The plan does not add up to the contract yet.'])
+  expect((await line(job, 'Draw 2')).state).toBe('not_ready')
+  expect(sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}'`)[0].c).toBe(before)
+  expect(await loadDrawRequest(ctx, (await line(job, 'Deposit')).id)).toBeNull()
+  const other = await makeCompany('Not theirs', BUILDER)
+  await expect(loadDrawRequest({ ...ctx, orgId: other.id }, two.id)).resolves.toBeNull()
+  expect(bank).not.toBe(buyer)
 })
 
 // Last on purpose: it renames the tables, and the API needs a moment to know them again.

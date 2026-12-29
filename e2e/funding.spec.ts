@@ -41,6 +41,21 @@ test('a bank draw names the bank and is emailed to the bank, not the client', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })
 
+test('the draw request fits a phone, and what is missing and every button stay off the paper', async ({ page }) => {
+  await page.goto('/dev-harness/draw-request')
+  await expect(page.getByTestId('draw-missing')).toContainText('Rough electrical failed and has not passed yet.', { timeout: 20_000 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  for (const b of await page.getByTestId('draw-request').getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await page.getByRole('button', { name: 'Leave out' }).first().click()
+  await expect(page.getByText('3 of 4 print.')).toBeVisible()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByTestId('draw-missing')).toBeHidden()
+  await expect(page.getByTestId('draw-request').getByRole('button')).toHaveCount(0)
+  await expect(page.getByText('Drywall hung, great room')).toBeHidden()
+  await expect(page.getByText('Upstairs hall')).toBeVisible()
+  await expect(page.getByText('Please pay')).toBeVisible()
+})
+
 test('a roofing job has no Funding', async ({ page }) => {
   await mockJobTabs(page, 'scheduled')
   await page.goto('/dev-harness/job-tabs?s=scheduled&tab=money')

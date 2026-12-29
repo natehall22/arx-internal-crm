@@ -74,7 +74,8 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
         <Section title={d.line.label}>
           {d.stage ? <p className="mt-2">Work: {d.stage.name}{d.stage.done ? ', done' : ''}</p> : null}
           <dl className="mt-1">
-            <Fact label="Amount asked for" cents={d.line.amountCents} />
+            {d.askedCents !== null ? <Fact label="Asked for" cents={d.askedCents} /> : null}
+            <Fact label={d.askedCents !== null ? 'Approved' : 'Amount asked for'} cents={d.line.amountCents} />
             {d.line.heldCents > 0 ? <Fact label={`Held back (retainage)${d.payer.held_bps > 0 ? `, ${pct(d.payer.held_bps)}` : ''}`} cents={d.line.heldCents} minus /> : null}
             <Fact label="Please pay" cents={d.line.netCents} strong />
           </dl>
