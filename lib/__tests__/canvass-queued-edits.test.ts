@@ -17,7 +17,7 @@ const pin = (over: Partial<CanvassPin> = {}): CanvassPin => ({ id: 'L1', lat: 1,
 const store = () => useOfflineStore.getState()
 const shown = () => waitingPins(splitDoors(store().pendingLeads, store().viewer).mine)
 
-type Sent = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+type Sent = Record<string, any>
 let sent: Sent[]
 let reply: (b: Sent) => { status: number; body?: unknown } | Promise<{ status: number; body?: unknown }>
 beforeEach(() => {

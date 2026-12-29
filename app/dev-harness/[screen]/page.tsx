@@ -1953,7 +1953,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'queued-edits':
       return (
         <div className="h-screen bg-gray-100">
-          <header className="flex items-center justify-between bg-indigo-600 px-4 py-3 text-white"><h1 className="text-lg font-bold">Canvass</h1><SyncStatus pendingCount={12} isOnline={false} /></header>
+          <header className="flex items-center justify-between bg-indigo-600 px-4 py-3 text-white"><p className="text-lg font-bold">Canvass</p><SyncStatus pendingCount={12} isOnline={false} /></header>
           <QueuedEditsNotice
             refused={[{ id: 'a', where: '18204 Featherstonehaugh Plantation Boulevard', reason: 'This pin was deleted.' }]}
             kept={[{ id: 'b', by: { userId: 'u', orgId: 'o' }, where: '9 Birch Ln', fields: ['phone', 'canvass_disposition', 'address_text'] }]}

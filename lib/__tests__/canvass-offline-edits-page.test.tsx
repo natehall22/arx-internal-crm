@@ -8,7 +8,6 @@ import { act, render, waitFor } from '@testing-library/react'
 import { DOOR_QUEUE_KEY } from '@/lib/canvass-device'
 import { useOfflineStore } from '@/app/(canvass-app)/canvass/lib/offlineStore'
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let map: any = {}
 let modal: any = null
 jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: jest.fn() }), useSearchParams: () => new URLSearchParams() }))
