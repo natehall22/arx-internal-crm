@@ -416,7 +416,7 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
   for (const r of reversals) {
     const known = keyToPayment.get(r.key)
     const take = Math.min(r.amount - takenBy(known), remaining)
-    remaining -= take
+    if (!invoice.job_id) remaining -= take
     const paidAt = ymdInZone(new Date(r.created * 1000), tz)
     const note = `${r.kind === 'refund' ? 'Refund' : 'Dispute lost'} (Stripe ${r.key.split(':')[1]})`
     if (invoice.job_id) {
@@ -443,6 +443,7 @@ export async function syncReversals(admin: SupabaseClient, account: PaymentAccou
         await applyRefundToInvoice(admin, orgId, h.id, res.payment.id, part)
         h.cents -= part
         toTake -= part
+        remaining -= part // only what really came off: the rest is the next reversal's to take
       }
     } else if (!known) {
       const res = await recordCustomerInvoiceRefund(admin, orgId, invoice.id, { amountCents: r.amount, paidAt, method, note, idempotencyKey: r.key, unapplyCents: take })
