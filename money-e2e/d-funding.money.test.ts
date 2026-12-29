@@ -10,6 +10,7 @@ import { signInAs } from './auth-mock'
 import { loadDrawsQueue } from '@/lib/funding/today'
 import { addedDaysOf, afterChangeOrderSigned, confirmAddedDays, waitingAddedDays, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
 import { loadDrawRequest } from '@/lib/funding/draw-request-db'
+import { GET as photoGET } from '@/app/api/ops/jobs/[id]/photos/[photoId]/download/route'
 import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChangeOrder } from '@/lib/funding/plan-db'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
@@ -41,6 +42,7 @@ import { GET as historyGET } from '@/app/api/ops/jobs/[id]/history/route'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
 jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`) }, useRouter: () => ({ back() {}, push() {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+jest.mock('@/lib/files/stored-document', () => ({ ...jest.requireActual('@/lib/files/stored-document'), signStoredDocument: async (_a: unknown, _o: string, path: string) => `https://files.test/${path}` }))
 let mockPlanUnreadable = false
 jest.mock('@/lib/org-features-server', () => {
   const real = jest.requireActual('@/lib/org-features-server')
@@ -916,9 +918,11 @@ it('D40 the printed draw request reads the real job: draws, change orders, waive
   await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
   const doc = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('documents').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, category: 'misc', ...more }).select('id').single(), filename)
-  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' }); await doc('supplier-bill-waiver.pdf', { category: 'cost_attachment' })
+  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' }); await doc('supplier-lien-waiver.pdf', { category: 'cost_attachment' }); await doc('pool-liability-waiver.pdf')
+  const form = await must(admin().from('signature_requests').insert({ org_id: co.id, job_id: job, title: 'Conditional lien waiver', status: 'completed', completed_at: new Date().toISOString(), signing_order: 'sequential', source_path: 'x', source_sha256: 'x', page_count: 1, expires_at: '2030-01-01T00:00:00Z' }).select('id').single(), 'form') as { id: string }
+  await must(admin().from('signature_request_signers').insert({ org_id: co.id, request_id: form.id, role_key: 'a', role_label: 'Signer', name: 'Marcus Hale', order_index: 0, is_company: false, status: 'signed', token_hash: `h${job}` }).select('id'), 'signer')
   const photo = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('photos').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, mime_type: 'image/jpeg', ...more }).select('id').single(), filename)
-  await photo('a.jpg', { caption: 'Slab' }); await photo('gone.jpg', { deleted_at: new Date().toISOString() }); await photo('b.pdf', { mime_type: 'application/pdf' }); await photo('receipt.jpg', { storage_path: `${co.id}/costs/receipt.jpg`, caption: 'Receipt' })
+  const slab = await photo('a.jpg', { caption: 'Slab', mime_type: null }) as { id: string }; await photo('gone.jpg', { deleted_at: new Date().toISOString() }); await photo('b.pdf', { mime_type: 'application/pdf' }); await photo('receipt.jpg', { storage_path: `${co.id}/costs/receipt.jpg`, caption: 'Receipt' })
   const permit = (permit_type: string, more: Record<string, unknown> = {}) => must(admin().from('job_permits').insert({ org_id: co.id, job_id: job, permit_type, permit_number: 'B-1', ...more }).select('id').single(), 'permit') as Promise<{ id: string }>
   const inspected = (permit_id: string, inspection_type: string, result: string) => must(admin().from('job_permit_inspections').insert({ org_id: co.id, job_id: job, permit_id, inspection_type, inspection_date: '2026-12-01', result }).select('id'), 'inspection')
   await inspected((await permit('Building')).id, 'Framing', 'passed')
@@ -930,9 +934,13 @@ it('D40 the printed draw request reads the real job: draws, change orders, waive
   expect(r).toMatchObject({ client: 'Hart Family', payer: { name: 'First Bank', loan_number: 'L-77' }, askedOn: null, line: { amountCents: 10000000, heldCents: 1000000, netCents: 9000000 },
     originalCents: 30000000, changeOrderCents: 500000, contractCents: 30500000, askedToDateCents: 20000000, heldToDateCents: 2000000, leftCents: 0, inspections: [{ name: 'Framing', permit: 'Building B-1', result: 'passed' }] })
   expect(r.earlier.map((x) => x.label)).toEqual(['Draw 1'])
-  expect(r.waivers.map((w) => w.title)).toEqual(['framer-lien-waiver.pdf'])
+  expect(r.waivers).toMatchObject([{ title: 'Conditional lien waiver', by: 'Marcus Hale', state: 'signed' }, { title: 'framer-lien-waiver.pdf', state: 'check' }])
   expect(r.photos.map((x) => x.caption)).toEqual(['Slab'])
-  expect(r.missing).toEqual(['The plan does not add up to the contract yet.'])
+  // The very link on the page, opened through its route: it signs the stored path, wherever that is kept.
+  const [, jobId, photoId] = /^\/api\/ops\/jobs\/([^/]+)\/photos\/([^/]+)\/download$/.exec(r.photos[0].href)!
+  const opened = await photoGET(new Request(`http://x${r.photos[0].href}`), { params: { id: jobId, photoId } })
+  expect([photoId, opened.status, opened.headers.get('location')]).toEqual([slab.id, 307, `https://files.test/${co.id}/a.jpg`])
+  expect(r.missing).toEqual(['framer-lien-waiver.pdf: check that it is signed. It prints only if you say so below.', 'The plan does not add up to the contract yet.'])
   expect((await line(job, 'Draw 2')).state).toBe('not_ready')
   expect(sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}'`)[0].c).toBe(before)
   expect(await loadDrawRequest(ctx, (await line(job, 'Deposit')).id)).toBeNull()
@@ -1068,6 +1076,13 @@ describe('the rest of a short draw, and money taken back', () => {
     expect(await loadInvoiceDocument(admin(), co.id, inv(one))).toMatchObject({ appliedCents: 100000, balanceCents: 200000, invoice: { total_cents: 300000 } })
     expect((await loadCustomerStatement(admin(), co.id, customerOf(job)))!.payments.map((p) => p.amountCents)).toEqual([100000])
     expect(await loadInvoiceDocument(admin(), co.id, inv(one), { office: true })).toMatchObject({ billTo: { name: 'First Bank' }, invoice: { total_cents: 9000000 }, balanceCents: 200000 })
+  })
+
+  it('D43b the bank\'s next draw request shows only what the bank paid on the short one', async () => {
+    const { job, one } = await short()
+    await put(job, one, 300000, 'homeowner')
+    const r = (await loadDrawRequest({ admin: admin(), orgId: co.id, jobId: job }, (await line(job, 'Draw 2')).id))!
+    expect(r.earlier).toMatchObject([{ label: 'Draw 1', paidCents: 8700000 }])
   })
 
   it('D44 the statement of a house a bank pays: bank money not on an invoice is left out, the client\'s own is listed; a house without a bank is as before', async () => {
