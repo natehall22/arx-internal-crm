@@ -40,7 +40,7 @@ const open = async () => {
 it('shows the plan of the $512,000 house: totals, payers, and each piece where it stands', async () => {
   await open()
   expect(screen.getByTestId('funding-totals').textContent).toBe('Contract$512,000In$281,500Asked for$85,500Held back (retainage)$28,500')
-  expect(screen.getByTestId('funding-payers').textContent).toContain('First Community Bank, holds 10%$475,000')
+  expect(screen.getByTestId('funding-payers').textContent).toContain('First Community Bankholds 10%$475,000')
   expect(screen.getByTestId('funding-payers').textContent).toContain('Adds up to the contract')
   const rows = screen.getAllByTestId('funding-line').map((r) => r.textContent)
   expect(rows[1]).toContain('Paid')

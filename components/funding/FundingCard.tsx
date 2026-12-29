@@ -22,7 +22,7 @@ type Open =
   | { what: 'send'; line: FundingLine } | { what: 'pay'; invoiceId: string }
 
 /** One grid for the heading and every row (computer). Under that width the same cells stack: name and amount, payer and status, next step. */
-const COLS = 'xl:grid-cols-[minmax(8rem,1.4fr)_minmax(6rem,1fr)_5.75rem_5.75rem_5.25rem_5.75rem_8.75rem_9.25rem]'
+const COLS = 'xl:grid-cols-[minmax(8rem,1.1fr)_minmax(6rem,1fr)_5.75rem_5.75rem_5.25rem_5.75rem_8.75rem_9.25rem]'
 
 /**
  * Funding: who pays for this job, in what pieces, and where each piece stands (home builders; feature `fundingPlan`). One row per
@@ -130,9 +130,9 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
       {locked ? <p className="mt-1 text-base text-ink">{locked}</p> : null}
 
       <dl data-testid="funding-totals" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {([['Contract', view.contractCents], ['In', view.inCents], ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents]] : [['Billed, not paid', view.billedUnpaidCents]]), ['Held back (retainage)', view.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
+        {([['Contract', view.contractCents], ['In', view.inCents], ...(view.askedCents > 0 || view.billedUnpaidCents === 0 ? [['Asked for', view.askedCents]] : [['Billed, not paid', view.billedUnpaidCents]]), ['Held back', view.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
           <div key={label} className="min-w-0 rounded-box bg-inset px-3 py-2">
-            <dt className="text-ui-sm text-ink">{label}</dt>
+            <dt className="text-ui-sm text-ink">{label}{label === 'Held back' ? <span className="max-sm:sr-only"> (retainage)</span> : null}</dt>
             <dd className="text-lg font-semibold tabular-nums text-ink">{usd(cents)}</dd>
           </div>
         ))}
@@ -140,10 +140,11 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
 
       <ul data-testid="funding-payers" className="mt-2 flex flex-wrap gap-2">
         {view.payers.map((p) => (
-          <li key={p.id} className="max-w-full">
-            <button type="button" disabled={!can} onClick={() => setOpen({ what: 'payer', payer: p })} className="flex min-h-tap max-w-full items-center gap-2 rounded-ui border border-surface-line px-3 text-left text-base text-ink enabled:hover:bg-inset">
-              <span className="min-w-0 truncate">{p.name}{p.held_bps > 0 ? `, holds ${pct(p.held_bps)}` : ''}</span>
-              <span className="shrink-0 font-semibold tabular-nums">{usd(p.placedCents)}</span>
+          <li key={p.id} className="max-w-full max-sm:w-full">
+            <button type="button" disabled={!can} onClick={() => setOpen({ what: 'payer', payer: p })} className="flex min-h-tap w-full max-w-full items-center gap-2 rounded-ui border border-surface-line px-3 text-left text-base text-ink enabled:hover:bg-inset">
+              <span className="min-w-0 truncate">{p.name}</span>
+              {p.held_bps > 0 ? <span className="shrink-0 text-ui-sm">holds {pct(p.held_bps)}</span> : null}
+              <span className="ml-auto shrink-0 font-semibold tabular-nums">{usd(p.placedCents)}</span>
             </button>
           </li>
         ))}
@@ -154,7 +155,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
 
       {view.lines.length === 0 ? <p className="mt-3 text-base text-ink">No payments on the plan yet. Add the deposit and the draws.</p> : (
         <div className="mt-3">
-          <div aria-hidden="true" className={`hidden border-b border-surface-line px-2 pb-1 text-ui-sm text-ink xl:grid ${COLS}`}>
+          <div aria-hidden="true" className={`hidden border-b border-surface-line gap-x-2 px-2 pb-1 text-ui-sm text-ink xl:grid ${COLS}`}>
             <span>Draw</span><span>Who pays</span><span className="text-right">Planned</span><span className="text-right">Approved</span><span className="text-right">Held back</span><span className="text-right">Received</span><span>Status</span><span>Next step</span>
           </div>
           <ul data-testid="funding-lines" className="divide-y divide-surface-line max-xl:border-t max-xl:border-surface-line">

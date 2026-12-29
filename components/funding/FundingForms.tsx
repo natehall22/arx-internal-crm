@@ -66,7 +66,7 @@ function BankFields({ loan, setLoan, held, setHeld, pays, setPays, more }: { loa
     <>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Loan number">{(f) => <Input {...f} value={loan} maxLength={60} onChange={(e) => setLoan(e.target.value)} />}</Field>
-        <Field label="Percent held back">{(f) => <Input {...f} inputMode="decimal" value={held} onChange={(e) => setHeld(e.target.value)} placeholder="0" />}</Field>
+        <Field label="Percent held back" hint="Also called retainage.">{(f) => <Input {...f} inputMode="decimal" value={held} onChange={(e) => setHeld(e.target.value)} placeholder="0" />}</Field>
       </div>
       {more ? <p className="text-ui-sm text-ink">A new percent counts for draws not asked for yet.</p> : null}
       <Field label="The money goes to">

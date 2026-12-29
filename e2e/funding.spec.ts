@@ -25,7 +25,7 @@ test('the bank approves less: the sheet says what will be billed and who pays th
   await page.goto('/dev-harness/job-tabs?s=build&tab=money')
   await page.getByTestId('funding-card').getByRole('button', { name: 'Bank’s answer' }).click()
   const sheet = page.getByRole('dialog')
-  await sheet.getByLabel('Approved').fill('80000')
+  await sheet.getByLabel('Approved', { exact: true }).fill('80000')
   await expect(sheet.getByTestId('funding-will-bill')).toHaveText('Makes an invoice for $72,000.')
   await expect(sheet.getByText('The other $15,000 becomes its own line')).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Make the invoice' })).toBeInViewport()

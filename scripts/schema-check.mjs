@@ -23,6 +23,7 @@ const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json
 const PENDING = {
   job_funding_payers: 'migration 202612290100 (funding plan) is waiting for the owner; lib/funding/plan-db.ts answers not ready without it',
   job_funding_lines: 'migration 202612290100 is waiting for the owner; only read once job_funding_payers exists',
+  'job_invoices.funding_line_id': 'migration 202612290100 is waiting for the owner; only asked for once funding lines exist',
   'job_change_orders.funding_payer_id': 'migration 202612290110 is waiting for the owner; lib/funding/plan-db.ts reads without it',
   'job_change_orders.added_days': 'migration 202612290110 is waiting for the owner; lib/funding/change-orders.ts offers nothing without it',
   'job_change_orders.days_applied_at': 'migration 202612290110 is waiting for the owner; only read with added_days',
