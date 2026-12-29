@@ -31,6 +31,16 @@ test('the bank approves less: the sheet says what will be billed and who pays th
   await expect(sheet.getByRole('button', { name: 'Make the invoice' })).toBeInViewport()
 })
 
+test('a bank draw names the bank and is emailed to the bank, not the client', async ({ page }) => {
+  await mockJobTabs(page, 'build')
+  await page.goto('/dev-harness/job-tabs?s=build&tab=money')
+  await expect(page.getByText('Billed to First Community Bank')).toHaveCount(1, { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Email invoice' }).click()
+  await expect(page.getByRole('textbox').and(page.locator('[type=email]'))).toHaveValue('draws@firstcommunity.test')
+  await expect(page.getByText('First Community Bank gets this invoice by email now. The client does not see it.')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})
+
 test('a roofing job has no Funding', async ({ page }) => {
   await mockJobTabs(page, 'scheduled')
   await page.goto('/dev-harness/job-tabs?s=scheduled&tab=money')

@@ -26,6 +26,10 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
     if (u.endsWith('/payments')) return json(payments)
     if (u.endsWith('/supplier-orders')) return json(SUPPLIER_VIEW_0037)
     if (u === '/api/ops/purchase-orders') return json({ orders, vendors: [], canEdit: true, canBill: true, showMoney: true, target: { reference: '26-0037', address: '12 Elm Street', scheduledDate: null, cancelled: false, jobId: 'job-0037', workOrderId: null } })
+    if (u.endsWith('/invoices') && state === 'build') return json({ invoices: [
+      { id: 'd4', invoice_number: 'INV-26-0037-006', status: 'draft', invoice_kind: 'standard', total_cents: 7200000, created_at: '2026-12-20T12:00:00Z', lines: [] },
+      { id: 'dep', invoice_number: 'INV-26-0037-001', status: 'sent', invoice_kind: 'deposit', total_cents: 2500000, sent_at: '2026-10-02T12:00:00Z', created_at: '2026-10-02T12:00:00Z', lines: [] },
+    ], billedTo: { d4: { name: 'First Community Bank', email: 'draws@firstcommunity.test' } }, fundingPlan: true, owed: { d4: 7200000, dep: 2500000 } })
     if (u.endsWith('/invoices')) return json({ invoices: state === 'sold' ? [] : [{ id: 'inv1', invoice_number: 'INV-1001', status: state === 'paid' ? 'paid' : 'sent', kind: 'deposit', total_cents: 163250, due_at: '2027-01-15', created_at: '2026-10-02T12:00:00Z', lines: [] }], owed: { inv1: state === 'paid' ? 0 : 163250 } })
     if (u.endsWith('/documents')) return json({ documents: [{ id: 'd1', file_name: 'HOA approval.pdf', title: 'HOA approval', document_type: 'other', version: 1, status: 'active', category: 'misc', document_role: null, is_protected: false, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z' }] })
     if (u.endsWith('/photos')) return json({ photos: [] })

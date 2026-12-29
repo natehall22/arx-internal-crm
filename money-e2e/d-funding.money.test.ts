@@ -34,6 +34,7 @@ import { POST as cancelPOST, DELETE as uncancelDELETE } from '@/app/api/ops/jobs
 import { GET as historyGET } from '@/app/api/ops/jobs/[id]/history/route'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
+jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`) }, useRouter: () => ({ back() {}, push() {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
 const mockMail: Array<{ to: string; subject: string; html: string; text: string }> = []
 jest.mock('@/lib/setter-email', () => ({ ...jest.requireActual('@/lib/setter-email'), getMailTransport: () => ({ sendMail: async (m: any) => { mockMail.push(m) } }) }))
 
@@ -638,6 +639,12 @@ describe('a bank draw is billed to the bank, never the client', () => {
     expect(b.reference).toEqual(['Attn: Dana Cole', 'Loan L-77', 'Client: Hart Family', expect.stringMatching(/^House: \d+ Oak St/)])
     const mail = renderInvoiceEmail(await doc(one))
     for (const w of ['First Bank', 'Loan L-77', 'Client: Hart Family']) { expect(mail.html).toContain(w); expect(mail.text).toContain(w) }
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { default: PrintInvoicePage } = await import('@/app/invoices/[invoiceId]/print/page')
+    const page = renderToStaticMarkup(await PrintInvoicePage({ params: { invoiceId: one } }))
+    expect(page).toMatch(/Bill To<\/div><div class="bill-to-name">First Bank</)
+    expect(page).toContain('Loan L-77')
+    if (process.env.FUNDING_SHOT_HTML) require('fs').writeFileSync(process.env.FUNDING_SHOT_HTML, `<meta charset="utf-8"><meta name="viewport" content="width=device-width">${page}`)
     const d = (await doc(dep)).billTo
     expect(d.name).toBe('Hart Family')
     expect(d.reference).toBeUndefined()

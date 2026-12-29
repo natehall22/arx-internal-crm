@@ -10,7 +10,6 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { PaymentPayer } from '@/lib/types/job-payments'
@@ -18,6 +17,9 @@ import type { PaymentPayer } from '@/lib/types/job-payments'
 type PayerRow = { id: string; kind: string; pays: string; name: string; loan_number: string | null; contact_name: string | null; contact_email: string | null; contact_phone: string | null }
 /** The bank or investor an invoice is billed to instead of the client. */
 export type OutsidePayer = { name: string; loanNumber: string | null; contactName: string | null; email: string | null; phone: string | null }
+
+// Loaded when asked, as the other shared senders do: the module needs a server runtime (`next/server`) that plain readers of this file do not.
+const planOn = async (orgId: string): Promise<boolean> => (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'fundingPlan')
 
 const CHUNK = 150
 const chunks = (ids: readonly string[]): string[][] => {
@@ -33,7 +35,7 @@ export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer 
 
 async function payersOfInvoices(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, PayerRow>> {
   const out = new Map<string, PayerRow>()
-  if (invoiceIds.length === 0 || !(await isOrgFeatureOn(orgId, 'fundingPlan'))) return out
+  if (invoiceIds.length === 0 || !(await planOn(orgId))) return out
   const db = orgDb(admin, orgId)
   for (const part of chunks(invoiceIds)) {
     const { data: invs, error } = await db.from('job_invoices').select('id, funding_line_id').in('id', part).not('funding_line_id', 'is', null)
@@ -81,7 +83,7 @@ export const billedToRefusal = (p: OutsidePayer): string => `This invoice is bil
 /** Jobs of a list where a bank or an investor pays us part of the price: what the job still owes is then not what the CLIENT owes. */
 export async function jobsPaidByOthers(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Set<string>> {
   const out = new Set<string>()
-  if (jobIds.length === 0 || !(await isOrgFeatureOn(orgId, 'fundingPlan'))) return out
+  if (jobIds.length === 0 || !(await planOn(orgId))) return out
   for (const part of chunks(jobIds)) {
     const { data, error } = await orgDb(admin, orgId).from('job_funding_payers').select('job_id, kind, pays').in('job_id', part).is('removed_at', null)
     if (isMissingTable(error)) return out
