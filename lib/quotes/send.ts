@@ -17,6 +17,7 @@ import { longDayLabel } from '@/lib/door-sale-cancel'
 import type { ApprovalRow } from '@/lib/quotes/approve'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { companyAsksForCard } from '@/lib/online-payments/door-card'
+import { loadEmailLogo } from '@/lib/email-logo'
 import { saveCardLinkFor, type QuotePlanResult } from '@/lib/quotes/recurring-plans'
 
 export type SendResult = { ok: true } | { ok: false; error: string }
@@ -30,8 +31,9 @@ async function send(admin: SupabaseClient, orgId: string, to: string, build: (co
   const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings, logo_url').eq('id', orgId).maybeSingle()
   if (!org) return { ok: false, error: 'Company not found.' }
   const appUrl = await tryOrgAppUrl(orgId, 'quote email')
-  const id = companyIdentity(org as Parameters<typeof companyIdentity>[0], appUrl)
+  const id = companyIdentity(org as Parameters<typeof companyIdentity>[0])
   if (id.missing.length > 0) return { ok: false, error: BLOCK_REASON_TEXT[id.missing[0]] }
+  id.company.logo = await loadEmailLogo(admin, org as Parameters<typeof companyIdentity>[0], appUrl)
   const m = build(id.company)
   const { html, text } = renderCustomerEmail({ company: id.company, heading: m.heading, paragraphs: m.paragraphs, rows: m.rows, button: m.button, footnote: m.footnote, preheader: m.paragraphs[0] })
   const domain = id.from.address.split('@')[1] ?? 'localhost'

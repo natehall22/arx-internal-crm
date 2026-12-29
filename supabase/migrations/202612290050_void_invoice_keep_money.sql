@@ -1,10 +1,10 @@
--- Void an invoice that has money on it, without losing or moving the money. Additive: ONE new function. NOT applied; Nathan approves.
+-- Void an invoice that has money on it, without losing or moving the money. Additive: ONE new function. APPLIED on live 2026-12-29.
 --
 -- In plain words: when the office voids an invoice someone already paid (part of it or all of it), the payment comes off that invoice and stays
 -- on the job, ready to go on another invoice. The payment itself is not changed, undone or refunded, so the job total, paid in
 -- full and commission stay as they are, and nothing is sent to QuickBooks as a new payment or a refund.
 -- Existing data: nothing changes when this runs. It only acts when a person confirms a void.
--- Until it runs: the app refuses to void such an invoice and says what to do instead (lib/invoices.ts voidInvoice).
+-- Where it has not run: the app refuses to void such an invoice and says what to do instead (lib/invoices.ts voidInvoice).
 --
 -- One transaction, invoice row locked (the same lock apply_job_invoice_payment takes, so a payment landing at the same moment
 -- either comes first and changes the amount, or finds the invoice void):

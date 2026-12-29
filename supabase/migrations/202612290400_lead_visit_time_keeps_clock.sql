@@ -1,4 +1,4 @@
--- PREPARED, NOT APPLIED: waits for Nathan's yes. The app works without it (moving or cancelling a visit then leaves the lead's time as it is).
+-- APPLIED on live 2026-12-29. The app works without it (moving or cancelling a visit then leaves the lead's time as it is).
 --
 -- Every write to a lead stamps `updated_at`, and that stamp is both "Last Knock" on the pin and the clock of the 14-day takeover rule: who owns
 -- a pin and who gets its setter credit. When a visit is moved or cancelled, the lead's `inspection_scheduled_for` should follow it, but an office

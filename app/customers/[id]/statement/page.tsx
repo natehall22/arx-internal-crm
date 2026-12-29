@@ -22,13 +22,13 @@ export default async function CustomerStatementPage({ params }: { params: { id: 
   const statement = await loadCustomerStatement(admin, profile.org_id, params.id, recordScopeOf(profile))
   if (!statement) return <div className="p-8 text-center text-ink">Customer not found</div>
   const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings').eq('id', profile.org_id).maybeSingle()
-  const company = org ? companyIdentity(org as Parameters<typeof companyIdentity>[0], null).company : null
+  const company = org ? companyIdentity(org as Parameters<typeof companyIdentity>[0]).company : null
   const th = 'border-b-2 border-black px-2 py-2 text-left text-sm font-bold text-black'
   const td = 'border-b border-gray-300 px-2 py-2 text-sm text-black'
   return (
     <div className="mx-auto max-w-3xl bg-white p-8 text-black">
       <style>{'@media print{.no-print{display:none !important}}'}</style>
-      <PrintButton />
+      <div className="no-print mb-4 flex justify-end"><PrintButton /></div>
       <h1 className="text-2xl font-bold">{company?.name ?? ''}</h1>
       {company?.addressLine ? <div className="text-sm">{company.addressLine}</div> : null}
       {company ? <div className="text-sm">{[company.phone, company.email].filter(Boolean).join(' · ')}</div> : null}

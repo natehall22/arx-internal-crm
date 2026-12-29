@@ -18,11 +18,14 @@ import { FILES_BUCKET } from '@/lib/files/storage'
 import { generateCompletionCertificateDocument } from '@/lib/completion-certificate'
 import { findOrgInvoice } from '@/lib/invoices'
 import { loadInvoiceDocument, type InvoiceDocument } from '@/lib/invoice-document'
+import { invoicePaper } from '@/lib/invoice-paper'
+import { paperColors } from '@/lib/invoice-paper-colors'
+import { INK } from '@/lib/company-look'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import { getCrmEmailFrom, getMailTransport, pickValidEmail } from '@/lib/setter-email'
 import { assertNoSupportSend } from '@/lib/support/send-guard'
 import { getOrgBrand } from '@/lib/org-brand'
 import { escapeHtml } from '@/lib/html'
-import { formatCents } from '@/lib/format'
 import { ALL_FINAL_PHOTO_TAGS, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagsFor } from '@/lib/final-photo-tags'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { loadClaimInvoices, loadClaimJob, loadClaimRow, loadClaimSettings } from '@/lib/insurance-claims/db'
@@ -71,71 +74,119 @@ export function packageFingerprint(parts: { to: string | null; subject: string; 
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
 }
 
-/** A compact invoice PDF from the one invoice model (lib/invoice-document.ts). */
-export function buildInvoicePdfBuffer(doc: InvoiceDocument): Buffer {
+/**
+ * The invoice as a PDF attachment: the same words, figures and company color as the printed invoice (lib/invoice-paper.ts), drawn on
+ * the server, where there is no browser to print the page. For a carrier: no pay instructions, and not the homeowner's phone or email.
+ */
+export function buildInvoicePdfBuffer(doc: InvoiceDocument, color?: string | null): Buffer {
+  const v = invoicePaper(doc)
+  const { rule, panel } = paperColors(color)
   const pdf = new jsPDF({ unit: 'pt', format: 'letter' })
   const w = pdf.internal.pageSize.getWidth()
-  const margin = 48
-  let y = margin
-  pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(16)
-  pdf.text(doc.company.legalName || 'Invoice', margin, y)
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(10)
-  y += 16
-  for (const l of [doc.company.address, doc.company.phone, doc.company.email].filter(Boolean)) {
-    pdf.text(l, margin, y)
-    y += 12
+  const h = pdf.internal.pageSize.getHeight()
+  const m = 47
+  const mid = w / 2 + 14
+  const right = w - m
+  let y = m + 14
+  pdf.setTextColor(INK)
+  // The built-in font has no true minus sign.
+  const text = (s: string | string[], x: number, at: number, o: { size?: number; bold?: boolean; end?: boolean } = {}) => {
+    pdf.setFont('helvetica', o.bold ? 'bold' : 'normal')
+    pdf.setFontSize(o.size ?? 10)
+    pdf.text(Array.isArray(s) ? s.map((l) => l.replace(/−/g, '-')) : s.replace(/−/g, '-'), x, at, { align: o.end ? 'right' : 'left', lineHeightFactor: 1.35 })
   }
-  pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(18)
-  pdf.text(`Invoice ${doc.invoice.invoice_number}`, w - margin, margin, { align: 'right' })
-  y += 18
-  pdf.setFontSize(10)
-  pdf.text('Bill to', margin, y)
-  pdf.setFont('helvetica', 'normal')
-  y += 13
-  for (const l of [doc.billTo.name, ...(doc.billTo.reference ?? []), doc.billTo.address].filter(Boolean)) {
-    pdf.text(pdf.splitTextToSize(l, w - 2 * margin), margin, y)
-    y += 13
-  }
-  y += 10
-  pdf.setFont('helvetica', 'bold')
-  pdf.text('Description', margin, y)
-  pdf.text('Qty', w - margin - 150, y, { align: 'right' })
-  pdf.text('Price', w - margin - 80, y, { align: 'right' })
-  pdf.text('Amount', w - margin, y, { align: 'right' })
-  y += 6
-  pdf.line(margin, y, w - margin, y)
-  y += 14
-  pdf.setFont('helvetica', 'normal')
-  const row = (a: string, q: string, p: string, t: string) => {
-    const lines = pdf.splitTextToSize(a, w - 2 * margin - 190) as string[]
-    if (y + lines.length * 13 > pdf.internal.pageSize.getHeight() - margin) {
-      pdf.addPage()
-      y = margin
-    }
-    pdf.text(lines, margin, y)
-    pdf.text(q, w - margin - 150, y, { align: 'right' })
-    pdf.text(p, w - margin - 80, y, { align: 'right' })
-    pdf.text(t, w - margin, y, { align: 'right' })
-    y += lines.length * 13 + 4
-  }
-  for (const it of doc.items) row(it.description, String(it.qty), formatCents(it.unit_price_cents), formatCents(it.line_total_cents))
-  y += 6
-  pdf.line(margin, y, w - margin, y)
-  y += 16
-  const total = (label: string, cents: number, bold = false) => {
+  const wrap = (s: string, width: number, bold = false): string[] => {
     pdf.setFont('helvetica', bold ? 'bold' : 'normal')
-    pdf.text(label, w - margin - 90, y, { align: 'right' })
-    pdf.text(formatCents(cents), w - margin, y, { align: 'right' })
-    y += 15
+    pdf.setFontSize(10)
+    return s ? (pdf.splitTextToSize(s, width) as string[]) : []
   }
-  total('Subtotal', doc.invoice.subtotal_cents)
-  for (const t of doc.taxRows) total(t.label, t.amountCents)
-  total('Total', doc.invoice.total_cents, true)
-  if (doc.appliedCents > 0) total('Paid', doc.appliedCents)
-  total('Balance due', doc.balanceCents, true)
+  const line = (x1: number, x2: number, color: string, width: number) => {
+    pdf.setDrawColor(color)
+    pdf.setLineWidth(width)
+    pdf.line(x1, y, x2, y)
+  }
+  text(v.title, right, y + 4, { size: 24, bold: true, end: true })
+  text(v.number, right, y + 21, { size: 11, bold: true, end: true })
+  for (const l of pdf.setFontSize(16).setFont('helvetica', 'bold').splitTextToSize(v.company.name, 330) as string[]) {
+    text(l, m, y, { size: 16, bold: true })
+    y += 19
+  }
+  for (const l of [...wrap(v.company.address, 330), v.company.phone, v.company.email].filter(Boolean)) {
+    text(l, m, y)
+    y += 13.5
+  }
+  y = Math.max(y + 8, m + 58)
+
+  // Two facts to a row; a long PO number takes the lines it needs.
+  const facts = v.facts.map((f, i) => ({ label: f.label, value: wrap(f.value, 112, true), x: i % 2 ? mid + 126 : mid, row: Math.floor(i / 2) }))
+  const rowTop = (row: number) => 21 + facts.filter((f) => f.row < row).reduce((tops, f) => { tops[f.row] = Math.max(tops[f.row] ?? 0, 20 + f.value.length * 13.5); return tops }, [] as number[]).reduce((s, n) => s + n, 0)
+  const boxH = Math.max(58, rowTop(facts.length ? facts[facts.length - 1].row + 1 : 0) - 1)
+  pdf.setFillColor(panel)
+  pdf.roundedRect(m, y, w - 2 * m, boxH, 9, 9, 'F')
+  text(v.headline.label, m + 17, y + 21)
+  text(v.headline.value, m + 17, y + 46, { size: 24, bold: true })
+  for (const f of facts) {
+    text(f.label, f.x, y + rowTop(f.row), { size: 9 })
+    text(f.value, f.x, y + rowTop(f.row) + 13, { bold: true })
+  }
+  y += boxH + 24
+
+  text('Bill to', m, y, { size: 9 })
+  y += 15
+  text(v.billTo.name, m, y, { size: 11, bold: true })
+  y += 14
+  for (const l of [...(doc.billTo.reference ?? []), doc.billTo.address].flatMap((s) => wrap(s, w - 2 * m))) {
+    text(l, m, y)
+    y += 13.5
+  }
+  y += 14
+
+  const cols = [right - 160, right - 78, right]
+  const head = () => {
+    text(v.columns[0], m, y, { size: 9, bold: true })
+    v.columns.slice(1).forEach((c, i) => text(c, cols[i], y, { size: 9, bold: true, end: true }))
+    y += 7
+    line(m, right, rule, 1.5)
+    y += 17
+  }
+  const room = (need: number) => {
+    if (y + need <= h - m) return false
+    pdf.addPage()
+    y = m + 10
+    return true
+  }
+  head()
+  for (const r of v.rows) {
+    const words = wrap(r.title, w - 2 * m - 215, true)
+    const title = words.length ? words : [' '] // a line with no words still gets its own row
+    const sub = r.sub.split('\n').flatMap((s) => wrap(s, w - 2 * m - 215))
+    if (room((title.length + sub.length) * 13.5)) head()
+    text(title, m, y, { bold: true })
+    if (sub.length) text(sub, m, y + title.length * 13.5)
+    r.cells.forEach((c, i) => text(c, cols[i], y, { end: true }))
+    text(r.amount, right, y, { bold: true, end: true })
+    y += (title.length + sub.length) * 13.5 - 5
+    line(m, right, '#e5e3dc', 0.75)
+    y += 17
+  }
+  room(v.totals.length * 17 + 34)
+  for (const t of v.totals) {
+    text(t.label, mid, y, { bold: t.strong })
+    text(t.value, right, y, { bold: t.strong, end: true })
+    y += 17
+  }
+  y -= 5
+  line(mid, right, rule, 1.5)
+  y += 20
+  text(v.balance.label, mid, y, { size: 14, bold: true })
+  text(v.balance.value, right, y, { size: 14, bold: true, end: true })
+
+  const pages = pdf.getNumberOfPages()
+  for (let p = 2; p <= pages; p++) {
+    pdf.setPage(p)
+    text([v.company.name, `Invoice ${v.number}`].filter(Boolean).join(' · '), m, h - 26, { size: 9 })
+    text(`Page ${p} of ${pages}`, right, h - 26, { size: 9, end: true })
+  }
   return Buffer.from(pdf.output('arraybuffer'))
 }
 
@@ -274,7 +325,7 @@ export async function sendPackage(
       const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
       if (inv) {
         const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true })), contentType: 'application/pdf' })
+        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true, linePrices: true }), (await loadCompanyFace(admin, orgId)).paperColor), contentType: 'application/pdf' })
       }
     }
     let skipped = 0

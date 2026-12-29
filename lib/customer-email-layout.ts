@@ -11,6 +11,16 @@
 import { escapeHtml } from '@/lib/html'
 import { telHref } from '@/lib/format'
 
+/** A PNG or JPG with its size worked out (lib/email-logo.ts), so every mail app draws it the same. */
+export type EmailLogo = { url: string; width: number; height: number }
+
+/** The ONE logo tag for emails: real width and height, because classic Outlook ignores max-width and max-height. '' = show the name. */
+export function emailLogoImg(logo: EmailLogo | null | undefined, name: string, marginBottom: number): string {
+  const src = safeHref(logo?.url)
+  if (!logo || !src || !(logo.width > 0 && logo.height > 0)) return ''
+  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(name)}" width="${logo.width}" height="${logo.height}" style="display:block;border:0;width:${logo.width}px;height:${logo.height}px;margin-bottom:${marginBottom}px;">`
+}
+
 export type EmailCompany = {
   /** How customers know the company ("Precision Maintenance"). */
   name: string
@@ -19,8 +29,8 @@ export type EmailCompany = {
   website: string
   /** Postal address on one line. */
   addressLine: string
-  /** Absolute logo URL, or null. */
-  logoUrl?: string | null
+  /** From `loadEmailLogo`; none = the name is the header. */
+  logo?: EmailLogo | null
 }
 
 export type CustomerEmail = {
@@ -100,10 +110,7 @@ export function renderCustomerEmail(m: CustomerEmail): { html: string; text: str
   ]
     .filter(Boolean)
     .join('')
-  const logo = safeHref(c.logoUrl)
-  const header = logo
-    ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(c.name)}" style="height:auto;width:auto;max-height:56px;max-width:220px;display:block;margin-bottom:16px;">`
-    : `<div style="font-size:20px;font-weight:700;color:${INK};margin-bottom:16px;">${escapeHtml(c.name)}</div>`
+  const header = emailLogoImg(c.logo, c.name, 16) || `<div style="font-size:20px;font-weight:700;color:${INK};margin-bottom:16px;">${escapeHtml(c.name)}</div>`
   const pre = m.preheader ? `<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(m.preheader)}</div>` : ''
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:${INK};background:#ffffff;">${pre}
   ${header}

@@ -127,7 +127,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
         <h2 className="text-ink">Funding</h2>
         {can ? (
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => setOpen({ what: 'add' })}>+ Add</Button>
+            <Button variant="secondary" onClick={() => setOpen({ what: 'add' })}>+ Add line</Button>
             <MoreMenu
               label="More for funding"
               icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />}
@@ -175,7 +175,7 @@ export default function FundingCard({ jobId, customerEmail, refreshKey, onChange
               const [tone, word] = pillOf(l)
               const next = can ? nextStep(l) : null
               const wait = waitingOn(l)
-              const note = noteOf(l)
+              const note = noteOf(l, view)
               const num = 'hidden text-right tabular-nums xl:block'
               return (
                 <li key={l.id} data-testid="funding-line" className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-base text-ink hover:bg-inset xl:gap-x-2 xl:gap-y-0 xl:px-2 xl:py-1 ${COLS}`}>
@@ -256,7 +256,7 @@ function Alerts({ view, can, act, onAdd, onAdopt }: { view: NonNullable<ReadySta
       {view.otherInvoices.map((i) => (
         <div key={i.id} className={`${box} flex flex-wrap items-center justify-between gap-2`}>
           <p className="min-w-0"><strong>Invoice {i.number}, {usd(i.cents)},</strong> is not on the plan.</p>
-          {can ? <Button variant="secondary" size="sm" onClick={() => onAdopt(i.id)}>Put it on</Button> : null}
+          {can ? <Button variant="secondary" size="sm" onClick={() => onAdopt(i.id)}>Add to plan</Button> : null}
         </div>
       ))}
       {error ? <p role="alert" className="mt-2 text-base font-semibold text-danger">{error}</p> : null}

@@ -25,7 +25,8 @@ type TextField = (typeof TEXT_FIELDS)[number]
 type ListField = (typeof LIST_FIELDS)[number]
 /**
  * Owner switch "Show line prices to customers" (settings.proposalContent.showLinePrices). Unset = OFF for every company (Nathan,
- * 2026-12-23): customers see the items and the total. ONE rule for the proposal PDF, the online quote page and the approval copy.
+ * 2026-12-23): customers see the items and the total. ONE rule for the proposal PDF, the online quote page, the approval copy
+ * and, since 2026-12-29, a fixed-price job's invoice (lib/invoice-line-prices.ts).
  */
 export const SHOW_LINE_PRICES_KEY = 'showLinePrices'
 export type ProposalContentEdits = Partial<Record<TextField, string> & Record<ListField, ProposalContentItem[]>> & { showLinePrices?: boolean }
@@ -107,7 +108,7 @@ export function readProposalContentEdits(stored: unknown): ProposalContentEdits 
   return out
 }
 
-/** May this company's customers see a price on each quote line? (whole `orgs.settings`; unreadable = no). */
+/** May this company's customers see a price on each line of a quote, or of a fixed-price job's invoice? (whole `orgs.settings`; unreadable = no). */
 export function showsLinePrices(settings: unknown): boolean {
   return readProposalContentEdits(settings).showLinePrices === true
 }

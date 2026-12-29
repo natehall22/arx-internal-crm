@@ -41,7 +41,7 @@ for (const width of [320, 390, 1440]) {
     const saved = await open(page, 'build', MANY)
     const list = page.getByTestId('permit-list')
     await expect(list.getByRole('listitem')).toHaveCount(4)
-    await expect(list.getByRole('listitem').nth(0)).toContainText('Failed')
+    await expect(list.getByRole('listitem').nth(0)).toContainText('Inspection failed')
     await expect(list.getByRole('listitem').nth(1)).toContainText('Expires Jan 14')
     // One line per permit, however long its number is.
     expect(await list.getByRole('listitem').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 50))).toEqual([])

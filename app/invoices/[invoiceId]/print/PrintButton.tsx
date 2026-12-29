@@ -2,28 +2,12 @@
 
 import { useEffect } from 'react'
 
+import { Button } from '@/components/ui/button'
+
 export default function PrintButton({ invoiceNumber }: { invoiceNumber?: string }) {
+  // The browser offers the page title as the PDF's file name.
   useEffect(() => {
     if (invoiceNumber) document.title = `Invoice ${invoiceNumber}`
   }, [invoiceNumber])
-  return (
-    <button
-      className="print-btn no-print"
-      onClick={() => window.print()}
-      style={{
-        position: 'fixed',
-        top: '20px',
-        right: '20px',
-        padding: '12px 24px',
-        background: '#4f46e5',
-        color: 'white',
-        border: 'none',
-        borderRadius: '8px',
-        cursor: 'pointer',
-        fontSize: '14px',
-      }}
-    >
-      Print / Save PDF
-    </button>
-  )
+  return <Button className="no-print" onClick={() => window.print()}>Print or save as PDF</Button>
 }

@@ -76,8 +76,8 @@ for (const size of SIZES) {
 for (const width of [320, 375, 390, 640, 768, 1024, 1280]) {
   test(`seven-digit money stays inside its own box at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
-    await mockJobTabs(page, 'build')
-    await page.goto('/dev-harness/job-tabs?s=build')
+    await mockJobTabs(page, 'build', 'full', false, true)
+    await page.goto('/dev-harness/job-tabs?s=build&big=1')
     await expect(page.getByTestId('job-money')).toContainText('$1,450,000.00')
     await expect(page.getByTestId('tile-costs')).toContainText('$1,450,000')
     const spilled = await page.evaluate(() => {

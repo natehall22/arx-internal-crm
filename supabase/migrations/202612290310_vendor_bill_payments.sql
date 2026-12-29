@@ -1,4 +1,4 @@
--- PREPARED, NOT APPLIED: waits for Nathan's yes. The app works without it (the bills card stays hidden).
+-- APPLIED on live 2026-12-29. The app works without it (the bills card stays hidden).
 --
 -- Trade bills for home builders: when a vendor bill is due, whether it is OK to pay, what was paid on it, what is held back.
 --

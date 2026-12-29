@@ -47,11 +47,15 @@ export async function signedOrgIconUrl(admin: SupabaseClient, orgId: string): Pr
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024
 
-/** The bytes behind a signed logo/icon URL, only when it is an image within the size cap. */
-export async function fetchImageBytes(signedUrl: string): Promise<{ bytes: ArrayBuffer; type: string } | null> {
-  const upstream = await fetch(signedUrl, { cache: 'no-store' })
+/** The bytes behind a signed logo/icon URL, only when it is an image within the size cap. A redirect is refused (throws): a signed file never answers with one. */
+export async function fetchImageBytes(signedUrl: string, signal?: AbortSignal): Promise<{ bytes: ArrayBuffer; type: string } | null> {
+  const upstream = await fetch(signedUrl, { cache: 'no-store', redirect: 'error', ...(signal ? { signal } : {}) })
   const type = upstream.headers.get('content-type') ?? ''
-  if (!upstream.ok || !type.startsWith('image/')) return null
+  // Too big by its own word: not downloaded at all. The real size is still checked below.
+  if (!upstream.ok || !type.startsWith('image/') || Number(upstream.headers.get('content-length') ?? 0) > MAX_LOGO_BYTES) {
+    await upstream.body?.cancel().catch(() => undefined)
+    return null
+  }
   const bytes = await upstream.arrayBuffer()
   return bytes.byteLength > MAX_LOGO_BYTES ? null : { bytes, type }
 }

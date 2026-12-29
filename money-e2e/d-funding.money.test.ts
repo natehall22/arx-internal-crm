@@ -707,7 +707,7 @@ describe('a bank draw is billed to the bank, never the client', () => {
     const { renderToStaticMarkup } = await import('react-dom/server')
     const { default: PrintInvoicePage } = await import('@/app/invoices/[invoiceId]/print/page')
     const page = renderToStaticMarkup(await PrintInvoicePage({ params: { invoiceId: one } }))
-    expect(page).toMatch(/Bill To<\/div><div class="bill-to-name">First Bank</)
+    expect(page).toMatch(/Bill to<\/h2><div class="inv-strong">First Bank</)
     expect(page).toContain('Loan L-77')
     if (process.env.FUNDING_SHOT_HTML) require('fs').writeFileSync(process.env.FUNDING_SHOT_HTML, `<meta charset="utf-8"><meta name="viewport" content="width=device-width">${page}`)
     const d = (await doc(dep)).billTo
@@ -1062,7 +1062,7 @@ describe('the rest of a short draw, and money taken back', () => {
     const { job, one } = await short()
     const clean = (text: string) => { for (const w of ['90,000', '87,000', '100,000', '10,000', 'held', 'First Bank']) expect(text).not.toContain(w) }
     const d = await loadInvoiceDocument(admin(), co.id, inv(one))
-    expect(d).toMatchObject({ billTo: { name: 'Hart Family' }, balanceCents: 300000, appliedCents: 0, invoice: { total_cents: 300000, subtotal_cents: 300000 }, items: [{ description: 'Rest of Draw 1', line_total_cents: 300000 }] })
+    expect(d).toMatchObject({ billTo: { name: 'Hart Family' }, balanceCents: 300000, appliedCents: 0, invoice: { total_cents: 300000, subtotal_cents: 300000 }, items: [{ description: 'Rest of Draw 1', line_total_cents: null }] })
     const mail = renderInvoiceEmail(d, { payUrl: 'https://pay.test/x' })
     expect(mail.text).toContain('Rest of Draw 1'); expect(mail.html).toContain('Pay $3,000.00'); clean(mail.html); clean(mail.text)
     clean(JSON.stringify((await home(job)).invoices))
