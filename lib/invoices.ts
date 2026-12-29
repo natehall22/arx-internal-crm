@@ -1608,6 +1608,7 @@ export async function duplicateInvoiceAsDraft(
   const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
 
   // Refresh to get updated totals
+  // org-scope-ok: the copy this function just made, on the original's own job
   const { data: refreshed } = await supabase
     .from('job_invoices')
     .select()
