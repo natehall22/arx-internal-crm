@@ -7,8 +7,11 @@
  * owes and sees ONLY that rest ("Rest of Draw 1"), never the draw, what was held or what the bank paid (`ClientRest`).
  *
  * Read from the invoice's own plan line, never from the feature switch: a switch turned off, or a plan that cannot be read, must not hand
- * the bank's draws to the client. Before migration 202612290100 (no column) there are none. Any other failed read THROWS: a reader that shows something to a client must then
- * show or send nothing, never guess that the client owes it.
+ * the bank's draws to the client. Before migration 202612290100 (no column) there are none.
+ *
+ * A read that FAILS (`orNone`): a company whose saved settings read fine and have the plan off carries on as if there were no plan, so a
+ * blip here never hides an invoice or stops a statement for a company that does not use it. Plan on, or settings unreadable = it throws,
+ * and a reader that shows something to a client shows or sends nothing, never guessing that the client owes it.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -22,7 +25,7 @@ type PayerRow = { id: string; kind: string; pays: string; name: string; loan_num
 export type OutsidePayer = { name: string; loanNumber: string | null; contactName: string | null; email: string | null; phone: string | null }
 /** What the client owes of a draw paid short, and what of it the client has paid. */
 export type ClientRest = { label: string; totalCents: number; paidCents: number }
-type Owes = { own: PayerRow; now: PayerRow; rest: ClientRest | null }
+type Owes = { own: PayerRow; now: PayerRow; rest: ClientRest | null; /** The client is marked for the rest, but no money from anybody else is on it. */ nobodyElsePaid?: true }
 
 const CHUNK = 150
 const chunks = (ids: readonly string[]): string[][] => {
@@ -32,7 +35,29 @@ const chunks = (ids: readonly string[]): string[][] => {
 const isClient = (p: PayerRow) => paymentPayerOf(p) === 'homeowner'
 const outsideOf = (p: PayerRow): OutsidePayer | null => (isClient(p) ? null : { name: p.name, loanNumber: p.loan_number, contactName: p.contact_name, email: p.contact_email, phone: p.contact_phone })
 
-async function owesOfInvoices(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, Owes>> {
+/** The plan is off for certain: settings and plan both read, right now. Any doubt = false. */
+async function planSurelyOff(orgId: string): Promise<boolean> {
+  try {
+    const state = await (await import('@/lib/org-features-server')).getOrgFeatureState(orgId)
+    return !state.failed && !!state.entitled && state.features.fundingPlan === false
+  } catch {
+    return false
+  }
+}
+
+async function orNone<T>(orgId: string, none: () => T, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (e) {
+    if (!(await planSurelyOff(orgId))) throw e
+    console.error('[funding plan] not read; this company has no plan, carried on without it', orgId, (e as Error).message)
+    return none()
+  }
+}
+
+const owesOfInvoices = (admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]) => orNone(orgId, () => new Map<string, Owes>(), () => readOwes(admin, orgId, invoiceIds))
+
+async function readOwes(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, Owes>> {
   const out = new Map<string, Owes>()
   const db = orgDb(admin, orgId)
   for (const part of chunks(invoiceIds)) {
@@ -64,7 +89,10 @@ async function owesOfInvoices(admin: SupabaseClient, orgId: string, invoiceIds: 
       const o = out.get(x.id)!
       const rest = x.totalCents - paid.others
       // The bank's money is not on it, or it paid all of it after all: nothing of this is the client's.
-      if (paid.others <= 0 || rest <= 0) o.now = o.own
+      if (paid.others <= 0 || rest <= 0) {
+        o.now = o.own
+        if (paid.others <= 0) o.nobodyElsePaid = true
+      }
       else o.rest = { label: `Rest of ${x.label}`, totalCents: rest, paidCents: Math.max(0, paid.client) }
     }
   }
@@ -126,11 +154,18 @@ export async function outsidePayerOf(admin: SupabaseClient, orgId: string, invoi
   return (await outsidePayers(admin, orgId, [invoiceId])).get(invoiceId) ?? null
 }
 
+/** Draws whose client is marked for the rest while nobody else's money is on them (the bank's payment was saved as the customer's). */
+export async function nobodyElsePaid(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Set<string>> {
+  return new Set(Array.from(await owesOfInvoices(admin, orgId, invoiceIds)).flatMap(([id, o]) => (o.nobodyElsePaid ? [id] : [])))
+}
+
 /** The words for a pay link asked for on such an invoice. */
 export const billedToRefusal = (p: Pick<OutsidePayer, 'name'>): string => `This invoice is billed to ${p.name}, not the client, so it has no pay link.`
 
 /** Jobs of a list where a bank or an investor pays us part of the price: what the job still owes is then not what the CLIENT owes. */
-export async function jobsPaidByOthers(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Set<string>> {
+export const jobsPaidByOthers = (admin: SupabaseClient, orgId: string, jobIds: readonly string[]) => orNone(orgId, () => new Set<string>(), () => readPaidByOthers(admin, orgId, jobIds))
+
+async function readPaidByOthers(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Set<string>> {
   const out = new Set<string>()
   for (const part of chunks(jobIds)) {
     const { data, error } = await orgDb(admin, orgId).from('job_funding_payers').select('job_id, kind, pays').in('job_id', part).is('removed_at', null)
@@ -142,7 +177,9 @@ export async function jobsPaidByOthers(admin: SupabaseClient, orgId: string, job
 }
 
 /** The buyer's email addresses typed on this job's plan: the client's too, so a bank's invoice never goes there. */
-export async function buyerEmailsOf(admin: SupabaseClient, orgId: string, jobId: string): Promise<string[]> {
+export const buyerEmailsOf = (admin: SupabaseClient, orgId: string, jobId: string) => orNone(orgId, () => [] as string[], () => readBuyerEmails(admin, orgId, jobId))
+
+async function readBuyerEmails(admin: SupabaseClient, orgId: string, jobId: string): Promise<string[]> {
   const { data, error } = await orgDb(admin, orgId).from('job_funding_payers').select('kind, contact_email').eq('job_id', jobId).is('removed_at', null)
   if (isMissingTable(error)) return []
   if (error) throw new Error(`who pays on a job: ${error.message}`)
@@ -151,9 +188,22 @@ export async function buyerEmailsOf(admin: SupabaseClient, orgId: string, jobId:
 
 /**
  * Money came off this invoice, or it was voided: whoever was marked for the rest was marked for another amount, so the mark comes off and
- * the office is asked again. The marked person's own payment undone (`by`) changes nothing: they still owe it. Safe to repeat.
+ * the office is asked again. The marked person's own payment undone (`by`) changes nothing: they still owe it.
+ *
+ * The LAST step of a void, an undo or a refund, and it never throws: the money steps are done and must stay done. Tried twice, then logged.
+ * Call it only when money really moved (a repeated undo must not take off a newer mark).
  */
 export async function clearShortMark(admin: SupabaseClient, orgId: string, invoiceId: string, by: PaymentPayer | null): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await clearMark(admin, orgId, invoiceId, by)
+    } catch (e) {
+      if (attempt === 2) console.error('[funding plan] who owes the rest was not cleared', invoiceId, (e as Error).message)
+    }
+  }
+}
+
+async function clearMark(admin: SupabaseClient, orgId: string, invoiceId: string, by: PaymentPayer | null): Promise<void> {
   const db = orgDb(admin, orgId)
   const { data: inv, error } = await db.from('job_invoices').select('job_id, status, funding_line_id').eq('id', invoiceId).maybeSingle()
   if (isMissingColumn(error, 'funding_line_id')) return

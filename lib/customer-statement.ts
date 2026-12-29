@@ -58,14 +58,17 @@ export async function loadCustomerStatement(admin: SupabaseClient, orgId: string
   // On a house a bank or an investor pays part of, only the client's own money is listed.
   const byOthers = await jobsPaidByOthers(admin, orgId, all.flatMap((r) => (r.jobId ? [r.jobId] : [])))
   const jobOf = new Map(all.map((r) => [r.id, r.jobId]))
-  const theirs = (invoiceId: string, payer: string | null | undefined) => payer === 'homeowner' || !byOthers.has(jobOf.get(invoiceId) ?? '')
+  // Money the client paid on what is the bank's invoice (again) is still theirs: listed under the job, without that invoice.
+  const banks = (loaded?.rows ?? []).filter((r) => seen.get(r.id)?.outside)
+  const bankIds = new Set(banks.map((r) => r.id))
+  const theirs = (invoiceId: string, payer: string | null | undefined) => payer === 'homeowner' || (!bankIds.has(invoiceId) && !byOthers.has(jobOf.get(invoiceId) ?? ''))
   const open = all
     .filter((r) => r.balanceCents > 0)
     .sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || a.createdAt.localeCompare(b.createdAt))
-  const numberOf = new Map(all.map((r) => [r.id, r.invoiceNumber]))
+  const numberOf = new Map([...all.map((r) => [r.id, r.invoiceNumber] as const), ...banks.map((r) => [r.id, r.jobNumber ? `Job ${r.jobNumber}` : 'Job'] as const)])
   const since = addDaysYmd(asOf, -STATEMENT_PAYMENT_DAYS)
   const payments: StatementPayment[] = []
-  for (const ids of chunks(all.filter((r) => r.status !== 'void' && r.status !== 'draft').map((r) => r.id))) {
+  for (const ids of chunks([...all, ...banks].filter((r) => r.status !== 'void' && r.status !== 'draft').map((r) => r.id))) {
     // invoice_payments / job_payments carry no company filter of their own: the ids are this customer's invoices, just loaded company-scoped.
     const { data: apps, error } = await admin.from('invoice_payments').select('invoice_id, job_payment_id, applied_cents').in('invoice_id', ids)
     if (error) throw new Error(`statement: read payments: ${error.message}`)

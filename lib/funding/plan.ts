@@ -66,6 +66,8 @@ export type FundingInvoice = {
   description: string | null
   /** A builder's lot extra work: billed on top of the contract, never part of a plan. */
   extraWork: boolean
+  /** See FundingLine.checkWhoPaid. */
+  nobodyElsePaid?: boolean
 }
 
 export type SignedChangeOrder = { id: string; number: string; description: string | null; deltaCents: number; payerId: string | null }
@@ -85,6 +87,8 @@ export type FundingLine = {
   viaClient: boolean
   /** Whose money pays this line, as the payments list says it (whoever was marked for the rest, once paid short). */
   paidBy: PaymentPayer
+  /** The client is marked for the rest, but only their own payments are on it: probably the bank's was saved as theirs. */
+  checkWhoPaid: boolean
   /** The payer behind `paidBy`: who the invoice is sent to now. */
   owesPayerId: string
   amountCents: number
@@ -206,12 +210,13 @@ export function buildFundingView(input: {
       const diff = inv ? billed - net : 0
       const s = l.stage_key ? stage.get(l.stage_key) : undefined
       const open = state === 'not_ready' || state === 'own'
-      const owes = owingPayerId(l, inv?.status)
+      const checkWhoPaid = !!inv?.nobodyElsePaid && !!l.short_payer_id
+      const owes = checkWhoPaid ? l.payer_id : owingPayerId(l, inv?.status)
       return {
         id: l.id, version: l.version, label: l.label, kind: l.kind,
         payerId: l.payer_id, payerName: p?.name ?? 'Unknown', payerKind: kind, viaClient: p?.pays === 'client' && needsApproval(kind),
         paidBy: paymentPayerOf(payer.get(owes) ?? { kind: 'buyer', pays: 'us' }),
-        owesPayerId: owes,
+        owesPayerId: owes, checkWhoPaid,
         amountCents: l.amount_cents, heldCents: held, netCents: net, state,
         askedCents: l.asked_cents, approvedCents: l.approved_cents, partApproved: l.approved_cents !== null && l.asked_cents !== null && l.approved_cents < l.asked_cents,
         askedOn: l.asked_on, approvedOn: l.approved_on,

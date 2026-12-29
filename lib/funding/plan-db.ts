@@ -13,6 +13,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { formatCurrency } from '@/lib/job-payments'
+import { nobodyElsePaid } from '@/lib/funding/invoice-payer'
 import { loadInvoiceOwed } from '@/lib/invoice-balance'
 import { applyJobPaymentToOpenInvoices, finalizeAndSendInvoice, recalculateInvoiceTotals } from '@/lib/invoices'
 import { recordJobChanges } from '@/lib/job-changes'
@@ -93,10 +94,11 @@ export async function loadFundingPlan({ admin, orgId, jobId }: Pick<FundingCtx, 
     unusedPayments(admin, jobId),
   ])
   const jobMoney = Array.from(new Set(free.map((p) => p.payer))).map((payer) => ({ payer, cents: free.filter((p) => p.payer === payer).reduce((t, p) => t + p.left, 0) }))
+  const unclear = await nobodyElsePaid(admin, orgId, rows.filter((r) => r.funding_line_id && (r.status === 'partially_paid' || r.status === 'paid')).map((r) => r.id))
   const invoices: FundingInvoice[] = rows.map((r) => ({
     id: r.id, number: r.invoice_number, status: r.status, totalCents: r.total_cents, taxCents: r.tax_cents ?? 0,
     owedCents: owed.get(r.id)?.balanceCents ?? r.total_cents, dueAt: r.due_at ? String(r.due_at).slice(0, 10) : null, lineId: r.funding_line_id ?? null, emailed: !!r.sent_to_email,
-    description: items.get(r.id)?.description ?? null, extraWork: items.get(r.id)?.extraWork ?? false,
+    description: items.get(r.id)?.description ?? null, extraWork: items.get(r.id)?.extraWork ?? false, ...(unclear.has(r.id) ? { nobodyElsePaid: true } : {}),
   }))
   const locked = job.status === 'cancelled' ? 'This job is cancelled, so its funding plan is kept as it was.'
     : job.billing_mode === 'time_materials' ? 'This job is billed by the hour, so it has no funding plan.'

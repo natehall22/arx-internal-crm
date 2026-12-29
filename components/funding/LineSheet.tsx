@@ -85,7 +85,7 @@ export default function LineSheet({ jobId, line: l, view, stages, can, startAtSt
                 )
               })}
             </div>
-            {lenderDraw ? <p className="text-ui-base text-ink">The client is shown only “Rest of {l.label}, {usd(l.invoice?.owedCents ?? 0)}”: in their portal, in the email, and in late reminders.</p> : null}
+            {l.checkWhoPaid ? <p className="rounded-box border border-amber-300 bg-amber-50 p-3 text-base font-semibold text-gray-900">Nobody else has paid on this draw. Check who paid.</p> : lenderDraw ? <p className="text-ui-base text-ink">The client is shown only “Rest of {l.label}, {usd(l.invoice?.owedCents ?? 0)}”: in their portal, in the email, and in late reminders.</p> : null}
           </div>
         ) : null}
         {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}

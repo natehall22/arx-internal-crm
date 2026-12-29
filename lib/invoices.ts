@@ -1,4 +1,4 @@
-import type { PaymentPayer } from '@/lib/types/job-payments'
+import { clearShortMark } from '@/lib/funding/invoice-payer'
 import { assertLotPo, freeLotWorkLines } from '@/lib/lot-jobs'
 import { syncLotExtrasCommissionBase } from '@/lib/job-commission-base'
 import { isMissingFunction } from './org-settings'
@@ -1407,10 +1407,10 @@ async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: 
   }
   await queueInvoiceForQuickBooks(supabase, row, 'invoice.voided')
   await freeLotWorkLines(supabase, invoiceId)
-  // Its copy is a new invoice: nobody owes a rest on it yet (no-op off a funding plan).
-  if (row.job_id && row.org_id) await (await import('@/lib/funding/invoice-payer')).clearShortMark(supabase, row.org_id, invoiceId, null)
   // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
   await syncLotExtrasCommissionBase(supabase, row.job_id)
+  // Last, and never stops the void: nobody owes a rest on this draw any more (no-op off a funding plan).
+  if (row.job_id && row.org_id) await clearShortMark(supabase, row.org_id, invoiceId, null)
   return row
 }
 
@@ -1606,6 +1606,8 @@ export async function duplicateInvoiceAsDraft(
   if (original.status === 'void' && original.funding_line_id && planOrg) {
     const { error: planError } = await supabase.rpc('funding_relink_copy', { p_org: planOrg, p_job: original.job_id, p_user: createdBy, p_from: original.id, p_to: newInvoice.id })
     if (planError) console.error('[funding plan] copy not linked', newInvoice.id, planError.message)
+    // A mark the void could not take off must not come back to life on its copy.
+    else await clearShortMark(supabase, planOrg, newInvoice.id, null)
   }
 
   const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
@@ -1804,7 +1806,7 @@ export async function recordCustomerInvoiceRefund(
  * Take a refund (or lost dispute) back off the job invoice it paid: a negative application for the refund's own negative
  * job payment, through the same locked SQL as payments (`apply_job_invoice_payment`). `unapplyCents` is how much comes
  * off THIS invoice (the caller caps it to what the original payment applied — an overpayment's refund takes nothing
- * back). Idempotent per refund payment. Returns the cents taken back.
+ * back). Idempotent per refund payment. Returns the cents taken back NOW (0 on a repeat); the caller ends with `clearShortMark` when it is not 0.
  */
 export async function applyRefundToInvoice(
   supabase: SupabaseClient,
@@ -1822,10 +1824,6 @@ export async function applyRefundToInvoice(
     p_created_by: null,
   })
   if (error) throw new Error(`Failed to apply refund: ${error.message}`)
-  // A draw whose money went back: whoever was marked for the rest was marked for another amount (no-op off a funding plan).
-  // org-scope-ok: the refund payment the caller just wrote on this company's job
-  const { data: back } = await supabase.from('job_payments').select('payer').eq('id', refundPaymentId).maybeSingle()
-  await (await import('@/lib/funding/invoice-payer')).clearShortMark(supabase, orgId, invoiceId, ((back as { payer?: PaymentPayer | null } | null)?.payer ?? null))
   return Math.abs(Number((data as { applied_cents?: number } | null)?.applied_cents ?? 0))
 }
 
