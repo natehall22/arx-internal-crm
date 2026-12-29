@@ -231,6 +231,25 @@ export async function finishPaperUpload(admin: SupabaseClient, a: PapersActor, s
   return markW9(marks)
 }
 
+/**
+ * May this crew be deleted? 'papers' = it has real papers (kept: deactivate it instead). Uploads that never arrived do not hold it: they are
+ * cleared here, file first. 'clear' also when the database update has not run.
+ */
+export async function clearPapersForDelete(admin: SupabaseClient, orgId: string, subId: string): Promise<'clear' | 'papers' | 'unread'> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('sub_contractor_papers').select('id, storage_path, arrived_at').eq('sub_contractor_id', subId)
+  if (notReady(error)) return 'clear'
+  if (error) return 'unread'
+  const rows = (data ?? []) as Array<{ id: string; storage_path: string; arrived_at: string | null }>
+  if (rows.some((r) => r.arrived_at)) return 'papers'
+  if (!rows.length) return 'clear'
+  const gone = await admin.storage.from(FILES_BUCKET).remove(rows.map((r) => r.storage_path))
+  if (gone.error) return 'unread'
+  // One that arrives in this moment keeps its row, and the database then refuses the delete.
+  const del = await db.from('sub_contractor_papers').delete().eq('sub_contractor_id', subId).is('arrived_at', null)
+  return del.error ? 'unread' : 'clear'
+}
+
 const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000
 
 /** Nightly, every company: uploads that never finished (a closed tab, a refused file). The file goes first, then its waiting row. */

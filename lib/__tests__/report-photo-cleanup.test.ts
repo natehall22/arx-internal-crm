@@ -14,6 +14,8 @@ const mockStorage = {
 }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => Object.assign(mockDb.client as object, { storage: mockStorage }) }))
 jest.mock('@/lib/files/signed-upload', () => ({ signedUploadTokenForPath: async () => ({ token: 't' }) }))
+const mockSweep = jest.fn(async () => 0)
+jest.mock('@/lib/trade-papers-db', () => ({ sweepAbandonedPapers: () => mockSweep() }))
 jest.mock('@/lib/cron-auth', () => ({ verifyCronSecret: () => null }))
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { id: 'u', org_id: 'o', role: 'owner' } }) }))
 
@@ -61,6 +63,19 @@ it.each([
 ])('kept: %s', async (_why, set) => {
   set()
   expect((await run()).left).toEqual(['p1', 'p2'])
+})
+
+it('one half failing never skips the other, and the job still ends in an error', async () => {
+  seed()
+  mockSweep.mockRejectedValueOnce(new Error('down'))
+  expect(await run()).toMatchObject({ status: 500, body: { deleted: 2 }, left: [] })
+  seed()
+  const client = mockDb.client as unknown as { from: (t: string) => unknown }
+  const from = client.from.bind(client)
+  client.from = (t: string) => { if (t === 'inspection_report_photos') throw new Error('down'); return from(t) }
+  mockSweep.mockClear()
+  expect((await cleanup(new NextRequest('https://crm.example/api/cron/cleanup-report-photos'))).status).toBe(500)
+  expect(mockSweep).toHaveBeenCalledTimes(1)
 })
 
 it('unsorted photos and the cover photo stay, the placed ones go', async () => {

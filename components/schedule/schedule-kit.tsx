@@ -552,7 +552,7 @@ export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCard
     if (papers?.refused) return { ...p, ok: false, text: 'Papers out of date' }
     const wrong = p.ok && crew?.name ? wrongTradeNote(held.cards[0], { id: crew.id, name: crew.name, services: crew.services }, trades) : null
     if (wrong) return { ...p, warn: true, text: 'Not this trade' }
-    return papers && crew?.papers && papersExpired(crew.papers, lastWorkDay(t.day, held.cards[0].kind === 'trade' ? held.cards[0].installDays : 1)) ? { ...p, warn: true, text: 'Papers out of date' } : p
+    return papers && crew?.papers && papersExpired(crew.papers, lastWorkDay(t.day, held.cards[0].installDays)) ? { ...p, warn: true, text: 'Papers out of date' } : p
   }
   const previews = held.cards.map((c) => dropPreview(c, { ...t, fromDay: c.start ? held.fromDay : null }, cellCardsOn, crews, today, dayHours))
   const firstBad = previews.find((p) => !p.ok)

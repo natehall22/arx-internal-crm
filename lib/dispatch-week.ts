@@ -604,6 +604,9 @@ export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, tr
   return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
 }
 
-/** The crew's papers for this work: the words to warn with, and whether the owner's setting refuses the booking. Null = nothing to say. */
+/**
+ * The crew's papers for a JOB's crew work: the words to warn with, and whether the owner's setting refuses the booking. Null = nothing to
+ * say. A service visit is never asked about (docs/rules/scheduling.md), so it never warns and is never refused.
+ */
 export const crewPapersWarning = (card: DispatchCard, crew: FitCrew | undefined, start: string, lengthDays?: number): { text: string; refused: boolean } | null =>
-  crew?.papers ? papersWarning(crew.name, crew.papers, card.kind === 'trade' ? lastWorkDay(start, lengthDays ?? card.installDays) : start) : null
+  card.kind === 'trade' && crew?.papers ? papersWarning(crew.name, crew.papers, lastWorkDay(start, lengthDays ?? card.installDays)) : null

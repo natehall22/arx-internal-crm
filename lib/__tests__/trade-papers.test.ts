@@ -18,7 +18,7 @@ import { papersStop } from '@/lib/trade-papers-stop'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { clearFakeHeads, FAKE_HEADS } from '@/lib/test-helpers/storage-head-fake'
 import { isNewWork, lastWorkDay, papersNote, papersRefuse, papersWarning, papersSummary, paperState, paperWords, type PaperFacts } from '@/lib/trade-papers'
-import { finishPaperUpload, loadPapersView, papersRefusal, paperUrl, removePaper, papersReady, savePapers, setPapersBlock, sweepAbandonedPapers, startPaperUpload, withCrewPapers, type PapersActor } from '@/lib/trade-papers-db'
+import { clearPapersForDelete, finishPaperUpload, loadPapersView, papersRefusal, paperUrl, removePaper, papersReady, savePapers, setPapersBlock, sweepAbandonedPapers, startPaperUpload, withCrewPapers, type PapersActor } from '@/lib/trade-papers-db'
 import { linkVendorToTradePartner } from '@/lib/vendor-link-db'
 import { createWorkOrder } from '@/lib/work-orders-db'
 
@@ -244,6 +244,20 @@ describe('uploads that never finished', () => {
     expect(await sweepAbandonedPapers(w.admin, new Date('2026-12-28T12:00:00Z'))).toBe(1)
     expect(w.removed).toEqual(['a'])
     expect(w.db.tables.sub_contractor_papers.map((r) => r.id)).toEqual(['b', 'c'])
+  })
+})
+
+describe('deleting a crew', () => {
+  it('real papers hold it; an upload that never arrived is cleared, file first', async () => {
+    const w = world(ON)
+    expect(await clearPapersForDelete(w.admin, ORG, SUB)).toBe('clear')
+    w.db.tables.sub_contractor_papers.push({ id: 'a', org_id: ORG, sub_contractor_id: SUB, storage_path: 'a', arrived_at: null })
+    expect(await clearPapersForDelete(w.admin, ORG, SUB)).toBe('clear')
+    expect([w.removed, w.db.tables.sub_contractor_papers]).toEqual([['a'], []])
+    w.db.tables.sub_contractor_papers.push({ id: 'b', org_id: ORG, sub_contractor_id: SUB, storage_path: 'b', arrived_at: '2026-01-01', removed_at: '2026-01-02' })
+    expect(await clearPapersForDelete(w.admin, ORG, SUB)).toBe('papers') // taken off the list is still kept
+    expect(await clearPapersForDelete(world({ failOn: { table: 'sub_contractor_papers', error: { code: '42P01', message: 'x' } } }).admin, ORG, SUB)).toBe('clear')
+    expect(await clearPapersForDelete(world({ failOn: { table: 'sub_contractor_papers', error: { code: '57014', message: 'x' } } }).admin, ORG, SUB)).toBe('unread')
   })
 })
 

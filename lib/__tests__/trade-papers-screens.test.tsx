@@ -13,9 +13,9 @@ const mockPut = jest.fn(async (..._a: unknown[]) => ({ error: null as { message:
 jest.mock('@/lib/supabase/client', () => ({ uploadToSignedUrl: (...a: unknown[]) => mockPut(...a) }))
 
 import ScheduleJobModal from '@/components/ops/ScheduleJobModal'
-import { useScheduleMoves, type ScheduleCrew } from '@/components/schedule/schedule-kit'
+import { heldPreview, MoveSheet, useScheduleMoves, type ScheduleCrew } from '@/components/schedule/schedule-kit'
 import TradePapersDialog from '@/components/subs/TradePapersDialog'
-import { dispatchCards } from '@/lib/dispatch'
+import { dispatchCards, type DispatchCard } from '@/lib/dispatch'
 import { bestFit } from '@/lib/dispatch-week'
 import type { PapersRow } from '@/lib/trade-papers'
 
@@ -124,5 +124,40 @@ describe('scheduling warns', () => {
     await act(async () => void (await result.current.move([{ card, target: { fromDay: '2027-01-04', day: '2027-01-06', crew: 's1' } }])))
     expect(postFn).toHaveBeenCalledTimes(1)
     expect(undoNotes[0]).toEqual([{ text: 'Peak Framing’s insurance is only good to Jan 4, 2027', danger: true }])
+  })
+})
+
+describe('a service visit is never asked for papers, even with the owner’s setting on', () => {
+  const crews: ScheduleCrew[] = [
+    { id: 's0', name: 'Old Crew', services: [], phone: null, schedulingEmail: null },
+    { id: 's1', name: 'Peak Framing', services: [], phone: null, schedulingEmail: null, papers: { insurance_expiry: '2026-12-01', workers_comp_expiry: null, license_expiry: null, askMissing: true, block: true } },
+  ]
+  const job = dispatchCards({ day: '2027-01-04', today: '2027-01-04', scheduled: [{ id: 't1', job_id: 'j1', job_number: '26-0001', trade: 'framing', customer_name: 'Cole', address_text: '1 Elm', scheduled_date: '2027-01-04', scheduled_time_start: null, install_days: 1, assigned_sub_id: 's0', status: 'scheduled' }], queue: [], visits: [], tradeLabel: () => 'Framing' })[0]
+  const visit: DispatchCard = { ...job, key: 'visit:v1', id: 'v1', kind: 'visit' }
+  const over = (card: DispatchCard) => heldPreview({ cards: [card], fromDay: '2027-01-04' } as never, { day: '2027-01-06', crew: 's1' }, () => [], crews, '2027-01-04')
+  const sheet = (card: DispatchCard, onMove = jest.fn()) => (render(<MoveSheet card={card} fromDay="2027-01-04" crews={crews} days={['2027-01-04', '2027-01-05', '2027-01-06']} today="2027-01-04" dayHours={8} cellCardsOn={() => []} onMove={onMove} onClose={() => {}} />), onMove)
+
+  it('by drag: the job is refused, the visit takes the drop, saves, and says nothing', async () => {
+    expect(over(job)).toMatchObject({ ok: false, text: 'Papers out of date' })
+    expect(over(visit)).toMatchObject({ ok: true })
+    expect(over(visit).text).not.toMatch(/papers/i)
+    const postFn = jest.fn(async () => ({ ok: true, status: 200, body: {} }))
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: postFn as never }))
+    await act(async () => void (await result.current.move([{ card: visit, target: { fromDay: '2027-01-04', day: '2027-01-06', crew: 's1' } }])))
+    expect(postFn).toHaveBeenCalled()
+    expect(JSON.stringify(undoNotes)).not.toMatch(/insurance/)
+  })
+  it('by Move sheet: no papers line, and Book works; the job’s Book is off', async () => {
+    const onMove = sheet(visit)
+    fireEvent.click(screen.getByRole('radio', { name: /Peak Framing/ }))
+    expect(screen.queryByText(/only good to|Papers out of date|No insurance/)).toBeNull()
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Book / })))
+    expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ target: expect.objectContaining({ crew: 's1' }) }))
+  })
+  it('the same crew on a job, by Move sheet: refused', () => {
+    sheet(job)
+    fireEvent.click(screen.getByRole('radio', { name: /Peak Framing/ }))
+    expect(screen.getByText(/setting stops this booking/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Book / })).toHaveProperty('disabled', true)
   })
 })
