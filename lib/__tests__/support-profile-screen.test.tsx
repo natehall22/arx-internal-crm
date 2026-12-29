@@ -9,8 +9,8 @@ import { resolveOrgEntitlements } from '@/lib/org-features'
 
 const all = resolveOrgEntitlements(null)
 const companies = [
-  { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape' as const, profileLabel: INDUSTRY_PROFILES.lawn_landscape.label, entitlements: all, unrestricted: true, aiTraining: true },
-  { orgId: 'o2', name: 'Other Co', profileId: 'roofing' as const, profileLabel: INDUSTRY_PROFILES.roofing.label, entitlements: all, unrestricted: true, aiTraining: true },
+  { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape' as const, profileLabel: INDUSTRY_PROFILES.lawn_landscape.label, entitlements: all, switches: {}, unrestricted: true, aiTraining: true },
+  { orgId: 'o2', name: 'Other Co', profileId: 'roofing' as const, profileLabel: INDUSTRY_PROFILES.roofing.label, entitlements: all, switches: {}, unrestricted: true, aiTraining: true },
 ]
 
 describe('/support → Plans → Business type', () => {

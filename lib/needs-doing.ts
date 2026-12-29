@@ -102,7 +102,7 @@ export async function loadTodayQueues(
   const unpaidInvoicesT = invoicesOn ? () => invoiceMoneyP.then((money) => loadUnpaidInvoicesQueue(admin, profile.org_id, new Date(), { money }).catch((e) => { console.error('today: unpaid invoices failed', e); return unpaidInvoicesFailedQueue() })) : null
   // Cash / checks a crew took at the door, waiting for the office to confirm (money people only; companies with service plans).
   const doorCollectionsT = invoicesOn && orgProfile.features.servicePlans ? () => invoiceMoneyP.then((money) => (money ? loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null)) : null
-  // Bank draws waiting too long, or approved and not billed (home builders on the funding plan; money people only).
+  // Bank draws waiting too long, or approved and not billed (companies on the funding plan; money people only).
   const drawsT = invoicesOn && orgProfile.features.fundingPlan ? () => invoiceMoneyP.then((money) => (money ? loadDrawsQueue(admin, profile.org_id).catch((e) => { console.error('today: bank draws failed', e); return loadFailedQueue('draws-waiting', 'Bank draws to follow up') }) : null)) : null
   // Vendor bills due (companies with trade bills; money people only, and nobody whose money switch an owner turned off).
   const billsDueT = invoicesOn && !perms.denied?.has(MONEY_RECORD_PERMISSION) && orgProfile.features.tradeBills ? () => invoiceMoneyP.then((money) => (money ? loadBillsDueQueue(admin, profile.org_id).catch((e) => { console.error('today: bills due failed', e); return loadFailedQueue('bills-due', BILLS_DUE_TITLE) }) : null)) : null

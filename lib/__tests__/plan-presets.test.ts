@@ -5,7 +5,7 @@
  */
 import { INDUSTRY_PROFILES, type IndustryProfileId } from '@/lib/industry-profiles'
 import { featureHadBefore, ORG_FEATURE_KEYS, reportColumnHidden, reportDatasetHidden, resolveOrgEntitlements, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
-import { currentPlan, DOOR_TO_DOOR_FEATURES, ESSENTIALS_FEATURES, GROWTH_FEATURES, OUTSIDE_PLANS, OWNER_SWITCHED, planChanges, planFeatures, planWarnings, TRADE_FEATURES, type PlanChoice } from '@/lib/plan-presets'
+import { currentPlan, DOOR_TO_DOOR_FEATURES, keptOff, ESSENTIALS_FEATURES, GROWTH_FEATURES, OUTSIDE_PLANS, OWNER_SWITCHED, planChanges, planFeatures, planWarnings, TRADE_FEATURES, type PlanChoice } from '@/lib/plan-presets'
 import { seedEntitlements } from '@/lib/company-seed'
 import { applyPlanPreset, setPlanEntitlement } from '@/lib/support/plans'
 
@@ -143,9 +143,9 @@ describe('the plans', () => {
 })
 
 describe('saving a plan', () => {
-  function fakeAdmin(plan: Record<string, boolean> | null, failAt = Infinity, company: { profile: string; features: Record<string, boolean>; settingsFail?: boolean } = { profile: 'lawn_landscape', features: {} }) {
-    const state = { plan, calls: [] as Array<[string, boolean]>, features: { ...company.features } }
-    const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { id: 'o1', plan: state.plan, profile: { id: company.profile }, features: state.features }, error: null }) }
+  function fakeAdmin(plan: Record<string, boolean> | null, failAt = Infinity, company: { profile: string; features: Record<string, boolean>; settingsFail?: boolean; logFail?: boolean } = { profile: 'lawn_landscape', features: {} }) {
+    const state = { plan, calls: [] as Array<[string, boolean]>, features: { ...company.features }, log: [] as Array<Record<string, unknown>> }
+    const q = { insert: async (rows: Array<Record<string, unknown>>) => { if (company.logFail) return { error: { message: 'timeout' } }; state.log.push(...rows); return { error: null } }, select: () => q, eq: () => q, maybeSingle: async () => ({ data: { id: 'o1', plan: state.plan, profile: { id: company.profile }, features: state.features }, error: null }) }
     const admin = {
       from: () => q,
       rpc: async (fn: string, a: { p_feature: string; p_entitled: boolean; p_base: Record<string, boolean> } & Record<string, unknown>) => {
@@ -200,7 +200,8 @@ describe('saving a plan', () => {
   describe('Growth never switches Project tools, the funding plan or trade bills on for a company that has them off', () => {
     const growth = { plan: 'growth', doorToDoor: false } as const
     const on = (c: { state: { plan: unknown; features: unknown } }, profile: string) => { const f = resolveOrgFeatures({ profile: { id: profile }, features: c.state.features }, c.state.plan); return OWNER_SWITCHED.map((k) => f[k]) }
-    const save = (c: ReturnType<typeof fakeAdmin>, profile: IndustryProfileId) => applyPlanPreset(c.admin, { orgId: 'o1', staffUserId: 's1', ...growth, preview: planChanges(resolveOrgEntitlements(c.state.plan), growth, profile) })
+    const shown = (c: ReturnType<typeof fakeAdmin>, profile: IndustryProfileId, choice: PlanChoice = growth) => { const now = resolveOrgEntitlements(c.state.plan); return { ...planChanges(now, choice, profile), keptOff: keptOff({ profile, features: c.state.features }, now, choice) } }
+    const save = (c: ReturnType<typeof fakeAdmin>, profile: IndustryProfileId, choice: PlanChoice = growth) => applyPlanPreset(c.admin, { orgId: 'o1', staffUserId: 's1', ...choice, preview: shown(c, profile, choice) })
     it('a builder whose plan did not have them, and an old switch the plan was holding back: still off, and the owner can turn them on', async () => {
       for (const [profile, features] of [['home_builder', {}], ['roofing', { projectTools: true, tradeBills: true }]] as const) {
         const c = fakeAdmin({ quoteApproval: true }, Infinity, { profile, features })
@@ -220,10 +221,44 @@ describe('saving a plan', () => {
       expect((await save(c, 'home_builder')).ok).toBe(true)
       expect([on(c, 'home_builder'), c.state.features]).toEqual([[true, true, true], {}])
     })
-    it('the switch cannot be written: the plan is not saved either', async () => {
-      const c = fakeAdmin({ quoteApproval: true }, Infinity, { profile: 'home_builder', features: {}, settingsFail: true })
+    it.each([['settingsFail'], ['logFail']])('the switch or its log line cannot be written (%s): the plan is not saved either', async (fails) => {
+      const c = fakeAdmin({ quoteApproval: true }, Infinity, { profile: 'home_builder', features: {}, [fails]: true })
       expect(await save(c, 'home_builder')).toMatchObject({ ok: false, status: 500 })
-      expect(c.state.calls).toEqual([])
+      expect([c.state.calls, c.state.features]).toEqual([[], {}])
+    })
+    it('what is set to off is shown first and logged as a switch, not as a plan change; not shown = refused, nothing written', async () => {
+      const c = fakeAdmin({ quoteApproval: true }, Infinity, { profile: 'home_builder', features: {} })
+      const { keptOff: _off, ...withoutIt } = shown(c, 'home_builder')
+      expect(await applyPlanPreset(c.admin, { orgId: 'o1', staffUserId: 's1', ...growth, preview: withoutIt })).toMatchObject({ ok: false, status: 409, switches: {} })
+      expect([c.state.calls, c.state.log, c.state.features]).toEqual([[], [], {}])
+      expect(await save(c, 'home_builder')).toMatchObject({ ok: true, switches: { projectTools: false, fundingPlan: false, tradeBills: false } })
+      expect(c.state.log.map((l) => [l.feature, l.was_entitled, l.entitled, l.source, l.staff_user_id])).toEqual(OWNER_SWITCHED.map((k) => [k, false, false, 'kept_off', 's1']))
+      expect((await save(c, 'home_builder')).ok).toBe(true)
+      expect(c.state.log).toHaveLength(3) // again: nothing to keep off
+    })
+    it('a builder with Project tools switched off: the Funding plan does not come on by itself when the owner turns Project tools on later', async () => {
+      const c = fakeAdmin({ quoteApproval: true, projectTools: true }, Infinity, { profile: 'home_builder', features: { projectTools: false } })
+      expect((await save(c, 'home_builder')).ok).toBe(true)
+      expect(c.state.features).toMatchObject({ projectTools: false, fundingPlan: false, tradeBills: false })
+      c.state.features.projectTools = true
+      expect(on(c, 'home_builder')).toEqual([false, true, false])
+      c.state.features.fundingPlan = true
+      expect(on(c, 'home_builder')).toEqual([false, true, true])
+    })
+    it('a Funding plan the company already had keeps following Project tools: saving Growth again writes nothing', async () => {
+      const c = fakeAdmin(Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, true])) as Record<string, boolean>, Infinity, { profile: 'home_builder', features: { projectTools: false } })
+      expect((await save(c, 'home_builder', { plan: 'growth', doorToDoor: true })).ok).toBe(true)
+      expect([c.state.features, c.state.log]).toEqual([{ projectTools: false }, []])
+    })
+    it('down to Essentials and back: off until the owner turns them on, and the warning on the way down said so', async () => {
+      const c = fakeAdmin({ quoteApproval: true, projectTools: true, fundingPlan: true, tradeBills: true }, Infinity, { profile: 'home_builder', features: {} })
+      const said = planWarnings(OWNER_SWITCHED, resolveOrgFeatures({ profile: { id: 'home_builder' }, features: {} }, c.state.plan))
+      expect(said).toHaveLength(3)
+      for (const w of said) expect(w).toContain('turn it on again in Settings')
+      expect(planWarnings(['projectTools', 'payroll'], only(['payroll']))).toHaveLength(1)
+      expect((await save(c, 'home_builder', { plan: 'essentials', doorToDoor: false })).ok).toBe(true)
+      expect((await save(c, 'home_builder')).ok).toBe(true)
+      expect(on(c, 'home_builder')).toEqual([false, false, false])
     })
   })
 

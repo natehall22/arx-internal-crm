@@ -34,7 +34,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 const show = async () => {
-  render(<JobProjectTools part="money" jobId="j1" canEdit isOwner />)
+  render(<JobProjectTools part="money" features={{ projectTools: mockTools, tradeBills: mockOn }} jobId="j1" canEdit isOwner />)
   await screen.findByTestId('budget-card')
 }
 const rows = () => screen.getAllByTestId('bill-row').map((r) => r.textContent)
@@ -314,7 +314,7 @@ it('without Project tools (a roofer): the bills are there and nothing about budg
   mockTools = false
   const v = harnessBills()
   bills = { ...v, codes: [], draws: [], bills: v.bills.map((b) => ({ ...b, costCode: null, waitsOn: null })) }
-  render(<JobProjectTools part="money" jobId="j1" canEdit isOwner />)
+  render(<JobProjectTools part="money" features={{ projectTools: mockTools, tradeBills: mockOn }} jobId="j1" canEdit isOwner />)
   await screen.findByTestId('bills-card')
   expect(urls.every((u) => u.endsWith('/bills'))).toBe(true)
   expect(screen.queryByTestId('budget-card')).toBeNull()

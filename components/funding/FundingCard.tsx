@@ -25,7 +25,7 @@ type Open =
 const COLS = 'xl:grid-cols-[minmax(8rem,1.1fr)_minmax(6rem,1fr)_5.75rem_5.75rem_5.25rem_5.75rem_8.75rem_9.25rem]'
 
 /**
- * Funding: who pays for this job, in what pieces, and where each piece stands (home builders; feature `fundingPlan`). One row per
+ * Funding: who pays for this job, in what pieces, and where each piece stands (feature `fundingPlan`). One row per
  * piece, one button per row, everything else on tap. Every change is one action of /api/ops/jobs/[id]/funding, which answers with
  * the plan as it now is. Billed and paid come from the invoices: there is nothing to type for them here.
  */

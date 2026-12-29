@@ -2265,7 +2265,7 @@ export default function JobDetailClient({
 
               {orgFeatures.projectTools && (
                 <JobRow tab="crews" id="job-schedule" title="Schedule & daily log" summary={stages.length ? `${stages.filter((x) => x.doneAt).length} of ${stages.length} phases done` : undefined}>
-                  <JobProjectTools part="crews" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
+                  <JobProjectTools part="crews" features={orgFeatures} jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
                 </JobRow>
               )}
             </>
@@ -2428,7 +2428,7 @@ export default function JobDetailClient({
             )}
             {(orgFeatures.projectTools || orgFeatures.tradeBills) && (
               <div data-job-tab="money" id="job-budget" className={`scroll-mt-32 lg:scroll-mt-20 ${orgFeatures.projectTools ? '' : '[&:not(:has(section))]:hidden'}`}>
-                <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} ledgerVersion={ledgerVersion} onLedgerMutated={bumpLedgerVersion} />
+                <JobProjectTools part="money" features={orgFeatures} jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} ledgerVersion={ledgerVersion} onLedgerMutated={bumpLedgerVersion} />
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (

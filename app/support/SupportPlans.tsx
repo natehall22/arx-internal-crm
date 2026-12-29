@@ -8,7 +8,7 @@ import { featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, t
 import PlanPicker from './PlanPicker'
 import ProfileSwitch from './ProfileSwitch'
 
-export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
+export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; switches: Record<string, unknown>; unrestricted: boolean; aiTraining: boolean }
 
 /** /support → Plans: pick a company, set its business type (industry profile) and switch each module's entitlement. Platform staff only (the page and PATCH /api/support/plans both check). */
 export default function SupportPlans({ companies }: { companies: PlanCompanyRow[] }) {
@@ -81,8 +81,9 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
             companyName={company.name}
             profileId={company.profileId}
             entitlements={company.entitlements}
+            switches={company.switches}
             unrestricted={company.unrestricted}
-            onSaved={(entitlements) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, entitlements, unrestricted: false } : c)))}
+            onSaved={(entitlements, switches) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, entitlements, switches, unrestricted: false } : c)))}
           />
           {error ? <p role="alert" className="mb-2 text-[16px] font-semibold text-red-800">{error}</p> : null}
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-ui border border-gray-300 p-3">
