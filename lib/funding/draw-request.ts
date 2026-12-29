@@ -5,6 +5,7 @@
  * `missing` is for our office only (never printed) and never blocks: the bank decides what it needs.
  */
 import { formatPrice } from '@/lib/format'
+import type { CurrentContractTotal } from '@/lib/job-commission-base'
 import { stillFailed, type PermitInspection } from '@/lib/job-permits'
 
 import { heldFor, type FundingLine, type FundingPayer, type FundingView, type SignedChangeOrder } from './plan'
@@ -28,8 +29,8 @@ export type DrawFacts = {
   /** Sent to the client, not signed yet: their numbers. */
   unsignedChangeOrders: Read<string>
   changeOrders: SignedChangeOrder[]
-  /** The signed contract with its signed change orders; null = not known. */
-  signedCents: number | null
+  /** The signed contract with its signed change orders, or why it cannot be worked out. */
+  signed: { cents: number } | { unknown: Extract<CurrentContractTotal, { ok: false }>['reason'] }
   /** Money on each invoice from anybody but the client. */
   paidByOthers: ReadonlyMap<string, number>
 }
@@ -76,6 +77,9 @@ const usd = (cents: number) => formatPrice(cents / 100)
 /** The job's own photo route: job photos are not in the bucket `filesObjectHref` serves. */
 export const drawPhotoHref = (jobId: string, photoId: string): string => `/api/ops/jobs/${jobId}/photos/${photoId}/download`
 
+/** "Lien" as its own word (an underscore ends a word too), so "Client waiver" is not one. */
+export const isLienWaiver = (name: string | null | undefined): boolean => !!name && /(^|[^a-z])liens?([^a-z]|$)/i.test(name) && /waiver/i.test(name)
+
 /** Only a line a bank or an investor is asked for has a request. */
 export const hasDrawRequest = (l: Pick<FundingLine, 'payerKind'>): boolean => l.payerKind === 'bank' || l.payerKind === 'investor'
 
@@ -117,7 +121,12 @@ export function buildDrawRequest(view: FundingView, lineId: string, facts: DrawF
   if (l.stageName && !l.stageDone) missing.push(`${l.stageName} is not marked done.`)
   if (payer.kind === 'bank' && !payer.loan_number) missing.push('No loan number. Add it under who pays.')
   for (const x of [...before, l]) if (x.invoice && x.invoiceDiffCents !== 0) missing.push(`The invoice for ${x.label} bills ${usd(x.invoice.billedCents)}, but the plan and this page say ${usd(x.netCents)}. Open that line and match them.`)
-  if (facts.signedCents !== null && facts.signedCents !== view.contractCents) missing.push(`The job's price is ${usd(view.contractCents)}, but the signed contract and change orders add up to ${usd(facts.signedCents)}. Fix the price first: the original contract on this page is worked out from it.`)
+  for (const x of [...before, l]) if (x.state === 'paid' && row(x).paidCents === 0) missing.push(`${x.label} is paid, but no ${payer.kind} payment is on its invoice.`)
+  // No signed contract in here (priced by hand): nothing to compare, so nothing is said. Every other reason means the original contract may be wrong.
+  if ('unknown' in facts.signed) {
+    if (facts.signed.unknown === 'change_order_chain_conflict') missing.push('The signed change orders do not add up from one to the next, so the original contract on this page may be wrong. Check the change orders first.')
+    else if (facts.signed.unknown !== 'no_signed_contract') missing.push('The signed contract could not be read, so the original contract on this page is not checked. Refresh before you print.')
+  } else if (facts.signed.cents !== view.contractCents) missing.push(`The job's price is ${usd(view.contractCents)}, but the signed contract and change orders add up to ${usd(facts.signed.cents)}. Fix the price first: the original contract on this page is worked out from it.`)
   if (facts.photos === null) missing.push('Photos could not be read. Refresh before you print.')
   else if (photos.length === 0) missing.push(since ? 'No photos since the last draw.' : 'No photos on this job.')
   if (facts.inspections === null) missing.push('Inspections could not be read. Refresh before you print.')

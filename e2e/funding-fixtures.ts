@@ -44,7 +44,7 @@ export function harnessDraw(big = false): DrawRequest {
     changeOrders: [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: big ? 12000000 : 1200000, payerId: null }],
     inspections: [{ permit: 'Building BLD-2026-1184', list: [seen('i1', 'Framing', '2026-11-03', 'passed')] }, { permit: 'Electrical', list: [seen('i2', 'Rough electrical', '2026-12-10', 'failed'), seen('i3', 'Rough electrical', '2027-01-05', 'scheduled')] }],
     waivers: [{ id: 'w1', title: 'Lien waiver: Piedmont Framing', on: '2026-11-12', by: 'Marcus Hale', state: 'signed' }, { id: 'w2', title: 'Lien waiver: Carolina Drywall', on: null, by: null, state: 'waiting' }, { id: 'w3', title: 'Lien waiver Queen City Plumbing.pdf', on: '2026-12-15', by: null, state: 'check' }],
-    signedCents: big ? 512000000 : 51200000, paidByOthers: new Map(view.lines.flatMap((l) => (l.invoice ? [[l.invoice.id, l.invoice.paidCents] as const] : []))),
+    signed: { cents: big ? 512000000 : 51200000 }, paidByOthers: new Map(view.lines.flatMap((l) => (l.invoice ? [[l.invoice.id, l.invoice.paidCents] as const] : []))),
     photos: [photo('p1', 'Drywall hung, great room', '2026-12-18'), photo('p2', null, '2026-12-18'), photo('p3', 'Upstairs hall', '2026-12-17'), photo('p4', null, '2026-12-16')],
     unsignedChangeOrders: [],
   })!

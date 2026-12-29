@@ -918,7 +918,8 @@ it('D40 the printed draw request reads the real job: draws, change orders, waive
   await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
   const doc = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('documents').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, category: 'misc', ...more }).select('id').single(), filename)
-  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' }); await doc('supplier-lien-waiver.pdf', { category: 'cost_attachment' }); await doc('pool-liability-waiver.pdf')
+  await doc('framer-lien-waiver.pdf'); await doc('plans.pdf'); await doc('old-waiver.pdf', { status: 'void' }); await doc('supplier-lien-waiver.pdf', { category: 'cost_attachment' }); await doc('pool-liability-waiver.pdf'); await doc('Client waiver.pdf')
+  await must(admin().from('signature_requests').insert({ org_id: co.id, job_id: job, title: 'Client photo waiver', status: 'completed', completed_at: new Date().toISOString(), signing_order: 'parallel', source_path: 'x', source_sha256: 'x', page_count: 1, expires_at: '2030-01-01T00:00:00Z' }).select('id').single(), 'client form')
   const form = await must(admin().from('signature_requests').insert({ org_id: co.id, job_id: job, title: 'Conditional lien waiver', status: 'completed', completed_at: new Date().toISOString(), signing_order: 'parallel', source_path: 'x', source_sha256: 'x', page_count: 1, expires_at: '2030-01-01T00:00:00Z' }).select('id').single(), 'form') as { id: string }
   await must(admin().from('signature_request_signers').insert({ org_id: co.id, request_id: form.id, role_key: 'a', role_label: 'Signer', name: 'Marcus Hale', order_index: 0, is_company: false, status: 'signed', token_hash: `h${job}` }).select('id'), 'signer')
   const photo = (filename: string, more: Record<string, unknown> = {}) => must(admin().from('photos').insert({ org_id: co.id, job_id: job, filename, storage_path: `${co.id}/${filename}`, mime_type: 'image/jpeg', ...more }).select('id').single(), filename)
@@ -1076,6 +1077,15 @@ describe('the rest of a short draw, and money taken back', () => {
     expect(await loadInvoiceDocument(admin(), co.id, inv(one))).toMatchObject({ appliedCents: 100000, balanceCents: 200000, invoice: { total_cents: 300000 } })
     expect((await loadCustomerStatement(admin(), co.id, customerOf(job)))!.payments.map((p) => p.amountCents)).toEqual([100000])
     expect(await loadInvoiceDocument(admin(), co.id, inv(one), { office: true })).toMatchObject({ billTo: { name: 'First Bank' }, invoice: { total_cents: 9000000 }, balanceCents: 200000 })
+  })
+
+  it('D43c signed change orders that do not chain: the draw request says the original contract may be wrong', async () => {
+    const { job, d } = await planned(300000, { draws: [10000000, 10000000] })
+    const said = async () => (await loadDrawRequest({ admin: admin(), orgId: co.id, jobId: job }, (await line(job, 'Draw 1')).id))!.missing.join(' ')
+    expect(await said()).not.toContain('original contract')
+    await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
+    await signChangeOrder(co, d, { coNumber: 'CO-002', original: 200000, updated: 201000 })
+    expect(await said()).toContain('The signed change orders do not add up from one to the next')
   })
 
   it('D43b the bank\'s next draw request shows only what the bank paid on the short one', async () => {

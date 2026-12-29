@@ -12,6 +12,8 @@ import { pct } from './shared'
 
 const day = (ymd: string | null) => (ymd ? `${ymdLabel(ymd)}, ${ymd.slice(0, 4)}` : '')
 const PHOTOS_FIRST = 12
+/** How long the print waits for photos before it asks. */
+const PHOTO_WAIT_MS = 30_000
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="mt-6"><h2 className="break-after-avoid border-b border-gray-900 pb-1 text-base font-bold text-gray-900">{title}</h2>{children}</section>
@@ -29,25 +31,38 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
   const [out, setOut] = useState<ReadonlySet<string>>(() => new Set([...d.photos.slice(PHOTOS_FIRST).map((p) => p.id), ...d.waivers.filter((w) => w.state === 'check').map((w) => w.id)]))
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
   const [printing, setPrinting] = useState(false)
+  /** Photos still on their way when the wait ran out: nothing prints until somebody says wait or leave them out. */
+  const [late, setLate] = useState<string[]>([])
   const photoList = useRef<HTMLUListElement>(null)
   const flip = (id: string) => setOut((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n })
   const prints = (id: string) => !out.has(id) && !broken.has(id)
   const shown = d.photos.filter((p) => prints(p.id)).length
   const waiversShown = d.waivers.filter((w) => prints(w.id)).length
   /** Waits for the photos that go on the paper; one that cannot be opened is marked, however early it failed (`decode` answers at any time). */
-  const settlePhotos = useCallback(async () => {
+  const settlePhotos = useCallback(async (waiting: Set<string> = new Set()) => {
     const imgs = Array.from(photoList.current?.querySelectorAll<HTMLImageElement>('img[data-prints="yes"]') ?? [])
-    await Promise.all(imgs.map((i) => i.decode().catch(() => { const id = i.dataset.photo; if (id) setBroken((s) => new Set(s).add(id)) })))
+    await Promise.all(imgs.map((i) => {
+      const id = i.dataset.photo ?? ''
+      waiting.add(id)
+      return i.decode().catch(() => { setBroken((s) => new Set(s).add(id)) }).then(() => { waiting.delete(id) })
+    }))
   }, [])
   useEffect(() => { void settlePhotos() }, [settlePhotos])
-  /** Prints once every photo that goes on the paper has arrived (or after half a minute). */
+  // One frame, so a photo that just failed or was left out is off the paper before it prints.
+  const toPaper = () => requestAnimationFrame(() => window.print())
+  /** Prints once every photo that goes on the paper has arrived. Still waiting after half a minute: asks, never prints a blank. */
   const print = async () => {
+    setLate([])
     setPrinting(true)
-    await Promise.race([settlePhotos(), new Promise((done) => setTimeout(done, 30_000))])
+    const waiting = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([settlePhotos(waiting), new Promise((done) => { timer = setTimeout(done, PHOTO_WAIT_MS) })])
+    clearTimeout(timer)
     setPrinting(false)
-    // One frame, so a photo that just failed is off the paper before it prints.
-    requestAnimationFrame(() => window.print())
+    if (waiting.size > 0) setLate(Array.from(waiting))
+    else toPaper()
   }
+  const printWithout = () => { setOut((s) => new Set([...Array.from(s), ...late])); setLate([]); toPaper() }
   const office = [...(company.read ? [] : ['Your company name and address could not be read, so the page has no letterhead. Refresh before you print.']), ...d.missing, ...(broken.size > 0 ? [`${broken.size === 1 ? '1 photo' : `${broken.size} photos`} could not be opened and will not print.`] : [])]
   const rows: DrawRow[] = [...d.earlier, d.line]
   return (
@@ -57,6 +72,13 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
           <BackLink href={`/ops/jobs/${jobId}?tab=money#funding-section`} label="Funding" />
           <Button loading={printing} onClick={() => void print()}>{printing ? 'Getting the photos…' : 'Print or save as PDF'}</Button>
         </div>
+        {late.length > 0 ? (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-box border border-amber-300 bg-amber-50 px-4 py-3 text-base print:hidden">
+            <p className="font-semibold">{late.length === 1 ? '1 photo is' : `${late.length} photos are`} still loading.</p>
+            <Button variant="secondary" size="sm" onClick={() => void print()}>Wait</Button>
+            <Button variant="secondary" size="sm" onClick={printWithout}>{late.length === 1 ? 'Leave it out' : 'Leave them out'}</Button>
+          </div>
+        ) : null}
         {office.length > 0 ? (
           <div data-testid="draw-missing" className="mb-6 rounded-box border border-amber-300 bg-amber-50 px-4 py-3 text-base print:hidden">
             <p className="font-semibold">Before you send it. This box does not print.</p>
@@ -158,7 +180,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
         {d.waivers.length > 0 ? (
           <section className={`mt-6 ${waiversShown === 0 ? 'print:hidden' : ''}`}>
             <h2 className="break-after-avoid border-b border-gray-900 pb-1 text-base font-bold">Lien waivers</h2>
-            <p className="mt-1 print:hidden">Attach these when you send it. A form signed here is in the customer’s documents; a file is under Files on the job.</p>
+            <p className="mt-1 print:hidden">Attach these when you send it. A form signed here is in the customer’s documents; a file is under Files on the job. Your choice is for this printing only.</p>
             <ul>
               {d.waivers.map((w) => (
                 <li key={w.id} className={`flex break-inside-avoid flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-gray-200 py-1.5 ${out.has(w.id) ? 'print:hidden' : ''}`}>

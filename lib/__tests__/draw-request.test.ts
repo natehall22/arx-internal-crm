@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildDrawRequest, type DrawFacts, type DrawWaiver } from '@/lib/funding/draw-request'
+import { buildDrawRequest, isLienWaiver, type DrawFacts, type DrawWaiver } from '@/lib/funding/draw-request'
 import type { FundingLine, FundingView } from '@/lib/funding/plan'
 import type { PermitInspection } from '@/lib/job-permits'
 import { harnessFunding } from '../../e2e/funding-fixtures'
@@ -15,7 +15,7 @@ const waiver = (id: string, on: string | null, state: DrawWaiver['state'] = 'sig
 const facts = (more: Partial<DrawFacts> = {}): DrawFacts => ({
   client: 'Hartwell', address: '12 Elm', jobNumber: '26-0037', permitNumber: null, changeOrders: [{ id: 'c', number: 'CO-001', description: 'Deck', deltaCents: 1200000, payerId: null }],
   inspections: [{ permit: 'Building', list: [seen('i', 'Rough', '2026-12-01', 'passed')] }], waivers: [waiver('w', '2026-12-02')],
-  photos: [{ id: 'p', href: '/x', caption: null, on: '2026-12-10' }], unsignedChangeOrders: [], signedCents: 51200000,
+  photos: [{ id: 'p', href: '/x', caption: null, on: '2026-12-10' }], unsignedChangeOrders: [], signed: { cents: 51200000 },
   paidByOthers: new Map([['i-d1', 8550000], ['i-d2', 8550000], ['i-d3', 8550000]]), ...more,
 })
 const build = (id: string, more?: Partial<DrawFacts>, v = view) => buildDrawRequest(v, id, facts(more))
@@ -90,6 +90,15 @@ it('the Paid column is the bank\'s money only; paid through the client, it is al
   expect(paid({ paidByOthers: new Map() }, withLine('d1', { viaClient: true }))).toEqual([8550000, 0, 0])
 })
 
+it('a draw the plan calls paid with no bank payment on its invoice is said', () => {
+  expect(build('d4', { paidByOthers: new Map([['i-d2', 8550000], ['i-d3', 8550000]]) })!.missing).toEqual(['Draw 1 Foundation is paid, but no bank payment is on its invoice.'])
+})
+
+it('lien is a word of its own in a lien waiver\'s name', () => {
+  expect(['Lien waiver', 'framer_lien_waiver.pdf', 'Lien Waivers - Smith.pdf', 'waiver of liens.pdf', 'LIEN-WAIVER.PDF'].map(isLienWaiver)).toEqual([true, true, true, true, true])
+  expect(['Client waiver', 'Client photo waiver', 'client_waiver.pdf', 'Alien waiver', 'Pool liability waiver.pdf', 'Lien notice', null].map(isLienWaiver)).toEqual([false, false, false, false, false, false, false])
+})
+
 it('the held percent prints only when it really gives the held amount', () => {
   expect(build('d4')!.heldBps).toBe(1000)
   expect(build('d4', {}, { ...view, payers: view.payers.map((p) => ({ ...p, held_bps: 500 })) })!.heldBps).toBeNull()
@@ -97,8 +106,11 @@ it('the held percent prints only when it really gives the held amount', () => {
 
 it('an edited invoice, and a price that did not follow the signed papers, are said', () => {
   expect(build('d4', {}, withLine('d2', { invoiceDiffCents: 100000 }))!.missing[0]).toContain('The invoice for Draw 2 Framing bills $85,500, but the plan and this page say')
-  expect(build('d4', { signedCents: 52000000 })!.missing[0]).toContain("The job's price is $512,000, but the signed contract and change orders add up to $520,000.")
-  expect(build('d4', { signedCents: null })!.missing).toEqual([])
+  expect(build('d4', { signed: { cents: 52000000 } })!.missing[0]).toContain("The job's price is $512,000, but the signed contract and change orders add up to $520,000.")
+  // Change orders that do not chain, or a contract that cannot be read, are said too; only "no signed contract here" is quiet.
+  expect(build('d4', { signed: { unknown: 'change_order_chain_conflict' } })!.missing).toEqual([expect.stringContaining('change orders do not add up from one to the next')])
+  expect(build('d4', { signed: { unknown: 'error' } })!.missing).toEqual([expect.stringContaining('could not be read')])
+  expect(build('d4', { signed: { unknown: 'no_signed_contract' } })!.missing).toEqual([])
 })
 
 it('proof that cannot be read is said, never shown as none', () => {

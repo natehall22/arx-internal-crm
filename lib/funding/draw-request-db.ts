@@ -15,7 +15,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { ymdInZone } from '@/lib/timezone'
 
-import { buildDrawRequest, drawPhotoHref, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
+import { buildDrawRequest, drawPhotoHref, isLienWaiver, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
 import { paidByOthersCents } from './invoice-payer'
 import { loadFundingPlan, loadSignedChangeOrders, type FundingCtx } from './plan-db'
 
@@ -66,7 +66,7 @@ export async function loadDrawRequest(ctx: Pick<FundingCtx, 'admin' | 'orgId' | 
   ])
   return buildDrawRequest(state.view, lineId, {
     client: customer?.name ?? '', address: job.address_text ?? '', jobNumber: job.job_number, permitNumber: job.permit_number?.trim() || null,
-    changeOrders, paidByOthers, signedCents: signed.ok ? Math.round(signed.total * 100) : null, inspections, waivers, photos, unsignedChangeOrders,
+    changeOrders, paidByOthers, signed: signed.ok ? { cents: Math.round(signed.total * 100) } : { unknown: signed.reason }, inspections, waivers, photos, unsignedChangeOrders,
   })
 }
 
@@ -85,8 +85,6 @@ async function readInspections(admin: SupabaseClient, orgId: string, jobId: stri
   const permits = ((await loadJobPermits(admin, { orgId, jobId, canSeeMoney: false })) ?? []).filter((p) => !p.removed)
   return permits.map((p) => ({ permit: [p.type, p.number].filter(Boolean).join(' '), list: p.inspections }))
 }
-
-const isLienWaiver = (name: string | null) => !!name && /lien/i.test(name) && /waiver/i.test(name)
 
 /** Lien waivers on the job: signing forms, files named a lien waiver, and the file marked as the waiver on a vendor bill. */
 async function readWaivers(admin: SupabaseClient, orgId: string, jobId: string, day: (iso: string) => string): Promise<DrawWaiver[]> {
