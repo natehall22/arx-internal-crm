@@ -122,11 +122,10 @@ export function failedNotes(p: Pick<JobPermit, 'pulledBy'>, i: PermitInspection,
 export function permitBadge(p: JobPermit, todayYmd: string): { label: string; tone: 'danger' | 'warning' | 'success'; rank: number } {
   if (failedWithoutReinspection(p.inspections).length) return { label: 'Failed', tone: 'danger', rank: 0 }
   if (p.status === 'denied') return { label: PERMIT_STATUS_LABELS.denied, tone: 'danger', rank: 1 }
+  const ends = permitExpiring(p, todayYmd) ? (p.expiresOn as string) : null
+  if (ends && ends < todayYmd) return { label: `Expired ${ymdLabel(ends)}`, tone: 'danger', rank: 2 }
   if (waitingForResult(p.inspections, todayYmd).length) return { label: 'Add result', tone: 'warning', rank: 3 }
-  if (permitExpiring(p, todayYmd)) {
-    const on = p.expiresOn as string
-    return on < todayYmd ? { label: `Expired ${ymdLabel(on)}`, tone: 'danger', rank: 2 } : { label: `Expires ${ymdLabel(on)}`, tone: 'warning', rank: 3 }
-  }
+  if (ends) return { label: `Expires ${ymdLabel(ends)}`, tone: 'warning', rank: 3 }
   return p.status === 'approved' ? { label: PERMIT_STATUS_LABELS.approved, tone: 'success', rank: 4 } : { label: PERMIT_STATUS_LABELS.pending, tone: 'warning', rank: 4 }
 }
 

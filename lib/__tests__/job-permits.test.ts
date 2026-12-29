@@ -33,6 +33,8 @@ it('a scheduled one whose day passed asks for its result; not on its day, not on
   const p = permit({ type: 'Electrical', inspections: [s] })
   expect(permitNeeds([p], TODAY, 'in_progress')).toEqual([{ code: 'permit_result', message: 'Electrical rough-in permit inspection was Dec 27. Add the result.' }])
   expect(permitBadge(p, TODAY).label).toBe('Add result')
+  // An expired permit is the bigger problem; one that only expires soon is not.
+  expect([permitBadge({ ...p, expiresOn: '2026-12-03' }, TODAY).label, permitBadge({ ...p, expiresOn: '2027-01-14' }, TODAY).label]).toEqual(['Expired Dec 3', 'Add result'])
   expect(permitNeeds([p], '2026-12-27', 'in_progress')).toEqual([])
   expect(permitNeeds([permit({ inspections: [s, insp('2', 'Rough-in', '2026-12-28', 'passed')] })], TODAY, 'in_progress')).toEqual([])
 })
