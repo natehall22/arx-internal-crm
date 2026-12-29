@@ -23,6 +23,7 @@ export interface DocumentRowForVersioning {
   description: string | null
   is_protected: boolean
   version: number
+  storage_path?: string | null
   /** Customer portal "Show to customer". Missing (column not yet applied / not selected) = not shared. */
   shared_with_customer?: boolean | null
 }
@@ -35,7 +36,7 @@ export function isMissingColumnError(error: { code?: string | null; message?: st
 
 /** The columns Replace Version reads from the version it replaces (both replace routes). */
 export const REPLACE_SOURCE_BASE_COLUMNS =
-  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version'
+  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version, storage_path'
 
 /**
  * The version being replaced, read with its share tick. `shared_with_customer` only exists once the customer-portal

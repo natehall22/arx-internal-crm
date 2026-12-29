@@ -15,14 +15,28 @@ type CostProfile = { id: string; org_id: string; role: string; custom_role_id?: 
 
 export type CostJob = { id: string; org_id: string; job_number?: string | null; address_text?: string | null }
 
+/** May record costs on jobs: the job board AND money:record. The permission half of `authorizeJobCost`. */
+export async function mayRecordJobCosts(admin: SupabaseClient, profile: Pick<CostProfile, 'id' | 'role' | 'custom_role_id'>): Promise<boolean> {
+  const { canJobBoard } = await resolveOpsAccess(admin, profile.id, profile as never)
+  return canJobBoard && (await callerCanAccessJobBilling(admin, profile))
+}
+
+/**
+ * May open supplier cost files (lib/files/cost-files.ts): the job board AND either job costs (`canViewJobFinancials`, the cost list's own
+ * gate) or recording them (whoever attaches a bill can open it). Field roles have no job board, so never. The caller checks the job.
+ */
+export async function maySeeCostFiles(admin: SupabaseClient, profile: Pick<CostProfile, 'id' | 'role' | 'custom_role_id'>): Promise<boolean> {
+  const { canJobBoard, canViewJobFinancials } = await resolveOpsAccess(admin, profile.id, profile as never)
+  return canJobBoard && (canViewJobFinancials || (await callerCanAccessJobBilling(admin, profile)))
+}
+
 /** Job-board access AND money:record (adding a cost is "recording job money"), and the job is this company's. */
 export async function authorizeJobCost(
   admin: SupabaseClient,
   profile: CostProfile,
   jobId: string
 ): Promise<{ ok: true; job: CostJob } | { ok: false; status: 403 | 404; error: string }> {
-  const { canJobBoard } = await resolveOpsAccess(admin, profile.id, profile as never)
-  if (!canJobBoard || !(await callerCanAccessJobBilling(admin, profile as never))) return { ok: false, status: 403, error: 'Forbidden' }
+  if (!(await mayRecordJobCosts(admin, profile))) return { ok: false, status: 403, error: 'Forbidden' }
   // Not in the company's plan (or switched off): nobody types a cost, by screen or through an AI app.
   if (!(await isOrgFeatureOn(profile.org_id, 'jobCosts'))) return { ok: false, status: 403, error: 'Job costs are turned off for this company' }
   const { data: job } = await admin.from('production_jobs').select('id, org_id, job_number, address_text').eq('id', jobId).eq('org_id', profile.org_id).single()

@@ -1661,7 +1661,7 @@ export default function JobDetailClient({
       onLedgerChange={setCostSummary}
       ledgerVersion={ledgerVersion}
       onLedgerMutated={bumpLedgerVersion}
-      onAttachReceiptInvoice={handleAttachReceiptInvoiceShortcut}
+      onAttachReceiptInvoice={canViewJobBilling ? handleAttachReceiptInvoiceShortcut : undefined}
     />
   )
 
@@ -2316,6 +2316,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
+                canAddCostFiles={canViewJobBilling}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 registerOpenCostAttachmentShortcut={registerOpenCostAttachmentShortcut}
@@ -2619,6 +2620,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 userRole={userRole}
                 canSeeJobFinancialAmounts={canViewProfitability}
+                canAddCostFiles={canViewJobBilling}
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 dealerFeeAmount={job.dealer_fee_amount ?? null}

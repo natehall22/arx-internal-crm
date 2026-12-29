@@ -5,7 +5,9 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 import { checkStoredUpload } from '@/lib/storage-head'
+import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
 import { newDocumentInsert } from '@/lib/files/documents'
+import { authorizeJobCost } from '@/lib/job-cost-record'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const runtime = 'nodejs'
@@ -20,6 +22,9 @@ export async function POST(
     if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
+    // The same gate as adding the cost line itself.
+    const gate = await authorizeJobCost(supabase, profile, params.id)
+    if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status })
     const jobId = params.id
 
     const { data: job } = await supabase
@@ -113,7 +118,7 @@ export async function POST(
       filename: found.displayFilename,
       fileSize: found.size ?? fileSize,
       mimeType: content.mime,
-      category: 'cost_attachment',
+      category: COST_FILE_CATEGORY,
       title: null,
       description: null,
       uploadedBy: profile.id,

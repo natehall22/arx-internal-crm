@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { customerDocumentFolder, loadCustomerDocuments } from '@/lib/customer-documents'
 import { isAllowedCustomerDocumentName } from '@/lib/customer-document-categories'
+import { maySeeCostFiles } from '@/lib/job-cost-record'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { FILES_BUCKET, buildCustomerDocumentStoragePath, safeUploadFilename } from '@/lib/files/storage'
 import { loadProperty } from '@/lib/properties-db'
@@ -19,7 +20,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   if (ctx instanceof NextResponse) return ctx
   const access = await resolveCustomerAccess(ctx.admin, ctx.viewer, params.id)
   if (!access?.read || !access.documents) return notFound()
-  const documents = await loadCustomerDocuments(ctx.admin, ctx.viewer.orgId, params.id, access.own)
+  const documents = await loadCustomerDocuments(ctx.admin, ctx.viewer.orgId, params.id, access.own, () => maySeeCostFiles(ctx.admin, ctx.profile))
   return NextResponse.json({ documents, canUpload: access.editDocuments })
 }
 
