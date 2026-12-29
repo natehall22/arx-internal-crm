@@ -463,3 +463,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
 - 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.
+- 2026-12-28 · An address can LOSE `?tab=` while the page stays mounted (a header link to the bare page, Back): follow the disappearance too, not only a new value.
+- 2026-12-28 · Figures on a page are changed from outside it (the header's invoice window): every strip, list and tile holding a copy must listen for the same event and read again.
+- 2026-12-28 · "Has a job" is not "may see the job": hide a block because another view shows it only when that view is what renders for this person.
+- 2026-12-28 · A summary tile carries every fallback the card it summarises had (value recorded elsewhere, read failed, finished job), never a stuck "Loading…" or a false "none".
+- 2026-12-28 · When a section moves, search every old link to it (`?open=`, `#sec-`, "All files") and point each at the new place.

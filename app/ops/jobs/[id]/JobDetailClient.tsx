@@ -1,6 +1,6 @@
 'use client'
 
-import { JOB_ACTION_EVENT, takeJobAction, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
+import { JOB_ACTION_EVENT, takeJobAction, useInvoicesChanged, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
 import { JobPanel, JobRow, JobTabBar, JumpRow, openRowsAround, useJobTabs } from '@/components/job/JobTabs'
 import { BuildOverview, NeedsList, RecentActivity, RecordTiles, type TileValue } from '@/components/job/JobOverview'
 import { ok, recentLines, useJobOverview, type ActivityLine, type Read } from '@/components/job/useJobOverview'
@@ -283,13 +283,15 @@ function renderWorkflowButton(
     /** A company that is not roofing orders through a purchase order: the button opens the Materials tab instead of recording a tap. Left out = the one tap. */
     goToMaterials?: () => void
     handleCompleteClick: () => void
+    /** The payments are being read before the job is marked complete. */
+    completeReading?: boolean
     handleCollectedClick: () => void
     markCollectedDisabled: boolean
     markCollectedTitle?: string
   }
 ) {
   const pc = buttonVariants({ variant: isPrimary ? 'primary' : 'secondary' })
-  const { saving, goToCrews, scheduleCrew, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
+  const { saving, goToCrews, scheduleCrew, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle, completeReading } = opts
 
   switch (id) {
     case 'resume': {
@@ -336,10 +338,11 @@ function renderWorkflowButton(
           key={id}
           type="button"
           onClick={handleCompleteClick}
-          disabled={saving}
+          disabled={saving || completeReading}
+          aria-busy={completeReading}
           className={pc}
         >
-          Mark Job Complete
+          {completeReading ? 'Checking…' : 'Mark Job Complete'}
         </button>
       )
     case 'collected':
@@ -831,6 +834,9 @@ export default function JobDetailClient({
     loadPayments()
   }, [job.id, canViewJobBilling, paymentsRefreshKey])
 
+  // Money taken outside this page's own cards (the file header's invoice window): the strip, the needs and the tiles read again.
+  useInvoicesChanged(() => setPaymentsRefreshKey((k) => k + 1))
+
   const focusCompletionCertificateTools = useCallback(() => selectJobTab('files', 'completion-certificate-tools'), [selectJobTab])
 
   // Load job notes
@@ -1159,7 +1165,7 @@ export default function JobDetailClient({
   const todayYmd = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
   const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null
   // The overview reads each record from its own card's route (components/job/useJobOverview.ts).
-  const overview = useJobOverview({ jobId: initialJob.id, active: activeTab === 'overview', billing: canViewJobBilling, costs: canViewProfitability, jobCosts: orgFeatures.jobCosts, projectTools: !!orgFeatures.projectTools, threadDealId: embedded && notesSlot ? initialJob.opportunity_id ?? null : null })
+  const overview = useJobOverview({ version: paymentsRefreshKey, jobId: initialJob.id, active: activeTab === 'overview', billing: canViewJobBilling, costs: canViewProfitability, jobCosts: orgFeatures.jobCosts, projectTools: !!orgFeatures.projectTools, threadDealId: embedded && notesSlot ? initialJob.opportunity_id ?? null : null })
   // Left out when there is nothing for it to hold: no materials step, no roofing order list, and no purchase orders (the plan's
   // or this person's).
   const jobTabs: JobTab[] = [
@@ -1182,14 +1188,17 @@ export default function JobDetailClient({
   // Every "mark complete" (the header's button, the paid banner, the file header) comes through here. The payments are read
   // again first: a figure from before an undone payment would skip the balance window. One at a time.
   const completeBusy = useRef(false)
+  const [completeReading, setCompleteReading] = useState(false)
   const handleCompleteClick = async () => {
     if (completeBusy.current) return
     completeBusy.current = true
     try {
       let owedCents = unpaidContractCents
       if (canViewJobBilling) {
+        setCompleteReading(true)
         const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
         const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
+        setCompleteReading(false)
         if (!fresh) return couldNotLoad('payments')
         setPaymentSummary(fresh)
         setPaymentsFailed(false)
@@ -1568,6 +1577,7 @@ export default function JobDetailClient({
     handleCollectedClick,
     markCollectedDisabled,
     markCollectedTitle,
+    completeReading,
   }
   const openPayments = () => selectJobTab('money', 'payments-section')
 
@@ -1657,11 +1667,11 @@ export default function JobDetailClient({
 
   const shown = <T,>(r: Read<T>, to: (v: T) => TileValue): TileValue | undefined => (r === null ? undefined : r === undefined ? { count: null, status: 'Loading…' } : r === 'failed' ? { count: null, status: 'Couldn’t load' } : to(r))
   const changeOrders = changeOrdersSection?.changeOrders ?? []
-  const crewTile = crewStatus(jobTrades, formatDateShort)
+  const crewTile = crewStatus(jobTrades, formatDateShort, { recordCrew: job.assigned_sub?.company_name, finished: job.status === 'complete' || job.status === 'collected' })
   const agreementSigned = job.installation_agreement?.status === 'completed'
   const tileValues: Partial<Record<OverviewTileKey, TileValue>> = {
     purchaseOrders: orgFeatures.jobCosts ? shown(overview.orders, purchaseOrderStatus) : undefined,
-    crews: tradesLoaded ? crewTile : { count: null, status: 'Loading…' },
+    crews: tradesLoaded ? crewTile : { count: null, status: tradesFailed ? 'Couldn’t load' : 'Loading…' },
     invoices: canViewJobBilling ? shown(overview.invoices, (v) => invoiceStatus(v.invoices, v.owed)) : undefined,
     changeOrders: changeOrdersSection ? changeOrderStatus(changeOrders) : undefined,
     costs: canViewProfitability && orgFeatures.jobCosts ? shown(overview.costs, (v) => ({ count: v.total === null ? v.lines : formatMoney(v.total, { whole: true }), status: v.lines === 0 ? 'None entered' : `${v.lines} ${v.lines === 1 ? 'line' : 'lines'}` })) : undefined,
@@ -1681,6 +1691,7 @@ export default function JobDetailClient({
     invoicesOverdue,
     permit: !job.permit_required || job.permit_status === 'approved' || job.status === 'complete' || job.status === 'collected' ? null : job.permit_status === 'denied' ? 'denied' : 'waiting',
     materialsLabel: materialsState.label,
+    closed: job.status === 'collected',
     latePhases: job.status === 'complete' || job.status === 'collected' ? 0 : stages.filter((x) => phaseState(x, todayYmd) === 'late').length,
   })
   // A home under construction: only a job that has a schedule or a budget. A small job sees none of this.
@@ -1922,6 +1933,7 @@ export default function JobDetailClient({
             saleAmount={job.sale_amount}
             canViewBilling={canViewJobBilling}
             onMarkJobComplete={handleCompleteClick}
+            busy={completeReading}
             onOpenPayments={openPayments}
           />
           </div>
@@ -1939,6 +1951,9 @@ export default function JobDetailClient({
                 <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
             </div>
+          ) : null}
+          {orgFeatures.payroll && job.payroll_settled_externally_at ? (
+            <p className="-mt-2 text-ui-base font-semibold text-ink max-md:order-4 max-md:mt-0" data-testid="job-settled-outside">Settled outside the CRM</p>
           ) : null}
           {closedShortLine ? (
             <p className="-mt-2 text-ui-base font-semibold text-ink max-md:order-4 max-md:mt-0" data-testid="job-closed-short">{closedShortLine}</p>
@@ -2042,7 +2057,7 @@ export default function JobDetailClient({
           {catchUp && <JobCatchUpBox catchUp={catchUp} canSetOwner={canEditJobs} />}
           {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} collapsed /> : null}
           {isBuild && !isCancelled ? (
-            <BuildOverview stages={stages} budget={overview.budget} crews={crewsThisWeek(liveTrades.map((x) => ({ ...x, name: x.sub?.company_name ?? x.label })), todayYmd, crewLastDay)} approved={approved !== null && signedChanges > 0 ? `${approved >= 0 ? '+' : '−'}${formatCents(Math.abs(approved))} (${signedChanges} signed)` : null} todayYmd={todayYmd} onGo={selectJobTab} />
+            <BuildOverview costsOn={orgFeatures.jobCosts} stages={stages} budget={overview.budget} crews={crewsThisWeek(liveTrades.map((x) => ({ ...x, name: x.sub?.company_name ?? x.label })), todayYmd, crewLastDay)} approved={approved !== null && signedChanges > 0 ? `${approved >= 0 ? '+' : '−'}${formatCents(Math.abs(approved))} (${signedChanges} signed)` : null} todayYmd={todayYmd} onGo={selectJobTab} />
           ) : null}
           <RecordTiles tiles={tiles} values={tileValues} onGo={selectJobTab} />
           <RecentActivity lines={recent} format={formatDateTime} onAll={openNotes} />
@@ -2245,9 +2260,9 @@ export default function JobDetailClient({
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 ...(orgFeatures.jobCosts ? [{ label: 'Job costs', anchor: 'job-costs-ledger' }] : []),
                 ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
-                ...(orgFeatures.projectTools ? [{ label: 'Budget', anchor: 'job-budget' }] : []),
+                ...(orgFeatures.projectTools && canViewProfitability ? [{ label: 'Budget', anchor: 'job-budget' }] : []),
                 ...(canViewProfitability && canViewReportFinancials ? [{ label: 'Financials', anchor: 'job-financials' }] : []),
-                ...(job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) ? [{ label: 'Payroll attribution', anchor: 'payroll-attribution-section' }] : []),
+                ...(job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) ? [{ label: orgFeatures.payroll ? 'Payroll attribution' : 'Sale credit', anchor: 'payroll-attribution-section' }] : []),
               ]} />
             </div>
             {orgFeatures.payroll && job.payroll_settled_externally_at ? (

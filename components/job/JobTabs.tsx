@@ -94,7 +94,9 @@ export function useJobTabs(initialTab: JobTab | null) {
     if (asked === askedBefore.current) return
     askedBefore.current = asked
     if (isJobTab(asked)) show(asked)
-  }, [asked, show])
+    // The address lost its ?tab= (the header's "Owed" link to this same page): back to what the page was opened on.
+    else if (asked === null) show(jobTabFromAddress(window.location.search, window.location.hash) ?? initialTab ?? 'overview')
+  }, [asked, show, initialTab])
 
   return { tab, seen, select, show }
 }

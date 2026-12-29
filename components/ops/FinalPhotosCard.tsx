@@ -48,6 +48,9 @@ const JOB_LEVEL = 'job'
  */
 export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork, onSummary }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
+  /** The first read failed: the row must not say there are none. */
+  const [failed, setFailed] = useState(false)
+  const readOnce = useRef(false)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [required, setRequired] = useState(true)
   const [portal, setPortal] = useState<{ on: boolean; canShare: boolean; crewPhotos: boolean } | null>(null)
@@ -79,9 +82,12 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
       setPhotos((data.photos || []) as FinalPhoto[])
       setRequired(data.photosRequired !== false)
       setPortal((data.portal ?? null) as { on: boolean; canShare: boolean; crewPhotos: boolean } | null)
+      readOnce.current = true
+      setFailed(false)
     } catch (err) {
       console.error('Load photos error:', err)
       setPhotos([])
+      if (!readOnce.current) setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -105,7 +111,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
 
   // Every job photo stays visible here, as before; only the checklist counts final tags.
   const finalPhotos = photos
-  const told = loading ? null : finalPhotos.length === 0 ? 'None yet' : `${finalPhotos.length} ${finalPhotos.length === 1 ? 'photo' : 'photos'}`
+  const told = loading ? null : failed ? 'Couldn’t load' : finalPhotos.length === 0 ? 'None yet' : `${finalPhotos.length} ${finalPhotos.length === 1 ? 'photo' : 'photos'}`
   useEffect(() => {
     if (told) onSummary?.(told)
   }, [told, onSummary])

@@ -11,6 +11,8 @@ interface JobReadyToPayBannerProps {
   saleAmount: number | null
   canViewBilling: boolean
   onMarkJobComplete?: () => void
+  /** The tap is being worked on. */
+  busy?: boolean
   /** Opens the payments: they are on a tab that may not have been opened, so there is nothing to scroll to yet. */
   onOpenPayments?: () => void
 }
@@ -26,6 +28,7 @@ export default function JobReadyToPayBanner({
   canViewBilling,
   onMarkJobComplete,
   onOpenPayments,
+  busy,
 }: JobReadyToPayBannerProps) {
   if (!canViewBilling || !paymentSummary) return null
 
@@ -54,7 +57,7 @@ export default function JobReadyToPayBanner({
       <Button type="button" variant="secondary" onClick={onOpenPayments}>Payments</Button>
       {/* "Mark as collected" is the header's one button. A job not yet in progress has no other way to be marked done. */}
       {status !== 'in_progress' && status !== 'on_hold' && (
-        <Button type="button" variant="secondary" onClick={() => onMarkJobComplete?.()}>Mark job complete</Button>
+        <Button type="button" variant="secondary" disabled={busy} aria-busy={busy} onClick={() => onMarkJobComplete?.()}>{busy ? 'Checking…' : 'Mark job complete'}</Button>
       )}
     </div>
   )

@@ -100,7 +100,10 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       const pdf = filesDocHref(null, a.pdf_url)
       // Not signed yet: opened where it can be resent or voided.
       const to = contractsInSales ? 'sales#contract-section' : 'files#sec-files'
-      return pdf ? { href: pdf, action: 'PDF', newTab: true } : { href: `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=${to}`, action: 'Open' }
+      if (pdf) return { href: pdf, action: 'PDF', newTab: true }
+      // This deal's papers are on its job's Files tab; another deal's address opens whatever that file is.
+      const onJob = !contractsInSales && inJob && !!ctx.job && (a.opportunity_id ?? dealId) === dealId
+      return { href: onJob ? `${base}/job?tab=files` : `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=${to}`, action: 'Open' }
     },
   })
   const property = !!extras && !builder
@@ -123,9 +126,13 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const named = target ?? (urlPart ? 'job' : null)
   const urlOpen = asked(parseOpenParam(openParam))
   const surface = surfaceOfSection(stageSection)
+  // The job page: a file with a job is its tabbed job, unless the address asks for the sales side or the customer's details.
+  // Having a job is not seeing it: without the job tab this is the classic file.
+  const asksElsewhere = focus === 'sales' || focus === 'overview' || (!focus && !!urlOpen?.some((t) => t === 'sales' || t === 'overview'))
+  const tabbedJob = inJob && !!ctx.job && !asksElsewhere
   const documents = (
     <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-      <Documents ctx={ctx} customerId={customerId} known={extras?.access ?? null} allHref={`${base}?open=${Array.from(new Set([...open, inJob ? 'job' : 'files'])).join(',')}#sec-${inJob ? 'job' : 'files'}`} />
+      <Documents ctx={ctx} customerId={customerId} known={extras?.access ?? null} allHref={inJob && ctx.job ? `${base}/job?tab=files` : `${base}?open=${Array.from(new Set([...open, 'files'])).join(',')}#sec-files`} />
     </Suspense>
   )
   const people = (
@@ -136,7 +143,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const records_ = (
     <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} empty="Nothing on file yet.">
       {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
-      {notes && !ctx.job ? (
+      {notes && !tabbedJob ? (
         <div className="lg:hidden" data-job-tab="notes">
           <DesktopOnly below>
             <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
@@ -146,9 +153,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
     </FileRecords>
   )
 
-  // The job page: a file with a job is its tabbed job, unless the address asks for the sales side or the customer's details.
-  const asksElsewhere = focus === 'sales' || focus === 'overview' || (!focus && !!urlOpen?.some((t) => t === 'sales' || t === 'overview'))
-  if (inJob && ctx.job && !asksElsewhere) {
+  if (tabbedJob && ctx.job) {
     const fromQuery = typeof tabParam === 'string' && isJobTab(tabParam) ? tabParam : null
     const part = (jobTab && isJobTab(jobTab) ? jobTab : focus && isJobTab(focus) ? focus : urlPart && isJobTab(urlPart) ? urlPart : fromQuery) as JobTab | null
     const elsewhere = [

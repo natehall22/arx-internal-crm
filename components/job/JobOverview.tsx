@@ -62,7 +62,7 @@ const PHASE: Record<PhaseState, { word: string; pill: string }> = {
 }
 
 /** A home under construction. Every figure is one the CRM already holds; anything it does not hold is left out. */
-export function BuildOverview({ stages, budget, crews, approved, todayYmd, onGo }: { /** What signed change orders added; null = none, or not this person's to see. */ approved?: string | null; stages: StageLite[]; budget: Read<{ totalBudget: number; totalActual: number }>; crews: string[]; todayYmd: string; onGo: (tab: JobTab, anchor: string) => void }) {
+export function BuildOverview({ stages, budget, crews, approved, todayYmd, onGo, costsOn = true }: { /** The plan's job costs: off = the budget is said with no actual cost. */ costsOn?: boolean; /** What signed change orders added; null = none, or not this person's to see. */ approved?: string | null; stages: StageLite[]; budget: Read<{ totalBudget: number; totalActual: number }>; crews: string[]; todayYmd: string; onGo: (tab: JobTab, anchor: string) => void }) {
   const p = buildProgress(stages)
   const money = ok(budget) && budget.totalBudget > 0 ? budget : null
   if (!p && !money) return null
@@ -103,8 +103,8 @@ export function BuildOverview({ stages, budget, crews, approved, todayYmd, onGo 
       {approved ? <p className="text-ui-base"><span className="font-semibold">Approved changes:</span> {approved}</p> : null}
       {money ? (
         <button type="button" onClick={() => onGo('money', 'job-budget')} className="flex min-h-tap w-full flex-wrap items-center justify-between gap-2 border-t border-surface-line pt-2 text-left text-ui-base">
-          <span className="font-semibold">Budget and cost so far</span>
-          <span className="tabular-nums">{formatMoney(money.totalActual, { whole: true })} of {formatMoney(money.totalBudget, { whole: true })}</span>
+          <span className="font-semibold">{costsOn ? 'Budget and cost so far' : 'Budget'}</span>
+          <span className="tabular-nums">{costsOn ? `${formatMoney(money.totalActual, { whole: true })} of ` : null}{formatMoney(money.totalBudget, { whole: true })}</span>
         </button>
       ) : null}
       {crews.length > 0 ? <p className="text-ui-base"><span className="font-semibold">Booked this week:</span> {crews.join(', ')}</p> : null}

@@ -59,10 +59,11 @@ export function purchaseOrderStatus(orders: PoLite[]): { count: number | string;
 export const ROUTE_LIMITS = { documents: 50, photos: 200, purchaseOrders: 200 } as const
 export const countAtLeast = (n: number, limit: number): number | string => (n >= limit ? `${limit}+` : n)
 
-export function crewStatus(trades: Array<{ status: string; scheduled_date: string | null }>, fmt: (ymd: string) => string): { count: number; status: string } {
+export function crewStatus(trades: Array<{ status: string; scheduled_date: string | null }>, fmt: (ymd: string) => string, job: { /** The crew recorded on the job itself, for a job with no crew rows. */ recordCrew?: string | null; /** Complete or collected: nothing is asked for. */ finished?: boolean } = {}): { count: number; status: string } {
   const live = trades.filter((t) => t.status !== 'cancelled')
-  if (live.length === 0) return { count: 0, status: 'Not assigned' }
+  if (live.length === 0) return job.recordCrew ? { count: 1, status: job.recordCrew } : { count: 0, status: job.finished ? 'None recorded' : 'Not assigned' }
   if (live.every((t) => t.status === 'completed')) return { count: live.length, status: 'Done' }
+  if (job.finished) return { count: live.length, status: 'On file' }
   const unbooked = live.filter((t) => t.status !== 'completed' && !t.scheduled_date).length
   if (unbooked > 0) return { count: live.length, status: `${unbooked} not scheduled` }
   const next = live.filter((t) => t.status !== 'completed').map((t) => t.scheduled_date as string).sort()[0]
@@ -146,14 +147,16 @@ export function jobNeeds(i: {
   /** Words for the materials line (the materials state's own label). */
   materialsLabel: string
   latePhases?: number
+  /** Collected: an unsigned change order or a late purchase order is history, not a need. */
+  closed?: boolean
 }): Need[] {
   const out: Need[] = []
   if (i.attention.includes('crews')) out.push({ key: 'crew', text: 'A crew’s day has passed and it is not marked done', tab: 'crews', anchor: 'job-trades' })
   if (i.latePhases) out.push({ key: 'phases', text: i.latePhases === 1 ? '1 phase is past its planned end' : `${i.latePhases} phases are past their planned end`, tab: 'crews', anchor: 'job-schedule' })
   if (i.attention.includes('materials')) out.push({ key: 'materials', text: `Materials: ${i.materialsLabel}`, tab: 'materials', anchor: 'materials-section' })
-  const late = (i.orders ?? []).filter((o) => PO_WAITING.has(o.status) && o.dateKind === 'delivery' && !!o.date && o.date < i.todayYmd).length
+  const late = (i.closed ? [] : i.orders ?? []).filter((o) => PO_WAITING.has(o.status) && o.dateKind === 'delivery' && !!o.date && o.date < i.todayYmd).length
   if (late > 0) out.push({ key: 'po-late', text: `${late} purchase ${late === 1 ? 'order is' : 'orders are'} past the delivery date`, tab: 'materials', anchor: 'purchase-orders-section' })
-  const unsigned = i.changeOrders.filter((c) => c.status !== 'completed').length
+  const unsigned = (i.closed ? [] : i.changeOrders).filter((c) => c.status !== 'completed').length
   if (unsigned > 0) out.push({ key: 'co', text: `${unsigned} change ${unsigned === 1 ? 'order is' : 'orders are'} awaiting signature`, tab: 'money', anchor: 'change-orders-section' })
   if (i.invoicesOverdue > 0) out.push({ key: 'overdue', text: `${i.invoicesOverdue} ${i.invoicesOverdue === 1 ? 'invoice is' : 'invoices are'} overdue`, tab: 'money', anchor: 'invoices-section' })
   if (i.attention.includes('money')) out.push({ key: 'balance', text: 'The job is finished and money is still owed', tab: 'money', anchor: 'payments-section' })

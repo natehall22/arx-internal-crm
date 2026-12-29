@@ -124,7 +124,8 @@ const NEEDS_MATERIALS = new Set(['sold', 'materials', 'scheduled', 'in_progress'
 export function tabsNeedingAttention(i: JobStateInput): JobTab[] {
   const out: JobTab[] = []
   if (i.materialsStep !== false && NEEDS_MATERIALS.has(i.jobStatus) && (i.materialsKey === 'not_ordered' || i.materialsKey === 'partial')) out.push('materials')
-  if (i.trades.some((t) => t.status !== 'cancelled' && t.status !== 'completed' && (crewLastDay(t) ?? '9999') < i.todayYmd)) out.push('crews')
+  // A finished job's crews are history, whatever their rows still say.
+  if (i.jobStatus !== 'complete' && i.jobStatus !== 'collected' && i.trades.some((t) => t.status !== 'cancelled' && t.status !== 'completed' && (crewLastDay(t) ?? '9999') < i.todayYmd)) out.push('crews')
   if (i.jobStatus === 'complete' && (i.balanceOwedCents ?? 0) > 0) out.push('money')
   return out
 }

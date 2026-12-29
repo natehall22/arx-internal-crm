@@ -50,6 +50,8 @@ export function useJobOverview(a: {
   /** Read (again) each time this turns true: the Overview is showing. */
   active: boolean
   billing: boolean
+  /** Bumped when money changed: read again. */
+  version: number
   costs: boolean
   /** The plan's job costs: purchase orders and the cost ledger. Off = neither is read. */
   jobCosts: boolean
@@ -58,7 +60,7 @@ export function useJobOverview(a: {
   threadDealId: string | null
 }): JobOverviewData {
   const [data, setData] = useState<JobOverviewData>(EMPTY)
-  const { jobId, active, billing, costs, jobCosts, projectTools, threadDealId } = a
+  const { jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId } = a
   useEffect(() => {
     if (!active) return
     let live = true
@@ -82,7 +84,7 @@ export function useJobOverview(a: {
     put('history', read(`${job}/history?page=0`, (d) => list<{ id: string; at: string; by: string | null; lines: string[]; note: string | null }>(d.entries)?.slice(0, 3).map((h) => ({ id: `h-${h.id}`, at: h.at, who: h.by ?? 'Automatic', text: [...h.lines, h.note].filter(Boolean).join('; ') }))))
     put('thread', threadDealId ? read(`/api/threads/${threadDealId}/messages?scope=deal&surface=job&humanOnly=1`, (d) => list<{ id: string; created_at: string; author_name: string | null; body: string; deleted_at?: string | null }>(d.messages)?.filter((m) => !m.deleted_at && m.body).slice(0, 3).map((m) => ({ id: `m-${m.id}`, at: m.created_at, who: m.author_name ?? 'Someone', text: m.body }))) : null)
     return () => { live = false }
-  }, [jobId, active, billing, costs, jobCosts, projectTools, threadDealId])
+  }, [jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId])
   return data
 }
 
