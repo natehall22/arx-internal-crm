@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { DocumentRole, LinkedRecordType, newDocumentInsert } from '@/lib/files/documents'
 import { COST_FILE_CATEGORY, withoutCostFiles } from '@/lib/files/cost-files'
 import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
@@ -194,7 +195,8 @@ export async function POST(
       .single()
 
     if (insertError) {
-      await supabase.storage.from(FILES_BUCKET).remove([storagePath])
+      const { row } = await settleFailedSave(supabase, { orgId: profile.org_id, table: 'documents', storagePath, error: insertError })
+      if (row) return NextResponse.json({ document: row })
       return NextResponse.json({ error: insertError.message }, { status: 500 })
     }
 

@@ -12,6 +12,7 @@ import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
 import { signPhotoPreviews } from '@/lib/files/photo-preview-db'
+import { isCostFile } from '@/lib/files/cost-files'
 import { signStoredDocument } from '@/lib/files/stored-document'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
@@ -149,7 +150,7 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
         if (!visits.length) return []
         const photos = rowsOf(
           await db.from('photos').select('storage_path').in('work_order_id', visits).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG]).is('deleted_at', null).order('created_at', { ascending: false }).limit(8)
-        )
+        ).filter((p) => !isCostFile({ storage_path: p.storage_path as string | null }))
         // Job and visit photos are private files with no generic link: short-lived signed links, for photos already read company-scoped.
         const links = await Promise.all(photos.map((p) => signStoredDocument(admin, orgId, p.storage_path as string, 60 * 10)))
         const previews = await signPhotoPreviews(admin, orgId, photos.map((p) => p.storage_path as string), 60 * 10)

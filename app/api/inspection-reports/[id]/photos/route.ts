@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { SNIFF_BYTES, sniffFileType, uploadContentAllowed } from '@/lib/file-sniff'
 import { requireAuthApi } from '@/lib/auth'
+import { settleFailedSave } from '@/lib/files/finalize-once'
 import { createServiceClient } from '@/lib/supabase/service'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, MAX_REPORT_PHOTOS, PHOTO_SIGNED_URL_TTL, opportunityAccessResponse } from '@/lib/inspection-report/server'
@@ -96,7 +97,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       .select('id, storage_path, width, height, created_at')
       .single()
     if (insertError || !row) {
-      await admin.storage.from(REPORT_BUCKET).remove([storagePath])
+      // Two at once: the other one saved it, so its file stays.
+      const { row: saved } = await settleFailedSave(admin, { orgId: profile.org_id, table: 'inspection_report_photos', storagePath, error: insertError, bucket: REPORT_BUCKET })
+      if (saved) {
+        const { data: signedSaved } = await admin.storage.from(REPORT_BUCKET).createSignedUrl(storagePath, PHOTO_SIGNED_URL_TTL)
+        return NextResponse.json({ photo: { id: saved.id, storage_path: saved.storage_path, width: saved.width, height: saved.height, created_at: saved.created_at, url: signedSaved?.signedUrl ?? null } })
+      }
       return NextResponse.json({ error: 'Failed to save photo record' }, { status: 500 })
     }
 

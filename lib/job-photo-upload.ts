@@ -19,6 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
+import { savedUpload, settleFailedSave } from '@/lib/files/finalize-once'
 import { photoPreviewSlot, removePhotoPreview, type PreviewSlot } from '@/lib/files/photo-preview-db'
 import { uploadContentAllowed, type SniffedType } from '@/lib/file-sniff'
 import { checkStoredUpload } from '@/lib/storage-head'
@@ -110,6 +111,13 @@ async function finalizePhoto(
   if (!found) {
     return { error: 'Upload not found in storage. Try uploading again.', status: 400 }
   }
+  // Already saved (a retry after a dropped answer): that photo is the answer, and nothing below may remove its file.
+  try {
+    const saved = await savedUpload(admin, args.orgId, 'photos', found.storagePath)
+    if (saved) return { photo: saved }
+  } catch {
+    return { error: 'Couldn’t check the photo. Try again.', status: 503 }
+  }
   // Size / type limits on what actually landed in storage (the browser's numbers are not trusted). The type is read from
   // the file's first bytes; a file that can't be read right now is left in place and the phone retries (503).
   const staff = !!args.uploadedBy
@@ -165,16 +173,10 @@ async function finalizePhoto(
   if (error && originalPath && /original_path/i.test(error.message || '')) ({ data: photo, error } = await insert(row))
 
   if (error || !photo) {
-    // A duplicate finalize (retry after a dropped response) hits the primary key:
-    // the photo is already recorded, so do NOT delete the stored object.
-    if (error?.code === '23505') {
-      let again = admin.from('photos').select('*').eq('id', args.photoId).eq('org_id', args.orgId)
-      again = args.jobId ? again.eq('job_id', args.jobId) : again.is('job_id', null).eq('work_order_id', args.workOrderId ?? '')
-      const { data: existing } = await again.maybeSingle()
-      if (existing) return { photo: existing }
-    }
-    await admin.storage.from(FILES_BUCKET).remove([found.storagePath, ...(originalPath && originalPath !== found.storagePath ? [originalPath] : [])])
-    await removePhotoPreview(admin, found.storagePath)
+    // Two at once: the other one saved it, so its file stays.
+    const settled = await settleFailedSave(admin, { orgId: args.orgId, table: 'photos', storagePath: found.storagePath, error, alsoRemove: originalPath && originalPath !== found.storagePath ? [originalPath] : [] })
+    if (settled.row) return { photo: settled.row }
+    if (settled.removed) await removePhotoPreview(admin, found.storagePath)
     return { error: error?.message || 'Failed to save photo', status: 500 }
   }
 

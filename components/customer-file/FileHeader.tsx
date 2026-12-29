@@ -71,8 +71,8 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       badges={
         <>
           {job ? (
-            // One piece, so the number stays beside the status when a phone's top line wraps.
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            // One piece, so the number stays beside the status when a phone's top line wraps; on the narrowest it goes under it, clear of More.
+            <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap">
               <StatusPill domain="job" value={job.status} />
               <span className="text-ui-sm font-semibold tabular-nums text-ink">Job {job.job_number}</span>
             </span>
