@@ -11,6 +11,9 @@ import {
   knockIsDoor,
   leadCountsAsDoor,
   logsACanvassKnock,
+  countBoardDoors,
+  loadBoardDoors,
+  splitWindow,
 } from '@/lib/door-counts'
 import {
   CANVASS_DOOR_SOURCES,
@@ -18,6 +21,8 @@ import {
   isCanvassDoorEligible,
 } from '@/lib/canvass-lead-attribution'
 import { isCanvassDoorLead } from '@/lib/sales-metrics'
+import { fetchPeriodMetricRows } from '@/lib/reporting/period-metrics'
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const BEFORE = '2026-12-06T04:59:59.000Z'
 const AT = ONE_DOOR_COUNT_EFFECTIVE_FROM
@@ -133,3 +138,44 @@ describe('the pay rule (knockIsDoor pay) — under the board-door rule every rea
   })
 })
 
+
+/** The same company, with `orgs.settings` failing to load. */
+const settingsDown = (client: unknown) => {
+  const down: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'timeout' } }) : () => down) })
+  return { ...(client as object), from: (t: string) => (t === 'orgs' ? down : (client as { from: (t: string) => unknown }).from(t)) } as never
+}
+
+describe('a long window is read in pieces', () => {
+  it('the pieces touch, cover the whole window once, and a month or less is one read as before', () => {
+    expect(splitWindow('2026-12-01T00:00:00.000Z', '2026-12-28T00:00:00.000Z')).toEqual([['2026-12-01T00:00:00.000Z', '2026-12-28T00:00:00.000Z']])
+    const p = splitWindow('2025-12-27T20:00:00.000Z', '2026-12-28T20:00:00.000Z')
+    expect(p).toHaveLength(13)
+    expect([p[0][0], p[12][1]]).toEqual(['2025-12-27T20:00:00.000Z', '2026-12-28T20:00:00.000Z'])
+    p.slice(1).forEach(([start], i) => expect(start).toBe(p[i][1]))
+  })
+  it('"all time" (from 2020) is 13 longer pieces, not one for every month since', () => {
+    const p = splitWindow('2019-12-31T00:00:00.000Z', '2026-12-28T20:00:00.000Z')
+    expect(p).toHaveLength(13)
+    expect([p[0][0], p[12][1]]).toEqual(['2019-12-31T00:00:00.000Z', '2026-12-28T20:00:00.000Z'])
+    p.slice(1).forEach(([start], i) => expect(start).toBe(p[i][1]))
+  })
+  it('company settings that cannot be read are an error, never the 60-minute default', async () => {
+    const db = createFakeDb({ canvass_knocks: [{ id: 'k', org_id: 'o', user_id: 'u', lead_id: 'p', created_at: '2026-12-01T12:00:00.000Z', source: 'canvass', disposition: 'not_home', leads: { lat: 1, lng: 1 } }] })
+    const span = { start: '2026-12-01T00:00:00.000Z', end: '2026-12-02T00:00:00.000Z' }
+    expect(await loadBoardDoors(db.client as never, 'o', span)).toHaveLength(1)
+    await expect(loadBoardDoors(settingsDown(db.client), 'o', span)).rejects.toThrow('settings not readable')
+    await expect(fetchPeriodMetricRows(settingsDown(db.client), { orgId: 'o', startIso: span.start, endIso: span.end, timeBasis: 'receipt' })).rejects.toThrow('settings not readable')
+  })
+  it('gives the doors one straight read gives, a repeat visit and a knock on a cut included', async () => {
+    const start = '2026-01-01T00:00:00.000Z'
+    const end = '2026-12-31T00:00:00.000Z'
+    const cut = splitWindow(new Date(Date.parse(start) - 86_400_000).toISOString(), end)[4][0]
+    const at = [...Array.from({ length: 1500 }, (_, i) => new Date(Date.parse(start) + i * 5.8 * 3_600_000).toISOString()), cut, new Date(Date.parse(cut) + 20 * 60_000).toISOString(), new Date(Date.parse(cut) - 20 * 60_000).toISOString()]
+    const db = createFakeDb({ canvass_knocks: at.map((created_at, i) => ({ id: `k${String(i).padStart(4, '0')}`, org_id: 'o', user_id: 'u', lead_id: i >= 1500 ? 'same' : `p${i % 700}`, created_at, source: 'canvass', disposition: 'not_home', leads: { lat: 1, lng: 1 } })) }, { maxRows: 1000 })
+    const doors = await loadBoardDoors(db.client as never, 'o', { start, end }, { repeatMinutes: 60 })
+    const straight = countBoardDoors((db.tables.canvass_knocks as never[]).slice().sort((a: any, b: any) => (a.created_at < b.created_at ? -1 : 1)).map((k: any) => ({ ...k, lat: 1, lng: 1 })), { repeatMinutes: 60 }).filter((d) => d.at >= start && d.at < end)
+    expect(doors).toEqual(straight)
+    // The three knocks around the cut are one rep at one pin within an hour: one door, though two reads brought them.
+    expect(doors.filter((d) => Math.abs(Date.parse(d.at) - Date.parse(cut)) < 30 * 60_000 && at.indexOf(d.at) >= 1500)).toHaveLength(1)
+  })
+})

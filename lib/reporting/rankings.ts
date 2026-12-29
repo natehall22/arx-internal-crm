@@ -173,6 +173,8 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
       : fetchPeriodMetricRows(admin, { orgId: args.orgId, startIso: args.period.start.toISOString(), endIso: args.period.end.toISOString() }),
     admin.from('orgs').select('settings').eq('id', args.orgId).maybeSingle(),
   ])
+  // Contests place and pay on this: without the company's own contact list the default one could name another winner.
+  if (orgRow.error) throw new Error(`rankings: company settings not readable: ${orgRow.error.message}`)
   const contactDispositionIdSet = getContactDispositionIdSet(
     ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
   )

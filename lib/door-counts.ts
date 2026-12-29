@@ -19,7 +19,8 @@
  * 202612150020. {@link ONE_DOOR_COUNT_EFFECTIVE_FROM} now only decides how a field knock on an imported pin is logged.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { mapLimit } from '@/lib/map-limit'
+import { IN_AT_ONCE, fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
 /** Sources that are a door with or without a disposition. Mirrors SQL canvass_knock_is_door_eligible. */
 export const DOOR_SOURCES = new Set(['door_to_door', 'canvass', 'door_knock', 'csv_import'])
@@ -215,10 +216,26 @@ function missingReceivedAt(error: unknown): boolean {
   return !!e && (e.code === '42703' || e.code === 'PGRST204') && String(e.message ?? '').includes('received_at')
 }
 
+const PIECE_MS = 30 * 24 * 60 * 60_000
+/** "All time" on the dashboard and Sisu starts in 2020: without a cap that is 86 reads, most of them for empty years. */
+const MAX_PIECES = 13
+/** `[start, end)` cut into touching pieces, oldest first: 30 days each, longer when the window would need more than MAX_PIECES. */
+export function splitWindow(startIso: string, endIso: string): Array<[string, string]> {
+  const start = Date.parse(startIso)
+  const end = Date.parse(endIso)
+  const piece = Math.max(PIECE_MS, Math.ceil((end - start) / MAX_PIECES))
+  const cuts = [startIso]
+  for (let t = start + piece; t < end; t += piece) cuts.push(new Date(t).toISOString())
+  return cuts.map((a, i) => [a, cuts[i + 1] ?? endIso])
+}
+
 /**
  * Board doors in a window `[start, end)`, read from `canvass_knocks` with each knock's pin. Reads a full day before
  * `start` so a chain of visits (8:40, 9:30, 10:20) is judged from its first knock. Service-role
  * client: canvass_knocks has no member policies. `repeatMinutes` left out = read from the company's settings.
+ * Throws when any read fails, the company's settings included: a count someone is paid on is never made on a guessed repeat window.
+ * A long window is read in pieces, side by side: one page after another took a dozen waits for a year of doors, each page
+ * slower than the last (the database walks past every row before it). The same rows come back in the same order.
  */
 export async function loadBoardDoors(
   admin: SupabaseClient,
@@ -228,7 +245,8 @@ export async function loadBoardDoors(
 ): Promise<BoardDoor[]> {
   let repeatMinutes = opts.repeatMinutes
   if (repeatMinutes === undefined) {
-    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    if (error) throw new Error(`doors: company settings not readable: ${error.message}`)
     repeatMinutes = doorRepeatMinutes((data as { settings?: unknown } | null)?.settings)
   }
   const basis = opts.basis ?? 'knock'
@@ -240,17 +258,20 @@ export async function loadBoardDoors(
   const cols = 'id, user_id, lead_id, created_at, source, disposition, leads(lat, lng)'
 
   type Raw = Omit<BoardKnock, 'lat' | 'lng'> & { leads?: { lat?: unknown; lng?: unknown } | Array<{ lat?: unknown; lng?: unknown }> | null }
-  const read = (timeCol: 'created_at' | 'received_at', withReceived: boolean, nullReceived = false) =>
+  const readPiece = (timeCol: 'created_at' | 'received_at', withReceived: boolean, nullReceived: boolean, pieceStart: string, pieceEnd: string) =>
     fetchSupabaseAllPages<Raw>((from, to) => {
       let q = admin
         .from('canvass_knocks')
         .select(withReceived ? `${cols}, received_at` : cols)
         .eq('org_id', orgId)
       if (nullReceived) q = q.is('received_at', null)
-      q = q.gte(timeCol, lookbackIso).lt(timeCol, endIso)
+      q = q.gte(timeCol, pieceStart).lt(timeCol, pieceEnd)
       if (opts.userId) q = q.eq('user_id', opts.userId)
       return q.order(timeCol, { ascending: true }).order('id', { ascending: true }).range(from, to) as never
     })
+  const pieces = splitWindow(lookbackIso, endIso)
+  const read = async (timeCol: 'created_at' | 'received_at', withReceived: boolean, nullReceived = false) =>
+    (await mapLimit(pieces, IN_AT_ONCE, ([a, b]) => readPiece(timeCol, withReceived, nullReceived, a, b))).flat()
 
   let raw: Raw[]
   if (basis === 'receipt') {

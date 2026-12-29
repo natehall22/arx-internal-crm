@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.
+- 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
 - 2026-12-28 · Before an answer reopens a closed record, find out who closed it: undo only what the same answer did, never what the office decided by hand (won by hand, cancelled job).
 - 2026-12-28 · A fact that protects one state (an approved quote keeps a deal won) must be tied to that state, or it also freezes the opposite one (kept it lost).
 - 2026-12-28 · A "counts from the release" date is set in the merge commit, one constant with one test at its edge, never guessed while building.

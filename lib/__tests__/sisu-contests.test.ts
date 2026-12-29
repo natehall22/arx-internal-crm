@@ -12,7 +12,7 @@ jest.mock('@/lib/reporting/period-metrics', () => {
 
 import { sendPushToUserBackground } from '@/lib/push-apns'
 import { fetchPeriodMetricRows, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
-import { RANK_METRICS } from '@/lib/reporting/rankings'
+import { RANK_METRICS, rankReps } from '@/lib/reporting/rankings'
 import {
   CONTEST_METRICS,
   cleanContestInput,
@@ -338,6 +338,33 @@ describe('settle (idempotent)', () => {
     expect(db.tables.payroll_bonus_lines[0]).toMatchObject({ user_id: R1, status: 'pending_approval' })
     expect(db.tables.sisu_points_ledger).toHaveLength(3)
     expect(db.tables.notifications).toHaveLength(3)
+  })
+
+  it('contacts: when the company\'s contact list cannot be read nobody is placed; the contest opens again and the next run names the right winner', async () => {
+    const db = world({
+      orgs: [{ id: ORG, timezone: TZ, settings: { canvass_dispositions: [{ id: 'talked', active: true, counts_as_contact: true }, { id: 'go_back', active: true, counts_as_contact: false }] } }],
+    })
+    db.tables.sisu_contests[0].metric = 'contacts'
+    // Ana talked to three people. By the default list only Ben's "go back" would be a contact, and he would win.
+    const met = (user: string, disposition: string, n: number) => door(user, n).map((d) => ({ ...d, disposition }))
+    ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: [...met(R1, 'talked', 3), ...met(R2, 'go_back', 1)] }))
+    const inner = db.client as unknown as { from: (t: string) => { select: (c?: string, o?: unknown) => unknown } }
+    let down = true
+    const failed: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'timeout' } }) : () => failed) })
+    const client = { ...(db.client as object), from: (t: string) => { const q = inner.from(t); return t === 'orgs' && down ? { ...q, select: (c?: string, o?: unknown) => (c === 'settings' ? failed : q.select(c, o)) } : q } } as never
+    await expect(rankReps(client, { orgId: ORG, viewer: { id: ADMIN, role: 'admin' }, period: { start: new Date('2026-12-15T21:00:00Z'), end: new Date(END) }, timeZone: TZ, roster: 'competitors', rankBy: 'contacts' })).rejects.toThrow('settings not readable')
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect((await settleEndedContests(client, ORG, NOW)).settled).toBe(0)
+    expect(log).toHaveBeenCalledWith('[sisu] contest settle failed:', C1, expect.objectContaining({ message: expect.stringContaining('settings not readable') }))
+    log.mockRestore()
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'open', settle_claimed_at: null, placed_at: null })
+    expect(db.tables.sisu_contest_entrants.every((e) => e.place === null)).toBe(true)
+    expect([db.tables.payroll_bonus_lines, db.tables.sisu_points_ledger, db.tables.notifications]).toEqual([[], [], []])
+    down = false
+    expect((await settleEndedContests(client, ORG, new Date(NOW.getTime() + 3_600_000))).settled).toBe(1)
+    const e = new Map(db.tables.sisu_contest_entrants.map((r) => [r.user_id, r]))
+    expect(e.get(R1)).toMatchObject({ place: 1, value: 3, cash_amount: 50 })
+    expect(e.get(R2)).toMatchObject({ value: 0, cash_amount: null })
   })
 
   it('out of time: nothing is half-held (the next run carries on); results messages resume per entrant, never twice', async () => {

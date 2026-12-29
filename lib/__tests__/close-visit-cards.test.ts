@@ -40,7 +40,7 @@ import { fetchPeriodUnitPayLinesForUser } from '@/lib/comp-plan-period-unit-earn
 import { CLOSE_ANSWER_SITS_FROM, fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getSitOutcomeNormalizedIdSet } from '@/lib/inspection-outcomes'
 import { GET as promote } from '@/app/api/cron/promote-insurance-follow-ups/route'
-import { loadForecastRows } from '@/lib/forecast-rows'
+import { buildForecastRows, loadForecastDealList, startForecastReads } from '@/lib/forecast-rows'
 import { getInsideSalesCallability, hasRepWorkingHandoffFollowUp } from '@/lib/inside-sales-follow-up'
 import { leadVisitState } from '@/lib/lead-visit'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
@@ -654,7 +654,9 @@ describe('what is gone', () => {
 
 describe('the forecast reads the newest answer, inspection or close visit', () => {
   const rowOf = async () => {
-    const rows = await loadForecastRows(mockDb.client, ORG, { shape: 'field', viewerId: 'boss', averageSale: null })
+    const now = Date.now()
+    const settings = Promise.resolve(mockDb.tables.orgs?.find((o) => o.id === ORG)?.settings)
+    const rows = buildForecastRows(await loadForecastDealList(mockDb.client, ORG, startForecastReads(mockDb.client, ORG), 'boss', now, settings), { shape: 'field', now, averageSale: null })
     return Array.from(rows.values()).find((r) => r.ids.includes('d'))?.key
   }
   it('said no at the inspection, then "Needs another visit" at a close visit: live again, not "said no"', async () => {
