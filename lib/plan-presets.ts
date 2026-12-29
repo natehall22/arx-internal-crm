@@ -20,7 +20,7 @@ export const ESSENTIALS_FEATURES: readonly OrgFeature[] = [
   'quoteApproval', 'onlinePayments', 'servicePlans', 'customerPortal', 'customerMessages', 'reminders', 'quickbooks', 'aiConnector', 'aiConnectorWrites', 'materialOrdering',
 ]
 /** Growth adds these. */
-export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports']
+export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports', 'tradePapers']
 /** The Door-to-door add-on. */
 export const DOOR_TO_DOOR_FEATURES: readonly OrgFeature[] = ['canvassing', 'canvassRoofAge', 'canvassSolar', 'canvassWeather', 'stormAlerts', 'incentives', 'softWash']
 /**

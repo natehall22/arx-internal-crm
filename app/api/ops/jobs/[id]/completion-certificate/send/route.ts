@@ -1,3 +1,4 @@
+import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -57,6 +58,7 @@ export async function POST(
       force: body?.force === true,
     })
 
+    if (!pathInOrg(document.storage_path, profile.org_id)) return NextResponse.json({ error: 'Could not load certificate PDF' }, { status: 500 })
     const { data: fileData, error: downloadError } = await supabase.storage
       .from(FILES_BUCKET)
       .download(document.storage_path)

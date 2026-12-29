@@ -16,6 +16,7 @@ import { capacityTone, crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type 
 import { calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd, daysBetweenYmd, weekdayOfYmd } from '@/lib/service-plans'
+import { lastWorkDay, papersRefuse, papersWarning, type CrewPapers } from '@/lib/trade-papers'
 
 export const WEEK_LENGTH = 7
 /** Monday: the week start when the company has not picked one (Settings → Crews & subcontractors). */
@@ -393,7 +394,7 @@ export function sortTray<T extends { card: DispatchCard; soldAt: string | null; 
   return [...items].sort((a, b) => Number(!!b.card.emergency) - Number(!!a.card.emergency) || key(a).localeCompare(key(b), undefined, { numeric: true }) || (a.soldAt ?? '\uffff').localeCompare(b.soldAt ?? '\uffff') || a.card.key.localeCompare(b.card.key))
 }
 
-export type FitCrew = { id: string; name: string; services?: readonly string[] | null }
+export type FitCrew = { id: string; name: string; services?: readonly string[] | null; papers?: CrewPapers }
 
 export type BestFit = { crew: string; crewName: string; day: string; free: number }
 
@@ -426,7 +427,7 @@ function roomFor(card: DispatchCard, crew: string, day: string, cellCardsOn: (da
  * "Best: Landscape Crew A · Thu (3h free)" for a tray card: the soonest start (today or later, from `days`), then the crew with
  * the most spare hours, among crews `matches` accepts (the Board's own rule, `subServicesMatchTrade`) that have room on every
  * date the job works and are not `busy` on their calendar for any of them. A crew-day holding work with no hours set is skipped
- * (never assumed free). Looks at exactly the start days given, any weekday. Pure. null = nobody has room.
+ * (never assumed free), and a crew the owner's papers setting would refuse is never offered. Looks at exactly the start days given, any weekday. Pure. null = nobody has room.
  */
 export function bestFit(input: {
   card: DispatchCard
@@ -446,6 +447,8 @@ export function bestFit(input: {
     let best: BestFit | null = null
     for (const crew of crews) {
       if (input.busy && jobDates(input.card, day).some((d) => input.busy?.(crew.id, d))) continue
+      // Never suggested when the booking would be refused (the owner's papers setting).
+      if (input.card.kind === 'trade' && papersRefuse(crew.papers, lastWorkDay(day, input.card.installDays))) continue
       const free = roomFor(input.card, crew.id, day, input.cellCardsOn, dayHours)
       if (free === null) continue
       if (!best || free > best.free) best = { crew: crew.id, crewName: crew.name, day, free }
@@ -601,3 +604,9 @@ export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, tr
   return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
 }
 
+/**
+ * The crew's papers for a JOB's crew work: the words to warn with, and whether the owner's setting refuses the booking. Null = nothing to
+ * say. A service visit is never asked about (docs/rules/scheduling.md), so it never warns and is never refused.
+ */
+export const crewPapersWarning = (card: DispatchCard, crew: FitCrew | undefined, start: string, lengthDays?: number): { text: string; refused: boolean } | null =>
+  card.kind === 'trade' && crew?.papers ? papersWarning(crew.name, crew.papers, lastWorkDay(start, lengthDays ?? card.installDays)) : null
