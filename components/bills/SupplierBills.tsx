@@ -64,7 +64,7 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
 
   return (
     <>
-      <PageHeader title="Supplier bills" subtitle="What you owe, late first." primary={bills.length ? add : undefined} />
+      <PageHeader title="Supplier bills" inline primary={bills.length ? add : undefined} />
       {failed ? <p role="alert" className="text-ui-base font-semibold text-ink">Couldn’t read the bills again. <button type="button" className="min-h-tap underline" onClick={() => void reload()}>Try again</button></p> : null}
       {bills.length ? (
         <>
@@ -99,7 +99,7 @@ export default function SupplierBills({ initial, startBill, startAdd }: { /** Nu
 function Supplier({ g, today, open, onToggle, onBill }: { g: SupplierGroup; today: string; open: boolean; onToggle: () => void; onBill: (id: string) => void }) {
   const live = g.bills.filter((b) => !b.isCredit).length
   const credits = g.bills.length - live
-  const next = !g.nextDue ? 'No due date' : g.lateCount ? null : `Next due ${formatDateDue(g.nextDue, today)}`
+  const next = !g.oldestDue ? 'No due date' : !g.nextDue ? null : `Next due ${formatDateDue(g.nextDue, today)}`
   return (
     <li data-testid="supplier" className="border-b border-surface-line last:border-b-0">
       <button type="button" aria-expanded={open} onClick={onToggle} className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-3 py-3 text-left text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-4">

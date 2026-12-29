@@ -58,6 +58,10 @@ export const MAPPING = {
   lists: { expenseAccounts: [{ id: 'x1', name: 'Cost of Goods Sold' }, { id: 'x2', name: 'Job Materials' }, { id: 'x3', name: 'Subcontractors' }] },
 }
 
+/** The bill sheet's data, with the page's own names. */
+const roofer = harnessRooferBills()
+const SHEET = { ...roofer, bills: roofer.bills.map((b) => (b.id === 'b1' ? { ...b, vendorName: TRYON[1], billNumber: '88213', amountCents: 412000, settledCents: 0, payments: [], dueDate: '2026-12-19', poId: null, poLabel: '', files: [{ documentId: 'd1', filename: 'Tryon 88213.pdf' }] } : b)) }
+
 export type Sent = Array<{ path: string; body: Record<string, unknown> }>
 /** The page's own little server. `sent` = every write, in order. */
 export async function mockSupplierBills(page: Page, opts: { goesTo?: EntryForm['goesTo']; uploadFails?: boolean; attachFails?: number } = {}): Promise<Sent> {
@@ -80,7 +84,7 @@ export async function mockSupplierBills(page: Page, opts: { goesTo?: EntryForm['
       return json(body.check_only ? { ok: true, checked: true } : { ok: true, billId: 'new', costLineId: 'cl-new', jobId: body.job_id })
     }
     if (u.pathname === '/api/ops/bills') return json(u.searchParams.get('paid') ? { ...billsPage('full'), bills: PAID_BILLS } : billsPage('full'))
-    if (/^\/api\/ops\/bills\/[^/]+$/.test(u.pathname)) return post ? json({ ok: true, changed: true, version: 2 }) : json({ ...harnessRooferBills(), for: '26-0041, Marcus Bell', jobId: 'job-26-0041', quickBooks: true })
+    if (/^\/api\/ops\/bills\/[^/]+$/.test(u.pathname)) return post ? json({ ok: true, changed: true, version: 2 }) : json({ ...SHEET, for: '26-0041, Marcus Bell', jobId: 'job-26-0041', quickBooks: true })
     if (u.pathname.endsWith('/register')) return json({ attachmentId: 'att1', documentId: 'doc1', storagePath: 'org/jobs/j/costs/att1_bill.pdf', bucket: 'files', signedUploadToken: 'tok' })
     if (u.pathname.endsWith('/finalize')) return attachFails-- > 0 ? json({ error: 'no' }, 500) : json({ attachment: {}, document: { id: 'doc1' } })
     if (u.pathname === '/api/admin/quickbooks') return json({ status: 'connected', featureOn: true, configured: true })

@@ -25,12 +25,12 @@ const open = async (page: Page, screen = 'supplier-bills') => { await page.goto(
 async function fill(page: Page, number: string, total = '4120') {
   await page.getByRole('button', { name: '+ Add bill' }).click()
   const d = page.getByRole('dialog')
-  await d.getByRole('combobox', { name: 'Supplier' }).fill('tryon')
+  await d.getByRole('combobox', { name: 'Supplier', exact: true }).fill('tryon')
   await d.getByRole('option', { name: 'Tryon Building Supply' }).getByRole('button').click()
   await d.getByLabel('Their invoice number').fill(number)
   await d.getByLabel('Total').fill(total)
   await d.getByLabel('Date on the bill').fill('2026-12-02')
-  await d.getByRole('combobox', { name: 'Job' }).fill('bell')
+  await d.getByRole('combobox', { name: 'Job', exact: true }).fill('bell')
   await d.getByRole('option', { name: /26-0041/ }).getByRole('button').click()
   return d
 }
@@ -175,7 +175,7 @@ test('a new supplier: a name nearly the same asks first', async ({ page }) => {
   await mockSupplierBills(page)
   await open(page)
   await page.getByRole('button', { name: '+ Add bill' }).click()
-  const box = page.getByRole('combobox', { name: 'Supplier' })
+  const box = page.getByRole('combobox', { name: 'Supplier', exact: true })
   await box.fill('Tryon Bulding Supply Co.')
   await page.getByRole('option', { name: /as a new supplier/ }).getByRole('button').click()
   const ask = page.getByRole('alertdialog')

@@ -22,7 +22,7 @@ describe('the list', () => {
       // All that is left is held back: nothing to pay, so not late.
       row({ id: 'f', vendorId: 'v4', vendorName: 'Held', dueDate: '2026-12-01', settledCents: 9000, heldCents: 1000 }),
     ], today), today)
-    expect(g.map((x) => [x.name, x.openCents, x.lateCents, x.lateCount, x.creditCents, x.nextDue])).toEqual([['Tryon', 16000, 5000, 1, 700, '2026-12-20'], ['Ridge', 10000, 0, 0, 0, '2026-12-30'], ['Held', 1000, 0, 0, 0, null], ['Zed', 10000, 0, 0, 0, null]])
+    expect(g.map((x) => [x.name, x.openCents, x.lateCents, x.lateCount, x.creditCents, x.nextDue])).toEqual([['Tryon', 16000, 5000, 1, 700, '2027-01-09'], ['Ridge', 10000, 0, 0, 0, '2026-12-30'], ['Held', 1000, 0, 0, 0, null], ['Zed', 10000, 0, 0, 0, null]])
   })
   it('search: every word, in any order, over supplier, number, job, customer, address and amount', () => {
     const b = row({ vendorName: 'Tryon Supply', billNumber: 'INV-88', ref: '26-0041', customer: 'Marcus Bell', address: '4 Oak St', amountCents: 412050 })

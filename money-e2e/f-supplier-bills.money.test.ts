@@ -294,7 +294,7 @@ describe('who', () => {
     const j = await newJob()
     const b = await saved(j.jobId, 5, { bill_number: 'WHO' })
     const none = Array(8).fill(403)
-    for (const role of ['field_tech', 'setter', 'canvasser', 'rep', 'sales_rep']) {
+    for (const role of ['field_tech', 'setter', 'canvasser', 'closer', 'sales_rep']) {
       const u = await makeUser(co.id, role, `No ${role}`)
       exec(`insert into user_permissions (org_id, user_id, permission_id) select '${co.id}', '${u}', id from permissions where name in ('money:record', 'reports:financials', 'jobs:view') on conflict do nothing`)
       signInAs(u)
@@ -393,7 +393,7 @@ describe('QuickBooks', () => {
   it('F19 the form says where the bill goes, from the company’s own connection and settings', async () => {
     const goes = async () => (await read((await formGET(req()))!)).body.goesTo
     expect(await goes()).toEqual({ state: 'none', startDate: null })
-    await must(admin().from('qb_connections').insert({ org_id: co.id, realm_id: `r-${randomUUID().slice(0, 8)}`, environment: 'sandbox', status: 'connected' }).select('org_id'), 'connection')
+    await must(admin().from('qb_connections').insert({ org_id: co.id, realm_id: `r-${randomUUID().slice(0, 8)}`, environment: 'sandbox', status: 'connected', refresh_token_ct: 'x' }).select('org_id'), 'connection')
     expect(await goes()).toEqual({ state: 'on', startDate: '2026-01-01' })
     exec(`update qb_connections set status='needs_reconnect' where org_id='${co.id}'`)
     expect((await goes()).state).toBe('reconnect')

@@ -253,7 +253,7 @@ export default function BillForm({ jobId, onClose, onSaved, onOpen }: { jobId: s
           options={(jobs ?? []).map((j) => ({ id: j.id, title: jobTitle(j), detail: jobDetail(j) }))}
           note={jobTyped.trim().length < 2 ? null : jobsFailed ? 'Could not look. Type again.' : jobs === null ? 'Looking…' : jobs.length ? null : 'No job matches.'}
           onPick={(id) => { setJob(jobs?.find((j) => j.id === id) ?? null); setJobTyped(''); changed() }} onClear={() => { setJob(null); changed() }} />
-        <Field label="Counts on the job as">
+        <Field label="Kind of cost">
           {(f) => <Select {...f} value={costType} onChange={(e) => setCostType(e.target.value)}>{COST_TYPES.map((t) => <option key={t} value={t}>{JOB_COST_TYPE_LABELS[t]}</option>)}</Select>}
         </Field>
 

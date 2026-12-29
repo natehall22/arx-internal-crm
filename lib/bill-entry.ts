@@ -20,27 +20,30 @@ export type BillRow = Pick<TradeBill, 'id' | 'vendorId' | 'vendorName' | 'billNu
   address: string | null
 }
 
-export type SupplierGroup = { vendorId: string; name: string; bills: BillRow[]; openCents: number; lateCents: number; lateCount: number; creditCents: number; /** The soonest due date with something to pay. */ nextDue: string | null }
+export type SupplierGroup = { vendorId: string; name: string; bills: BillRow[]; openCents: number; lateCents: number; lateCount: number; creditCents: number; /** The oldest due date with something to pay (it decides the order), and the next one still to come. */ oldestDue: string | null; nextDue: string | null }
 
 /** Late suppliers first (the most overdue on top), then by the next due date, then by name. Bills in the order they come (sorted by `sortBills`). */
 export function groupBySupplier(bills: readonly BillRow[], today: string): SupplierGroup[] {
   const by = new Map<string, SupplierGroup>()
   for (const b of bills) {
-    const g = by.get(b.vendorId) ?? { vendorId: b.vendorId, name: b.vendorName, bills: [], openCents: 0, lateCents: 0, lateCount: 0, creditCents: 0, nextDue: null }
+    const g = by.get(b.vendorId) ?? { vendorId: b.vendorId, name: b.vendorName, bills: [], openCents: 0, lateCents: 0, lateCount: 0, creditCents: 0, oldestDue: null, nextDue: null }
     g.bills.push(b)
     g.openCents += owedCents(b)
     g.creditCents += creditLeftCents(b)
     if (billState(b, today) === 'overdue') { g.lateCents += payableCents(b); g.lateCount += 1 }
-    if (b.dueDate && payableCents(b) > 0 && (!g.nextDue || b.dueDate < g.nextDue)) g.nextDue = b.dueDate
+    if (b.dueDate && payableCents(b) > 0) {
+      if (!g.oldestDue || b.dueDate < g.oldestDue) g.oldestDue = b.dueDate
+      if (b.dueDate >= today && (!g.nextDue || b.dueDate < g.nextDue)) g.nextDue = b.dueDate
+    }
     by.set(b.vendorId, g)
   }
-  return Array.from(by.values()).sort((a, b) => Number(b.lateCount > 0) - Number(a.lateCount > 0) || (a.nextDue ?? '9999').localeCompare(b.nextDue ?? '9999') || a.name.localeCompare(b.name))
+  return Array.from(by.values()).sort((a, b) => Number(b.lateCount > 0) - Number(a.lateCount > 0) || (a.oldestDue ?? '9999').localeCompare(b.oldestDue ?? '9999') || a.name.localeCompare(b.name))
 }
 
 /** Every word typed must be somewhere on the bill: supplier, number, job, customer, address, or the amount. */
 export function billMatches(b: BillRow, typed: string): boolean {
   const dollars = (b.amountCents / 100).toFixed(2)
-  const hay = [b.vendorName, b.billNumber, b.ref, b.customer, b.address, dollars, Number(dollars).toLocaleString('en-US')].filter(Boolean).join(' ').toLowerCase()
+  const hay = [b.vendorName, b.billNumber, b.ref, b.customer, b.address, dollars, Number(dollars).toLocaleString('en-US', { minimumFractionDigits: 2 })].filter(Boolean).join(' ').toLowerCase()
   return typed.toLowerCase().replace(/[$#]/g, '').split(/\s+/).filter(Boolean).every((w) => hay.includes(w))
 }
 

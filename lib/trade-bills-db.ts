@@ -360,10 +360,10 @@ export const BILL_ACTIONS = {
 
 /** THE door for every change to a bill. The route, the screens and any later AI tool call this. */
 export async function doBillAction(admin: SupabaseClient, profile: BillsProfile, at: string | { billId: string }, action: unknown, input: Input): Promise<Done | BillsFail> {
-  if (typeof action !== 'string' || !Object.hasOwn(BILL_ACTIONS, action)) return fail(400, 'Unknown action')
   const access = await billsAccess(admin, profile, at)
   if (!access.ok) return access
   if (!access.ctx.canEdit) return fail(403, 'Forbidden')
+  if (typeof action !== 'string' || !Object.hasOwn(BILL_ACTIONS, action)) return fail(400, 'Unknown action')
   if (!isUuid(input.bill_id)) return fail(404, 'Bill not found.')
   const { data, error } = await orgDb(admin, profile.org_id).from('purchase_order_bills').select('id').eq('id', input.bill_id).eq(access.ctx.only.column, access.ctx.only.value).maybeSingle()
   if (error) return fail(503, 'Could not read the bill. Try again.')

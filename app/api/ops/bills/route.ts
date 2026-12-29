@@ -5,6 +5,7 @@ import { enterBill, saveTerms } from '@/lib/bill-entry-db'
 import { loadBillsPage } from '@/lib/bills-page-db'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { billsDoor } from '@/lib/trade-bills-db'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,8 +33,12 @@ export async function POST(request: Request) {
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const act = body && typeof body === 'object' ? { enter: enterBill, terms: saveTerms }[String(body.action)] : undefined
-  if (!act || !body) return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
   try {
+    if (!act || !body) {
+      // The door answers first, whatever was asked.
+      const door = await billsDoor(createServiceClient(), profile)
+      return NextResponse.json({ error: door.ok ? 'Unknown action' : door.error }, { status: door.ok ? 400 : door.status })
+    }
     const r = await act(createServiceClient(), profile, body)
     if (r.ok) return NextResponse.json(r)
     const { status, ok: _no, ...said } = r
