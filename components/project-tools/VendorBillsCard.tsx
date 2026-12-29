@@ -34,6 +34,9 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
   const [view, setView] = useState<BillsView | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [open, setOpen] = useState<{ id: string; pay: boolean } | null>(null)
+  /** The bill on screen right now: a save that fails after its sheet closed is said on the page instead. */
+  const onScreen = useRef<string | null>(null)
+  useEffect(() => { onScreen.current = open?.id ?? null }, [open])
   const [showPaid, setShowPaid] = useState(false)
   /** Saves run one after another: a tap during a save waits its turn, it is never dropped. */
   const line = useRef<Promise<unknown>>(Promise.resolve())
@@ -64,7 +67,11 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
     if (r.data.needsConfirm) return { ok: false, needsConfirm: true, error: r.data.error }
     // Saved, or someone else changed it: show it as it is now either way.
     if (r.ok || r.status === 409 || r.status === 404) await load()
-    if (!r.ok) return { ok: false, error: r.data.error ?? 'No connection. Nothing was saved. Try again.', openCents: r.data.openCents }
+    if (!r.ok) {
+      const error = r.data.error ?? 'That did not save. Try again.'
+      if (onScreen.current !== input.bill_id) toast.error(`${view?.ready ? view.bills.find((b) => b.id === input.bill_id)?.vendorName ?? 'Bill' : 'Bill'}: ${error}`)
+      return { ok: false, error, openCents: r.data.openCents }
+    }
     if (done) toast.success(done)
     onChanged?.()
     return { ok: true }

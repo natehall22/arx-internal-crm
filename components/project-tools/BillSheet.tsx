@@ -46,6 +46,14 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
     if (!r.ok) setError(r.error ?? null)
     return r.ok
   }
+  // Leaving the box saves it, and so does closing the sheet another way (Escape, a tap beside it). Once per change.
+  const dueBox = useRef<HTMLInputElement>(null)
+  const savingDue = useRef<string | null>(null)
+  const saveDue = () => {
+    if (!dueBox.current || dueBox.current.validity.badInput || due === (b.dueDate ?? '') || savingDue.current === due) return
+    savingDue.current = due
+    void save('set_due', { due_date: due || null }, 'Due date saved', true).then(() => { savingDue.current = null })
+  }
   const upload = async (files: File[], waiver: boolean) => {
     if (!files[0] || !b.costLineId || busy) return
     setBusy(true)
@@ -75,7 +83,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
   const heldChanged = held.trim() !== (b.heldCents ? typed(b.heldCents) : '')
   const open = !b.isCredit && owedCents(b) > 0
   return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+    <Dialog open onOpenChange={(o) => { if (!o) { saveDue(); onClose() } }}>
       <DialogContent title={b.vendorName} showClose>
         <div className="flex flex-wrap gap-2"><Badge tone="neutral">{billPill(b, view.today)}</Badge>{b.okToPay ? <Badge tone="success">OK to pay</Badge> : null}{b.waitsOn ? <Badge tone="warning">Waits on {b.waitsOn.label}</Badge> : null}</div>
         <dl data-testid="bill-facts" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-ui-base text-ink">
@@ -121,7 +129,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
           <div className="flex flex-col gap-3">
             {open ? (
               <>
-                <Field label="Due date">{(f) => <Input {...f} type="date" value={due} onChange={(e) => setDue(e.target.value)} onBlur={(e) => { if (!e.target.validity.badInput && due !== (b.dueDate ?? '')) void save('set_due', { due_date: due || null }, 'Due date saved', true) }} />}</Field>
+                <Field label="Due date">{(f) => <Input {...f} type="date" value={due} onChange={(e) => setDue(e.target.value)} ref={dueBox} onBlur={saveDue} />}</Field>
                 {view.draws.length || b.waitsOn ? (
                   <Field label="Waits on" hint="The draw that pays for it. You can still record a payment.">
                     {(f) => (

@@ -5,6 +5,7 @@ let mockOn = true
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ jobCosts: true, projectTools: true, tradeBills: mockOn }), useOrgTimeZone: () => 'America/New_York' }))
 import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from '@/e2e/bills-fixtures'
 import { HARNESS_BUDGET } from '@/e2e/fixtures'
+import { toast } from '@/components/ui/toast'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 
 if (!globalThis.crypto?.randomUUID) Object.defineProperty(globalThis, 'crypto', { value: require('crypto').webcrypto })
@@ -191,5 +192,58 @@ it('a tap while another save runs waits its turn, and goes in with the bill as t
   await act(async () => { release() })
   await waitFor(() => expect(posts).toHaveLength(2))
   expect(posts.map((p) => [p.body.action, p.body.version])).toEqual([['set_due', 1], ['ok_to_pay', 2]])
+})
+
+describe('a save that fails after the sheet closed is said on the page', () => {
+  const type = async () => {
+    await show()
+    await screen.findByTestId('bills-card')
+    const d = await openBill('Carolina Drywall')
+    const box = within(d).getByLabelText('Due date')
+    fireEvent.change(box, { target: { value: '2027-01-20' } })
+    return { d, box }
+  }
+  /** Every save waits for `answerNow`, then finds no connection. */
+  const offline = () => {
+    const real = global.fetch as jest.Mock
+    let answerNow = () => {}
+    const gate = new Promise<void>((r) => { answerNow = r })
+    global.fetch = jest.fn(async (u: string, init?: RequestInit) => { if (init?.method !== 'POST') return real(u, init); posts.push({ url: u, body: JSON.parse(String(init.body)) }); await gate; throw new Error('offline') }) as never
+    return () => act(async () => answerNow())
+  }
+  let said: jest.SpyInstance
+  beforeEach(() => { said = jest.spyOn(toast, 'error').mockImplementation(() => undefined as never) })
+  afterEach(() => said.mockRestore())
+
+  it('typed, Close tapped while offline: a message that names the bill, once', async () => {
+    const { d, box } = await type()
+    const answerNow = offline()
+    fireEvent.blur(box)
+    fireEvent.click(within(d).getByRole('button', { name: /Close/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(said).not.toHaveBeenCalled()
+    await answerNow()
+    expect(posts.map((p) => p.body.due_date)).toEqual(['2027-01-20'])
+    expect(said.mock.calls.map((c) => c[0])).toEqual(['Carolina Drywall: No connection. Try again.'])
+  })
+  it('closed with Escape: the typed date is still sent, and its failure still said', async () => {
+    const { d } = await type()
+    const answerNow = offline()
+    fireEvent.keyDown(d, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await answerNow()
+    expect(posts).toHaveLength(1)
+    expect(said).toHaveBeenCalledTimes(1)
+  })
+  it('sheet still open: said in the sheet only, and leaving the box again tries again', async () => {
+    const { d, box } = await type()
+    const answerNow = offline()
+    fireEvent.blur(box)
+    await answerNow()
+    expect(within(d).getByRole('alert').textContent).toContain('No connection')
+    expect(said).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.blur(box) })
+    expect(posts).toHaveLength(2)
+  })
 })
 
