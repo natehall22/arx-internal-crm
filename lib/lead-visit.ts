@@ -25,7 +25,7 @@ export function leadVisitState<A extends { id: string; status: string; appointme
  * visit's time is touched, so a lead that follows another visit or a closed deal stays as it is. The closer stays on the lead: a
  * cancelled visit does not take the lead off its rep. Never fails the move or the cancel.
  *
- * Off until migration 202612290400 is in: without it every write to a lead restarts "Last Knock" and the 14-day takeover clock, which
+ * Needs migration 202612290400 (applied 2026-12-29), and stays off on a database without it: there every write to a lead restarts "Last Knock" and the 14-day takeover clock, which
  * decide who owns a pin and who gets setter credit. The database says whether its trigger is the new one; no answer = do nothing.
  */
 export async function moveLeadVisitTime(

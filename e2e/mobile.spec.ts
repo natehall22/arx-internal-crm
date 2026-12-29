@@ -776,7 +776,7 @@ const SCREENS: Screen[] = [
       await p.getByRole('button', { name: 'Void invoice' }).click()
       await p.waitForSelector('text=stays on this job as a credit')
       await expect(p.getByRole('dialog')).toHaveCount(1)
-      await p.getByRole('button', { name: 'Void invoice' }).waitFor()
+      await p.getByRole('button', { name: 'Yes, void invoice' }).waitFor()
       // At 320 the × beside Close keeps its size.
       const size = p.viewportSize()!
       await p.setViewportSize({ width: 320, height: size.height })

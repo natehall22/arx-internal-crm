@@ -63,7 +63,7 @@ it('the bank’s answer: less than asked says what is billed, asks who pays the 
   fireEvent.click(screen.getByRole('button', { name: 'Bank’s answer' }))
   const sheet = await screen.findByRole('dialog')
   fireEvent.change(within(sheet).getByLabelText('Approved, before held back'), { target: { value: '80,000' } })
-  expect(within(sheet).getByTestId('funding-will-bill').textContent).toBe('Approved$80,000Held back$8,000Invoice amount$72,000Not approved$15,000')
+  expect(within(sheet).getByTestId('funding-will-bill').textContent).toBe('Invoice amount$72,000Not approved$15,000')
   fireEvent.change(within(sheet).getByLabelText('Who pays the rest'), { target: { value: 'buyer' } })
   let release = () => {}
   hold = new Promise((r) => { release = r })

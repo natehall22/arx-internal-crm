@@ -1,4 +1,4 @@
--- Job and customer files are read and written by the server only. NOT applied; Nathan approves.
+-- Job and customer files are read and written by the server only. APPLIED on live 2026-12-29.
 --
 -- In plain words: a signed-in person's own login token could read every row of the company's file list (`documents`: names and labels,
 -- supplier bills included), and add or change rows in the file, photo and receipt lists, straight through the database API and around the

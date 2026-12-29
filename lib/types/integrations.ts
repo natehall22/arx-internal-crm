@@ -30,4 +30,6 @@ export interface EnqueueEventParams {
   entityId: string
   payload: Record<string, any>
   version?: number
+  /** Already queued once (whatever became of it) = leave that row alone. Default: the same event again is queued again. */
+  onlyIfMissing?: boolean
 }

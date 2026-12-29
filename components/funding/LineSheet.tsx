@@ -174,7 +174,7 @@ function AnswerForm({ line: l, view, act, onClose, onDone }: FormProps & { view:
       {cents && held !== null && held < cents ? (
         <div data-testid="funding-will-bill" className="rounded-box bg-inset p-3 text-ui-base text-ink">
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
-            {([['Approved', cents], ...(l.kind === 'release' ? [] : [['Held back', held]]), ['Invoice amount', cents - held], ['Not approved', left]] as Array<[string, number]>).map(([k, v]) => (
+            {([['Invoice amount', cents - held], ['Not approved', left]] as Array<[string, number]>).map(([k, v]) => (
               <div key={k} className="contents"><dt>{k}</dt><dd className="text-right font-semibold tabular-nums">{usd(v)}</dd></div>
             ))}
           </dl>

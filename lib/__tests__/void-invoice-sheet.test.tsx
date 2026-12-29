@@ -83,12 +83,12 @@ it('money on it: the same dialog says how much, and yes sends exactly that amoun
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
   expect(changed).not.toHaveBeenCalled()
   // The second half of a slow double tap, then a real yes.
-  tap('Void invoice')
+  tap('Yes, void invoice')
   skip += 500
-  tap('Void invoice')
+  tap('Yes, void invoice')
   expect(sent).toHaveLength(1)
   read()
-  tap('Void invoice')
+  tap('Yes, void invoice')
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
   expect(sent[1]).toEqual({ action: 'void', reason: 'Wrong price', release_cents: 240000 })
 })
@@ -118,7 +118,7 @@ it('the amount moved since the question: says so, reads the list again, and the 
   await screen.findByText(SAYS)
   const before = listReads
   read()
-  tap('Void invoice')
+  tap('Yes, void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('just changed')
   expect(screen.queryByText(SAYS)).toBeNull()
   await waitFor(() => expect(listReads).toBe(before + 1))
@@ -133,19 +133,21 @@ it('no connection: stays open with the reason and the question', async () => {
   tap('Void invoice')
   await screen.findByText(SAYS)
   read()
-  tap('Void invoice')
+  tap('Yes, void invoice')
   expect(await screen.findByRole('alert')).toHaveTextContent('No answer yet')
   expect(screen.getByText(SAYS)).toBeInTheDocument()
   expect(screen.getByLabelText('Why are you voiding it?')).toHaveValue('Wrong price')
 })
 
 it('it saved but the answer was lost: the list says void, so it is done and the job is read again', async () => {
-  answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }]
+  answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }, say(200)]
   await open('Wrong price')
   tap('Void invoice')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
   expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
+  // Sent once more, so the server finishes what follows a void.
+  expect(sent).toEqual([{ action: 'void', reason: 'Wrong price' }, { action: 'void', reason: 'Wrong price' }])
 })
 
 it('"already void" is done, not a refusal', async () => {
@@ -165,7 +167,7 @@ it('a server error after the void saved stays open, so another tap can finish it
 })
 
 it('an answer that never comes: after 30 seconds it can be closed, and closing reads the list once more', async () => {
-  answers = [() => new Promise<Answer>(() => {})]
+  answers = [() => new Promise<Answer>(() => {}), say(200)]
   await open('Wrong price')
   jest.useFakeTimers()
   tap('Void invoice')
@@ -180,5 +182,6 @@ it('an answer that never comes: after 30 seconds it can be closed, and closing r
   await act(async () => { await jest.advanceTimersByTimeAsync(10) })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(changed).toHaveBeenCalledTimes(1)
+  expect(sent).toHaveLength(2)
   expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
 })

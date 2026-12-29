@@ -1,4 +1,4 @@
--- Change orders: how many days the change adds, and who pays for it (home builders). NOT APPLIED: the owner approves it first.
+-- Change orders: how many days the change adds, and who pays for it (home builders). APPLIED on live 2026-12-29.
 --
 -- IN PLAIN WORDS. Adds four blank columns to change orders:
 --   added_days          how many work days the change adds (printed on the change order when it is filled in);

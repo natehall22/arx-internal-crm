@@ -1,11 +1,11 @@
--- Permit list (2026-12-29, Nathan): many permits per job, each with its own permit inspections. NOT APPLIED: waits for Nathan's yes.
+-- Permit list (2026-12-29, Nathan): many permits per job, each with its own permit inspections. APPLIED on live 2026-12-29.
 --
 -- IN PLAIN WORDS: adds two empty lists. One holds a job's permits (type, number, who pulled it, fee, dates, files, note), the other the
 -- permit inspections under each (date, passed or failed, note, re-inspection fee). A "permit inspection" is the city's, never a sales visit.
 -- WHAT CHANGES FOR EXISTING DATA: nothing. No row is read, copied or changed by running this file. A job's one old permit stays where it
 -- is (production_jobs.permit_required / permit_status / permit_number) and is shown from there. The first time somebody changes
 -- the job's permits it becomes the first "Building" row. A number left on a job marked "not needed" becomes a removed row, so it is never lost.
--- Before this is applied the job page shows the same one-permit card as today (lib/job-permits-db.ts).
+-- Where it has not run, the job page shows the same one-permit card as today (lib/job-permits-db.ts).
 --
 -- THE OLD THREE FIELDS keep working for the board, catch-up lines, crew sheet, job packet, trade partner page and reports. Once a job has
 -- a row in job_permits, ONE writer fills them: sync_job_permit_fields(), run by the trigger in the same transaction as the permit.
