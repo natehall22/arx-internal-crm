@@ -109,7 +109,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
               <Fact label={`Share ${d.payer.name} pays`} cents={d.shareCents} />
               <Fact label="Asked for, with this draw" cents={d.askedToDateCents} />
               <Fact label="Not asked for yet" cents={d.leftCents} />
-              <Fact label="Held back to date" cents={d.heldToDateCents} strong />
+              <Fact label="Held back to date" cents={d.heldToDateCents} />
             </dl>
           </div>
         </Section>

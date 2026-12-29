@@ -902,8 +902,8 @@ describe('change orders: added days and who pays', () => {
   })
 })
 
-it('D40 the printed draw request reads the real job: draws, change orders, waivers and photos; marks nothing; another company or a buyer line gets nothing', async () => {
-  const { job, d, bank, buyer } = await planned(300000, { deposit: 3000000, draws: [10000000, 10000000] })
+it('D40 the printed draw request reads the real job: draws, change orders, waivers and photos; marks nothing; a buyer line gets nothing and another company is refused', async () => {
+  const { job, d } = await planned(300000, { deposit: 3000000, draws: [10000000, 10000000] })
   await draw(job, 'Draw 1')
   await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
@@ -925,8 +925,7 @@ it('D40 the printed draw request reads the real job: draws, change orders, waive
   expect(sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}'`)[0].c).toBe(before)
   expect(await loadDrawRequest(ctx, (await line(job, 'Deposit')).id)).toBeNull()
   const other = await makeCompany('Not theirs', BUILDER)
-  await expect(loadDrawRequest({ ...ctx, orgId: other.id }, two.id)).resolves.toBeNull()
-  expect(bank).not.toBe(buyer)
+  await expect(loadDrawRequest({ ...ctx, orgId: other.id }, two.id)).rejects.toThrow('job not found')
 })
 
 // Last on purpose: it renames the tables, and the API needs a moment to know them again.
