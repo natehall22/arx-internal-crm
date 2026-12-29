@@ -44,7 +44,7 @@ jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Erro
 let mockPlanUnreadable = false
 jest.mock('@/lib/org-features-server', () => {
   const real = jest.requireActual('@/lib/org-features-server')
-  return { ...real, isOrgFeatureOn: async (org: string, feature: string) => (mockPlanUnreadable ? false : real.isOrgFeatureOn(org, feature)) }
+  return { ...real, isOrgFeatureOn: async (org: string, feature: string) => (mockPlanUnreadable ? false : real.isOrgFeatureOn(org, feature)), getOrgFeatureState: async (org: string) => { const s = await real.getOrgFeatureState(org); return mockPlanUnreadable ? { ...s, entitled: undefined, failed: true, features: { ...s.features, fundingPlan: false } } : s } }
 })
 const mockMail: Array<{ to: string; subject: string; html: string; text: string }> = []
 jest.mock('@/lib/setter-email', () => ({ ...jest.requireActual('@/lib/setter-email'), getMailTransport: () => ({ sendMail: async (m: any) => { mockMail.push(m) } }) }))
@@ -1032,6 +1032,19 @@ describe('the rest of a short draw, and money taken back', () => {
     // A plan that cannot be read answers every feature question with no.
     mockPlanUnreadable = true
     try { await hidden() } finally { mockPlanUnreadable = false }
+  })
+
+  it('D42b a failed read while the company\'s plan cannot be read either: the client is shown nothing', async () => {
+    const { job } = await planned(300000, { draws: [10000000, 10000000] })
+    await draw(job, 'Draw 1')
+    const real = admin()
+    const failing = new Proxy(real, { get: (t, k) => k === 'from' ? (table: string) => { const q = (t as any).from(table); return table === 'job_funding_payers' ? { select: () => q.select('not_a_column') } : q } : (t as any)[k] })
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockPlanUnreadable = true
+    try {
+      const h = (await loadPortalHome(failing, { sessionId: 's', orgId: co.id, customerId: customerOf(job) }))!
+      expect([h.invoices, h.jobs.find((j) => j.id === job)?.money ?? null]).toEqual([[], null])
+    } finally { mockPlanUnreadable = false; quiet.mockRestore() }
   })
 
   it('D43 the client marked for the rest sees only "Rest of Draw 1, $3,000", everywhere; our own copy stays as billed', async () => {

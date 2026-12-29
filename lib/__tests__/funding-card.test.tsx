@@ -185,6 +185,18 @@ it('a draw paid short: the client’s button says they will see it and get the b
   expect(within(sheet).getByRole('button', { name: 'Email the $3,000 to the client' })).toBeTruthy()
 })
 
+it('the client is marked but only the customer has paid: it says to check who paid, and offers no email to the client', async () => {
+  const s = harnessFunding('attention')
+  if (s.ready && s.view) s.view.lines = s.view.lines.map((l) => (l.id === 'd3' ? { ...l, shortPayerId: 'buyer', checkWhoPaid: true } : l))
+  state = s
+  await open()
+  fireEvent.click(screen.getByText('Draw 3 Dry-in'))
+  const sheet = await screen.findByRole('dialog')
+  expect(sheet.textContent).toContain('Nobody else has paid on this draw. Check who paid.')
+  expect(sheet.textContent).not.toContain('The client is shown only')
+  expect(within(sheet).queryByRole('button', { name: /to the client/ })).toBeNull()
+})
+
 it('a cancelled job shows its plan and offers no change', async () => {
   state = { ...(harnessFunding('full') as object), locked: 'This job is cancelled, so its funding plan is kept as it was.' }
   await open()

@@ -35,7 +35,7 @@ const chunks = (ids: readonly string[]): string[][] => {
 const isClient = (p: PayerRow) => paymentPayerOf(p) === 'homeowner'
 const outsideOf = (p: PayerRow): OutsidePayer | null => (isClient(p) ? null : { name: p.name, loanNumber: p.loan_number, contactName: p.contact_name, email: p.contact_email, phone: p.contact_phone })
 
-/** The plan is off for certain: settings and plan both read, right now. Any doubt = false. */
+/** The plan is off for certain: settings and plan both read. Any doubt = false. */
 async function planSurelyOff(orgId: string): Promise<boolean> {
   try {
     const state = await (await import('@/lib/org-features-server')).getOrgFeatureState(orgId)
