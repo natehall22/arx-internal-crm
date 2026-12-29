@@ -594,6 +594,29 @@ describe('review: refunds and disputes', () => {
     expect(d.tables.job_payments.reduce((t, p) => t + Number(p.amount_cents), 0)).toBe(0)
   })
 
+  test('paid in full by card on the wrong invoice, moved, then refunded: the refund comes off the new invoice; the totals are set before the rows', async () => {
+    const { applyPaymentToInvoice, voidInvoice } = await import('@/lib/invoices')
+    const d = seed()
+    d.tables.job_invoices.push({ id: 'inv-new', org_id: ORG, job_id: 'job1', customer_id: null, invoice_number: 'INV-26-0100-2', invoice_kind: 'standard', status: 'sent', total_cents: 9000, tax_cents: 0 })
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-dep' }
+    stripe['GET /v1/payment_intents/pi_full'] = () => ({ json: pi('pi_full', meta, { amount: 5000, amount_received: 5000 }) })
+    await handleStripeWebhookEvent(d.client as never, event('evt_full', 'payment_intent.succeeded', { id: 'pi_full', metadata: meta }), NOW)
+    const st = (id: string) => d.tables.job_invoices.find((i) => i.id === id)?.status
+    expect(st('inv-dep')).toBe('paid')
+    await voidInvoice(d.client as never, 'inv-dep', 'wrong invoice', { releaseCents: 5000 })
+    await applyPaymentToInvoice(d.client as never, ORG, 'inv-new', String(d.tables.job_payments[0].id), 5000)
+    stripe['GET /v1/refunds'] = () => ({ json: { data: [{ id: 're_f', amount: 5000, status: 'succeeded', created: visaCharge.created }] } })
+    stripe['GET /v1/disputes'] = () => ({ json: { data: [] } })
+    const client = d.client as unknown as { rpc: (n: string, a: Row) => unknown }
+    const real = client.rpc.bind(client)
+    const refundedAtWrite: unknown[] = []
+    client.rpc = (n, a) => { if (n === 'record_job_payment') refundedAtWrite.push(d.tables.online_payments[0].refunded_cents); return real(n, a) }
+    await handleStripeWebhookEvent(d.client as never, event('evt_full_r', 'charge.refunded', { id: 'ch_1', payment_intent: 'pi_full' }), NOW)
+    expect(refundedAtWrite).toEqual([5000])
+    expect([st('inv-new'), st('inv-dep')]).toEqual(['sent', 'void'])
+    expect(d.tables.job_payments.map((p) => p.amount_cents)).toEqual([5000, -5000])
+  })
+
   test('refunded while it waits on the job, on no invoice: the job total drops and it can go on nothing', async () => {
     const { applyPaymentToInvoice, voidInvoice } = await import('@/lib/invoices')
     const d = seed()

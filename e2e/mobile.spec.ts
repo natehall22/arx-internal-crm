@@ -764,12 +764,13 @@ const SCREENS: Screen[] = [
     }))) } },
   { name: 'invoice-void-keeps-money', path: '/dev-harness/invoice-void', ready: 'text=INV-26-26-0051-002',
     mock: async (p) => {
-      await p.route('**/api/ops/jobs/*/invoices', (route) => route.fulfill(json({ invoices: [{ id: 'inv-2', invoice_number: 'INV-26-26-0051-002', status: 'partially_paid', invoice_kind: 'standard', total_cents: 1200000, created_at: '2026-12-12T15:00:00Z', sent_at: '2026-12-12T15:00:00Z', sent_to_email: 'pat@example.test' }], owed: { 'inv-2': 700000 } })))
+      await p.route('**/api/ops/jobs/*/invoices', (route) => route.fulfill(json({ invoices: [{ id: 'inv-2', invoice_number: 'INV-26-26-0051-002', status: 'partially_paid', invoice_kind: 'standard', total_cents: 1200000, created_at: '2026-12-12T15:00:00Z', sent_at: '2026-12-12T15:00:00Z', sent_to_email: 'pat@example.test' }, { id: 'inv-3', invoice_number: 'INV-26-26-0051-003', status: 'paid', invoice_kind: 'standard', total_cents: 250000, created_at: '2026-12-13T15:00:00Z', sent_at: '2026-12-13T15:00:00Z', sent_to_email: 'pat@example.test' }], owed: { 'inv-2': 700000, 'inv-3': 0 }, canVoidPaid: true })))
       await p.route('**/api/invoices/inv-2', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: '$5,000.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 500000 }) }))
     },
     states: [{ name: 'asks', run: async (p) => {
       p.on('dialog', (d) => void d.accept('Wrong invoice'))
-      await p.getByRole('button', { name: 'Void' }).click()
+      await expect(p.getByRole('button', { name: 'Void' })).toHaveCount(2) // the fully paid one too (fixed-price job)
+      await p.getByRole('button', { name: 'Void' }).first().click()
       await p.waitForSelector('text=ready to go on another invoice')
     } }] },
   { name: 'materials-cost-entry', path: '/dev-harness/materials-costs', ready: 'text=Total job costs',

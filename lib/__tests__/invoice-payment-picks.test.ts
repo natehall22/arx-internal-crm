@@ -21,7 +21,7 @@ import { GET as invoicePayments, POST as applyPOST } from '@/app/api/invoices/[i
 import { PATCH } from '@/app/api/invoices/[invoiceId]/route'
 import { GET as jobPayments, POST } from '@/app/api/ops/jobs/[id]/payments/route'
 import { contractLineWords, jobWorkName } from '@/lib/invoice-line-words'
-import { applyJobPaymentToOpenInvoices, createCustomAmountInvoice, createInvoiceForJob, getDepositInfo, voidInvoice } from '@/lib/invoices'
+import { applyJobPaymentToOpenInvoices, canVoidPaidInvoices, createCustomAmountInvoice, createInvoiceForJob, getDepositInfo, voidInvoice } from '@/lib/invoices'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { FAKE_PAYMENT_RPC } from '@/lib/test-helpers/fake-payment-rpc'
@@ -301,6 +301,41 @@ describe('voiding an invoice with money on it', () => {
       expect([r.status, status('co1'), onInvoice('co1')]).toEqual([409, 'partially_paid', 5000])
       expect(r.body.error).toMatch(/Undo payment.*only an owner.*Stripe/)
     }
+  })
+  it('fully paid by check on the wrong invoice, fixed price: the same void, and the money goes on the right one', async () => {
+    await add({ invoice_ids: ['co1'] })
+    expect(status('co1')).toBe('paid')
+    const before = facts()
+    expect((await ask()).body.confirm_release_cents).toBe(12000)
+    expect((await ask({ release_cents: 12000 })).status).toBe(200)
+    expect([status('co1'), onInvoice('co1')]).toEqual(['void', 0])
+    expect(facts()).toEqual(before)
+    const [p] = await offered('draw3')
+    expect((await applyTo('draw3', String(p.id), 12000)).status).toBe(200)
+    expect([onInvoice('draw3'), status('draw3')]).toEqual([12000, 'partially_paid'])
+  })
+  it('fully paid, but by the hour, with lot work, paid before an import, or with no payment row: refused, nothing changed', async () => {
+    await add({ invoice_ids: ['co1'] })
+    const refused = async (why: RegExp, id = 'co1') => {
+      for (const extra of [{}, { release_cents: 12000 }]) {
+        const r = await patch(id, { action: 'void', reason: 'x', ...extra })
+        expect([r.status, status(id)]).toEqual([409, 'paid'])
+        expect(r.body.error).toMatch(why)
+      }
+    }
+    expect(await canVoidPaidInvoices(mockDb.client as never, 'job1')).toBe(true)
+    rows('production_jobs')[0].billing_mode = 'time_materials'
+    await refused(/billed by the hour/)
+    expect(await canVoidPaidInvoices(mockDb.client as never, 'job1')).toBe(false)
+    rows('production_jobs')[0].billing_mode = 'fixed'
+    mockDb.tables.lot_work_lines = [{ id: 'l1', org_id: ORG, job_id: 'job1' }]
+    await refused(/lot work/)
+    mockDb.tables.lot_work_lines = []
+    rows('job_invoices').find((i) => i.id === 'co1')!.paid_outside_cents = 100
+    await refused(/brought into this system/)
+    rows('job_invoices').find((i) => i.id === 'co2')!.status = 'paid'
+    await refused(/no payment on it/, 'co2')
+    expect(onInvoice('co1')).toBe(12000)
   })
   it('no billing access or another company: refused', async () => {
     expect((await patch('other', { action: 'void', reason: 'x', release_cents: 1 })).status).toBe(404)
