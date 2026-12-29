@@ -110,6 +110,9 @@ const rowSizeVar = (chars: number): Record<string, string> => (chars ? { '--row-
 const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) && String(t.value).length > 8)
 
 /**
+ * Both rows fit the width they HAVE, not the window's: a side menu and the record panel take most of a computer screen. `.stat-wrap`
+ * is the measured box; the narrow layouts are in app/globals.css.
+ *
  * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
  * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
  */
@@ -119,9 +122,10 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
   const chars = amountChars(tiles)
   const rowSize = rowSizeVar(chars)
   return (
-    <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
+    <div className="stat-wrap">
+    <div data-testid="filter-tiles" data-extra={tiles.some((t) => t.extra) || undefined} data-count={tiles.length} className={cn('filter-row -mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
-        <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i, ...rowSize } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
+        <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i, ...rowSize } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'filter-extra lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
             {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
             <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
@@ -132,6 +136,7 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
           {t.extra ? <div className="hidden min-w-0 flex-[2.8] items-end py-2 pr-3 lg:flex lg:max-[1399px]:pr-1.5">{t.extra}</div> : null}
         </div>
       ))}
+    </div>
     </div>
   )
 }
@@ -167,7 +172,8 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
     // Five are one row only where the longest amount fits in each, three and two below that: never four and a lone one.
     : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 min-[1400px]:grid-cols-5' : long ? 'lg:grid-cols-4' : 'sm:grid-cols-4')
   return (
-    <div className={cn(grid, phoneRow && PHONE_ROW, className)} style={phoneRow ? (rowSizeVar(amountChars(tiles)) as React.CSSProperties) : undefined}>
+    <div className="stat-wrap">
+    <div data-testid="stat-grid" data-count={tiles.length} className={cn(grid, !tight && 'stat-grid', phoneRow && PHONE_ROW, className)} style={phoneRow ? (rowSizeVar(amountChars(tiles)) as React.CSSProperties) : undefined}>
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
@@ -224,6 +230,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
           <div key={key} style={order} className={phoneRow ? 'max-sm:[order:var(--phone-order)]' : undefined}>{body}</div>
         )
       })}
+    </div>
     </div>
   )
 }

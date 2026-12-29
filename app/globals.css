@@ -535,6 +535,40 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
    about 0.62 of the font size wide. */
 .tile-fit { container-type: inline-size; }
 .tile-fit > p { font-size: clamp(0.875rem, calc(100cqi / (var(--fit-chars) * 0.62)), var(--ui-value-size, 1.75rem)); }
+/* Number tiles fit the width they HAVE (components/ui/stat-tiles.tsx): with the side menu and the record panel a 1280px window
+   leaves about 450px, where window breakpoints still asked for one row and tiles printed over each other. */
+.stat-wrap { container: stat-row / inline-size; width: 100%; min-width: 0; }
+@media screen and (min-width: 640px) {
+  @container stat-row (max-width: 55.99rem) {
+    .stat-grid[data-count="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stat-grid[data-count="5"] > :last-child { grid-column: span 2; }
+  }
+  @container stat-row (max-width: 35.99rem) {
+    .stat-grid.stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-grid.stat-grid > * { grid-column: auto; }
+    .stat-grid.stat-grid > :last-child:nth-child(odd) { grid-column: span 2; }
+    .stat-grid .whitespace-nowrap[data-testid="ticker-change"] { white-space: normal; }
+  }
+}
+/* A filter row too narrow for one line wraps: thirds, the tile with the graph taking two, and every row filled. */
+@media screen and (min-width: 1024px) {
+  @container stat-row (max-width: 57.99rem) {
+    .filter-row[data-extra] { flex-wrap: wrap; }
+    .filter-row[data-extra] > * { flex: 1 1 calc(33.333% - 0.5rem); min-width: 0; max-width: none; }
+    .filter-row[data-extra] > .filter-extra { flex-basis: calc(66.666% - 0.25rem); }
+    .filter-row[data-extra] .home-value { font-size: min(var(--ui-value-size, 1.75rem), var(--row-size, 1.875rem)) !important; }
+  }
+  @container stat-row (max-width: 43.99rem) {
+    .filter-row { flex-wrap: wrap; }
+    .filter-row > * { flex: 1 1 calc(33.333% - 0.5rem); min-width: 0; max-width: none; }
+    .filter-row[data-count="2"] > *, .filter-row[data-count="4"] > * { flex-basis: calc(50% - 0.375rem); }
+    .filter-row .home-value { font-size: min(var(--ui-value-size, 1.75rem), var(--row-size, 1.875rem)) !important; }
+  }
+  @container stat-row (max-width: 37.99rem) {
+    .filter-row.filter-row > * { flex-basis: calc(50% - 0.375rem); }
+    .filter-row.filter-row > .filter-extra { flex-basis: 100%; }
+  }
+}
 .home-chip { border-radius: 14px; }
 /* One quiet accent for every icon: two colors meant nothing to anyone (UI spec 7). */
 .home-chip-gold, .home-chip-sage { background: var(--theme-accent-soft, #eae9df); color: var(--theme-accent-ink, #6a6119); }
