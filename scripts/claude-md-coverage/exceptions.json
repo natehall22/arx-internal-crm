@@ -287,5 +287,9 @@
   {
     "old": "history of status changes made by materials-ordered / permit taps, and by jobs created or signed, is not recorded.",
     "reason": "Permit taps write a job history row since the permit list (2026-12-29); the rest of the sentence stays in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "No ledger, chart-of-accounts, reconciliation, bill paying,",
+    "reason": "Trade bills (Nathan 2026-12-28): the CRM may record that a vendor bill was paid. It still moves no money and keeps no books; the new wording is in docs/rules/money-and-invoicing.md."
   }
 ]

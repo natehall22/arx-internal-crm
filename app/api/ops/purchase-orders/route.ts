@@ -12,6 +12,8 @@ import { crossSiteWrite } from '@/lib/online-payments/access'
 import { isUuid, parsePoDraft } from '@/lib/purchase-orders'
 import { listPurchaseOrders, loadPoTarget, loadVendorDirectory, savePoDraft, isPurchaseOrdersNotReady } from '@/lib/purchase-orders-db'
 import { authorizePo } from '@/lib/purchase-orders-route'
+import { loadCostCodes } from '@/lib/project-tools/budget-db'
+import { tradeBillsReady } from '@/lib/trade-bills-ready'
 import { loadFlaggedSoldLines } from '@/lib/job-materials-need'
 
 export const dynamic = 'force-dynamic'
@@ -54,7 +56,10 @@ export async function GET(request: NextRequest) {
     ])
     // A lawn job: the sold lines on "Needs ordering" items, to start an order from (nothing for roofing / a visit).
     const suggestedLines = 'jobId' in scope && access.canEdit && !target.cancelled ? await loadFlaggedSoldLines(admin, orgId, scope.jobId, { withCost: access.canSeePricebookCost }).catch(() => []) : []
+    // Home builders with trade bills: the company's cost codes, so an order and its bill carry the budget's own code.
+    const costCodes = 'jobId' in scope && (access.canEdit || access.canBill) && (await tradeBillsReady(admin, orgId)) ? await loadCostCodes(admin, orgId) : null
     return NextResponse.json({
+      ...(costCodes ? { costCodes } : {}),
       orders,
       vendors,
       suggestedLines,

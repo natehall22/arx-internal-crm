@@ -24,6 +24,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · An error from a write is not proof that nothing was saved: the answer can be lost after the save. Before undoing the step in front of it, read the row again; and make the "already done" path finish what the first try may have left. Test the lost answer, then the retry.
+- 2026-12-29 · A box filled from the record once keeps the old value after a "someone changed this" refusal, and saving on leaving it puts the old value back. Reset the box when the record's version changes; and a button disabled by the box's own save loses the tap that left the box.
+- 2026-12-29 · "Nothing changes when a bill is paid" is proved by reading every money number before and after through the app's own readers (job page, board, reports, commission, QuickBooks) and comparing the whole thing, not by checking the one field you thought of.
 - 2026-12-29 · "The insert failed, so delete the upload" deleted real files: the second of two taps fails on the id the first one saved. Before removing a file, ask whether a row points to it; not able to ask, or the error was a timeout or had no code (the row may still land) = keep it. Test twice in a row, two at once, and a real failure.
 - 2026-12-29 · "Undo" by deleting a row this request made can delete what a second request already uses. Make the row after the last thing that can refuse, so there is nothing to undo; test with one request held at its slowest call while the other succeeds.
 - 2026-12-29 · A route that answers 400 for every database error tells the phone "never again" about a lock timeout. Split by error code (`isRefusedWrite`): 4xx only for what the data did wrong.

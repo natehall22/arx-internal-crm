@@ -8,6 +8,7 @@ import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
 import { NEW_PURCHASE_ORDER_EVENT, PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
 import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
+import type { CostCode } from '@/lib/cost-codes'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { todayYmd } from '@/lib/timezone'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
@@ -16,7 +17,7 @@ type Line = { id?: string | null; description: string; quantity: string; unit: s
 type Draft = { id: string | null; vendorId: string; lines: Line[]; date: string; dateKind: 'delivery' | 'start'; address: string; note: string }
 type Preview = { vendorName: string; kind: string; poLabel: string; to: string; cc: string[]; subject: string; body: string; changes: string[]; totalCents: number; lineCount: number; confirmMessage: string | null; blockers: string[]; previewToken: string; sendButtonLabel: string; hasPdf: boolean }
 type SuggestedLine = { description: string; quantity: number; unit: string | null; unitCost: number | null; pricebookItemId: string }
-type Loaded = { orders: PurchaseOrder[]; vendors: DirectoryVendor[]; suggestedLines?: SuggestedLine[]; canEdit: boolean; canBill: boolean; showMoney: boolean; target: { reference: string; address: string | null; scheduledDate: string | null; cancelled: boolean; jobId: string | null; workOrderId: string | null } }
+type Loaded = { orders: PurchaseOrder[]; vendors: DirectoryVendor[]; suggestedLines?: SuggestedLine[]; canEdit: boolean; canBill: boolean; showMoney: boolean; /** The company's cost codes, with trade bills on (home builders): pickers instead of a typed code, and a due date on a bill. */ costCodes?: CostCode[]; target: { reference: string; address: string | null; scheduledDate: string | null; cancelled: boolean; jobId: string | null; workOrderId: string | null } }
 
 const ctl = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
 const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
@@ -62,7 +63,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [receiving, setReceiving] = useState<{ po: PurchaseOrder; qty: Record<string, string> } | null>(null)
-  const [billing, setBilling] = useState<{ po: PurchaseOrder; amount: string; number: string; date: string; credit: boolean; file: File | null; confirm: string | null; confirmKind: 'over' | 'duplicate' | null; doneOver: boolean; doneDup: boolean; error: string | null; key: string } | null>(null)
+  const [billing, setBilling] = useState<{ po: PurchaseOrder; amount: string; number: string; date: string; due: string; code: string; credit: boolean; file: File | null; confirm: string | null; confirmKind: 'over' | 'duplicate' | null; doneOver: boolean; doneDup: boolean; error: string | null; key: string } | null>(null)
   const [suggest, setSuggest] = useState<{ index: number; items: { id: string; name: string; unit: string | null; unitCost: number }[] } | null>(null)
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -259,7 +260,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
     const res = await fetch(`/api/ops/purchase-orders/${billing.po.id}/bills`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: billing.amount, billNumber: billing.number, billDate: billing.date || null, isCredit: billing.credit, confirmOver: over, confirmDuplicate: dup, clientKey: billing.key }),
+      body: JSON.stringify({ amount: billing.amount, billNumber: billing.number, billDate: billing.date || null, ...(data?.costCodes ? { dueDate: (!billing.credit && billing.due) || null, costCode: billing.code || null } : {}), isCredit: billing.credit, confirmOver: over, confirmDuplicate: dup, clientKey: billing.key }),
     })
     const json = await res.json().catch(() => ({}))
     if (!res.ok) {
@@ -357,7 +358,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
               )}
               {data.canBill && po.status !== 'draft' && po.status !== 'cancelled' && (
                 <div className="mt-2">
-                  <button type="button" className={btn} onClick={() => setBilling({ po, amount: '', number: '', date: '', credit: false, file: null, confirm: null, confirmKind: null, doneOver: false, doneDup: false, error: null, key: crypto.randomUUID() })}>Add vendor bill</button>
+                  <button type="button" className={btn} onClick={() => setBilling({ po, amount: '', number: '', date: '', due: '', code: '', credit: false, file: null, confirm: null, confirmKind: null, doneOver: false, doneDup: false, error: null, key: crypto.randomUUID() })}>Add vendor bill</button>
                 </div>
               )}
             </li>
@@ -428,7 +429,13 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
                         </select>
                       </label>
                       <label className="mt-2 block text-sm font-medium">Cost code (optional)
-                        <input className={ctl} value={l.costCode} onChange={(e) => setLine(i, { costCode: e.target.value })} />
+                        {data.costCodes ? (
+                          <select className={ctl} value={l.costCode} onChange={(e) => setLine(i, { costCode: e.target.value })}>
+                            <option value="">By its cost type</option>
+                            {l.costCode && !data.costCodes.some((c) => c.code === l.costCode) ? <option value={l.costCode}>{l.costCode}</option> : null}
+                            {data.costCodes.filter((c) => c.active || c.code === l.costCode).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                          </select>
+                        ) : <input className={ctl} value={l.costCode} onChange={(e) => setLine(i, { costCode: e.target.value })} />}
                       </label>
                     </details>
                     {draft.lines.length > 1 && <button type="button" className={`${btn} mt-1`} onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, idx) => idx !== i) })}>Remove item</button>}
@@ -539,6 +546,21 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
               <label className="block text-sm font-medium">Bill date (optional)
                 <input className={ctl} type="date" value={billing.date} onChange={(e) => setBilling({ ...billing, date: e.target.value })} />
               </label>
+              {data.costCodes ? (
+                <>
+                  {billing.credit ? null : (
+                    <label className="block text-sm font-medium">Due date
+                      <input className={ctl} type="date" value={billing.due} onChange={(e) => setBilling({ ...billing, due: e.target.value })} />
+                    </label>
+                  )}
+                  <label className="block text-sm font-medium">Cost code
+                    <select className={ctl} value={billing.code} onChange={(e) => setBilling({ ...billing, code: e.target.value })}>
+                      <option value="">Same as the order</option>
+                      {data.costCodes.filter((c) => c.active).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                    </select>
+                  </label>
+                </>
+              ) : null}
               <label className="flex min-h-[44px] items-center gap-3 text-sm font-medium">
                 <input type="checkbox" className="h-5 w-5" checked={billing.credit} onChange={(e) => setBilling({ ...billing, credit: e.target.checked })} />
                 This is a credit / refund

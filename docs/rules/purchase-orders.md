@@ -1,6 +1,6 @@
 # Purchase orders and supplier ordering
 
-> Read this when you touch: `lib/purchase-orders*.ts`, `lib/pdf/purchase-order.ts`, `lib/suppliers/`, `supplier_orders`, `vendors`, `/po/[token]`, ABC Supply.
+> Read this when you touch: `lib/purchase-orders*.ts`, `lib/pdf/purchase-order.ts`, `lib/trade-bills*.ts`, `lib/suppliers/`, `supplier_orders`, `vendors`, `/po/[token]`, ABC Supply.
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
@@ -52,3 +52,20 @@ General POs to any vendor/sub for any trade, on a job or a service visit (`work_
 - The computed roof list is only for a job with roof work: `jobHasRoofWork` (lib/job-run-sheet.ts) = a sold "Roofing" or "Tear-off" line or an active roofing crew; a removed roofing crew says no; before any crew, the job type decides. A siding-only job gets its sold add-on lines only. To order roof material for such a job, add a Roofing crew (or a purchase order).
 - One value, `loadJobRoofWork` (roofing company AND roof work), gates the Materials Order List card, its Supplier order sheet links, the job sheets page, Supplier orders, the run sheet foot and the packet photo list. No screen checks `job_type` itself; card and server share `lib/company-material-order.ts`.
 - "+ Add another supplier" / "+ Add items" on the Supplier orders card opens the Purchase orders card's own new-order editor (`NEW_PURCHASE_ORDER_EVENT`). The card's supplier dropdown REPLACES the supplier.
+
+## Trade bills (2026-12-28) — switch `tradeBills`, home builders only
+
+On a house, each vendor bill gets a due date, OK to pay (who, when), money held back, payments with check numbers, a cost code, a lien waiver and the draw it waits on; the budget shows ordered, billed, paid and left. Needs Project tools and Job costs. In `OUTSIDE_PLANS` until Nathan picks a plan. Migration `202612290310_vendor_bill_payments.sql` (NOT applied): until it runs `tradeBillsReady` answers no, the card is hidden and a bill is saved as before.
+
+- **It is a record.** Nothing here moves money, writes a cost line's amount, or tells QuickBooks anything. The button says "Record payment". `money-e2e/e-trade-bills.money.test.ts` reads cost, profit, commission, customer payments, reports and QuickBooks before and after: they must be identical.
+- **OK to pay, waiting on a draw and paid are three separate facts.** None sets or needs another. The payment form says when a bill is not OK'd or waits; it does not stop.
+- **One door:** `doBillAction` (lib/trade-bills-db.ts, `BILL_ACTIONS`) behind `billsAccess` (money:record changes; financials may look; field roles never, nor anyone whose money switch an owner turned off, here and on Today). Each action is one SQL function that locks the bill, checks the version, and writes the job history row (`vendor_bill`, hidden without money access).
+- **Never more than is owed:** amount less payments, credits used and money held. The same form sent twice records once (`client_key`); the same key with other details, or for a payment since taken off, is refused. The same check number twice on a bill asks first. A credit is used on the same vendor's bill on the same house. A bill or credit with a live payment can't be voided (trigger); take the payment off first.
+- **An order and its bill are the same money** (`houseByCode`): still to come on an order = its total less what was billed on it, never below zero. Left = budget less spent less still to come. "Paid" is real money only; a credit used is not money paid.
+- **Cost code:** a new bill takes the order's main code, or the one picked; changing it moves the bill's one cost line too. One code per bill.
+- **Papers:** marking OK to pay warns when the vendor's linked crew has papers out of date or no W-9. It only warns, even when the owner's setting stops scheduling.
+- **Budget from the approved bid** (`/api/ops/jobs/[id]/budget/bid`): sections of the job's accepted quote with our price book cost, for people who may see costs. A section with an unknown cost starts blank; the customer's price is never put in as the budget. A person checks and saves; it writes through `setBudgetLine`.
+- **Waits on** holds a `job_funding_lines` id with no foreign key (the funding plan is its own migration). Once both have run, add the key in a small migration. Which draws there are and whether one is paid comes from the funding plan's own reader (`lib/trade-bills-draws.ts`); a paid draw can't be picked, and a bill stops waiting when its draw is paid or taken off.
+- **Files** (their invoice, the waiver) are supplier cost files: `lib/cost-file-access.ts` decides who opens and who adds, nothing here does. A new copy of the waiver is a new version of the file; the bill and the draw request both follow to the newest (`currentVersions`; the newest taken off = no waiver, never an older one), and the job's history says it was replaced (`noteWaiverReplaced`, called by the one version writer).
+- **Voiding (every company):** `voidPoBill` puts the cost back only when the bill is seen to still stand; an error can be an answer lost after the save. Voiding again makes sure the cost is off.
+- **Today:** "Vendor bills due" (`vendor_bills_due`): late or due within 7 days with something still to pay, for people who see invoice money. Not once its draw was paid or taken off the plan.

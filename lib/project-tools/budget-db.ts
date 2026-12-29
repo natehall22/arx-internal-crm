@@ -97,3 +97,24 @@ export async function setBudgetLine(admin: SupabaseClient, ctx: { orgId: string;
   }
   return { changed: (data as { changed?: boolean } | null)?.changed !== false }
 }
+
+/** Several codes at once (from the approved bid): two lines on one code add up. Everything is checked before the first is saved. */
+export async function fillBudget(admin: SupabaseClient, ctx: { orgId: string; userId: string; jobId: string }, input: unknown): Promise<{ changed: number } | { error: string; status: number }> {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 100) return { error: 'Pick at least one line', status: 400 }
+  const codes = await loadCostCodes(admin, ctx.orgId)
+  const sums = new Map<string, number>()
+  for (const raw of input) {
+    const l = (raw ?? {}) as { code?: unknown; amount?: unknown }
+    const amount = l.amount === '' || l.amount === null || l.amount === undefined ? null : parseBudgetAmount(l.amount)
+    if (!isCostCodeSlug(l.code) || !codes.some((c) => c.code === l.code)) return { error: 'Pick a cost code for every line', status: 400 }
+    if (amount === null) return { error: 'Enter an amount for every line', status: 400 }
+    sums.set(l.code, (sums.get(l.code) ?? 0) + Math.round(amount * 100))
+  }
+  let changed = 0
+  for (const [code, amountCents] of Array.from(sums)) {
+    const r = await setBudgetLine(admin, ctx, { code, amount: amountCents / 100, reason: 'From the approved bid' })
+    if ('error' in r) return { error: changed ? `${r.error}. ${changed} of ${sums.size} saved. Save again to finish.` : r.error, status: r.status }
+    if (r.changed) changed += 1
+  }
+  return { changed }
+}
