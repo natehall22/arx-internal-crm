@@ -1,9 +1,14 @@
 /** @jest-environment node */
 import { buildDrawRequest, type DrawFacts } from '@/lib/funding/draw-request'
+import type { FundingView } from '@/lib/funding/plan'
 import { harnessFunding } from '../../e2e/funding-fixtures'
 
-const plan = harnessFunding('full')
-const view = (plan.ready && plan.view)!
+const planOf = (which: 'full' | 'attention'): FundingView => {
+  const s = harnessFunding(which)
+  if (!s.ready || !s.view) throw new Error('no plan')
+  return s.view
+}
+const view = planOf('full')
 const facts = (more: Partial<DrawFacts> = {}): DrawFacts => ({
   client: 'Hartwell', address: '12 Elm', jobNumber: '26-0037', permitNumber: null, changeOrders: [{ id: 'c', number: 'CO-001', description: 'Deck', deltaCents: 1200000, payerId: null }],
   inspections: [{ id: 'i', name: 'Rough', permit: 'Building', on: '2026-12-01', result: 'passed' }], waivers: [{ id: 'w', title: 'Lien waiver', on: '2026-12-02', signed: true }],
@@ -54,8 +59,7 @@ it('proof that cannot be read is said, never shown as none', () => {
 })
 
 it('the bank approved less: the page keeps what was asked and what was approved apart', () => {
-  const v = harnessFunding('attention')
-  expect(build('d4', {}, (v.ready && v.view)!)).toMatchObject({ askedCents: 9500000, line: { amountCents: 8000000, netCents: 7200000 } })
+  expect(build('d4', {}, planOf('attention'))).toMatchObject({ askedCents: 9500000, line: { amountCents: 8000000, netCents: 7200000 } })
   expect(build('d4')!.askedCents).toBeNull()
 })
 
