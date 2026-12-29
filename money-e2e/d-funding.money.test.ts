@@ -1079,13 +1079,12 @@ describe('the rest of a short draw, and money taken back', () => {
     expect(await loadInvoiceDocument(admin(), co.id, inv(one), { office: true })).toMatchObject({ billTo: { name: 'First Bank' }, invoice: { total_cents: 9000000 }, balanceCents: 200000 })
   })
 
-  it('D43c signed change orders that do not chain: the draw request says the original contract may be wrong', async () => {
+  it('D43c the first signed change order starts from another price than the contract: the draw request says the original contract may be wrong', async () => {
     const { job, d } = await planned(300000, { draws: [10000000, 10000000] })
     const said = async () => (await loadDrawRequest({ admin: admin(), orgId: co.id, jobId: job }, (await line(job, 'Draw 1')).id))!.missing.join(' ')
     expect(await said()).not.toContain('original contract')
-    await signChangeOrder(co, d, { coNumber: 'CO-001', original: 300000, updated: 305000 })
-    await signChangeOrder(co, d, { coNumber: 'CO-002', original: 200000, updated: 201000 })
-    expect(await said()).toContain('The signed change orders do not add up from one to the next')
+    await signChangeOrder(co, d, { coNumber: 'CO-001', original: 288000, updated: 300000 })
+    expect(await said()).toContain('The first signed change order starts from a different price than the signed contract')
   })
 
   it('D43b the bank\'s next draw request shows only what the bank paid on the short one', async () => {

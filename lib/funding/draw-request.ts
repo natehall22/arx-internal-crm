@@ -124,7 +124,7 @@ export function buildDrawRequest(view: FundingView, lineId: string, facts: DrawF
   for (const x of [...before, l]) if (x.state === 'paid' && row(x).paidCents === 0) missing.push(`${x.label} is paid, but no ${payer.kind} payment is on its invoice.`)
   // No signed contract in here (priced by hand): nothing to compare, so nothing is said. Every other reason means the original contract may be wrong.
   if ('unknown' in facts.signed) {
-    if (facts.signed.unknown === 'change_order_chain_conflict') missing.push('The signed change orders do not add up from one to the next, so the original contract on this page may be wrong. Check the change orders first.')
+    if (facts.signed.unknown === 'change_order_chain_conflict') missing.push('The first signed change order starts from a different price than the signed contract, so the original contract on this page may be wrong. Check them first.')
     else if (facts.signed.unknown !== 'no_signed_contract') missing.push('The signed contract could not be read, so the original contract on this page is not checked. Refresh before you print.')
   } else if (facts.signed.cents !== view.contractCents) missing.push(`The job's price is ${usd(view.contractCents)}, but the signed contract and change orders add up to ${usd(facts.signed.cents)}. Fix the price first: the original contract on this page is worked out from it.`)
   if (facts.photos === null) missing.push('Photos could not be read. Refresh before you print.')

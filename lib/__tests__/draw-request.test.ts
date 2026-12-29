@@ -107,8 +107,8 @@ it('the held percent prints only when it really gives the held amount', () => {
 it('an edited invoice, and a price that did not follow the signed papers, are said', () => {
   expect(build('d4', {}, withLine('d2', { invoiceDiffCents: 100000 }))!.missing[0]).toContain('The invoice for Draw 2 Framing bills $85,500, but the plan and this page say')
   expect(build('d4', { signed: { cents: 52000000 } })!.missing[0]).toContain("The job's price is $512,000, but the signed contract and change orders add up to $520,000.")
-  // Change orders that do not chain, or a contract that cannot be read, are said too; only "no signed contract here" is quiet.
-  expect(build('d4', { signed: { unknown: 'change_order_chain_conflict' } })!.missing).toEqual([expect.stringContaining('change orders do not add up from one to the next')])
+  // A change order that starts from another price, or a contract that cannot be read, are said too; only "no signed contract here" is quiet.
+  expect(build('d4', { signed: { unknown: 'change_order_chain_conflict' } })!.missing).toEqual([expect.stringContaining('starts from a different price than the signed contract')])
   expect(build('d4', { signed: { unknown: 'error' } })!.missing).toEqual([expect.stringContaining('could not be read')])
   expect(build('d4', { signed: { unknown: 'no_signed_contract' } })!.missing).toEqual([])
 })
