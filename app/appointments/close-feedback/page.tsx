@@ -26,7 +26,7 @@ import { visibleOutcomeRows } from '@/lib/inspection-outcomes'
 import { FEEDBACK_PROMPT_DISPLAY_TIMEZONE, calendarDateYmdInTimezone } from '@/lib/scheduling-prompt'
 
 /** What the scheduler needs for the next visit (`/api/close-appointments/context?book=1`). */
-type Booking = SchedulingPeople & { can_book: boolean; closer_user_id: string | null; duration_minutes: number; notes: string | null; opportunity: { customer_name: string | null; address_text: string | null } }
+type Booking = SchedulingPeople & { can_book: boolean; closer_user_id: string | null; duration_minutes: number; opportunity: { customer_name: string | null; address_text: string | null } }
 
 /**
  * A close visit: its question cards, then the one scheduler when the answer needs another visit. `book=1` opens on the scheduler (Moving
@@ -253,7 +253,6 @@ export default function CloseAppointmentFeedbackPage() {
           use_round_robin: slot.useRoundRobin,
           team_id: slot.teamId,
           closer_user_id: slot.closerUserId,
-          notes: booking?.notes || undefined,
         }),
       })
       const data = await res.json().catch(() => ({}))

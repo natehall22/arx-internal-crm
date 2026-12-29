@@ -3,7 +3,7 @@ import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { mayBookNextVisit } from '@/lib/close-visit'
+import { mayBookNextVisit, nextVisitPeople } from '@/lib/close-visit'
 import { fetchOrgAppointmentTypesFromTable, getCloseSlotDurationFromTable } from '@/lib/org-appointment-types'
 import { loadSchedulingPeople } from '@/lib/scheduling-people'
 
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
 
     const { data: opportunity, error: oppError } = await admin
       .from('opportunities')
-      .select('id, org_id, owner_user_id, setter_user_id, address_text, lead_id, customer_id, inspection_notes, leads(homeowner_name, phone), customers(name)')
+      .select('id, org_id, owner_user_id, setter_user_id, address_text, lead_id, customer_id, leads(homeowner_name, phone, owner_user_id, closer_user_id), customers(name)')
       .eq('id', opportunityId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -118,15 +118,12 @@ export async function GET(request: NextRequest) {
 
     // book=1: the scheduler for the deal's next close visit, opened on the person who ran the last one.
     if (searchParams.get('book') === '1') {
-      const [{ data: visit }, { data: answer }] = scheduledAppointmentId
-        ? await Promise.all([
-            admin.from('scheduled_appointments').select('id, closer_user_id, canvasser_user_id').eq('id', scheduledAppointmentId).eq('opportunity_id', opportunityId).eq('org_id', profile.org_id).maybeSingle(),
-            admin.from('close_appointments').select('notes').eq('scheduled_appointment_id', scheduledAppointmentId).eq('org_id', profile.org_id).not('outcome', 'is', null).limit(1).maybeSingle(),
-          ])
-        : [{ data: null }, { data: null }]
+      const { data: visit } = scheduledAppointmentId
+        ? await admin.from('scheduled_appointments').select('id, closer_user_id, canvasser_user_id').eq('id', scheduledAppointmentId).eq('opportunity_id', opportunityId).eq('org_id', profile.org_id).maybeSingle()
+        : { data: null }
       if (scheduledAppointmentId && !visit) return NextResponse.json({ error: 'Visit not found' }, { status: 404 })
       const closerId: string | null = visit?.closer_user_id ?? opportunity.owner_user_id ?? null
-      const canBook = await mayBookNextVisit(admin, profile, [closerId, visit?.canvasser_user_id, opportunity.owner_user_id, opportunity.setter_user_id])
+      const canBook = await mayBookNextVisit(admin, profile, nextVisitPeople({ visit, deal: opportunity, lead: opportunity.leads as Parameters<typeof nextVisitPeople>[0]['lead'] }))
       const [people, types] = canBook ? await Promise.all([loadSchedulingPeople(admin, profile.org_id, closerId), fetchOrgAppointmentTypesFromTable(admin, profile.org_id)]) : [{ users: [], teams: [] }, []]
       return NextResponse.json({
         mode: 'book' as const,
@@ -135,8 +132,6 @@ export async function GET(request: NextRequest) {
         can_book: canBook,
         closer_user_id: closerId,
         duration_minutes: getCloseSlotDurationFromTable(types, 'close', 60),
-        // What was written about the visit goes to whoever runs the next one.
-        notes: (answer ? answer.notes : opportunity.inspection_notes) ?? null,
         ...people,
       })
     }

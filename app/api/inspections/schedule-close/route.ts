@@ -18,7 +18,7 @@ import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
 import { getUserMfaChecked } from '@/lib/mfa-server'
 import { dealHiddenFrom } from '@/lib/category-scope'
-import { claimCloseVisit, dropCloseClaim, linkCloseVisit, mayBookNextVisit } from '@/lib/close-visit'
+import { claimCloseVisit, dropCloseClaim, linkCloseVisit, mayBookNextVisit, nextVisitPeople } from '@/lib/close-visit'
 
 /** Setter = canvasser on the inspection appt, else lead owner. Inspector = inspection closer (prior visit). */
 async function resolveSetterAndInspectorDisplayNames(
@@ -220,6 +220,7 @@ export async function POST(request: NextRequest) {
 
     // The visit it is booked from (admin avoids RLS gaps vs anon client), else the deal's own people and address.
     let originalAppointment: any = null
+    let deal: any = null
     if (original_appointment_id) {
       const { data, error: appointmentError } = await admin
         .from('scheduled_appointments')
@@ -231,14 +232,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
       }
       originalAppointment = data
+      if (data.opportunity_id) deal = (await admin.from('opportunities').select('owner_user_id, setter_user_id').eq('id', data.opportunity_id).eq('org_id', profile.org_id).maybeSingle()).data
     } else {
-      const { data: deal } = await admin.from('opportunities').select('id, lead_id, owner_user_id, setter_user_id, address_text, leads(*)').eq('id', dealIdBody!).eq('org_id', profile.org_id).maybeSingle()
+      deal = (await admin.from('opportunities').select('id, lead_id, owner_user_id, setter_user_id, address_text, leads(*)').eq('id', dealIdBody!).eq('org_id', profile.org_id).maybeSingle()).data
       if (!deal || (await dealHiddenFrom(admin, profile, deal.id))) {
         return NextResponse.json({ error: 'Deal not found' }, { status: 404 })
       }
       originalAppointment = { opportunity_id: deal.id, lead_id: deal.lead_id, closer_user_id: deal.owner_user_id, canvasser_user_id: deal.setter_user_id, address_text: deal.address_text, leads: deal.leads }
     }
-    if (!(await mayBookNextVisit(admin, profile, [originalAppointment.closer_user_id, originalAppointment.canvasser_user_id, originalAppointment.leads?.owner_user_id, originalAppointment.leads?.closer_user_id]))) {
+    if (!(await mayBookNextVisit(admin, profile, nextVisitPeople({ visit: originalAppointment, deal, lead: originalAppointment.leads })))) {
       return NextResponse.json({ error: 'You can’t book visits. Ask the office to book the next one.' }, { status: 403 })
     }
     const defaultNote = !originalAppointment.scheduled_for ? 'Close appointment' : `Close appointment - follow up from ${originalAppointment.appointment_type === 'close' ? 'visit' : 'inspection'} on ${new Date(originalAppointment.scheduled_for).toLocaleDateString()}`

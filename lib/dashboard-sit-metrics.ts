@@ -7,7 +7,8 @@ import {
   type OpportunityRowForInspectionMerge,
 } from '@/lib/effective-inspection-state'
 import { normalizeInspectionOutcomeId } from '@/lib/inspection-outcomes'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { closeOutcomeAsInspection, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 
 export type OpportunityRowForSitMetrics = OpportunityRowForInspectionMerge & {
   setter_user_id?: string | null
@@ -105,6 +106,26 @@ export function pickFirstQualifyingInspection(
 }
 
 /**
+ * Pay counts the answers of close visits given from this moment on. Until then a close visit was answered on the inspection form, whose own
+ * log still pays; the close form's few older answers never paid and never will.
+ */
+export const CLOSE_ANSWER_SITS_FROM = '2026-12-28T00:00:00.000Z'
+
+type CloseAnswerRow = { id: string; opportunity_id: string; outcome: string; outcome_submitted_at: string }
+const closeAnswers = (supabase: SupabaseClient, orgId: string) =>
+  supabase.from('close_appointments').select('id, opportunity_id, outcome, outcome_submitted_at').eq('org_id', orgId).not('outcome', 'is', null).gte('outcome_submitted_at', CLOSE_ANSWER_SITS_FROM)
+
+/** The close visits' answers on these deals, each as the inspection answer it equals (sit pay only). Throws on a failed read. */
+async function closeAnswersAsInspections(supabase: SupabaseClient, orgId: string, dealIds: string[]): Promise<InspectionStatusRowLike[]> {
+  const rows = await selectIn<CloseAnswerRow>(dealIds, (ids, from, to) => closeAnswers(supabase, orgId).in('opportunity_id', ids).order('id').range(from, to))
+  if (rows.length === 0) return []
+  const { data: org, error } = await supabase.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  if (error) throw error
+  const outcomes = (org?.settings as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes
+  return rows.map((r) => ({ id: r.id, opportunity_id: r.opportunity_id, lead_id: null, outcome: closeOutcomeAsInspection(outcomes, r.outcome), created_at: r.outcome_submitted_at }))
+}
+
+/**
  * Bounded historical lookup for a known set of opportunities. Used to prevent a
  * setter sit and a later inside-sales sit from paying the same person on the same
  * opportunity across different payroll periods.
@@ -141,6 +162,8 @@ export async function fetchFirstQualifyingSitOpportunitiesByIds(
       return query.order('id', { ascending: true }).range(from, to)
     }
   )
+
+  statusRows.push(...(await closeAnswersAsInspections(supabase, opts.orgId, ids)) as typeof statusRows)
 
   const siblingRows = leadIds.length > 0
     ? await fetchSupabaseAllPages<{ id: string; lead_id: string | null }>(async (from, to) =>
@@ -260,6 +283,16 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
     ),
   ])
 
+  if (eligibilityMode === 'first_qualifying') {
+    // Deals whose close visit was answered in the period (the dashboards' `latest` reads the inspection only).
+    const answered = await fetchSupabaseAllPages<CloseAnswerRow>(async (from, to) =>
+      closeAnswers(supabase, orgId).gte('outcome_submitted_at', startIso).lt('outcome_submitted_at', endIso).order('id').range(from, to)
+    )
+    const have = new Set(oppsByOutcomeAt.map((o) => String(o.id)))
+    const ids = Array.from(new Set(answered.map((a) => a.opportunity_id))).filter((id) => !have.has(id))
+    oppsByOutcomeAt.push(...(await selectIn<OpportunityRowForSitMetrics>(ids, (chunk) => supabase.from('opportunities').select(OPP_COLUMNS).eq('org_id', orgId).in('id', chunk))))
+  }
+
   const oppIdSet = new Set<string>()
   const leadIdSet = new Set<string>()
   const leadIdsWithSelectedOpportunity = new Set<string>()
@@ -344,7 +377,8 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
         )
   // Read together, kept in this order (the sort below is stable).
   const [byOpportunity, byLead] = await Promise.all([statusRowsFor('opportunity_id', Array.from(oppIdSet)), statusRowsFor('lead_id', allLeadIds)])
-  const statusRows: InspectionStatusRowLike[] = [...byOpportunity, ...byLead]
+  const fromCloses = eligibilityMode === 'first_qualifying' ? await closeAnswersAsInspections(supabase, orgId, Array.from(oppIdSet)) : []
+  const statusRows: InspectionStatusRowLike[] = [...byOpportunity, ...byLead, ...fromCloses]
   statusRows.sort((a, b) => {
     const bt = new Date(b.created_at).getTime()
     const at = new Date(a.created_at).getTime()

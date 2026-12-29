@@ -130,7 +130,8 @@ test('close visit, needs another visit: saved, then the scheduler on the same pe
   fireEvent.click(use)
   await screen.findByText('Visit booked')
   expect(sent.map((s) => s.url)).toEqual(['/api/close-appointments/submit', '/api/inspections/schedule-close'])
-  expect(sent[1].body).toMatchObject({ original_appointment_id: 'v', scheduled_for: '2026-12-30T10:00', closer_user_id: 'c', use_round_robin: false, notes: 'n' })
+  expect(sent[1].body).toMatchObject({ original_appointment_id: 'v', scheduled_for: '2026-12-30T10:00', closer_user_id: 'c', use_round_robin: false })
+  expect(sent[1].body.notes).toBeUndefined()
 })
 
 test('leaving the scheduler keeps the answer and goes to the deal', async () => {

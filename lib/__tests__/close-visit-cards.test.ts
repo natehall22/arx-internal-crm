@@ -10,13 +10,14 @@ let mockDb: ReturnType<typeof import('@/lib/test-helpers/fake-db').createFakeDb>
 const mockRoundRobin = jest.fn()
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.client }))
 jest.mock('@/lib/supabase/server', () => ({ createClient: () => mockDb.client, createServerClient: () => mockDb.client }))
-jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: me.id }, profile: me }) }))
+jest.mock('@/lib/auth', () => ({ profileAllowedOnThisDeployment: () => true, requireAuthApi: async () => ({ authUser: { id: me.id }, profile: me }) }))
 jest.mock('@/lib/supabase/active-session', () => ({ sessionUserRefusal: async () => null, getActiveSessionUser: async () => ({ data: { user: { id: me.id } }, error: null }) }))
 jest.mock('@/lib/mfa-server', () => ({ ...jest.requireActual('@/lib/mfa-server'), getUserMfaChecked: async () => ({ data: { user: { id: me.id } } }) }))
 jest.mock('@/lib/supabase-api-request-auth', () => ({ ...jest.requireActual('@/lib/supabase-api-request-auth'), getAccessTokenFromApiRequest: () => 't', resolveApiRequestAuthUser: async () => ({ user: { id: me.id }, accessToken: 't' }) }))
 jest.mock('@/lib/setter-email', () => ({ sendSetterEmail: jest.fn(), getMailTransport: () => ({ sendMail: jest.fn() }) }))
 jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => null, calendarConnectedUserIds: async () => new Set(['closer2']) }))
 jest.mock('@/lib/round-robin', () => ({ assignNextAvailableCloser: (...a: unknown[]) => mockRoundRobin(...a), getDefaultTeam: async () => 'team-1' }))
+jest.mock('@/lib/cron-auth', () => ({ verifyCronSecret: () => null }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 
 import { existsSync, readFileSync, readdirSync } from 'fs'
@@ -35,8 +36,10 @@ import { POST as inspectionStatus } from '@/app/api/inspections/status/route'
 import { bookVisitHref, feedbackHref } from '@/lib/appointment-outcome'
 import { unbookedNextVisit } from '@/lib/close-visit'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
-import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
+import { fetchPeriodUnitPayLinesForUser } from '@/lib/comp-plan-period-unit-earnings'
+import { CLOSE_ANSWER_SITS_FROM, fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getSitOutcomeNormalizedIdSet } from '@/lib/inspection-outcomes'
+import { GET as promote } from '@/app/api/cron/promote-insurance-follow-ups/route'
 import { getInsideSalesCallability, hasRepWorkingHandoffFollowUp } from '@/lib/inside-sales-follow-up'
 import { leadVisitState } from '@/lib/lead-visit'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
@@ -268,13 +271,12 @@ describe('booking the next visit', () => {
       expect([who.id, (await call(closeContext as never, '/api?opportunity_id=d&scheduled_appointment_id=close1&book=1')).json.can_book]).toEqual([who.id, true])
     }
   })
-  it('the scheduler opens on the person who ran the visit, calendar or not, with what they wrote', async () => {
+  it('the scheduler opens on the person who ran the visit, calendar or not; what they wrote about the customer is not handed to the booking (it reaches the setter)', async () => {
     await answer('needs_another_visit', { notes: 'Bring the shingle board' })
     const { json } = await call(closeContext as never, '/api?opportunity_id=d&scheduled_appointment_id=close1&book=1')
-    expect(json).toMatchObject({ closer_user_id: 'closer', notes: 'Bring the shingle board', opportunity: { customer_name: 'Pat', address_text: '1 Main' } })
+    expect(json).toMatchObject({ closer_user_id: 'closer', opportunity: { customer_name: 'Pat', address_text: '1 Main' } })
     expect(json.users).toEqual([{ id: 'closer', full_name: 'closer', has_calendar: false }, { id: 'closer2', full_name: 'closer2', has_calendar: true }])
-    // After an inspection it is the inspection's notes.
-    expect((await call(closeContext as never, '/api?opportunity_id=d&scheduled_appointment_id=insp&book=1')).json.notes).toBe('Hail on the back slope')
+    expect(JSON.stringify(json)).not.toContain('shingle')
   })
   it('"Reschedule" on a close visit is a close answer too', async () => {
     expect((await call(reschedule as never, '/api', { original_appointment_id: 'close1', new_scheduled_for: `${localDay(4)}T11:00` })).status).toBe(200)
@@ -312,7 +314,7 @@ describe('not booked yet', () => {
 describe('the numbers', () => {
   const sits = (eligibilityMode: 'latest' | 'first_qualifying') =>
     fetchEffectiveSitOpportunitiesInPeriod(mockDb.client, { orgId: ORG, startIso: past(400), endIso: past(-1), sitOutcomeIdSet: getSitOutcomeNormalizedIdSet(null), eligibilityMode }).then((r) => r.map((x) => [x.id, x.setter_user_id, x.inspection_outcome_at]))
-  it.each(['sold', 'said_no', 'not_home', 'needs_another_visit', 'rescheduled'])('sit pay and the sits count are the same before and after "%s"', async (outcome) => {
+  it.each(['sold', 'said_no', 'not_home', 'needs_another_visit', 'rescheduled'])('inspection was a sit: sit pay and the sits count are the same before and after "%s"', async (outcome) => {
     const [pay, board] = [await sits('first_qualifying'), await sits('latest')]
     expect(pay).toHaveLength(1)
     await answer(outcome)
@@ -323,14 +325,6 @@ describe('the numbers', () => {
     mockDb.tables.inspection_status_updates.push({ id: 'old', org_id: ORG, opportunity_id: 'd', lead_id: 'l', appointment_id: 'close1', outcome: 'said_no', created_at: past(1) })
     expect(await sits('first_qualifying')).toEqual([['d', 'setter', mockDb.tables.inspection_status_updates[0].created_at]])
     expect(await sits('latest')).toEqual([['d', 'setter', mockDb.tables.inspection_status_updates[1].created_at]])
-  })
-  // OWNER DECISION, open: before this, a close visit answered on the inspection form made a sit when the inspection itself never was one.
-  it('a deal whose inspection was no sit: a close answer adds none (the inspection answer stays as it was given)', async () => {
-    mockDb.tables.opportunities[0].inspection_outcome = 'not_home'
-    mockDb.tables.inspection_status_updates[0].outcome = 'not_home'
-    await answer('sold')
-    expect(await sits('first_qualifying')).toEqual([])
-    expect(await sits('latest')).toEqual([])
   })
   it('the appointments list still shows how a close visit went, and no longer asks', async () => {
     await answer('needs_another_visit', { notes: 'x' })
@@ -353,6 +347,213 @@ describe('a company that is not a roofer (its own words, no insurance, no calend
     seed(person('closer'), { settings: { close_outcomes: [{ id: 'outcome_17', label: 'Needs another visit', active: true, sort_order: 0 }] } })
     expect((await answer('outcome_17')).json.needs_visit).toBe(true)
   })
+})
+
+describe('every answer corrected to every other', () => {
+  const ALL = ['sold', 'said_no', 'needs_another_visit', 'waiting_on_insurance', 'not_home', 'rescheduled']
+  /** The inspection form's word for it: what main did with the same tap. */
+  const MAIN: Record<string, string> = { sold: 'sale', said_no: 'said_no', needs_another_visit: 'moving_to_close', waiting_on_insurance: 'insurance_follow_up', not_home: 'not_home', rescheduled: 'rescheduled' }
+  const pairs = ALL.flatMap((a) => ALL.filter((b) => b !== a).map((b) => [a, b] as const))
+  const onMain = async (outcome: string) => {
+    // Main's route is this one without the close-visit guard.
+    Object.assign(row('scheduled_appointments', 'close1'), { appointment_type: 'inspection' })
+    expect((await call(inspectionStatus as never, '/api', { appointment_id: 'close1', lead_id: 'l', outcome: MAIN[outcome] })).status).toBe(200)
+    Object.assign(row('scheduled_appointments', 'close1'), { appointment_type: 'close' })
+  }
+  it.each(pairs)('%s, then %s: the deal ends where it does on main, or open where main left it closed by mistake', async (a, b) => {
+    await onMain(a); await onMain(b)
+    const main = row('opportunities', 'd').status
+    seed()
+    expect([(await answer(a)).status, (await answer(b)).status]).toEqual([200, 200])
+    // Main leaves "Not home" / "Rescheduled" on a deal it had just closed; nobody signed, so it is open again.
+    const undone = (b === 'not_home' || b === 'rescheduled') && (a === 'sold' || a === 'said_no')
+    expect(main).toBe(undone ? (a === 'sold' ? 'won' : 'lost') : { sale: 'won', said_no: 'lost' }[MAIN[b]] ?? 'in_progress')
+    expect(row('opportunities', 'd').status).toBe(undone ? 'in_progress' : main)
+  })
+  it('a deal lost before, with a new close visit: an open answer opens it again, and inside sales gets its follow-up', async () => {
+    seed(person('closer'), { deal: { status: 'lost' } })
+    await answer('needs_another_visit')
+    expect(row('opportunities', 'd')).toMatchObject({ status: 'in_progress', follow_up_at: expect.any(String) })
+  })
+  const sign = () => void (mockDb.tables.order_form_contracts = [{ id: 'k', org_id: ORG, opportunity_id: 'd', status: 'completed', agreement_type: 'installation' }])
+  it.each(ALL)('signed and won, then %s: stays won', async (b) => {
+    seed(person('closer'), { deal: { status: 'won' } }); sign()
+    const res = await answer(b)
+    expect(row('opportunities', 'd').status).toBe('won')
+    if (b !== 'said_no') return expect(res.status).toBe(200)
+    expect(res).toMatchObject({ status: 409, json: { error: expect.stringContaining('This deal is signed') } })
+    expect(mockDb.tables.close_appointments).toHaveLength(0)
+    expect(row('pending_status_prompts', 'p1').completed).toBe(false)
+  })
+  it('won by an approved quote: "Needs another visit" does not take the approval back', async () => {
+    seed(person('closer'), { deal: { status: 'won' } })
+    mockDb.tables.proposals = [{ id: 'q', org_id: ORG, opportunity_id: 'd', status: 'accepted' }]
+    await answer('needs_another_visit')
+    expect(row('opportunities', 'd').status).toBe('won')
+  })
+})
+
+describe('a try that stops half way', () => {
+  /** The nth write throws, as when the server dies there. */
+  const dieAt = (n: number) => {
+    const client = mockDb.client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }
+    const from = client.from
+    let k = 0
+    client.from = (t) => {
+      const b = from(t)
+      for (const op of ['insert', 'update', 'upsert'] as const) {
+        const real = b[op]
+        b[op] = (...a) => { if (k++ === n) throw new Error('server died'); return real(...a) }
+      }
+      return b
+    }
+    return () => { client.from = from; return k }
+  }
+  const state = () => ({
+    deal: row('opportunities', 'd').status, visit: row('scheduled_appointments', 'close1').status, asked: row('pending_status_prompts', 'p1').completed,
+    answers: mockDb.tables.close_appointments.map((r) => r.outcome), projects: mockDb.tables.projects?.length ?? 0,
+    lines: (mockDb.tables.activities ?? []).map((a) => String(a.body)).sort(), told: (mockDb.tables.notifications ?? []).map((x) => x.title),
+  })
+  it.each(['sold', 'said_no', 'needs_another_visit'])('%s: died at any write, sent again = the same as once, and it keeps asking until all is done', async (outcome) => {
+    const count = dieAt(-1)
+    await answer(outcome)
+    const writes = count()
+    const whole = state()
+    expect(whole.asked).toBe(true)
+    expect(writes).toBeGreaterThan(5)
+    for (let n = 0; n < writes; n++) {
+      seed()
+      const back = dieAt(n)
+      const first = await answer(outcome)
+      back()
+      expect([n, first.status]).toEqual([n, 500])
+      expect([n, row('pending_status_prompts', 'p1').completed]).toEqual([n, false])
+      expect((await answer(outcome)).status).toBe(200)
+      expect([n, state()]).toEqual([n, whole])
+    }
+  })
+  it('the database refuses the deal update: told so, and the pop-up keeps asking', async () => {
+    const client = mockDb.client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => any> }
+    const from = client.from
+    client.from = (t) => {
+      const b = from(t)
+      if (t === 'opportunities') b.update = () => { const q: any = { eq: () => q, select: async () => ({ data: null, error: { message: 'no' } }) }; return q }
+      return b
+    }
+    expect(await answer('sold')).toMatchObject({ status: 500, json: { error: expect.stringContaining('Send it again') } })
+    expect(row('pending_status_prompts', 'p1').completed).toBe(false)
+    client.from = from
+    expect((await answer('sold')).status).toBe(200)
+    expect(row('opportunities', 'd').status).toBe('won')
+  })
+})
+
+describe('sit pay, side by side with main', () => {
+  const WEEKS = ['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25'].map((d) => `${d}T05:00:00.000Z`)
+  const MAIN: Record<string, string> = { sold: 'sale', said_no: 'said_no', needs_another_visit: 'moving_to_close', waiting_on_insurance: 'insurance_follow_up', not_home: 'not_home', rescheduled: 'rescheduled' }
+  const at = (iso: string) => jest.setSystemTime(new Date(iso))
+  beforeEach(() => void jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'queueMicrotask'] }))
+  afterEach(() => void jest.useRealTimers())
+  const world = (inspection: string | null, corrections: boolean) => {
+    at('2027-01-05T15:00:00Z')
+    seed()
+    Object.assign(mockDb.tables.orgs[0], { inside_sales_sit_credit_enabled: true, inside_sales_sit_credit_effective_from: '2026-01-01' })
+    Object.assign(mockDb.tables.opportunities[0], { inspection_outcome: inspection, inspection_outcome_at: inspection ? '2027-01-05T15:00:00.000Z' : null })
+    mockDb.tables.inspection_status_updates = inspection ? [{ id: 'isu', org_id: ORG, opportunity_id: 'd', lead_id: 'l', appointment_id: 'insp', outcome: inspection, created_at: '2027-01-05T15:00:00.000Z' }] : []
+    // Inside sales booked an adjuster meeting that happened: paid once, and not again to someone already paid for the sit.
+    if (corrections) mockDb.tables.scheduled_appointments.push({ id: 'adj', org_id: ORG, lead_id: 'l', opportunity_id: 'd', closer_user_id: 'closer', status: 'completed', appointment_type: 'adjuster_meeting', scheduled_for: '2027-01-20T15:00:00.000Z', inside_sales_booked_by_user_id: 'setter' })
+  }
+  const paid = async () => {
+    const out: unknown[] = []
+    for (const who of ['setter', 'is', 'closer', 'inspector'])
+      for (let w = 0; w < WEEKS.length - 1; w++) {
+        const { sitLines } = await fetchPeriodUnitPayLinesForUser(mockDb.client, { orgId: ORG, userId: who, startIso: WEEKS[w], endIso: WEEKS[w + 1], unitTypes: ['sit'], sitRate: 50, saleRate: 0 })
+        for (const l of sitLines) out.push([who, w, l.amount, l.eventDate])
+      }
+    return out
+  }
+  const inspections = [null, 'moving_to_close', 'not_home', 'rescheduled', 'said_no']
+  const answers: string[][] = [...Object.keys(MAIN).map((a) => [a]), ...Object.keys(MAIN).flatMap((a) => Object.keys(MAIN).map((b) => [a, b])), ['not_home', 'needs_another_visit', 'sold'], ['said_no', 'not_home', 'sold']]
+  const cases = inspections.flatMap((i) => answers.map((a) => [i, a.join(' > '), a] as const))
+  it.each(cases)('inspection %s, close visit answered %s: the same lines in the same weeks', async (inspection, _name, said) => {
+    for (const booker of [false, true]) {
+      const days = ['2027-01-07T16:00:00Z', '2027-01-13T16:00:00Z', '2027-01-19T16:00:00Z']
+      world(inspection, booker)
+      for (const [k, o] of Array.from(said.entries())) {
+        at(days[k])
+        Object.assign(row('scheduled_appointments', 'close1'), { appointment_type: 'inspection' })
+        expect((await call(inspectionStatus as never, '/api', { appointment_id: 'close1', lead_id: 'l', outcome: MAIN[o] })).status).toBe(200)
+        Object.assign(row('scheduled_appointments', 'close1'), { appointment_type: 'close' })
+      }
+      const main = await paid()
+      world(inspection, booker)
+      for (const [k, o] of Array.from(said.entries())) {
+        at(days[k])
+        expect((await answer(o)).status).toBe(200)
+      }
+      expect(await paid()).toEqual(main)
+      // It is a real comparison: someone is paid wherever anybody sat down.
+      const sat = [inspection ?? '', ...said].some((o) => !['', 'not_home', 'rescheduled'].includes(o))
+      expect(main.length).toBe(sat || booker ? 1 : 0)
+    }
+  })
+  it('an answer from before the release, on the close form, pays nothing (as on main)', async () => {
+    world('not_home', false)
+    mockDb.tables.close_appointments = [{ id: 'old', org_id: ORG, opportunity_id: 'd', scheduled_appointment_id: 'close1', outcome: 'sold', outcome_submitted_at: new Date(Date.parse(CLOSE_ANSWER_SITS_FROM) - 1000).toISOString(), scheduled_for: past(1) }]
+    const all = await fetchEffectiveSitOpportunitiesInPeriod(mockDb.client, { orgId: ORG, startIso: '2020-01-01T00:00:00Z', endIso: '2030-01-01T00:00:00Z', sitOutcomeIdSet: getSitOutcomeNormalizedIdSet(null), eligibilityMode: 'first_qualifying' })
+    expect(all).toEqual([])
+  })
+  it('a visit corrected to "Not home" and then taken off the calendar still pays what its first answer earned, as on main', async () => {
+    world('not_home', false)
+    at('2027-01-07T16:00:00Z'); await answer('said_no')
+    at('2027-01-08T16:00:00Z'); await answer('not_home')
+    const before = await paid()
+    expect(before).toHaveLength(1)
+    me = person('boss', 'owner')
+    expect((await changeVisit(new NextRequest('https://crm.example/api', { method: 'PATCH', headers: cookie, body: JSON.stringify({ status: 'cancelled' }) }) as never, { params: { id: 'close1' } } as never)).status).toBe(200)
+    expect(await paid()).toEqual(before)
+  })
+  it('a failed read of the close answers stops pay instead of paying less', async () => {
+    world('not_home', false)
+    const client = mockDb.client as unknown as { from: (t: string) => any }
+    const from = client.from
+    client.from = (t) => { if (t !== 'close_appointments') return from(t); const q: any = new Proxy({}, { get: (_x, k) => (k === 'then' ? (r: any) => Promise.resolve({ data: null, error: { message: 'down' } }).then(r) : () => q) }); return q }
+    await expect(paid()).rejects.toThrow('down')
+  })
+})
+
+describe('inside sales and a booked visit', () => {
+  it('holds off after the nightly job already put the deal in its queue, and the job leaves a deal with a visit to come alone', async () => {
+    await answer('needs_another_visit')
+    Object.assign(row('opportunities', 'd'), { pipeline_stage: 'inside_sales_insurance_follow_up', follow_up_at: past(0) })
+    expect(getInsideSalesCallability(row('opportunities', 'd') as never)?.callableNow).toBe(true)
+    await book()
+    expect(getInsideSalesCallability(row('opportunities', 'd') as never)?.callableNow).toBe(false)
+    // Waiting its turn and overdue, visit booked: not promoted. Without the visit it is.
+    const due = () => Object.assign(row('opportunities', 'd'), { pipeline_stage: 'rep_working_insurance_follow_up', follow_up_at: past(1), inspection_outcome_at: past(8) })
+    due()
+    expect((await promote(new NextRequest('https://crm.example/api/cron') as never)).status).toBe(200)
+    expect(row('opportunities', 'd').pipeline_stage).toBe('rep_working_insurance_follow_up')
+    mockDb.tables.scheduled_appointments = mockDb.tables.scheduled_appointments.filter((v) => v.id === 'insp' || v.id === 'close1')
+    await promote(new NextRequest('https://crm.example/api/cron') as never)
+    expect(row('opportunities', 'd').pipeline_stage).toBe('inside_sales_insurance_follow_up')
+  })
+  it('the answer sent again after the booking does not bring the call forward', async () => {
+    await answer('needs_another_visit')
+    await book()
+    const held = row('opportunities', 'd').follow_up_at
+    await answer('needs_another_visit')
+    expect(row('opportunities', 'd').follow_up_at).toBe(held)
+  })
+})
+
+it('screen and booking ask about the same people: whoever may see the scheduler may book, and the other way round', async () => {
+  for (const [table, id, field] of [['scheduled_appointments', 'close1', 'closer_user_id'], ['scheduled_appointments', 'close1', 'canvasser_user_id'], ['opportunities', 'd', 'owner_user_id'], ['opportunities', 'd', 'setter_user_id'], ['leads', 'l', 'owner_user_id'], ['leads', 'l', 'closer_user_id']] as const) {
+    seed(person('stranger', 'setter'))
+    row(table, id)[field] = 'stranger'
+    const screen = (await call(closeContext as never, '/api?opportunity_id=d&scheduled_appointment_id=close1&book=1')).json.can_book
+    expect([field, table, screen, (await book()).status]).toEqual([field, table, true, 200])
+  }
 })
 
 describe('what is gone', () => {

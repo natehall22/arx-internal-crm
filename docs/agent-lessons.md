@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A form whose answer can be changed: test every answer corrected to every other against main (said no, then needs another visit, left the deal lost).
+- 2026-12-28 · "Already saved" is not "already finished": a retry that skips the later steps leaves them undone for good. Make each step safe to repeat (an id derived from the thing), stop the write at every point in a test, and end the reminder last.
+- 2026-12-28 · Equal counts do not prove the same items (one photo swapped for another). Name the version the copy was made from and compare that before deleting originals.
+- 2026-12-28 · The screen that offers an action and the route that does it ask one list of people, from one function.
 - 2026-12-28 · Moving an answer to its own table moves every date read off the old column (sits, "Lost this week" by `inspection_outcome_at`). List the SQL readers of the DATE, not only of the answer. A list read newest first with NULLs puts the unanswered row on top: filter `not null` in the query.
 - 2026-12-28 · Turning part of the app into a switch: saved plans have no answer for the new key. Decide what "missing" means per key and prove it with the real companies' saved rows, or everyone loses it on deploy.
 - 2026-12-28 · A gate that counts as off on a failed read breaks every test (and hides data) where the company row cannot be read; test the route with the part off, on, and with no plan.

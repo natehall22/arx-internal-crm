@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
     if (closeIds.length > 0) {
       const db = orgDb(adminClient, profile.org_id)
       const [{ data: answers, error: answersError }, { data: org }] = await Promise.all([
-        db.from('close_appointments').select('scheduled_appointment_id, outcome, notes, outcome_submitted_at').in('scheduled_appointment_id', closeIds).not('outcome', 'is', null),
+        db.from('close_appointments').select('scheduled_appointment_id, outcome, notes, outcome_submitted_at').in('scheduled_appointment_id', closeIds).not('outcome', 'is', null).order('outcome_submitted_at'), // the newest answer of a visit is set last
         adminClient.from('orgs').select('close_outcomes:settings->close_outcomes').eq('id', profile.org_id).maybeSingle(),
       ])
       if (answersError) throw new Error(`close answers: ${answersError.message}`)

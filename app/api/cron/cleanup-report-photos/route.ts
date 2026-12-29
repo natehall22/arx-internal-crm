@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { photosInSavedPdf, REPORT_BUCKET } from '@/lib/inspection-report/types'
+import { photosInSavedPdf, REPORT_BUCKET, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { verifyCronSecret } from '@/lib/cron-auth'
 
 // Storage control for roof reports: 30 days after a report was last touched, the originals of photos that are in its saved PDF go. The
 // roof report is the only place inspection photos live, so a photo that is not certainly in a stored PDF is never deleted, however old.
-const RETENTION_DAYS = 30
 const MAX_PHOTOS_A_NIGHT = 500
 
-type Report = { id: string; doc: unknown; doc_updated_at: string | null; pdf_storage_path: string; pdf_photo_count: number | null; pdf_generated_at: string | null }
+type Report = { id: string; doc: unknown; doc_updated_at: string | null; pdf_storage_path: string; pdf_photo_count: number | null }
 type Photo = { id: string; report_id: string; storage_path: string; created_at: string }
 
 export async function GET(request: NextRequest) {
@@ -17,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (authFailure) return authFailure
 
   const admin = createServiceClient()
-  const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  const cutoff = new Date(Date.now() - REPORT_PHOTO_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
   try {
     // Every photo old enough, then its report if that is idle and has a PDF. Photos that must stay can never crowd the others out.
     const photos = await fetchSupabaseAllPages<Photo>((from, to) =>
@@ -28,7 +27,7 @@ export async function GET(request: NextRequest) {
     for (const p of photos) byReport.set(p.report_id, [...(byReport.get(p.report_id) ?? []), p])
     const idle = await selectIn<Report>(Array.from(byReport.keys()), (ids) =>
       // org-scope-ok: the reports of the photos read above
-      admin.from('inspection_reports').select('id, doc, doc_updated_at, pdf_storage_path, pdf_photo_count, pdf_generated_at').in('id', ids).not('pdf_storage_path', 'is', null).lt('updated_at', cutoff)
+      admin.from('inspection_reports').select('id, doc, doc_updated_at, pdf_storage_path, pdf_photo_count').in('id', ids).not('pdf_storage_path', 'is', null).lt('updated_at', cutoff)
     )
 
     let deleted = 0

@@ -196,10 +196,39 @@ export function getCloseOutcomeAction(
   return fallbackCloseAction({ id: outcomeId || '', label: outcomeId || '' })
 }
 
+/** An answer's id, and its label as an id: a company's own id that kept a built-in name works like the built-in one. */
+function outcomeKeys(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): string[] {
+  return [normalizeInspectionOutcomeId(outcomeId), closeOutcomeLabelKey(getCloseOutcomeConfig(rows, outcomeId)?.label).replace(/ /g, '_')]
+}
+
 /** The answer means someone goes back: the scheduler opens after it. By id, or by the built-in label on a company's own id. */
 export function closeOutcomeNeedsVisit(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): boolean {
-  const keys = [normalizeInspectionOutcomeId(outcomeId), closeOutcomeLabelKey(getCloseOutcomeConfig(rows, outcomeId)?.label).replace(/ /g, '_')]
-  return keys.some((k) => k === 'needs_another_visit' || k === 'rescheduled')
+  return outcomeKeys(rows, outcomeId).some((k) => k === 'needs_another_visit' || k === 'rescheduled')
+}
+
+/**
+ * The inspection answer that says the same as this close answer, for sit pay and the deal's status (before 2026-12-28 close visits were
+ * answered on the inspection form). null = nobody sat down (not home, rescheduled) or a company's own answer with no such meaning.
+ */
+export function closeOutcomeAsInspection(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): 'sale' | 'said_no' | 'moving_to_close' | 'insurance_follow_up' | null {
+  const action = getCloseOutcomeAction(rows, outcomeId)
+  if (action === 'won') return 'sale'
+  if (action === 'lost') return 'said_no'
+  const keys = outcomeKeys(rows, outcomeId)
+  if (keys.includes('needs_another_visit')) return 'moving_to_close'
+  return keys.includes('insurance_follow_up') || keys.includes('waiting_on_insurance') ? 'insurance_follow_up' : null
+}
+
+/**
+ * The deal's status after a close answer; null = leave it. A sold deal (`signed`) never moves. An open answer takes a deal back from a won
+ * or lost nobody signed for, and puts it in progress as the same inspection answer does.
+ */
+export function dealStatusAfterCloseAnswer(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string, deal: { status: string | null; signed: boolean }): 'won' | 'lost' | 'in_progress' | null {
+  const said = closeOutcomeAsInspection(rows, outcomeId)
+  if (said === 'sale') return 'won'
+  if (deal.signed) return null
+  if (said === 'said_no') return 'lost'
+  return said || deal.status === 'won' || deal.status === 'lost' ? 'in_progress' : null
 }
 
 export function getCloseOutcomeInsideSalesHandoff(

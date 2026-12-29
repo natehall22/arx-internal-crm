@@ -462,6 +462,7 @@ export default async function OpportunityView({
     .eq('opportunity_id', params.id)
     .eq('org_id', profile.org_id)
     .order('scheduled_for', { ascending: false })
+    .order('outcome_submitted_at', { ascending: false }) // a corrected visit keeps its earlier answers: the newest one shows
     .limit(1)
     .maybeSingle()
 

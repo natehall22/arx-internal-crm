@@ -2,15 +2,16 @@
  * Close visits: one answer per visit, and booking the next one (server only). The answer lives on `close_appointments`, never on the
  * deal's inspection answer. Used by the close cards, "Reschedule" on a close visit, and the scheduler (`/api/inspections/schedule-close`).
  */
-import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { closeOutcomeNeedsVisit, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
 import { isCloserScoped } from '@/lib/deal-scope'
+import { derivedUuid } from '@/lib/derived-uuid'
 import { DEFAULT_INSIDE_SALES_HANDOFF_DELAY_DAYS, isMovingToCloseOutcomeId } from '@/lib/inspection-outcomes'
-import { REP_WORKING_HANDOFF_PIPELINE_PREFIX } from '@/lib/inside-sales-follow-up'
+import { isActiveInsideSalesQueueStage, REP_WORKING_HANDOFF_PIPELINE_PREFIX } from '@/lib/inside-sales-follow-up'
 import { canViewOrgWideScheduledAppointments, resolveCanReassignAppointment } from '@/lib/permissions'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const sameTime = (a: unknown, b: unknown) => Date.parse(String(a)) === Date.parse(String(b))
@@ -18,38 +19,53 @@ const LIVE = ['scheduled', 'confirmed']
 
 type Answer = { outcome: string; notes: string | null; submittedBy: string; at: string }
 
+type AnswerRow = { id: string; outcome: string | null; notes: string | null; outcome_submitted_at: string | null; scheduled_for: string; submitted_by: string | null }
+
 /**
  * Save the answer of ONE close visit. A visit with no row yet gets one whose id IS the visit's id, so a double tap can only ever make
- * one row (the second insert is refused and becomes an update). `repeat` = the same answer was already in: skip the one-time messages.
+ * one row (the second insert is refused). The same answer sent again changes nothing and gives back the time it was first said
+ * (`answeredAt`, the key of its one-time messages). A changed answer first puts the old one aside on its own row: sit pay reads every
+ * answer ever given, by its own time, so correcting one never moves or drops pay. The newest answer of a visit is the one that counts.
  */
 export async function saveCloseAnswer(
   admin: SupabaseClient,
   args: Answer & { orgId: string; opportunityId: string; closeId?: string | null; visit: { id: string; scheduled_for: string } | null }
-): Promise<{ id: string; repeat: boolean } | { error: string; status: number }> {
+): Promise<{ id: string; answeredAt: string } | { error: string; status: number }> {
   const db = orgDb(admin, args.orgId)
   const { visit } = args
-  const find = async () => {
-    const q = db.from('close_appointments').select('id, outcome, notes, outcome_submitted_at, scheduled_for').eq('opportunity_id', args.opportunityId)
-    const { data, error } = await (args.closeId ? q.eq('id', args.closeId) : q.eq('scheduled_appointment_id', visit?.id ?? '')).order('created_at', { ascending: true }).limit(1)
-    if (error) throw new Error(error.message)
-    return (data ?? [])[0] as { id: string; outcome: string | null; notes: string | null; outcome_submitted_at: string | null; scheduled_for: string } | undefined
-  }
-  let row = await find()
-  if (args.closeId && !row) return { error: 'Close appointment not found', status: 404 }
-
   // The row records which calendar time the outcome is for, so a later move asks for a new one (lib/data-health.ts).
   const patch = { outcome: args.outcome, notes: args.notes, submitted_by: args.submittedBy, outcome_submitted_at: args.at, ...(visit ? { scheduled_for: visit.scheduled_for } : {}) }
-  if (!row && visit) {
-    const { error } = await db.from('close_appointments').insert({ id: visit.id, org_id: args.orgId, opportunity_id: args.opportunityId, scheduled_appointment_id: visit.id, ...patch, scheduled_for: visit.scheduled_for })
-    if (!error) return { id: visit.id, repeat: false }
-    if (error.code !== '23505') return { error: error.message, status: 500 }
-    row = await find()
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const q = db.from('close_appointments').select('id, outcome, notes, outcome_submitted_at, scheduled_for, submitted_by').eq('opportunity_id', args.opportunityId)
+    const { data, error: readError } = await (args.closeId ? q.eq('id', args.closeId) : q.eq('scheduled_appointment_id', visit?.id ?? '')).order('outcome_submitted_at', { ascending: false }).limit(1)
+    if (readError) return { error: readError.message, status: 500 }
+    const row = (data ?? [])[0] as AnswerRow | undefined
+    if (!row) {
+      if (args.closeId || !visit) return { error: 'Close appointment not found', status: 404 }
+      const { error } = await db.from('close_appointments').insert({ id: visit.id, org_id: args.orgId, opportunity_id: args.opportunityId, scheduled_appointment_id: visit.id, ...patch, scheduled_for: visit.scheduled_for })
+      if (!error) return { id: visit.id, answeredAt: args.at }
+      if (error.code !== '23505') return { error: error.message, status: 500 }
+      continue
+    }
+    const saidAt = row.outcome_submitted_at
+    if (saidAt && row.outcome === args.outcome && (row.notes ?? null) === args.notes && (!visit || sameTime(row.scheduled_for, visit.scheduled_for))) return { id: row.id, answeredAt: new Date(saidAt).toISOString() }
+    if (saidAt && row.outcome) {
+      const at = new Date(saidAt).toISOString()
+      const { error } = await db.from('close_appointments').insert({ id: derivedUuid(`close-answer-was:${row.id}:${at}`), org_id: args.orgId, opportunity_id: args.opportunityId, scheduled_appointment_id: visit?.id ?? null, scheduled_for: row.scheduled_for, outcome: row.outcome, notes: row.notes, submitted_by: row.submitted_by, outcome_submitted_at: saidAt, created_at: at })
+      if (error && error.code !== '23505') return { error: error.message, status: 500 }
+    }
+    // Only over what was read: of two taps at once the second looks again and finds the first one's answer.
+    const write = db.from('close_appointments').update(patch).eq('id', row.id)
+    const { data: updated, error } = await (saidAt ? write.eq('outcome_submitted_at', saidAt) : write.is('outcome_submitted_at', null)).select('id')
+    if (error) return { error: error.message, status: 500 }
+    if (updated?.length) return { id: row.id, answeredAt: args.at }
   }
-  const { data: updated, error } = await db.from('close_appointments').update(patch).eq('id', row?.id ?? '').select('id')
-  if (error || !updated?.length) return { error: error?.message ?? 'Failed to save', status: 500 }
-  const repeat = !!row?.outcome_submitted_at && row.outcome === args.outcome && (row.notes ?? null) === args.notes && (!visit || sameTime(row.scheduled_for, visit.scheduled_for))
-  return { id: row!.id, repeat }
+  return { error: 'Could not save the answer. Try again.', status: 409 }
 }
+
+type People = { closer_user_id?: string | null; canvasser_user_id?: string | null; owner_user_id?: string | null; setter_user_id?: string | null } | null | undefined
+/** Everyone on a visit, its deal and its lead: the ONE list the scheduler's screen and its booking route both ask `mayBookNextVisit` about. */
+export const nextVisitPeople = (on: { visit: People; deal: People; lead: People }): Array<string | null | undefined> => [on.visit, on.deal, on.lead].flatMap((p) => [p?.closer_user_id, p?.canvasser_user_id, p?.owner_user_id, p?.setter_user_id])
 
 /**
  * Who may book a deal's next visit: whoever ran, set or sells it (a closer only ever reaches their own), and the people who book visits
@@ -66,10 +82,7 @@ export async function mayBookNextVisit(
 }
 
 /** The same visit booked from the same visit for the same time is one booking, whatever is tapped twice. */
-function claimIdFor(from: string, scheduledForIso: string): string {
-  const h = createHash('sha256').update(`close-visit:${from}:${new Date(scheduledForIso).toISOString()}`).digest('hex')
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
+const claimIdFor = (from: string, scheduledForIso: string) => derivedUuid(`close-visit:${from}:${new Date(scheduledForIso).toISOString()}`)
 const CLAIM_STALE_MS = 2 * 60_000
 
 type Booking = { orgId: string; opportunityId: string; /** The visit it is booked from, else null (from the deal). */ fromVisitId: string | null; scheduledForIso: string }
@@ -119,8 +132,37 @@ export async function linkCloseVisit(admin: SupabaseClient, b: Booking, claimId:
     ? await db.from('close_appointments').update({ scheduled_appointment_id: visitId }).eq('id', claimId)
     : await db.from('close_appointments').insert({ org_id: b.orgId, opportunity_id: b.opportunityId, scheduled_appointment_id: visitId, source_inspection_appointment_id: b.fromVisitId, scheduled_for: b.scheduledForIso })
   if (error) console.error('close_appointments link (non-fatal):', error)
-  const until = new Date(Date.parse(b.scheduledForIso) + DEFAULT_INSIDE_SALES_HANDOFF_DELAY_DAYS * 86_400_000).toISOString()
-  await db.from('opportunities').update({ follow_up_at: until }).eq('id', b.opportunityId).eq('pipeline_stage', REP_WORKING_HANDOFF_PIPELINE_PREFIX).lt('follow_up_at', until)
+  await holdInsideSales(admin, b.orgId, b.opportunityId)
+}
+
+/** Close visits still to come on these deals: the latest time of each. Throws on a failed read. */
+export async function comingCloseVisits(admin: SupabaseClient, orgId: string, dealIds: readonly string[]): Promise<Map<string, string>> {
+  const now = new Date().toISOString()
+  const rows = await selectIn<{ opportunity_id: string; scheduled_for: string }>(dealIds, (ids, from, to) =>
+    orgDb(admin, orgId).from('scheduled_appointments').select('opportunity_id, scheduled_for').in('opportunity_id', ids).eq('appointment_type', 'close').in('status', LIVE).gt('scheduled_for', now).order('scheduled_for').order('id').range(from, to)
+  )
+  return new Map(rows.map((r) => [r.opportunity_id, r.scheduled_for]))
+}
+
+/**
+ * Inside sales does not call while a close visit is booked: whatever queue the deal waits in (also after the nightly job put it there), its
+ * follow-up moves to 2 days after the visit. Only ever later, never earlier.
+ */
+export async function holdInsideSales(admin: SupabaseClient, orgId: string, opportunityId: string): Promise<void> {
+  try {
+    const at = (await comingCloseVisits(admin, orgId, [opportunityId])).get(opportunityId)
+    if (!at) return
+    const db = orgDb(admin, orgId)
+    const { data } = await db.from('opportunities').select('pipeline_stage, follow_up_at').eq('id', opportunityId).maybeSingle()
+    const deal = data as { pipeline_stage: string | null; follow_up_at: string | null } | null
+    const until = Date.parse(at) + DEFAULT_INSIDE_SALES_HANDOFF_DELAY_DAYS * 86_400_000
+    if (!deal || !(deal.pipeline_stage === REP_WORKING_HANDOFF_PIPELINE_PREFIX || isActiveInsideSalesQueueStage(deal.pipeline_stage))) return
+    if (deal.follow_up_at && Date.parse(deal.follow_up_at) >= until) return
+    const { error } = await db.from('opportunities').update({ follow_up_at: new Date(until).toISOString() }).eq('id', opportunityId)
+    if (error) throw new Error(error.message)
+  } catch (e) {
+    console.error('Inside sales not held for the booked visit:', e instanceof Error ? e.message : e)
+  }
 }
 
 /**

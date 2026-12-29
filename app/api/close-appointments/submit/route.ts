@@ -6,12 +6,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
-import { saveCloseAnswer } from '@/lib/close-visit'
-import { visitCreditForDeal } from '@/lib/lead-credit-sync'
+import { holdInsideSales, saveCloseAnswer } from '@/lib/close-visit'
+import { derivedUuid } from '@/lib/derived-uuid'
+import { soldDealIds, visitCreditForDeal } from '@/lib/lead-credit-sync'
 import { appointmentStatusForOutcome, normalizeInspectionOutcomeId } from '@/lib/inspection-outcomes'
 import { materializeSaleFromInspectionOutcome } from '@/lib/opportunity-sale-pipeline'
 import {
   closeOutcomeNeedsVisit,
+  dealStatusAfterCloseAnswer,
   getCloseOutcomeAction,
   getCloseOutcomeInsideSalesHandoff,
   getValidCloseOutcomeIdsFromSettings,
@@ -185,20 +187,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Scheduled appointment not found' }, { status: 404 })
     }
 
+    // Sold = signed, or work on the books. An approved quote is a yes too: an open answer never takes that back.
+    const isSold = async () => (await soldDealIds(admin, profile.org_id, [opportunityId])).has(opportunityId)
+    const signed = await isSold()
+    if (signed && getCloseOutcomeAction(closeOutcomeRows, outcome) === 'lost') {
+      return NextResponse.json({ error: 'This deal is signed, so it can’t be marked “Said no”. If the work is not happening, ask the office to cancel the job.' }, { status: 409 })
+    }
+    const { data: approved, error: approvedError } = await admin.from('proposals').select('id').eq('org_id', profile.org_id).eq('opportunity_id', opportunityId).eq('status', 'accepted').limit(1)
+    if (approvedError) throw new Error(approvedError.message)
+
+    // Every step below may run again: a try that stopped half way is finished by sending the same answer again.
     const saved = await saveCloseAnswer(admin, { orgId: profile.org_id, opportunityId, closeId: closeAppointmentId, visit, outcome, notes, submittedBy: user.id, at: now })
     if ('error' in saved) {
       console.error('close answer not saved', saved.error)
       return NextResponse.json({ error: saved.error }, { status: saved.status })
-    }
-
-    // The answer is in: the pop-up stops asking for this visit (or its overdue lock would never let go), and the visit is closed the
-    // way the visit form closes one. Only a close visit's status: an adjuster meeting marked completed pays the person who booked it.
-    if (visit) {
-      await admin.from('pending_status_prompts').update({ completed: true }).eq('appointment_id', visit.id).eq('org_id', profile.org_id)
-      if (visit.appointment_type === 'close') {
-        const status = normalizeInspectionOutcomeId(outcome) === 'rescheduled' ? 'cancelled' : appointmentStatusForOutcome(closeOutcomeRows, outcome)
-        await admin.from('scheduled_appointments').update({ status }).eq('id', visit.id).eq('org_id', profile.org_id)
-      }
     }
 
     const oppUpdate: Record<string, unknown> = {}
@@ -206,7 +208,9 @@ export async function POST(request: NextRequest) {
     const insideSalesHandoff = getCloseOutcomeInsideSalesHandoff(closeOutcomeRows, outcome)
     const closesAsSold = closeAction === 'won'
     const closesAsLost = closeAction === 'lost'
-    const opportunityAlreadyFinal = opportunity.status === 'won' || opportunity.status === 'lost'
+    const status = dealStatusAfterCloseAnswer(closeOutcomeRows, outcome, { status: opportunity.status, signed: signed || (closeAction === 'none' && !!approved?.length) })
+    const statusNow = status ?? opportunity.status
+    const opportunityAlreadyFinal = statusNow === 'won' || statusNow === 'lost'
 
     const knockbackReason = body.knockback_reason as string | undefined
     const knockbackMonths = typeof body.knockback_follow_up_months === 'number'
@@ -225,11 +229,10 @@ export async function POST(request: NextRequest) {
       knockbackMonths &&
       validKnockbackMonths.includes(knockbackMonths)
 
-    if (closesAsSold) {
-      oppUpdate.status = 'won'
-    } else if (closesAsLost) {
-      oppUpdate.status = 'lost'
-    } else if (validKnockback) {
+    if (status && status !== opportunity.status) oppUpdate.status = status
+    if (closesAsSold || closesAsLost) {
+      // The status says it all.
+    } else if (validKnockback && !opportunityAlreadyFinal) {
       const followUpDate = new Date()
       followUpDate.setMonth(followUpDate.getMonth() + knockbackMonths)
       oppUpdate.knockback_reason = knockbackReason
@@ -263,38 +266,64 @@ export async function POST(request: NextRequest) {
     }
 
     if (Object.keys(oppUpdate).length > 0) {
-      await admin.from('opportunities').update(oppUpdate).eq('id', opportunityId).eq('org_id', profile.org_id)
+      // Only over the status that was read: signed or closed by someone else meanwhile = look again.
+      const { data: written, error: dealError } = await admin.from('opportunities').update(oppUpdate).eq('id', opportunityId).eq('org_id', profile.org_id).eq('status', opportunity.status).select('id')
+      if (dealError || !written?.length) {
+        console.error('close answer: deal not updated', dealError)
+        return NextResponse.json({ error: 'Your answer is saved, but the deal was not updated. Send it again.' }, { status: dealError ? 500 : 409 })
+      }
+      if (status === 'in_progress' && opportunity.status === 'won' && (await isSold())) {
+        // Signed in the same moment: the sale stands.
+        await admin.from('opportunities').update({ status: 'won' }).eq('id', opportunityId).eq('org_id', profile.org_id).eq('status', 'in_progress')
+      }
+    }
+    if (!opportunityAlreadyFinal) await holdInsideSales(admin, profile.org_id, opportunityId)
+
+    // The visit is closed the way the visit form closes one. Only a close visit's status: an adjuster meeting marked completed pays the
+    // person who booked it.
+    if (visit?.appointment_type === 'close') {
+      const visitStatus = normalizeInspectionOutcomeId(outcome) === 'rescheduled' ? 'cancelled' : appointmentStatusForOutcome(closeOutcomeRows, outcome)
+      const { error: visitWriteError } = await admin.from('scheduled_appointments').update({ status: visitStatus }).eq('id', visit.id).eq('org_id', profile.org_id)
+      if (visitWriteError) throw new Error(visitWriteError.message)
     }
 
-    // Once per answer: the same answer sent again (a double tap, a retry) saves nothing new and tells nobody twice.
-    if (!saved.repeat) {
-      const label = resolveCloseOutcomeLabel(outcome, closeOutcomeRows)
-      await admin.from('activities').insert({
-        org_id: profile.org_id,
-        opportunity_id: opportunityId,
-        lead_id: opportunity.lead_id,
-        user_id: profile.id,
-        type: 'status_change',
-        body: `Close appointment feedback: ${label}${notes ? ` — ${notes}` : ''}`,
+    // Sold: the deal gets its project, as when a visit is answered "Sale" (one per deal). The job itself waits for the signed agreement.
+    if (closesAsSold) {
+      await materializeSaleFromInspectionOutcome(admin, profile.org_id, user.id, { outcome: 'sale', opportunityId, leadId: opportunity.lead_id, lead })
+    }
+
+    // Once per answer: the id is the answer's (which row, and when it was first said), so sending it again adds no second line or message.
+    const once = async (kind: 'activities' | 'notifications', row: Record<string, unknown>) => {
+      const { error } = await admin.from(kind).insert({ id: derivedUuid(`close-answer:${saved.id}:${saved.answeredAt}:${kind}`), org_id: profile.org_id, ...row })
+      if (error && error.code !== '23505') console.error(`close answer: ${kind} not written`, error.message)
+    }
+    const label = resolveCloseOutcomeLabel(outcome, closeOutcomeRows)
+    await once('activities', {
+      opportunity_id: opportunityId,
+      lead_id: opportunity.lead_id,
+      user_id: profile.id,
+      type: 'status_change',
+      body: `Close appointment feedback: ${label}${notes ? ` — ${notes}` : ''}`,
+    })
+    // The setter hears how it went, as after the inspection. No notes: they were written about the customer, not to the setter.
+    const setterId = visit?.canvasser_user_id || lead?.owner_user_id
+    if (setterId && setterId !== user.id) {
+      const customer = lead?.homeowner_name || 'Customer'
+      await once('notifications', {
+        recipient_user_id: setterId,
+        actor_user_id: user.id,
+        type: 'inspection_outcome',
+        title: `Close visit: ${label} - ${customer}`,
+        body: `Customer: ${customer}\nClose visit: ${label}`,
+        data: { appointment_id: visit?.id ?? null, opportunity_id: opportunityId, lead_id: opportunity.lead_id, outcome: label },
       })
-      // Sold: the deal gets its project, as when a visit is answered "Sale". The job itself waits for the signed agreement.
-      if (closesAsSold) {
-        await materializeSaleFromInspectionOutcome(admin, profile.org_id, user.id, { outcome: 'sale', opportunityId, leadId: opportunity.lead_id, lead })
-      }
-      // The setter hears how it went, as after the inspection. No notes: they were written about the customer, not to the setter.
-      const setterId = visit?.canvasser_user_id || lead?.owner_user_id
-      if (setterId && setterId !== user.id) {
-        const customer = lead?.homeowner_name || 'Customer'
-        await admin.from('notifications').insert({
-          org_id: profile.org_id,
-          recipient_user_id: setterId,
-          actor_user_id: user.id,
-          type: 'inspection_outcome',
-          title: `Close visit: ${label} - ${customer}`,
-          body: `Customer: ${customer}\nClose visit: ${label}`,
-          data: { appointment_id: visit?.id ?? null, opportunity_id: opportunityId, lead_id: opportunity.lead_id, outcome: label },
-        })
-      }
+    }
+
+    // Last: the pop-up stops asking for this visit (or its overdue lock would never let go). While anything above failed, it keeps asking.
+    const endPrompt = async () => {
+      if (!visit) return
+      const { error } = await admin.from('pending_status_prompts').update({ completed: true }).eq('appointment_id', visit.id).eq('org_id', profile.org_id)
+      if (error) throw new Error(error.message)
     }
 
     if (outcomeNorm === 'insurance_follow_up' && followUpDateTime) {
@@ -320,7 +349,10 @@ export async function POST(request: NextRequest) {
 
       // The same time booked again (a retry after a lost answer) is the visit already on the calendar.
       const { data: booked } = await admin.from('scheduled_appointments').select('id').eq('org_id', profile.org_id).eq('opportunity_id', opportunityId).eq('appointment_type', 'insurance_follow_up').eq('scheduled_for', followUpDateTime.toISOString()).eq('status', 'scheduled').limit(1)
-      if (booked?.length) return NextResponse.json({ success: true, close_appointment_id: saved.id, needs_visit: false })
+      if (booked?.length) {
+        await endPrompt()
+        return NextResponse.json({ success: true, close_appointment_id: saved.id, needs_visit: false })
+      }
 
       const { data: followUpAppointment, error: fuErr } = await admin
         .from('scheduled_appointments')
@@ -407,6 +439,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    await endPrompt()
     revalidatePath(`/opportunities/${opportunityId}`)
     revalidatePath('/opportunities')
 
