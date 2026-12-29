@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · "Already done" answered without checking the steps after it leaves them undone for good (QuickBooks, freed lines). Run them again on a retry, each doing only what is missing, and test the server cut off at every step, then two retries.
 - 2026-12-29 · A default Playwright run reuses whatever already answers on port 3111, which may be another worktree's server: you test the wrong app. Start your own server on another port with a temporary config, and check the process's folder first.
 - 2026-12-29 · A button that turns into a different question in the same spot is answered by the second half of a slow double tap. Ignore taps for a moment after it changes, and test a tap right after.
 - 2026-12-29 · A question that comes back as the answer to a save (409 "money is on it") is lost if the dialog can be closed while it saves: the person thinks it is done. Hold the dialog until the answer, and test closing it mid-save.

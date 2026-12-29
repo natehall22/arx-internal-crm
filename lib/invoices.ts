@@ -840,9 +840,9 @@ export async function recalculateInvoiceTotals(
 }
 
 /** Tell the QuickBooks worker a CRM invoice was issued / voided. Its company is the row's own (set by trigger); never throws. */
-async function queueInvoiceForQuickBooks(supabase: SupabaseClient, invoice: { id: string; org_id?: string | null }, eventType: 'invoice.upserted' | 'invoice.voided'): Promise<void> {
+async function queueInvoiceForQuickBooks(supabase: SupabaseClient, invoice: { id: string; org_id?: string | null }, eventType: 'invoice.upserted' | 'invoice.voided', onlyIfMissing = false): Promise<void> {
   if (!invoice.org_id) return
-  await enqueueRecordEvent(supabase, invoice.org_id, { eventType, table: 'job_invoices', id: invoice.id, version: 1 })
+  await enqueueRecordEvent(supabase, invoice.org_id, { eventType, table: 'job_invoices', id: invoice.id, version: 1, onlyIfMissing })
 }
 
 /**
@@ -1332,7 +1332,7 @@ export async function voidInvoice(
   invoiceId: string,
   reason: string,
   /** `onlyIfStatus`: the void is ONE conditional update (`status = onlyIfStatus`); if the invoice moved on meanwhile (e.g. was sent or paid) it throws and changes nothing. */
-  opts: { onlyIfStatus?: 'draft' | 'sent' | 'partially_paid'; releaseCents?: number; userId?: string | null } = {}
+  opts: { onlyIfStatus?: 'draft' | 'sent' | 'partially_paid'; releaseCents?: number; userId?: string | null; /** The invoice screen: a void one is a tap again. Run what follows a void again (the server may have been cut off after it) and answer yes. Other callers get a refusal. */ finishIfVoid?: boolean } = {}
 ): Promise<JobInvoice> {
   if (!reason.trim()) {
     throw new Error('Void reason is required')
@@ -1350,8 +1350,7 @@ export async function voidInvoice(
   }
 
   if (invoice.status === 'void') {
-    // The same confirmed tap again: finish what follows the void (each step is safe to repeat) and answer yes.
-    if (opts.releaseCents !== undefined) return finishVoid(supabase, invoiceId)
+    if (opts.finishIfVoid) return finishVoid(supabase, invoiceId, { repeat: true })
     throw new InvoiceRefusal('This invoice is already void')
   }
 
@@ -1393,11 +1392,16 @@ export async function voidInvoice(
   if (error) throw new Error(`Failed to void invoice: ${error.message}`)
   if (!updated) throw new InvoiceRefusal('This invoice just changed, so it was not voided. Refresh the page and try again.')
 
-  return finishVoid(supabase, invoiceId, updated as JobInvoice)
+  return finishVoid(supabase, invoiceId, { voided: updated as JobInvoice })
 }
 
-/** What follows every void: QuickBooks, lot work lines freed, lot extras base. Each is safe to repeat. */
-async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: JobInvoice): Promise<JobInvoice> {
+/**
+ * What follows every void: QuickBooks, lot work lines freed, lot extras base, the draw's mark. `repeat` = the invoice was void already,
+ * and each step only does what is still missing: a QuickBooks line already there is left as it is (sent, skipped or waiting), only lines
+ * still on THIS invoice are freed, the base and the pay lines are worked out from what is there now, and a mark that belongs to a newer
+ * invoice stays.
+ */
+async function finishVoid(supabase: SupabaseClient, invoiceId: string, { voided, repeat = false }: { voided?: JobInvoice; repeat?: boolean } = {}): Promise<JobInvoice> {
   let row = voided
   if (!row) {
     // org-scope-ok: invoiceId was verified in the caller's company by findOrgInvoice
@@ -1405,10 +1409,10 @@ async function finishVoid(supabase: SupabaseClient, invoiceId: string, voided?: 
     if (error || !data) throw new Error('The invoice is void, but it could not be read again. Refresh the page.')
     row = data as JobInvoice
   }
-  await queueInvoiceForQuickBooks(supabase, row, 'invoice.voided')
+  await queueInvoiceForQuickBooks(supabase, row, 'invoice.voided', repeat)
   await freeLotWorkLines(supabase, invoiceId)
   // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
-  await syncLotExtrasCommissionBase(supabase, row.job_id)
+  await syncLotExtrasCommissionBase(supabase, row.job_id, { catchUp: repeat })
   // Last, and never stops the void: nobody owes a rest on this draw any more (no-op off a funding plan).
   if (row.job_id && row.org_id) await clearShortMark(supabase, row.org_id, invoiceId, null)
   return row

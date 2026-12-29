@@ -140,12 +140,14 @@ it('no connection: stays open with the reason and the question', async () => {
 })
 
 it('it saved but the answer was lost: the list says void, so it is done and the job is read again', async () => {
-  answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }]
+  answers = [() => { status = 'void'; return Promise.reject(new Error('lost')) }, say(200)]
   await open('Wrong price')
   tap('Void it')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect([changed.mock.calls.length, refresh.mock.calls.length]).toEqual([1, 1])
   expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
+  // Sent once more, so the server finishes what follows a void.
+  expect(sent).toEqual([{ action: 'void', reason: 'Wrong price' }, { action: 'void', reason: 'Wrong price' }])
 })
 
 it('"already void" is done, not a refusal', async () => {
@@ -165,7 +167,7 @@ it('a server error after the void saved stays open, so another tap can finish it
 })
 
 it('an answer that never comes: after 30 seconds it can be closed, and closing reads the list once more', async () => {
-  answers = [() => new Promise<Answer>(() => {})]
+  answers = [() => new Promise<Answer>(() => {}), say(200)]
   await open('Wrong price')
   jest.useFakeTimers()
   tap('Void it')
@@ -180,5 +182,6 @@ it('an answer that never comes: after 30 seconds it can be closed, and closing r
   await act(async () => { await jest.advanceTimersByTimeAsync(10) })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(changed).toHaveBeenCalledTimes(1)
+  expect(sent).toHaveLength(2)
   expect(screen.queryByRole('button', { name: 'Void' })).toBeNull()
 })

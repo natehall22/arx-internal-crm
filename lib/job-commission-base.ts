@@ -399,9 +399,10 @@ async function lotExtrasPreTaxDollars(admin: SupabaseClient, orgId: string, jobI
 /**
  * After a lot-work invoice is ISSUED or VOIDED (lib/invoices.ts): re-sync the base of a job that has (or had) lot work lines, and let
  * payroll follow (a rise pays once the job is paid in full again, a drop is clawed back). Any other job: nothing (one read).
- * Never throws; an error marks the job for the morning retry.
+ * Never throws; an error marks the job for the morning retry. `catchUp` (a void run again): the base may have moved the first time and the
+ * pay lines not followed, so they are checked even when the base is already right (nothing is written when they are in step).
  */
-export async function syncLotExtrasCommissionBase(admin: SupabaseClient, jobId: string | null | undefined): Promise<void> {
+export async function syncLotExtrasCommissionBase(admin: SupabaseClient, jobId: string | null | undefined, opts: { catchUp?: boolean } = {}): Promise<void> {
   if (!jobId) return
   try {
     // org-scope-ok: jobId comes from an invoice the caller already verified in its own company; the org read here is the job's own
@@ -416,6 +417,7 @@ export async function syncLotExtrasCommissionBase(admin: SupabaseClient, jobId: 
       const { markCommissionChangeRetry } = await import('@/lib/payroll-commission-change')
       await markCommissionChangeRetry(admin, orgId, jobId, r.error)
     }
+    if (opts.catchUp && r.status === 'unchanged') await followPaidCommissionBase(admin, orgId, jobId)
   } catch (error) {
     console.error('[job-commission-base] lot extras base sync failed', { jobId, error })
   }
