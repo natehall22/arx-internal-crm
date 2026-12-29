@@ -101,13 +101,15 @@ describe.each(OUTAGES)('no plan, "%s" read failing', (what) => {
 
   it('E2 void: with and without money on it, every step after it runs, and the copy works', async () => {
     const j = await billed(co)
+    mockSteps.length = 0 // issuing it ran the same step
     expect(await voidInvoice(db, j.invoiceId, 'Wrong')).toMatchObject({ status: 'void' })
     expect(mockSteps).toEqual(['lot base'])
     expect((await duplicateInvoiceAsDraft(db, j.invoiceId, co.ownerId)).id).toBeTruthy()
     const k = await billed(co)
     await paid(co, k.jobId, k.invoiceId, 40000)
+    mockSteps.length = 0
     expect(await voidInvoice(db, k.invoiceId, 'Wrong', { releaseCents: 40000, userId: co.ownerId })).toMatchObject({ status: 'void' })
-    expect(mockSteps).toEqual(['lot base', 'lot base'])
+    expect(mockSteps).toEqual(['lot base'])
   })
 
   it.each(['refund', 'dispute'] as const)('E3 Stripe %s: the money comes off once and a lost dispute is told to the office', async (kind) => {
@@ -136,7 +138,8 @@ describe.each(OUTAGES)('no plan, "%s" read failing', (what) => {
     expect(await loadCustomerStatement(db, co.id, j.customerId)).toEqual(await loadCustomerStatement(admin(), co.id, j.customerId))
     expect(await loadInvoiceDocument(db, co.id, inv(j.invoiceId))).toEqual(await loadInvoiceDocument(admin(), co.id, inv(j.invoiceId)))
     expect(await sendCustomerInvoice(db, co.id, inv(j.invoiceId), null, { payUrl: 'https://pay.test/x' })).toMatchObject({ ok: true })
-    expect(mockMail.pop()!.text).toContain('https://pay.test/x')
+    expect(mockMail.some((m) => m.text?.includes('https://pay.test/x'))).toBe(true)
+    mockMail.length = 0
     expect((await createPaymentLink(db, co.id, { kind: 'invoice', invoiceId: j.invoiceId }, null)).url).toContain('/pay/')
     const op = { ready: true, featureOn: true, settings: { allowPartial: false, bankPayments: false, autopay: false }, account: null } as never
     expect(await loadPayPageView(db, { id: 'l', org_id: co.id, kind: 'invoice', invoice_id: j.invoiceId, customer_id: null } as never, op)).toMatchObject({ state: 'pay' })
@@ -146,7 +149,7 @@ describe.each(OUTAGES)('no plan, "%s" read failing', (what) => {
       const r = { paymentId: 'p', amountCents: 100, paidAt: '2026-12-01', method: 'check', payer: 'homeowner' }
       expect(await sendPaymentReceipt(db, co.id, { ...r, invoiceId: j.invoiceId })).toBe('sent')
       expect(await sendPaymentReceipt(db, co.id, { ...r, jobId: j.jobId, jobRemainingCents: 70000 })).toBe('sent')
-      expect(mockMail[1].text).toContain('$700.00')
+      expect(mockMail.filter((m) => m.to.startsWith('pat') && m.text?.includes('$700.00'))).toHaveLength(2)
     } finally { await setOrgSettings(co.id, before) }
     const ctx = reminderCtx(db, co, String(inv(j.invoiceId).due_at ?? inv(j.invoiceId).issued_at).slice(0, 10))
     await scanInvoiceReminders(ctx)
@@ -196,7 +199,7 @@ describe('a company WITH a plan', () => {
     expect(mockSteps).toEqual(['lot base'])
   })
 
-  it('E6 the client paid the rest, then the bank\\'s money bounced: the client\\'s payment stays on the statement, under the job', async () => {
+  it('E6 the client paid the rest, then the bank\'s money bounced: the client\'s payment stays on the statement, under the job', async () => {
     const s = await short(87000)
     await paid(co, s.jobId, s.one, 3000, 'homeowner')
     exec(`update job_payments set paid_at=current_date where job_id='${s.jobId}'`)
@@ -216,7 +219,7 @@ describe('a company WITH a plan', () => {
     expect((await plan(s.jobId)).lines[0]).toMatchObject({ shortPayerId: s.by.buyer, paidBy: 'homeowner' })
   })
 
-  it('E8 the bank\\'s payment was saved as the customer\\'s: the plan says to check who paid, and the draw stays the bank\\'s', async () => {
+  it('E8 the bank\'s payment was saved as the customer\'s: the plan says to check who paid, and the draw stays the bank\'s', async () => {
     const s = await short(87000, 'homeowner')
     expect((await plan(s.jobId)).lines[0]).toMatchObject({ checkWhoPaid: true, paidBy: 'financing', owesPayerId: s.by.bank })
     expect((await loadPortalHome(admin(), { sessionId: 's', orgId: co.id, customerId: s.customerId }))!.invoices).toEqual([])
