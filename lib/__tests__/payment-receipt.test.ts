@@ -21,7 +21,7 @@ import { renderPaymentReceipt, sendPaymentReceipt } from '@/lib/payment-receipt'
 const ORG = 'org-a'
 let receiptOn = true
 type Row = Record<string, unknown>
-const company = { name: 'Acme Lawn', phone: '(704) 555-1234', email: 'office@acme.example', website: '', addressLine: '1 Main St', logoUrl: null }
+const company = { name: 'Acme Lawn', phone: '(704) 555-1234', email: 'office@acme.example', website: '', addressLine: '1 Main St', logo: null }
 
 function world(customerEmail: string | null = 'pat@example.com', extra: Record<string, Row[]> = {}) {
   return createFakeDb(
@@ -79,6 +79,12 @@ describe('renderPaymentReceipt', () => {
     expect(r.text).toContain('Nov 11, 2026')
     expect(r.text).not.toMatch(/ARX/i)
     expect(r.html).not.toContain('Stop these automatic emails') // a receipt is not a marketing email
+  })
+  test('the company logo with its real size, else its name', () => {
+    const p = { customerName: null, amountCents: 100, paidAt: '2026-11-11', method: 'card' }
+    const r = renderPaymentReceipt({ ...p, company: { ...company, logo: { url: 'https://acme.crm.test/l.png', width: 240, height: 48 } } })
+    expect(r.html).toContain('<img src="https://acme.crm.test/l.png" alt="Acme Lawn" width="240" height="48"')
+    expect(renderPaymentReceipt({ ...p, company }).html).not.toContain('<img')
   })
   test('paid in full', () => {
     expect(renderPaymentReceipt({ company, customerName: null, amountCents: 100, paidAt: '2026-11-11', method: 'card', remainingCents: 0 }).text).toContain('paid in full')

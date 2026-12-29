@@ -11,9 +11,10 @@ import { buyerEmailsOf } from '@/lib/funding/invoice-payer'
 import { formatCurrency } from '@/lib/job-payments'
 import { lotPoRefusal } from '@/lib/lot-jobs'
 import { finalizeAndSendInvoice, issueDatesFor } from '@/lib/invoices'
+import { loadEmailLogo } from '@/lib/email-logo'
 import { invoicePaper } from '@/lib/invoice-paper'
 import { invoiceEmailHtml, type EmailFace } from '@/lib/invoice-paper-email'
-import { quoteColor, settingsOfRow } from '@/lib/company-look'
+import { paperColorOf, settingsOfRow } from '@/lib/company-look'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
 import { isUsableCustomerEmail, loadInvoiceDocument, type InvoiceDocument } from '@/lib/invoice-document'
 import { dueLabel } from '@/lib/payment-terms'
@@ -42,16 +43,18 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
   const { invoice, company, billTo } = doc
   const from = company.legalName || 'us'
   const subject = `Invoice ${invoice.invoice_number}${company.legalName ? ` from ${company.legalName}` : ''}`
-  const due = dueLabel(invoice.issued_at, invoice.due_at, dateLabel)
-  const view = invoicePaper(doc)
+  // Paid: the day it was paid in full, or nothing when that is not known. Never a due day for money that is already in.
+  const due = doc.isPaid ? (doc.paidOn ? `Paid ${dateLabel(doc.paidOn)}` : '') : dueLabel(invoice.issued_at, invoice.due_at, dateLabel)
+  // An invoice on its way out is never a draft: sending issues it right after (sendCustomerInvoice).
+  const view = invoicePaper(invoice.status === 'draft' ? { ...doc, invoice: { ...invoice, status: 'sent' } } : doc)
   const html = invoiceEmailHtml(
     // The old office-only notes field stays off the email, as before; so do the customer's own phone and email.
     { ...view, note: invoice.public_note ? view.note : null, billTo: { name: billTo.name, lines: [...(billTo.reference ?? []), billTo.address].filter(Boolean) } },
-    { ...opts, due: doc.isPaid ? '' : due, button: opts.payUrl ? { label: `Pay ${money(doc.balanceCents)}`, href: opts.payUrl } : null }
+    { ...opts, due, button: opts.payUrl ? { label: `Pay ${money(doc.balanceCents)}`, href: opts.payUrl } : null }
   )
   const text = [
     company.legalName,
-    `Invoice ${invoice.invoice_number} — ${due}`,
+    `Invoice ${invoice.invoice_number}${due ? ` — ${due}` : ''}`,
     `${billTo.name}${billTo.address ? `, ${billTo.address}` : ''}`,
     ...(billTo.reference ?? []),
     ...(invoice.customer_po ? [`PO # ${invoice.customer_po}`] : []),
@@ -81,7 +84,7 @@ export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string,
   if (!process.env.SMTP_HOST) return { ok: false, status: 503, error: 'Email is not set up for this company yet' }
   const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings, logo_url').eq('id', orgId).maybeSingle()
   if (!org) return { ok: false, status: 503, error: 'Email is not set up for this company yet' }
-  const id = companyIdentity(org as Parameters<typeof companyIdentity>[0], null)
+  const id = companyIdentity(org as Parameters<typeof companyIdentity>[0])
   if (id.missing.includes('missing_company_email') || id.missing.includes('missing_company_name')) {
     return { ok: false, status: 503, error: 'Add your company name and email in Settings → Company settings: invoices are sent from it and replies go to it.' }
   }
@@ -92,8 +95,8 @@ export async function resolveInvoiceSender(admin: SupabaseClient, orgId: string,
     if (!error && (data ?? []).length > 0) return { ok: false, status: 409, error: 'This customer turned off email, so the invoice was not sent. Send it another way.' }
     if (error && !isMissingColumn(error, 'messages_off_at')) throw new Error(`invoice email: ${error.message}`)
   }
-  const { company } = companyIdentity(org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo'))
-  return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company, face: { logoUrl: company.logoUrl, color: quoteColor(settingsOfRow(org)) } }
+  const company = { ...id.company, logo: await loadEmailLogo(admin, org as Parameters<typeof companyIdentity>[0], await tryOrgAppUrl(orgId, 'customer email logo')) }
+  return { ok: true, from: formatFromHeader(id.from.name, id.from.address), replyTo: id.from.address, company, face: { logo: company.logo, color: paperColorOf(settingsOfRow(org)) } }
 }
 
 /** The job's own customer, or the buyer on its funding plan, has this email address. A failed read throws: nothing is sent on a guess. */

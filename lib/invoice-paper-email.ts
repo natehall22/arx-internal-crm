@@ -4,14 +4,15 @@
  */
 import { PAID_COLORS, paperColors } from '@/lib/invoice-paper-colors'
 import { customerButton, INK } from '@/lib/company-look'
+import { emailLogoImg, type EmailLogo } from '@/lib/customer-email-layout'
 import { escapeHtml } from '@/lib/html'
 import { batchLineWhere, type BatchDocument } from '@/lib/invoice-batch'
 import { invoiceItemDateLabel } from '@/lib/invoice-lines'
 import { batchPaper, type InvoicePaperView } from '@/lib/invoice-paper'
 import { formatCurrency } from '@/lib/job-payments'
 
-/** The company's own logo (an absolute link) and paper color. Neither = its name and near-black. */
-export type EmailFace = { logoUrl?: string | null; color?: string | null }
+/** The company's own logo (lib/email-logo.ts) and paper color. Neither = its name and near-black. */
+export type EmailFace = { logo?: EmailLogo | null; color?: string | null }
 
 const LINE = '#e5e3dc'
 const lines = (s: string) => escapeHtml(s).replace(/\n/g, '<br>')
@@ -20,7 +21,7 @@ export function invoiceEmailHtml(v: InvoicePaperView, o: EmailFace & { due: stri
   const paid = v.kind === 'paid'
   const { rule, panel } = paperColors(o.color)
   const btn = customerButton(o.color)
-  const logo = o.logoUrl && /^https?:\/\//i.test(o.logoUrl) ? o.logoUrl : ''
+  const logo = emailLogoImg(o.logo, v.company.name, 12)
   const text = `font-size:15px;line-height:1.5;color:${INK};`
   const label = `font-size:14px;line-height:1.5;color:${INK};`
   const td = `padding:12px 0;border-bottom:1px solid ${LINE};vertical-align:top;${text}`
@@ -30,7 +31,7 @@ export function invoiceEmailHtml(v: InvoicePaperView, o: EmailFace & { due: stri
   const last = `border-top:2px solid ${paid ? PAID_COLORS.solid : rule};padding-top:12px;font-size:19px;font-weight:700;`
   const phone = v.company.phone
   return `<div style="font-family:Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px 16px;color:${INK};background:#ffffff;">
-  ${logo ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(v.company.name)}" style="display:block;height:auto;width:auto;max-height:60px;max-width:240px;margin-bottom:12px;">` : ''}
+  ${logo}
   <div style="font-size:${logo ? 15 : 21}px;line-height:1.4;font-weight:700;color:${INK};">${escapeHtml(v.company.name)}</div>
   ${v.company.address ? `<div style="${text}">${lines(v.company.address)}</div>` : ''}
   ${phone || v.company.email ? `<div style="${text}">${[phone, v.company.email].filter(Boolean).map(escapeHtml).join(' · ')}</div>` : ''}
@@ -61,9 +62,9 @@ export function renderBatchEmail(doc: BatchDocument, opts: { portalUrl?: string 
   const { company, billTo } = doc
   const showCommunity = !doc.development
   const subject = `Invoice ${doc.batch.number}${doc.development ? ` — ${doc.development}` : ''}${company.legalName ? ` from ${company.legalName}` : ''}`
-  const html = invoiceEmailHtml(batchPaper(doc, ''), {
+  const html = invoiceEmailHtml(batchPaper({ ...doc, issued: true }, ''), {
     ...opts,
-    due: `${doc.lines.length} job${doc.lines.length === 1 ? '' : 's'}${doc.dueAt ? ` · due ${invoiceItemDateLabel(doc.dueAt)}` : ''}`,
+    due: `${doc.lines.length} job${doc.lines.length === 1 ? '' : 's'}${doc.balanceCents <= 0 ? (doc.paidOn ? ` · paid ${invoiceItemDateLabel(doc.paidOn)}` : '') : doc.dueAt ? ` · due ${invoiceItemDateLabel(doc.dueAt)}` : ''}`,
     button: opts.portalUrl ? { label: 'View this invoice online', href: opts.portalUrl } : null,
   })
   const text = [

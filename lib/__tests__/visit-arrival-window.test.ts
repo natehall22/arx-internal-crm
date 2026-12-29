@@ -266,7 +266,7 @@ describe('boards and messages', () => {
     expect(tray[0].card.id).toBe('2')
   })
   it('the reminder and "on the way" say the visit’s own window; without one they read as before', () => {
-    const ctx = { company: { name: 'Co', phone: null, email: null, address: null, website: null, logoUrl: null } as never, customerName: 'Pat', unsubscribeUrl: null }
+    const ctx = { company: { name: 'Co', phone: null, email: null, address: null, website: null, logo: null } as never, customerName: 'Pat', unsubscribeUrl: null }
     const withWindow = renderVisitReminder(ctx, { today: TODAY, day: '2026-11-11', visits: [{ address: '1 Oak', what: 'Leak', arrive: { arriveStart: '08:00', arriveEnd: '10:00' } }], window: 'between 8 AM and 5 PM', note: '' })
     expect(withWindow.sms).toContain('tomorrow between 8:00 AM and 10:00 AM.')
     expect(withWindow.sms).not.toContain('5 PM')

@@ -34,7 +34,7 @@ export type CompleteResult =
   | { ok: false; reason: 'pdf_pending' | 'not_signed' | 'not_found' | 'error'; error?: string }
 
 export function emailCompanyFromBrand(brand: DocumentBrand): EmailCompany {
-  return { name: brand.name, phone: brand.phone, email: brand.email, website: brand.website, addressLine: brand.addressLine, logoUrl: null }
+  return { name: brand.name, phone: brand.phone, email: brand.email, website: brand.website, addressLine: brand.addressLine, logo: null }
 }
 
 function storagePathOf(row: DocRow): string | null {

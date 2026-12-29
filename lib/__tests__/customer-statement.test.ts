@@ -55,6 +55,12 @@ describe('statement', () => {
   test('another company’s customer is not found', async () => {
     expect(await loadCustomerStatement(db().client as never, ORG, 'c9')).toBeNull()
   })
+  test('the statement email carries the logo with its real size, else the name', async () => {
+    const s = (await loadCustomerStatement(db().client as never, ORG, 'c1'))!
+    const company = { name: 'Acme Lawn', phone: '', email: 'office@acme.example', website: '', addressLine: '' }
+    expect(renderStatementEmail({ ...company, logo: { url: 'https://acme.crm.test/l.png', width: 60, height: 60 } }, s).html).toContain('width="60" height="60"')
+    expect(renderStatementEmail(company, s).html).not.toContain('<img')
+  })
   test('totals are pure', () => expect(statementTotals([{ balanceCents: 100, daysOverdue: 3 }, { balanceCents: 50, daysOverdue: 0 }])).toEqual({ owedCents: 150, overdueCents: 100 }))
 })
 

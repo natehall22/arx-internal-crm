@@ -12,6 +12,7 @@ import {
 } from '@/lib/customer-messages'
 import { BLOCK_REASON_TEXT, companyIdentity, customerMessagesReady, messageSettingsOf } from '@/lib/customer-messages-db'
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { loadEmailLogo } from '@/lib/email-logo'
 import { isOrgFeatureOn, getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgSms, smsNotReadyReason } from '@/lib/sms/org-sms'
 import { resolveOrgProfile, t } from '@/lib/org-profile'
@@ -43,7 +44,8 @@ async function view(admin: Admin, orgId: string) {
   const o = (org ?? { id: orgId }) as Parameters<typeof companyIdentity>[0]
   const settings = messageSettingsOf(o.settings)
   const appUrl = await tryOrgAppUrl(orgId, 'customer-messages settings')
-  const { company, missing } = companyIdentity(o, appUrl)
+  const { company, missing } = companyIdentity(o)
+  company.logo = await loadEmailLogo(admin, o, appUrl)
   const today = ymdInZone(new Date(), orgTimeZone(o.timezone))
   const word = t(resolveOrgProfile(o.settings), 'proposal')
   const samples = sampleMessages(company, settings, today, word)

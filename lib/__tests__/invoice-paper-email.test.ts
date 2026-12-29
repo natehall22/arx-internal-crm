@@ -24,9 +24,18 @@ it('the master invoice: every house, its job and PO, and the balance', () => {
 
 it('the old office notes field stays off it, and typed text is escaped', () => {
   const { doc } = INVOICES.open
-  const { html } = renderInvoiceEmail({ ...doc, invoice: { ...doc.invoice, public_note: null, notes: 'Gate code changed' }, company: { ...doc.company, legalName: '<b>Co</b>' } }, { payUrl: 'https://pay.test/x', logoUrl: 'javascript:alert(1)' })
+  const { html } = renderInvoiceEmail({ ...doc, invoice: { ...doc.invoice, public_note: null, notes: 'Gate code changed' }, company: { ...doc.company, legalName: '<b>Co</b>' } }, { payUrl: 'https://pay.test/x', logo: { url: 'javascript:alert(1)', width: 10, height: 10 } })
   expect(html).not.toMatch(/Gate code|<b>|javascript:/)
   expect(html).toContain('href="https://pay.test/x"')
+})
+
+it('a draft on its way out reads as the invoice it becomes; a paid one says the day, in both forms', () => {
+  const draft = renderInvoiceEmail(INVOICES.draft.doc)
+  expect(draft.html + draft.text).not.toMatch(/draft/i)
+  expect(renderBatchEmail({ ...MASTER, issued: false }).html).not.toMatch(/draft/i)
+  const paid = renderInvoiceEmail(INVOICES.paid.doc)
+  for (const s of [paid.html, paid.text]) { expect(s).toContain('Paid Fri, Jan 8, 2027'); expect(s).not.toContain('Due ') }
+  expect(renderInvoiceEmail({ ...INVOICES.paid.doc, paidOn: null }).text).toContain('Invoice INV-26-0142\n')
 })
 
 it('dark words whatever the company color; the pay button reads on its own fill', () => {
