@@ -47,7 +47,7 @@ export function withoutUndone(apps: readonly Application[], undoOf: ReadonlyMap<
 }
 
 /** `invoices` were loaded in the caller's company. An invoice whose day is not known is absent. */
-export async function loadPaidOn(admin: SupabaseClient, invoices: ReadonlyArray<{ id: string; total_cents: number; paid_outside_cents?: number | null }>): Promise<Map<string, string>> {
+export async function loadPaidOn(admin: SupabaseClient, invoices: ReadonlyArray<{ id: string; job_id?: string | null; total_cents: number; paid_outside_cents?: number | null }>): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const ask = invoices.filter((i) => !(Number(i.paid_outside_cents ?? 0) > 0))
   if (ask.length === 0) return out
@@ -61,10 +61,12 @@ export async function loadPaidOn(admin: SupabaseClient, invoices: ReadonlyArray<
     const { data: pays, error: payError } = await admin.from('job_payments').select('id, paid_at, funding_status').in('id', ids)
     if (payError) throw new Error(payError.message)
     // Asked for by key, not only among the applied rows: an undo saved but not yet taken off the invoice must be seen too.
-    // org-scope-ok: same payments as above
-    const { data: undone, error: undoError } = await admin.from('job_payments').select('id, idempotency_key').in('idempotency_key', ids.map(undoKey))
-    if (undoError) throw new Error(undoError.message)
-    const idOfKey = new Map(((undone ?? []) as Array<{ id: string; idempotency_key: string }>).map((u) => [u.idempotency_key, u.id]))
+    // Only a job's payment can be undone, and its undo is on the same job: asking by job uses the (job_id, idempotency_key) index.
+    const jobIds = Array.from(new Set(ask.map((i) => i.job_id).filter((j): j is string => !!j)))
+    // org-scope-ok: the jobs of invoices the caller loaded in its company
+    const undone = jobIds.length > 0 ? await admin.from('job_payments').select('id, idempotency_key').in('job_id', jobIds).in('idempotency_key', ids.map(undoKey)) : { data: [], error: null }
+    if (undone.error) throw new Error(undone.error.message)
+    const idOfKey = new Map(((undone.data ?? []) as Array<{ id: string; idempotency_key: string }>).map((u) => [u.idempotency_key, u.id]))
     const undoOf = new Map(ids.flatMap((id): Array<[string, string]> => { const u = idOfKey.get(undoKey(id)); return u ? [[id, u]] : [] }))
     const pay = new Map(((pays ?? []) as Array<{ id: string; paid_at: string | null; funding_status: string | null }>).map((p) => [p.id, p]))
     for (const i of ask) {

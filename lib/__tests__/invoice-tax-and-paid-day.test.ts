@@ -65,9 +65,9 @@ describe('the day it was paid in full', () => {
     expect((await doc(seed({ status: 'partially_paid', total_cents: 1500 }))).paidOn).toBeNull()
     expect((await doc(seed({ paid_outside_cents: 500 }))).paidOn).toBeNull()
   })
-  const pay = (id: string, paid_at: string, amount_cents: number, idempotency_key: string | null = null) => ({ id, org_id: 'o', paid_at, amount_cents, funding_status: 'cleared', idempotency_key })
+  const pay = (id: string, paid_at: string, amount_cents: number, idempotency_key: string | null = null) => ({ id, org_id: 'o', job_id: 'j', paid_at, amount_cents, funding_status: 'cleared', idempotency_key })
   const app = (job_payment_id: string, applied_cents: number) => ({ id: `a-${job_payment_id}`, invoice_id: 'i', job_payment_id, applied_cents })
-  const paidOn = async (job_payments: ReturnType<typeof pay>[], invoice_payments: ReturnType<typeof app>[]) => (await doc(seed({}, { job_payments, invoice_payments }))).paidOn
+  const paidOn = async (job_payments: ReturnType<typeof pay>[], invoice_payments: ReturnType<typeof app>[]) => (await doc(seed({ job_id: 'j' }, { job_payments, invoice_payments, production_jobs: [{ id: 'j', org_id: 'o', customer_id: 'c' }] }))).paidOn
   it('a payment typed with the wrong day, undone and typed again: the right day, not the wrong one', async () => {
     expect(await paidOn([pay('p', '2026-12-01', 1000), pay('u', '2026-12-29', -1000, 'undo:p'), pay('q', '2026-12-15', 1000)], [app('p', 1000), app('u', -1000), app('q', 1000)])).toBe('2026-12-15')
   })
@@ -81,6 +81,9 @@ describe('the day it was paid in full', () => {
     const pays = [pay('p', '2026-12-01', 1000), pay('u', '2026-12-05', -1000, 'undo:p')]
     expect(await paidOn(pays, [app('p', 1000)])).toBeFalsy()
     expect(await paidOn([...pays, pay('q', '2026-12-06', 400)], [app('p', 1000), app('u', -400), app('q', 400)])).toBeFalsy()
+  })
+  it('the undo is looked for on the invoice job only', async () => {
+    expect(await paidOn([pay('p', '2026-12-01', 1000), { ...pay('u', '2026-12-05', -1000, 'undo:p'), job_id: 'other' }], [app('p', 1000)])).toBe('2026-12-01')
   })
   it('a real refund stays on its own day: paid, refunded, paid again', async () => {
     expect(await paidOn([pay('p', '2026-12-01', 1000), pay('r', '2026-12-05', -1000, 'stripe-refund:re_1'), pay('q', '2026-12-09', 1000)], [app('p', 1000), app('r', -1000), app('q', 1000)])).toBe('2026-12-09')

@@ -48,6 +48,8 @@ export type PackagePreview = {
   /** An earlier send started and never recorded a result: the email MAY have gone out. A second send needs the person's explicit OK. */
   mayHaveGone: boolean
   invoiceId: string | null
+  /** The attached invoice names a price on each line: the person's choice for this package (on unless turned off). */
+  linePrices: boolean
   photoIds: string[]
 }
 
@@ -70,7 +72,7 @@ export function buildPackageText(i: { companyName: string; claimNumber: string |
   return { subject: `${claim} - completion documents - ${i.address}`.slice(0, 200), text: lines.join('\n') }
 }
 
-export function packageFingerprint(parts: { to: string | null; subject: string; text: string; certificate: boolean; invoiceId: string | null; invoiceTotal: number | null; photoIds: string[] }): string {
+export function packageFingerprint(parts: { to: string | null; subject: string; text: string; certificate: boolean; invoiceId: string | null; invoiceTotal: number | null; photoIds: string[]; /** Only when turned off, so a package reviewed before this choice existed keeps its fingerprint. */ linePrices?: false }): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
 }
 
@@ -141,7 +143,10 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument, color?: string | nul
   }
   y += 14
 
-  const cols = [right - 160, right - 78, right]
+  // Qty, unit price and amount; a copy with no line prices has fewer, and the words take the room.
+  const count = v.columns.length - 1
+  const cols = [right - 160, right - 78, right].slice(3 - count)
+  const wordsWidth = w - 2 * m - [0, 60, 140, 215][count]
   const head = () => {
     text(v.columns[0], m, y, { size: 9, bold: true })
     v.columns.slice(1).forEach((c, i) => text(c, cols[i], y, { size: 9, bold: true, end: true }))
@@ -157,14 +162,14 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument, color?: string | nul
   }
   head()
   for (const r of v.rows) {
-    const words = wrap(r.title, w - 2 * m - 215, true)
+    const words = wrap(r.title, wordsWidth, true)
     const title = words.length ? words : [' '] // a line with no words still gets its own row
-    const sub = r.sub.split('\n').flatMap((s) => wrap(s, w - 2 * m - 215))
+    const sub = r.sub.split('\n').flatMap((s) => wrap(s, wordsWidth))
     if (room((title.length + sub.length) * 13.5)) head()
     text(title, m, y, { bold: true })
     if (sub.length) text(sub, m, y + title.length * 13.5)
     r.cells.forEach((c, i) => text(c, cols[i], y, { end: true }))
-    text(r.amount, right, y, { bold: true, end: true })
+    if (v.amounts) text(r.amount, right, y, { bold: true, end: true })
     y += (title.length + sub.length) * 13.5 - 5
     line(m, right, '#e5e3dc', 0.75)
     y += 17
@@ -225,7 +230,7 @@ function mayHaveGone(claim: PackageContext['claim']): boolean {
 }
 
 /** Pure: everything the person reviews, and the send uses, built from ONE read of the claim. */
-export function buildPreview(c: PackageContext, brandName: string, senderName: string | null): PackagePreview {
+export function buildPreview(c: PackageContext, brandName: string, senderName: string | null, linePrices = true): PackagePreview {
   const to = pickValidEmail(c.claim?.adjuster_email) ?? null
   const done = c.job.status === 'complete' || c.job.status === 'collected'
   const blockers: string[] = []
@@ -250,18 +255,35 @@ export function buildPreview(c: PackageContext, brandName: string, senderName: s
     attachments,
     blockers,
     warnings,
-    fingerprint: packageFingerprint({ to, subject, text, certificate: done, invoiceId: c.finalInv?.id ?? null, invoiceTotal: c.finalInv?.totalCents ?? null, photoIds: c.photos.map((p) => p.id) }),
+    fingerprint: packageFingerprint({ to, subject, text, certificate: done, invoiceId: c.finalInv?.id ?? null, invoiceTotal: c.finalInv?.totalCents ?? null, photoIds: c.photos.map((p) => p.id), ...(linePrices ? {} : { linePrices }) }),
     alreadySentAt: c.claim?.package_sent_at ?? null,
     mayHaveGone: maybe,
     invoiceId: c.finalInv?.id ?? null,
+    linePrices,
     photoIds: c.photos.map((p) => p.id),
   }
 }
 
-export async function previewPackage(admin: SupabaseClient, orgId: string, jobId: string, senderName: string | null): Promise<PackagePreview | null> {
+export async function previewPackage(admin: SupabaseClient, orgId: string, jobId: string, senderName: string | null, linePrices = true): Promise<PackagePreview | null> {
   const c = await loadPackageContext(admin, orgId, jobId)
   if (!c) return null
-  return buildPreview(c, (await getOrgBrand(admin, orgId)).name, senderName)
+  return buildPreview(c, (await getOrgBrand(admin, orgId)).name, senderName, linePrices)
+}
+
+/** The final invoice's PDF: the ONE maker for the copy a person opens and the one that is emailed. Null = the invoice is not there. */
+async function packageInvoicePdf(admin: SupabaseClient, orgId: string, jobId: string, invoiceId: string, linePrices: boolean): Promise<Buffer | null> {
+  if (!(await findOrgInvoice(admin, invoiceId, orgId))) return null
+  // org-scope-ok: the invoice was found in orgId just above
+  const { data: full } = await admin.from('job_invoices').select('*').eq('id', invoiceId).eq('job_id', jobId).maybeSingle()
+  if (!full) return null
+  return buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true, linePrices }), (await loadCompanyFace(admin, orgId)).paperColor)
+}
+
+/** The attached invoice as it would go now, to look at before sending. */
+export async function previewPackageInvoice(admin: SupabaseClient, orgId: string, jobId: string, linePrices: boolean): Promise<{ filename: string; content: Buffer } | null> {
+  const c = await loadPackageContext(admin, orgId, jobId)
+  const content = c?.finalInv ? await packageInvoicePdf(admin, orgId, jobId, c.finalInv.id, linePrices) : null
+  return c?.finalInv && content ? { filename: `invoice-${c.finalInv.number}.pdf`, content } : null
 }
 
 export type SendPackageResult = { ok: true; to: string; warning?: string } | { ok: false; status: number; error: string }
@@ -277,7 +299,7 @@ export async function sendPackage(
   orgId: string,
   actor: { id: string; full_name?: string | null },
   jobId: string,
-  input: { fingerprint: string; resend: boolean }
+  input: { fingerprint: string; resend: boolean; /** The same choice as the preview; another one is another fingerprint, so it is refused. */ linePrices?: boolean }
 ): Promise<SendPackageResult> {
   if (!process.env.SMTP_HOST) return { ok: false, status: 503, error: 'Email is not set up' }
   const settings = await loadClaimSettings(admin, orgId)
@@ -300,7 +322,7 @@ export async function sendPackage(
     const c = await loadPackageContext(admin, orgId, jobId)
     if (!c) throw new PackageRefusal(404, 'Job not found')
     const brand = await getOrgBrand(admin, orgId)
-    const p = buildPreview(c, brand.name, actor.full_name ?? null)
+    const p = buildPreview(c, brand.name, actor.full_name ?? null, input.linePrices ?? true)
     if (p.blockers.length > 0 || !p.to) throw new PackageRefusal(409, p.blockers[0] ?? 'Cannot send yet')
     if (p.fingerprint !== input.fingerprint) throw new PackageRefusal(409, 'The documents changed since you looked. Review the package again.')
     const mayHave = !!priorLease && !first.row.package_sent_at && new Date(priorLease).getTime() <= now.getTime() - SENDING_LEASE_MS
@@ -322,11 +344,8 @@ export async function sendPackage(
     if (cert.error || !cert.data) throw new Error('Could not load the certificate of completion')
     if (!add({ filename: document.filename, content: Buffer.from(await cert.data.arrayBuffer()), contentType: 'application/pdf' })) throw new Error('The certificate is too large to email')
     if (c.finalInv) {
-      const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
-      if (inv) {
-        const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true, linePrices: true }), (await loadCompanyFace(admin, orgId)).paperColor), contentType: 'application/pdf' })
-      }
+      const content = await packageInvoicePdf(admin, orgId, jobId, c.finalInv.id, p.linePrices)
+      if (content) add({ filename: `invoice-${c.finalInv.number}.pdf`, content, contentType: 'application/pdf' })
     }
     let skipped = 0
     for (const ph of c.photos) {
@@ -356,7 +375,7 @@ export async function sendPackage(
     const record = { package_sent_at: new Date().toISOString(), package_sent_by: actor.id, package_sent_to: p.to, package_sending_at: null, package_followup_at: null }
     let recorded = await db.from('job_insurance_claims').update(record).eq('job_id', jobId)
     if (recorded.error) recorded = await db.from('job_insurance_claims').update(record).eq('job_id', jobId)
-    await writeJobNote(admin, { orgId, jobId, userId: actor.id, kind: 'system', body: `Depreciation package emailed to the carrier (${p.to}): ${p.attachments.map((a) => a.name).join(', ')}.` }).catch(() => null)
+    await writeJobNote(admin, { orgId, jobId, userId: actor.id, kind: 'system', body: `Depreciation package emailed to the carrier (${p.to}): ${p.attachments.map((a) => a.name).join(', ')}.${p.invoiceId && !p.linePrices ? ' The invoice went without line prices.' : ''}` }).catch(() => null)
     if (recorded.error) {
       console.error('insurance package: sent but the record failed', recorded.error)
       return { ok: true, to: p.to, warning: 'The email went out, but it could not be recorded on the claim. Do not send it again; tell the office.' } // roofing-ok: insurance-gated
