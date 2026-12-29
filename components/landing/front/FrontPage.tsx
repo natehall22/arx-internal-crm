@@ -7,12 +7,12 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, CUSTOM_WORK, DOORS, EVERYONE, money, MOVING, paidToDate, pastDue, PLANS, TRADES, type Line, type Trade } from './copy'
+import { balance, CUSTOM_WORK, EVERYONE, money, MOVING, paidToDate, pastDue, PLANS, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
 import BookLink from './BookLink'
-import DoorMap from './DoorMap'
+import Doors from './Doors'
 import HeroArt from './HeroArt'
 import Record from './Record'
 import RouteCard from './RouteCard'
@@ -195,27 +195,7 @@ export default function FrontPage() {
         </div>
       </section>
 
-      <section id="door-to-door" className={s.doors}>
-        <div className={`${s.wide} ${s.doorsIn}`} data-rise="">
-          <div className={s.doorHead}>
-            <h2>{DOORS.title}</h2>
-            <p>{DOORS.say}</p>
-          </div>
-          <DoorMap />
-          <div className={s.doorWords}>
-            <ul>
-              {DOORS.points.map((x) => (
-                <li key={x.title}>
-                  <h3>{x.title}</h3>
-                  <p>{x.body}</p>
-                </li>
-              ))}
-            </ul>
-            <p className={s.doorNote}>{DOORS.offline}</p>
-            <a href="#pricing" className={s.doorPrice}>{DOORS.price}</a>
-          </div>
-        </div>
-      </section>
+      <Doors />
 
       <section className={s.asking}>
         <div className={s.wide} data-rise="">

@@ -26,42 +26,41 @@ it('does not claim texting, an Android app, construction tools or QuickBooks', (
 })
 
 describe('the door-to-door section', () => {
-  const words = [DOORS.title, DOORS.say, DOORS.offline, DOORS.area, DOORS.price, DOORS.picture, ...DOORS.points.flatMap((p) => [p.title, p.body])].join(' ')
+  const words = [DOORS.title, DOORS.say, DOORS.also, DOORS.price, DOORS.picture, DOORS.phone, ...DOORS.steps.flatMap((x) => [x.title, x.say])].join(' ')
+  const drawn = fs.readFileSync(path.join(dir, 'Doors.tsx'), 'utf8')
 
   it('takes its price from the pricing rows', () => {
     const addOn = PLANS.find((p) => p.name === 'Door-to-door')!
     expect(DOORS.price).toContain(`${addOn.price} a month`)
-    expect(fs.readFileSync(path.join(dir, 'DoorMap.tsx'), 'utf8')).not.toContain('299')
+    expect(drawn).not.toContain('299')
   })
 
-  it('reads for every trade, and leaves out what is a separate option', () => {
-    expect(words).not.toMatch(/roof|insurance|storm|hail|solar|soft wash|\btick\b|ARX/i)
-    expect(DOORS.points.length).toBeGreaterThanOrEqual(3)
-    expect(DOORS.points.length).toBeLessThanOrEqual(4)
+  it('never ties the page to one trade, or names what is a separate option', () => {
+    expect(words).not.toMatch(/inspect|roof(?!\b)|insurance|storm|hail|solar|soft wash|\btick\b|ARX|texting|android/i)
+    // on screen too: every word between the drawing's tags
+    expect((drawn.match(/>[^<>{}()=]+</g) ?? []).join(' ')).not.toMatch(/inspect/i)
   })
 
-  it('leads with territories, in four points, with no signal as one line under them', () => {
-    expect(DOORS.points).toHaveLength(4)
-    expect(DOORS.points[0].title).toBe('Give every rep their streets')
-    expect(DOORS.points[0].body).toMatch(/assign it to reps or whole teams/)
-    expect(DOORS.offline).toMatch(/no signal/)
+  it('has three steps as radio buttons, the finished one first', () => {
+    expect(DOORS.steps.map((x) => x.title)).toEqual(['Assign territory', 'Log a knock', 'Book appointment'])
+    expect(drawn).toContain('type="radio"')
+    expect(drawn).toContain('defaultChecked={i === DOORS.steps.length - 1}')
   })
 
-  it('draws the work area as the real map does, with no name on it', () => {
-    const real = fs.readFileSync(path.join(process.cwd(), 'app/(canvass-app)/canvass/components/CanvassMap.tsx'), 'utf8')
-    const drawn = fs.readFileSync(path.join(dir, 'DoorMap.tsx'), 'utf8')
-    for (const value of ['0.92', '0.13']) {
-      expect(real).toContain(value)
-      expect(drawn).toContain(value)
-    }
-    expect(drawn).toContain('<polygon')
+  it('promises only new doors with no signal', () => {
+    expect(DOORS.steps[1].say).toContain('New doors save even with no signal')
+  })
+
+  it('draws the work area as the real map does', () => {
+    const css = fs.readFileSync(path.join(dir, 'front.module.css'), 'utf8')
+    expect(css).toMatch(/\.doorArea \{ fill: #6366f1; fill-opacity: \.13;[^}]*stroke-width: 2;/)
   })
 
   it('sits between the screens and the AI questions, and is not in the top menu', () => {
     const page = fs.readFileSync(path.join(dir, 'FrontPage.tsx'), 'utf8')
     const at = (words: string) => page.indexOf(words)
-    expect(at('Everyone sees their part.')).toBeLessThan(at('id="door-to-door"'))
-    expect(at('id="door-to-door"')).toBeLessThan(at('Ask your business in plain words.'))
-    expect(page).not.toContain('href="#door-to-door"')
+    expect(at('Everyone sees their part.')).toBeLessThan(at('<Doors />'))
+    expect(at('<Doors />')).toBeLessThan(at('Ask your business in plain words.'))
+    expect(page + drawn).not.toContain('href="#door-to-door"')
   })
 })
