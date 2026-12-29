@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { papersReady } from '@/lib/trade-papers-db'
 import { linkVendorToTradePartner } from '@/lib/vendor-link-db'
 import { canManageSuppliers, describeChange, parseSupplierInput, type FieldChange } from '@/lib/supplier-admin'
 
@@ -96,6 +97,8 @@ export async function GET() {
   return NextResponse.json({
     unlinkedSubs,
     crewNames,
+    /** "Same as subcontractor" shows only with the rest of papers (switch on, database update run). */
+    linksOn: await papersReady(a.admin, orgId).catch(() => false),
     suppliers: vendorRows.map((s) => ({
       ...s,
       last_order: lastOrder.get(s.id as string) ?? null,
@@ -150,6 +153,7 @@ export async function PUT(request: NextRequest) {
   if ('error' in a) return a.error
   const planOff = await orgFeatureOffResponse(a.profile.org_id, 'tradePapers')
   if (planOff) return planOff
+  if (!(await papersReady(a.admin, a.profile.org_id).catch(() => false))) return NextResponse.json({ error: 'Not ready yet. Try again later.' }, { status: 503 })
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const res = await linkVendorToTradePartner(a.admin, a.profile.org_id, a.profile.id, body?.vendorId, body?.subContractorId ?? null)
   return res.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: res.error }, { status: res.status })

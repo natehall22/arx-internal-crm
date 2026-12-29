@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { photosInSavedPdf, REPORT_BUCKET, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { verifyCronSecret } from '@/lib/cron-auth'
+import { sweepAbandonedPapers } from '@/lib/trade-papers-db'
 
 // Storage control for roof reports: 30 days after a report was last touched, the originals of photos that are in its saved PDF go. The
 // roof report is the only place inspection photos live, so a photo that is not certainly in a stored PDF is never deleted, however old.
@@ -56,7 +57,9 @@ export async function GET(request: NextRequest) {
       reports++
       if (deleted >= MAX_PHOTOS_A_NIGHT) break
     }
-    return NextResponse.json({ deleted, reports })
+    // Trade partner papers whose upload never finished (lib/trade-papers-db.ts).
+    const abandonedPapers = await sweepAbandonedPapers(admin)
+    return NextResponse.json({ deleted, reports, abandonedPapers })
   } catch (err) {
     console.error('cleanup-report-photos:', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

@@ -13,7 +13,18 @@ export function pathInOrg(path: unknown, orgId: string, opts: { prefix?: string 
   if (typeof path !== 'string' || typeof orgId !== 'string' || !orgId.trim()) return false
   if (!isSafeFilesPath(path)) return false
   const root = `${opts.prefix ?? ''}${orgId}/`
-  return path.startsWith(root) && path.length > root.length
+  if (!path.startsWith(root) || path.length <= root.length) return false
+  // Trade partner papers (a W-9 carries a tax id) open only through lib/trade-papers-db.ts `paperUrl`, whatever row names them.
+  return !path.slice(root.length).toLowerCase().startsWith(TRADE_PAPERS_FOLDER)
+}
+
+/** `<org>/trade-partners/…`: refused by `pathInOrg`, so no photo, document or report row can be pointed at one. */
+export const TRADE_PAPERS_FOLDER = 'trade-partners/'
+export const tradePapersFolder = (orgId: string, subId: string) => `${orgId}/${TRADE_PAPERS_FOLDER}${subId}/papers`
+
+/** For `paperUrl` alone: is this one of THIS crew's papers? */
+export function isTradePaperPath(path: unknown, orgId: string, subId: string): path is string {
+  return !!orgId && !!subId && isSafeFilesPath(path as string) && (path as string).startsWith(`${tradePapersFolder(orgId, subId)}/`)
 }
 
 /** `pathInOrg` that throws: for code that must stop rather than branch. */

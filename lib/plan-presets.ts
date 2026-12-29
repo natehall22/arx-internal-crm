@@ -20,7 +20,7 @@ export const ESSENTIALS_FEATURES: readonly OrgFeature[] = [
   'quoteApproval', 'onlinePayments', 'servicePlans', 'customerPortal', 'customerMessages', 'reminders', 'quickbooks', 'aiConnector', 'aiConnectorWrites', 'materialOrdering',
 ]
 /** Growth adds these. */
-export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports']
+export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports', 'tradePapers']
 /** The Door-to-door add-on. */
 export const DOOR_TO_DOOR_FEATURES: readonly OrgFeature[] = ['canvassing', 'canvassRoofAge', 'canvassSolar', 'canvassWeather', 'stormAlerts', 'incentives', 'softWash']
 /**
@@ -34,7 +34,7 @@ export const TRADE_FEATURES: Readonly<Partial<Record<OrgFeature, readonly Indust
   areaMeasure: ['lawn_landscape', 'exterior_cleaning'],
 }
 /** Decided per company, whatever the plan: a preset never touches them. */
-export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'projectTools', 'tradePapers', 'masterInvoices', 'insurance', 'aiTasks']
+export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'projectTools', 'masterInvoices', 'insurance', 'aiTasks']
 
 export function isPlanId(v: unknown): v is PlanId {
   return v === 'essentials' || v === 'growth'

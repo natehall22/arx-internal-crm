@@ -1,6 +1,6 @@
 'use client'
 
-import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useSubWords } from '@/hooks/useSubWords'
 import { useCallback, useEffect, useState } from 'react'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -47,7 +47,7 @@ export default function SuppliersClient() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loaded, setLoaded] = useState(false)
   const [unlinkedSubs, setUnlinkedSubs] = useState<UnlinkedSub[]>([])
-  const linksOn = useOrgFeatures().tradePapers
+  const [linksOn, setLinksOn] = useState(false)
   const w = useSubWords()
   const crewWord = w('subcontractor', 'one', { lower: true })
   const [crewNames, setCrewNames] = useState<Record<string, string>>({})
@@ -71,6 +71,7 @@ export default function SuppliersClient() {
     setSuppliers(json.suppliers)
     setUnlinkedSubs(json.unlinkedSubs ?? [])
     setCrewNames(json.crewNames ?? {})
+    setLinksOn(json.linksOn === true)
     setLoaded(true)
   }, [])
   useEffect(() => { void load() }, [load])

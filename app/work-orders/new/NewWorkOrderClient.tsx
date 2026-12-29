@@ -9,7 +9,7 @@ import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { toast } from '@/components/ui/toast'
 import PapersWarning from '@/components/subs/PapersWarning'
-import { papersNote, type CrewPapers } from '@/lib/trade-papers'
+import { papersWarning, type CrewPapers } from '@/lib/trade-papers'
 
 interface Customer {
   id: string
@@ -137,7 +137,7 @@ export default function NewWorkOrderClient({
   const [formData, setFormData] = useState(getInitialFormData)
   const crew = formData.assignee_type === 'sub' ? subs.find((s) => s.id === formData.assigned_sub_id) : undefined
   const workDay = formData.scheduled_date || today
-  const papersOut = crew && workDay ? papersNote(crew.company_name, crew.papers, workDay) : null
+  const papersOut = crew && workDay ? papersWarning(crew.company_name, crew.papers, workDay) : null
 
   const handleCustomerChange = (customerId: string) => {
     setFormData(prev => ({ ...prev, customer_id: customerId, project_id: '' }))
@@ -436,7 +436,7 @@ export default function NewWorkOrderClient({
                     ))}
                   </select>
                 )}
-                <PapersWarning note={papersOut} className="mt-2" />
+                <PapersWarning note={papersOut?.text ?? null} className="mt-2" />
               </div>
             </div>
 

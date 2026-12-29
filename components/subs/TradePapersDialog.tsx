@@ -69,6 +69,8 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
 
   const save = () =>
     run(async () => {
+      const cleared = PAPER_KINDS.filter((k): k is keyof typeof DATE_OF => k !== 'w9' && changed.includes(DATE_OF[k]) && !form[DATE_OF[k]])
+      if (cleared.length && !(await confirmDialog({ title: `Clear the ${cleared.map((k) => `${PAPER_LABEL[k].toLowerCase()} date (${formatDate(saved[DATE_OF[k]])})`).join(' and the ')}?`, confirmLabel: 'Clear it', cancelLabel: 'Keep it', destructive: true }))) return
       setSaving(true)
       await call(base, 'PATCH', Object.fromEntries(changed.map((k) => [k, form[k] === '' ? null : form[k]])))
       toast.success('Saved')
@@ -84,7 +86,7 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
       const { error: sent } = await uploadToSignedUrl(String(slot.bucket), String(slot.storagePath), String(slot.token), file, { contentType: file.type || 'application/octet-stream' })
       if (sent) throw new Error('The upload did not go through. Try again.')
       try {
-        await call(base, 'POST', { kind, paperId: slot.paperId })
+        await call(base, 'POST', { paperId: slot.paperId })
       } finally {
         await onChanged()
       }
@@ -137,17 +139,17 @@ export default function TradePapersDialog({ row, today, onClose, onChanged }: { 
                   )}
                   <FileDropZone compact multiple={false} accept={PAPER_ACCEPT} disabled={uploading !== null || saving} label={uploading === kind ? 'Uploading…' : files.length ? 'Add a newer copy' : 'Drop a copy or tap'} onFiles={(f) => void upload(kind, f[0])} />
                 </div>
-                {files.map((f) => (
-                  <div key={f.id} className="flex items-center gap-2">
+                {files.map((f, i) => (
+                  <div key={f.id ?? i} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 text-ui-sm text-ink">
-                      {f.canOpen ? (
+                      {f.id ? (
                         <a href={`${base}/${f.id}`} target="_blank" rel="noreferrer" className="flex min-h-tap items-center break-all text-ui-base font-semibold text-ink underline">{f.filename}</a>
                       ) : (
                         <span className="block break-all text-ui-base font-semibold">{f.filename}</span>
                       )}
                       <span className="block">{`Added ${formatDate(f.created_at)}${f.by ? ` by ${f.by}` : ''}`}</span>
                     </span>
-                    <Button variant="ghost" size="sm" onClick={() => void remove(f.id, f.filename)} aria-label={`Take off ${f.filename}`}>Remove</Button>
+                    {f.id ? <Button variant="ghost" size="sm" onClick={() => void remove(f.id as string, f.filename)} aria-label={`Take off ${f.filename}`}>Remove</Button> : null}
                   </div>
                 ))}
               </li>

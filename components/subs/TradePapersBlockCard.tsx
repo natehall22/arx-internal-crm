@@ -22,7 +22,9 @@ export default function TradePapersBlockCard({ on, onChanged }: { on: boolean; o
       <Checkbox checked={on} disabled={saving} onChange={(e) => void save(e.target.checked)} />
       <span>
         <span className="block font-semibold">Don’t schedule a crew with out-of-date papers</span>
-        <span className="block text-ui-sm">{on ? 'On: a paper that ran out stops the booking.' : 'Off: you get a warning and can still book.'} A paper with no date never stops it.</span>
+        <span className="block text-ui-sm">
+          {on ? 'On: a paper that ran out stops the booking. Jobs already on the schedule stay, but can’t move past the end date.' : 'Off: you get a warning and can still book.'} A paper with no date never stops it.
+        </span>
       </span>
     </label>
   )

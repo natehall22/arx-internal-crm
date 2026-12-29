@@ -1,7 +1,7 @@
 /**
  * Trade partner papers: the pure rules (client-safe, no I/O). Insurance, workers' comp, license and W-9 of a crew or subcontractor.
  * A date is the LAST day the paper is good, so it is out of date from the day after. Days are the company's calendar days.
- * Blank is "not on file", never "expired": it is shown, and it never warns or blocks. The database side is lib/trade-papers-db.ts.
+ * Blank is "not on file", never "expired": it never blocks, and only a missing insurance date warns. The database side is lib/trade-papers-db.ts.
  */
 import { formatDate } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -22,7 +22,14 @@ export type PaperFacts = {
   ours?: boolean
 }
 /** What the schedule screens carry for one crew: the facts, or 'unread' when they could not be read. */
-export type CrewPapers = Pick<PaperFacts, 'insurance_expiry' | 'workers_comp_expiry' | 'license_expiry' | 'ours'> | 'unread'
+export type CrewPapers =
+  | (Pick<PaperFacts, 'insurance_expiry' | 'workers_comp_expiry' | 'license_expiry' | 'ours'> & {
+      /** The company has written a date on at least one crew, so a crew with no insurance date is worth saying (never on day one). */
+      askMissing?: boolean
+      /** The owner's setting: a crew on out-of-date papers is refused, not only warned about. */
+      block?: boolean
+    })
+  | 'unread'
 
 export const PAPER_SOON_DAYS = 30
 export type PaperState = 'missing' | 'ok' | 'soon' | 'expired'
@@ -71,28 +78,53 @@ export function papersSummary(f: PaperFacts, today: string): PapersSummary | nul
 /** The last calendar day a crew booked from `start` for `installDays` is on the job. */
 export const lastWorkDay = (start: string, installDays?: unknown): string => addDaysYmd(start, calendarDaySpan(installDays) - 1)
 
+const outOfDate = (p: Exclude<CrewPapers, 'unread'>, lastDay: string) => (p.ours ? [] : DATED.filter((d) => paperState(p[d.column], lastDay) === 'expired'))
+
+/** Would the owner's setting refuse this crew for work whose last day is `lastDay`? Only a date that ran out refuses; a blank never does. */
+export const papersRefuse = (papers: CrewPapers | null | undefined, lastDay: string): boolean =>
+  !!papers && papers !== 'unread' && papers.block === true && outOfDate(papers, lastDay).length > 0
+
 /**
  * The words to warn with when putting this crew on work whose last day is `lastDay`; null = nothing to say. A paper that ends before
- * the work does is out of date for that work, even when it is good today. A blank one is not a warning.
+ * the work does is out of date for that work, even when it is good today. No insurance date is said once the company keeps dates.
  */
 export function papersNote(name: string, papers: CrewPapers | null | undefined, lastDay: string): string | null {
   if (!papers) return null
   if (papers === 'unread') return `Couldn’t check ${name}’s papers`
   if (papers.ours) return null
-  const out = DATED.filter((d) => paperState(papers[d.column], lastDay) === 'expired')
-  if (!out.length) return null
+  const out = outOfDate(papers, lastDay)
   const good = out.map((d, i) => `${PAPER_LABEL[d.kind].toLowerCase()}${i === 0 ? ' is only good' : ''} to ${formatDate(papers[d.column])}`)
-  return `${name}’s ${good.join(', ')}`
+  const said = [out.length ? `${name}’s ${good.join(', ')}` : null, papers.askMissing && !papers.insurance_expiry ? `No insurance date on file for ${name}` : null].filter(Boolean)
+  return said.length ? said.join('. ') : null
 }
 
-/** Why an owner's "do not schedule" setting refuses it. */
+/** `papersNote`, plus "it can't be booked" when the owner's setting refuses it: for the screens and the AI preview. */
+export function papersWarning(name: string, papers: CrewPapers | null | undefined, lastDay: string): { text: string; refused: boolean } | null {
+  const note = papersNote(name, papers, lastDay)
+  if (!note) return null
+  const refused = papersRefuse(papers, lastDay)
+  return { text: refused ? `${note}. Your company’s setting stops this booking` : note, refused }
+}
+
+type Booking = { crew: string | null; day: string | null; days?: unknown }
+/**
+ * Is this save new work for the crew, in the eyes of the owner's setting? Another crew, another day, or a longer job is; the same crew
+ * and day at the same or a shorter length is not (work already on the schedule stays). The ONE rule: server and screens.
+ */
+export function isNewWork(was: Booking, next: { crew: string; day: string; days?: unknown }): boolean {
+  if (was.crew !== next.crew || !was.day || was.day !== next.day) return true
+  return lastWorkDay(next.day, next.days) > lastWorkDay(was.day, was.days)
+}
+
+/** Why the owner's setting refuses it. */
 export const papersRefusalText = (note: string) => `${note}. Your company does not schedule crews on out-of-date papers. Update the date in Settings, or pick another crew.`
 
 /** What people may upload as a paper. */
 export const PAPER_ACCEPT = 'application/pdf,image/*'
 export const PAPER_MAX_BYTES = 20 * 1024 * 1024
 
-export type PaperFile = { id: string; kind: PaperKind; filename: string; created_at: string; by: string | null; /** This person may open it (a W-9 carries a tax id). */ canOpen: boolean }
+/** `id` null = a W-9 this person may not open (it carries a tax id): they see only that one is there, never its id or file name. */
+export type PaperFile = { id: string | null; kind: PaperKind; filename: string; created_at: string; by: string | null }
 export type PapersRow = PaperFacts & { id: string; name: string; files: PaperFile[] }
 /** GET /api/admin/subs/papers. */
 export type PapersView = { on: false } | { on: true; today: string; rows: PapersRow[]; block: boolean; canSetBlock: boolean }

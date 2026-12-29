@@ -10,7 +10,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   return papersAnswer(await savePapers(r.admin, r.actor, params.id, r.body))
 }
 
-/** Upload a paper: { kind, filename, size } gives an upload slot; { kind, paperId } records the file once it has arrived. */
+/** Upload a paper: { kind, filename, size } gives an upload slot; { paperId } records the file once it has arrived. */
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const r = await papersRequest(request)
   if (r instanceof Response) return r

@@ -8,7 +8,7 @@ import { subServicesMatchTrade, type Trade } from '@/lib/org-trades'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import PapersWarning from '@/components/subs/PapersWarning'
-import { lastWorkDay, papersNote, type CrewPapers } from '@/lib/trade-papers'
+import { isNewWork, lastWorkDay, papersWarning, type CrewPapers } from '@/lib/trade-papers'
 
 /** One trade (crew) of a job, as the modal needs it. */
 export interface ScheduleTrade {
@@ -81,7 +81,9 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
   const visibleSubs = showAllSubs ? subs : matchingSubs
   const hiddenCount = subs.length - matchingSubs.length
   const picked = subs.find((s) => s.id === selectedSubId)
-  const papersOut = picked && scheduledDate ? papersNote(picked.company_name, picked.papers, lastWorkDay(scheduledDate, installDays)) : null
+  const papersOut = picked && scheduledDate ? papersWarning(picked.company_name, picked.papers, lastWorkDay(scheduledDate, installDays)) : null
+  // The owner's setting: work already on the schedule stays as it is; a new crew, day or longer job is refused.
+  const refused = !!papersOut?.refused && isNewWork({ crew: trade.assigned_sub_id, day: trade.scheduled_date, days: trade.install_days }, { crew: selectedSubId, day: scheduledDate, days: installDays })
 
   const handleSave = async () => {
     if (!scheduledDate) return setError('Pick a date')
@@ -233,7 +235,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
             )}
           </div>
 
-          <PapersWarning note={papersOut} />
+          <PapersWarning note={papersOut?.text ?? null} />
 
           {error && (
             <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
@@ -246,7 +248,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" onClick={handleSave} disabled={saving}>
+          <Button type="button" onClick={handleSave} disabled={saving || refused}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </DialogFooter>
