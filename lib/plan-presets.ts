@@ -86,7 +86,7 @@ const BEFORE_REMOVING: Partial<Record<OrgFeature, string>> = {
   payroll: 'Payroll: approve and pay the open pay week first. Commissions keep being worked out, but nobody can see or approve them until this is back on.',
   timeTracking: 'Time clock: have everyone clock out first. A clock left running is stopped by the morning check and waits for its finish time.',
   hourlyBilling: 'Hourly billing: bill the hours that are waiting first.',
-  jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on.',
+  jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on. Trade bills goes off with it.',
   projectTools: 'Project tools: budgets, selections, the job schedule and the daily log disappear from the jobs. They are kept.',
   fundingPlan: 'Funding plan: check for draws that are asked for and not paid yet. The plans are kept, and invoices already made stay.',
   tradeBills: 'Trade bills: due dates, holds and recorded payments disappear from the jobs and Today. They are kept.',

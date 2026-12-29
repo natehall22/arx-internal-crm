@@ -22,7 +22,9 @@ it.each(['payroll', 'jobCosts', 'fullReports'] as const)('%s: nothing is saved u
   expect(fetchMock).not.toHaveBeenCalled()
   fireEvent.click(off(key))
   fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+  // One save. (Job costs also reads the switches again after it: trade bills follows it.)
+  const saves = () => (fetchMock.mock.calls as unknown as Array<[string, { method?: string }?]>).filter(([, init]) => init?.method === 'PATCH')
+  await waitFor(() => expect(saves()).toHaveLength(1))
   expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)).toEqual({ type: 'features', features: { [key]: false } })
 })
 
