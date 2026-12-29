@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { loadBudgetView, setBudgetLine } from '@/lib/project-tools/budget-db'
 import { forbidden, projectToolsAuth } from '@/lib/project-tools/route-auth'
+import { loadHouseByCode } from '@/lib/trade-bills-db'
 
 export const runtime = 'nodejs'
 
@@ -12,8 +13,9 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const { ctx } = auth
   if (!ctx.canSeeMoney) return forbidden()
   try {
-    const { view, codes, history, ready } = await loadBudgetView(ctx.admin, ctx.orgId, params.id)
-    return NextResponse.json({ view, codes, history, ready, canEdit: ctx.canEdit })
+    const [{ view, codes, history, ready }, house] = await Promise.all([loadBudgetView(ctx.admin, ctx.orgId, params.id), loadHouseByCode(ctx.admin, ctx.orgId, params.id)])
+    // `house`: ordered, billed and paid per code, for a company with trade bills only.
+    return NextResponse.json({ view, codes, history, ready, canEdit: ctx.canEdit, ...(house ? { house } : {}) })
   } catch (e) {
     console.error('[budget GET]', e)
     return NextResponse.json({ error: 'Could not load the budget' }, { status: 500 })

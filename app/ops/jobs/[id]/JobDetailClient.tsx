@@ -2259,6 +2259,7 @@ export default function JobDetailClient({
               <JumpRow onGo={(a) => selectJobTab('money', a)} parts={[
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 ...(orgFeatures.jobCosts ? [{ label: 'Job costs', anchor: 'job-costs-ledger' }] : []),
+                ...(orgFeatures.tradeBills && orgFeatures.jobCosts && canViewJobBilling ? [{ label: 'Bills', anchor: 'job-bills' }] : []),
                 ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
                 ...(orgFeatures.projectTools && canViewProfitability ? [{ label: 'Budget', anchor: 'job-budget' }] : []),
                 ...(canViewProfitability && canViewReportFinancials ? [{ label: 'Financials', anchor: 'job-financials' }] : []),

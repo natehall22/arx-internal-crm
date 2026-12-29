@@ -21,6 +21,16 @@ const ts = createRequire(import.meta.url)('typescript')
 const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json'), 'utf8'))
 /** 'table' or 'table.column' → why it is allowed to be missing from the snapshot. */
 const PENDING = {
+  vendor_bill_payments: 'migration 202612290310 (trade bills) is waiting for the owner; lib/trade-bills-ready.ts answers not ready without it',
+  'purchase_order_bills.due_date': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.ok_to_pay_at': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.ok_to_pay_by': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.held_amount': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.cost_code': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.waits_on_line_id': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.waiver_document_id': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  'purchase_order_bills.version': 'migration 202612290310 is waiting for the owner; only asked for once vendor_bill_payments exists',
+  job_funding_lines: 'migration 202612290100 (funding plan, another branch) may not have run; lib/trade-bills-db.ts offers no draws without it',
   sub_contractor_papers: 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.workers_comp_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',
   'sub_contractors.license_expiry': 'migration 202612290300 (trade partner papers) is waiting for the owner; lib/trade-papers-db.ts answers not ready without it',

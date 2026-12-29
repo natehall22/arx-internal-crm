@@ -160,7 +160,7 @@ async function flaggedProposalLines(admin: SupabaseClient, orgId: string, propos
  * The proposal behind each job: the explicit link first (`linked_proposal_id` / `accepted_proposal_id`), else the project's most
  * recently accepted proposal - the same precedence as `resolveJobProposalId` (lib/job-sold-scope.ts), in one query.
  */
-async function proposalByJob(admin: SupabaseClient, orgId: string, jobs: MaterialsNeedJob[]): Promise<Map<string, string>> {
+export async function proposalByJob(admin: SupabaseClient, orgId: string, jobs: MaterialsNeedJob[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const needProject: MaterialsNeedJob[] = []
   for (const j of jobs) {

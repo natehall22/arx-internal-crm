@@ -66,6 +66,8 @@ import {
 import { supplierChannelProblem, type SupplierOrderTransmission, type SupplierOrderTransmitResult } from '@/lib/suppliers/send-order'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
+import { isMissingTable } from '@/lib/supabase/errors'
+import { newBillExtras } from '@/lib/trade-bills-ready'
 
 export type PoScope = { jobId: string } | { workOrderId: string }
 
@@ -1134,9 +1136,14 @@ export async function recordPoBill(
     }
   }
 
+  // Trade bills (home builders): its due date and cost code. Nothing for anyone else.
+  const trade = await newBillExtras(admin, orgId, input, po.lines)
+  if (!trade.ok) return { ok: false, status: 400, message: trade.message }
+
   const { data: bill, error } = await admin
     .from('purchase_order_bills')
     .insert({
+      ...(trade.extra ?? {}),
       client_key: input.clientKey ?? null,
       org_id: orgId,
       supplier_order_id: poId,
@@ -1188,6 +1195,7 @@ export async function recordPoBill(
       source: 'vendor_bill',
       incurredOn: input.billDate,
       purchaseOrderBillId: billId,
+      ...(trade.extra?.cost_code ? { costCode: trade.extra.cost_code } : {}),
     })
     if (!written.ok) {
       await admin.from('purchase_order_bills').delete().eq('org_id', orgId).eq('id', billId)
@@ -1209,6 +1217,10 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
   const b = data as OrderRow | null
   if (!b) return { ok: false, message: 'Bill not found.' }
   if (b.status === 'void') return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
+  // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
+  const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
+  if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
+  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
   if (b.cost_line_id) {
     // Same soft delete the cost list uses: drops out of every total.
     const { error } = await admin
@@ -1219,7 +1231,11 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
     if (error) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
   }
   const { error } = await admin.from('purchase_order_bills').update({ status: 'void', voided_at: new Date().toISOString(), voided_by: userId }).eq('org_id', orgId).eq('id', billId)
-  if (error) return { ok: false, message: 'Could not void the bill.' }
+  if (error) {
+    // The bill still stands, so its cost does too.
+    if (b.cost_line_id) await admin.from('job_cost_lines').update({ status: 'active', deleted_at: null, deleted_by: null }).eq('org_id', orgId).eq('id', String(b.cost_line_id))
+    return { ok: false, message: /bill_has_payments/.test(error.message) ? 'A payment was just recorded on this bill. Take it off first (Money, Bills).' : 'Could not void the bill.' }
+  }
   await enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
   return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
 }
