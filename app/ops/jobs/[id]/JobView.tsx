@@ -35,6 +35,7 @@ import { MIXED_JOB_TYPE, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { tradesOnJob } from '@/lib/job-trades'
 import { loadJobTradeFacts } from '@/lib/job-trades-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import type { Next as FileHeaderNext } from '@/lib/customer-file/job-next'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
 interface PageProps {
@@ -51,6 +52,8 @@ interface PageProps {
   /** In the Customer File: what needs doing on this record, and the rest of the file, both on Overview. */
   overviewSlot?: React.ReactNode
   overviewEndSlot?: React.ReactNode
+  /** The customer file's header card is this job's header (lib/customer-file/job-header.ts). Its next step, when it is a button. */
+  fileHeader?: { next: FileHeaderNext | null }
 }
 
 type FinancialSourceProposalOption = {
@@ -85,7 +88,7 @@ const jobSelectWithoutPaymentMethod = `
 `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
-export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot }: PageProps) {
+export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot, fileHeader }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
@@ -610,6 +613,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       catchUp={catchUp}
       embedded={embedded}
       initialTab={initialTab}
+      fileHeader={fileHeader}
       notesSlot={notesSlot}
       moneySlot={moneySlot}
       filesSlot={filesSlot}
