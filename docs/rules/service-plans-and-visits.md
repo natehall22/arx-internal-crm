@@ -68,7 +68,7 @@ follow-on visit). Feature switch `servicePlans` — the first **default-OFF** sw
   removed (cancelled if they have a photo) + refreshed + charges. Seasons are sorted before compare; a true no-op is
   "Nothing changed". **History**: `service_plan_changes` (same `{field,label,old,new}` shape as
   `supplier_audit_log`; `lib/change-log.ts` is the one `FieldChange`/`describeChange`/`diffFields`), with `visit_effect`;
-  plan History button, template "Plans & history".
+  plan History button, template "Plans & history". A stale save answers PT409 since migration 202612290530 (`isChangedMeanwhile` takes both codes).
 
 - **Statuses** scheduled → completed | skipped (`skip_reason`) | cancelled. A step visit with result options is done only with
   one of the plan's options; done starts the plan's NEXT step (`followUpVisitFields`, chained).
