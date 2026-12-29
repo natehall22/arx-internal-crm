@@ -15,9 +15,9 @@ let sent: Array<Record<string, unknown>>
 let status: string
 let listReads: number
 let clock: jest.SpyInstance
-let skip: number
+let now: number
 /** Time enough to read the question. */
-const read = () => { skip += 700 }
+const read = () => { now += 700 }
 const say = (s: number, body: Record<string, unknown> = {}) => async () => ({ status: s, body })
 const changed = jest.fn()
 
@@ -26,9 +26,8 @@ beforeEach(() => {
   sent = []
   status = 'partially_paid'
   listReads = 0
-  skip = 0
-  const real = Date.now.bind(Date)
-  clock = jest.spyOn(Date, 'now').mockImplementation(() => real() + skip)
+  now = Date.now()
+  clock = jest.spyOn(Date, 'now').mockImplementation(() => now)
   refresh.mockClear()
   changed.mockClear()
   window.prompt = jest.fn(() => { throw new Error('the browser box is gone') })
@@ -84,7 +83,7 @@ it('money on it: the same dialog says how much, and yes sends exactly that amoun
   expect(changed).not.toHaveBeenCalled()
   // The second half of a slow double tap, then a real yes.
   tap('Yes, void invoice')
-  skip += 500
+  now += 599
   tap('Yes, void invoice')
   expect(sent).toHaveLength(1)
   read()
