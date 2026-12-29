@@ -1,5 +1,5 @@
 // Checks the app's pure rules without Xcode or a simulator (run by .github/workflows/ios-build.yml):
-//   swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/LogicTests/main.swift" -o /tmp/logic && /tmp/logic
+//   swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/ARX Sales/SaveCardRule.swift" "ARX Sales/LogicTests/main.swift" -o /tmp/logic && /tmp/logic
 // This folder is outside the app target, so none of it ships.
 import Foundation
 
@@ -63,6 +63,17 @@ check("real 401, 2nd -> retry", Q.after(status: 401, why: .refused, appOpen: tru
 check("real 401, 3rd -> needs attention", Q.after(status: 401, why: .refused, appOpen: true, attempts: 3) == .needsAttention)
 check("400 is the door's own problem", Q.after(status: 400, why: .need("ok"), appOpen: true, attempts: 1) == .needsAttention && !Q.keepsNewDoor(status: 400))
 check("backoff is capped", Q.afterNoSignal(attempts: 9) == .retry(seconds: 120))
+
+// "Save a card for payment": the server's state decides, and a saved card is never taken back by a late answer.
+typealias C = SaveCardRule
+check("ask -> ask", C.next(state: "ask", now: .checking) == .ask)
+check("saved -> saved", C.next(state: "saved", now: .ask) == .saved)
+check("on_file -> on file", C.next(state: "on_file", now: .checking) == .onFile)
+check("closed -> closed", C.next(state: "closed", now: .ask) == .closed)
+for state in ["ask", "closed", "off"] { check("late \(state) keeps saved", C.next(state: state, now: .saved) == .saved) }
+for state in ["off", "something new"] { check("\(state) -> not offered", C.next(state: state, now: .checking) == .notOffered) }
+check("404 = closed while open, not offered at first", C.refused(status: 404, now: .ask) == .closed && C.refused(status: 403, now: .checking) == .notOffered)
+check("503 / 401 / no signal = keep the screen", C.refused(status: 503, now: .ask) == nil && C.refused(status: 401, now: .ask) == nil && C.refused(status: 0, now: .checking) == nil)
 
 if failures > 0 {
     print("\(failures) failed")

@@ -48,7 +48,7 @@
     "app/ops/reviews/page.tsx": 1,
     "app/proposals/[id]/page.tsx": 2,
     "app/r/[token]/page.tsx": 5,
-    "app/reports/page.tsx": 4,
+    "app/reports/page.tsx": 1,
     "app/trial/page.tsx": 2,
     "components/admin/ManagerOverrideCard.tsx": 2,
     "components/admin/PerJobOverridesCard.tsx": 1,
@@ -104,7 +104,6 @@
     "lib/demo-company-data.ts": 3,
     "lib/employee-comp-agreements.ts": 36,
     "lib/goals-channel-attribution.ts": 2,
-    "lib/goals-forecast.ts": 1,
     "lib/incentive-metrics.ts": 1,
     "lib/inside-sales-follow-up.ts": 1,
     "lib/inside-sales-priority.ts": 20,
@@ -150,7 +149,6 @@
     "lib/threads/get-thread.ts": 1,
     "lib/today.ts": 3,
     "lib/types/job-payments.ts": 5,
-    "lib/weather-nws.ts": 1,
-    "lib/whats-new-shots.ts": 1
+    "lib/weather-nws.ts": 1
   }
 }

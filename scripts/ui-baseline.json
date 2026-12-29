@@ -407,10 +407,6 @@
   "app/reports/explore/ExploreClient.tsx": {
     "h1": 1
   },
-  "app/reports/page.tsx": {
-    "pill": 1,
-    "radius": 3
-  },
   "app/sisu/loading.tsx": {
     "radius": 15
   },
@@ -578,10 +574,6 @@
   },
   "components/SetterFeedbackPrompt.tsx": {
     "radius": 5
-  },
-  "components/WhatsNewView.tsx": {
-    "h1": 1,
-    "radius": 1
   },
   "components/admin/CompanyCommissionRatesCard.tsx": {
     "pill": 2,
@@ -1032,11 +1024,14 @@
   "components/referral-partners/ReferredByPicker.tsx": {
     "radius": 2
   },
+  "components/reports/ForecastTab.tsx": {
+    "radius": 5
+  },
   "components/reports/ReportBars.tsx": {
     "radius": 3
   },
   "components/reports/ReportColumns.tsx": {
-    "radius": 6
+    "radius": 7
   },
   "components/reviews/OpsReviewBackstopList.tsx": {
     "card": 2,

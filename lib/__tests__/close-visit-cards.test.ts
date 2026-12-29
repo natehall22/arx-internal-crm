@@ -40,6 +40,7 @@ import { fetchPeriodUnitPayLinesForUser } from '@/lib/comp-plan-period-unit-earn
 import { CLOSE_ANSWER_SITS_FROM, fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getSitOutcomeNormalizedIdSet } from '@/lib/inspection-outcomes'
 import { GET as promote } from '@/app/api/cron/promote-insurance-follow-ups/route'
+import { loadForecastRows } from '@/lib/forecast-rows'
 import { getInsideSalesCallability, hasRepWorkingHandoffFollowUp } from '@/lib/inside-sales-follow-up'
 import { leadVisitState } from '@/lib/lead-visit'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
@@ -648,5 +649,22 @@ describe('what is gone', () => {
     const callers = ['app', 'components', 'hooks', 'lib', 'ARX Sales'].flatMap(files).filter((f) => /\/inspection-photos[`'"/]|\/inspection-result[`'"/]|cleanup-inspection-photos/.test(readFileSync(join(process.cwd(), f), 'utf8')))
     expect(callers).toEqual([])
     expect(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8')).not.toContain('cleanup-inspection-photos')
+  })
+})
+
+describe('the forecast reads the newest answer, inspection or close visit', () => {
+  const rowOf = async () => {
+    const rows = await loadForecastRows(mockDb.client, ORG, { shape: 'field', viewerId: 'boss', averageSale: null })
+    return Array.from(rows.values()).find((r) => r.ids.includes('d'))?.key
+  }
+  it('said no at the inspection, then "Needs another visit" at a close visit: live again, not "said no"', async () => {
+    seed(person('closer'), { deal: { inspection_outcome: 'said_no', created_at: past(20), updated_at: past(9) } })
+    expect(await rowOf()).toBe('said_no')
+    await answer('needs_another_visit')
+    expect(await rowOf()).not.toBe('said_no')
+    // The office opens a deal again after "Said no" at the close: its last result is still that no, as on main.
+    await answer('said_no')
+    row('opportunities', 'd').status = 'open'
+    expect(await rowOf()).toBe('said_no')
   })
 })

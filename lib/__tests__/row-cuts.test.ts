@@ -269,11 +269,12 @@ test('low stock, lot jobs and your own pins are counted past 1,000', async () =>
   expect((await (await GET(new Request(`https://crm.example/api/canvass/my-pins?since=${since}`))).json()).pins).toHaveLength(1100)
 })
 
-test('Forecast averages every sale of the last 90 days', async () => {
-  load({ users: [admin], orgs: [{ id: ORG, settings: {} }], production_jobs: n(1200, (i) => ({ id: id('j', i), org_id: ORG, status: 'sold', sale_amount: i < 1000 ? 100 : 700, sale_date: new Date().toISOString().slice(0, 10) })) })
+test('Forecast counts every sale past 1,000', async () => {
+  const day = new Date(Date.now() - 86_400_000).toISOString()
+  load({ users: [admin], orgs: [{ id: ORG, settings: {} }], rpt_sales: n(1200, (i) => ({ contract_id: id('c', i), org_id: ORG, agreement_type: 'installation', amount: i < 1000 ? 100 : 700, signed_at: day })) })
   const { GET } = await import('@/app/api/reports/forecast/route')
-  const body = await (await GET(request('/api/reports/forecast?period=quarter'))).json()
-  expect(JSON.stringify(body)).toContain('1200 sales (last 90 days)')
+  const body = await (await GET()).json()
+  expect(body.averageSale).toMatchObject({ value: 200, sales: 1200 })
 })
 
 test('Goals: collected money counts payments on jobs past the 1,000th', async () => {

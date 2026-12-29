@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { TWO_STEP_PATH } from '@/lib/auth'
+import { hasVerifiedFactor } from '@/lib/mfa'
 import { safeNextPath } from '@/lib/safe-next-path'
+import { SIGN_IN_PATH } from '@/lib/whats-new-landing'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { writeSessionCookies } from '@/lib/supabase/session-refresh'
@@ -61,14 +64,16 @@ export async function POST(req: NextRequest) {
   const email = String(formData.get('email') ?? '')
   const password = String(formData.get('password') ?? '')
   // Same-site path only (never another host); its query string survives (e.g. /oauth/resume/<ticket>).
-  const nextPath = safeNextPath(formData.get('next'), '/dashboard')
+  const askedPath = safeNextPath(formData.get('next'), '')
+  const nextPath = askedPath || SIGN_IN_PATH
 
   const loginError = async (message: string) => {
     await waitForFailureTarget(startedAt)
     const errorUrl = new URL(req.url)
     errorUrl.pathname = '/login'
     errorUrl.searchParams.set('error', message)
-    errorUrl.searchParams.set('next', nextPath)
+    // Only a page that was asked for: the next try must not look as if one was.
+    if (askedPath) errorUrl.searchParams.set('next', askedPath)
     return NextResponse.redirect(errorUrl, { status: 303 })
   }
 
@@ -146,7 +151,8 @@ export async function POST(req: NextRequest) {
 
   // Build redirect URL
   const redirectUrl = new URL(req.url)
-  const target = new URL(nextPath, redirectUrl.origin)
+  // Someone with an authenticator app goes to the code step carrying the page, so it is still there afterwards.
+  const target = new URL(hasVerifiedFactor(data.user) ? `${TWO_STEP_PATH}?next=${encodeURIComponent(nextPath)}` : nextPath, redirectUrl.origin)
   redirectUrl.pathname = target.pathname
   redirectUrl.search = target.search
 

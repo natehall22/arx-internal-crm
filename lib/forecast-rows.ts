@@ -1,358 +1,194 @@
 /**
- * Reports -> Forecast: the ONE definition of every pipeline row. The forecast route (counts and money) and the list a row opens
- * (`GET /api/reports/forecast/ids`, read by the Opportunities list and the job board) both call {@link loadForecastRows}, so a row can
- * never count one set of deals and open another.
+ * Reports -> Forecast: the ONE definition of every open-deal row. The page (counts and money) and the list a row opens
+ * (`GET /api/reports/forecast/ids`, read by the Opportunities list) both read {@link loadForecastRows} through lib/forecast-page.ts, so a row can never count one
+ * set of deals and open another.
  *
- *   Retail      retail_signed (jobs) · retail_contract_sent · retail_ran_pending · retail_scheduled   (deals)
- *   Insurance   ins_<claim stage> (deals and jobs; the header `insurance` = all of them)
- *   Commercial  commercial_signed (jobs) · commercial_contract_sent · commercial_ran_pending · commercial_scheduled
- *
- * Rules (probabilities are unchanged from the original forecast):
- *  - Commercial = work category `commercial` (a job's own category, else its customer's; a deal follows its customer, else its lead).
- *    Only while that category is ACTIVE for the company; commercial work is taken OUT of retail and insurance so nothing counts twice.
- *    A commercial deal of ANY source (insurance included) is counted in the four commercial rows at the retail stage rules.
- *  - A signed job counts when its status is any sold status (`SOLD_JOB_STATUSES`: everything but cancelled, collected included) and
- *    its sale date falls in the period (company calendar days).
- *  - A deal that has ANY production job (any status, any source) is already a sale: it is never counted again as pipeline.
- *  - An insurance deal counts only with a real claim stage (insurance_stage set). NULL = an insurance lead, nothing signed: not forecast.
- *    (An insurance JOB with no stage still reads as the first stage: a job exists because a sale agreement was signed.)
- *  - Rows count distinct deals (a deal with two projects or two appointments is one).
+ *  - Open = status open / in progress, with nothing signed and no live job. A deal with either is already a sale.
+ *  - Gone quiet = nothing happened on it for QUIET_DAYS (no change, result, appointment, quote or logged contact). Quiet deals are
+ *    counted and listed, and are worth nothing here until someone works them.
+ *  - Said no = the last result was a no and the deal is still open. Its own row: it is not quiet, it is finished.
+ *  - What a live deal is worth = how often the company's own deals signed once they had been open this long x its value. Fewer than
+ *    MIN_LIKE past deals to go by = no figure.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { effectiveCategory } from '@/lib/categories'
-import { loadOrgCategories } from '@/lib/categories-db'
-import { customerCategoryMap } from '@/lib/category-scope'
-import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { chunks } from '@/lib/id-chunks'
-import { CANCELLED_JOB_STATUS, SOLD_JOB_STATUSES } from '@/lib/job-status'
-import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
-import { localInstant } from '@/lib/payroll-week-schedule'
-import { OPEN_DEAL_STATUSES, dealIsOpen } from '@/lib/pipeline-stage'
-import { isMissingColumn } from '@/lib/supabase/errors'
+import { closeOutcomeAsInspection, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
+import { loadLastContacts } from '@/lib/customer-last-contact'
+import { LIVE_ROW_KEYS, QUIET_DAYS, QUIET_ROW_KEYS, SAID_NO_KEY, type LiveRowKey, type QuietRowKey } from '@/lib/forecast-row-keys'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { dealIsOpen } from '@/lib/pipeline-stage'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
-
-import {
-  COMMERCIAL_CATEGORY,
-  DEAL_STEPS,
-  DEAL_STEP_LABEL,
-  INSURANCE_ALL_KEY,
-  INSURANCE_ROW_PREFIX,
-  dealRowKey,
-  insuranceRowKey,
-  type DealStep,
-  type ForecastBucket,
-  type ForecastPeriod,
-} from '@/lib/forecast-row-keys'
 
 export * from '@/lib/forecast-row-keys'
 
-// ── Probabilities (unchanged) ──────────────────────────────────────────────────────────────────────────────────────
-export const INSURANCE_STAGE_PROBABILITY: Record<string, number> = {
-  contingency_signed: 0.35,
-  claim_filed: 0.5,
-  claim_approved: 0.88,
-  acv_received: 0.95,
-  job_complete: 0.95,
-  depreciation_filed: 0.82,
-  depreciation_received: 1.0,
-  supplements_filed: 0.55,
-  fully_collected: 1.0,
-}
-export const RETAIL_STAGE_PROBABILITY = { scheduled_inspection: 0.2, inspection_ran: 0.35, contract_sent: 0.65, won: 0.95 } as const
+const DAY = 86_400_000
+export const MIN_LIKE = 10
+/** Results that mean there is nothing to sell here. A deal still marked open with one of these is a deal nobody closed out. */
+const NO_RESULTS = new Set(['said_no', 'no_problems_found', 'failed_credit'])
 
-const DEAL_STEP_PROBABILITY: Record<DealStep, number> = {
-  signed: RETAIL_STAGE_PROBABILITY.won,
-  contract_sent: RETAIL_STAGE_PROBABILITY.contract_sent,
-  ran_pending: RETAIL_STAGE_PROBABILITY.inspection_ran,
-  scheduled: RETAIL_STAGE_PROBABILITY.scheduled_inspection,
-}
-const ACV_LOCKED_STAGES = ['acv_received', 'job_complete', 'depreciation_filed', 'depreciation_received', 'supplements_filed', 'fully_collected']
+/** How the company sells: door to door with inspections, or by sending quotes. */
+export type ForecastShape = 'field' | 'quotes'
 
-// ── Period (company calendar) ──────────────────────────────────────────────────────────────────────────────────────
-export type ForecastBounds = { startYmd: string; endYmd: string; label: string }
-
-function lastDayOfMonth(y: number, m1: number): number {
-  return new Date(Date.UTC(y, m1, 0)).getUTCDate()
-}
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** The period's first and last calendar day on the COMPANY's clock (`todayYmd` = today there), never a UTC slice. */
-export function forecastBounds(period: ForecastPeriod, todayYmd: string): ForecastBounds {
-  const y = Number(todayYmd.slice(0, 4))
-  const m = Number(todayYmd.slice(5, 7))
-  if (period === 'month') {
-    const label = `${MONTHS[m - 1]} ${y}`
-    return { startYmd: `${y}-${pad(m)}-01`, endYmd: `${y}-${pad(m)}-${pad(lastDayOfMonth(y, m))}`, label }
-  }
-  if (period === 'year') return { startYmd: `${y}-01-01`, endYmd: `${y}-12-31`, label: String(y) }
-  const q = Math.floor((m - 1) / 3)
-  const endM = q * 3 + 3
-  return { startYmd: `${y}-${pad(q * 3 + 1)}-01`, endYmd: `${y}-${pad(endM)}-${pad(lastDayOfMonth(y, endM))}`, label: `Q${q + 1} ${y}` }
-}
-
-// ── Records ────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type ForecastJob = {
-  id: string
-  project_id: string | null
-  opportunity_id: string | null
-  status: string
-  job_source: string | null
-  sale_amount: number | null
-  sale_date: string | null
-  insurance_stage: string | null
-  acv_amount: number | null
-  depreciation_amount: number | null
-  supplement_amount: number | null
-  category: string | null // effective: the job's own, else its customer's
-}
 export type ForecastDeal = {
   id: string
-  status: string | null
-  job_source: string | null
-  insurance_stage: string | null
-  estimated_value: number | null
-  inspection_outcome: string | null
-  category: string | null // its customer's, else its lead's
-  hasJob: boolean
+  open: boolean
+  /** Signed an agreement, or has a job that was not cancelled. */
+  sold: boolean
+  soldAt: number | null
+  createdAt: number
+  satAt: number | null
+  quotedAt: number | null
+  bookedAhead: boolean
+  claimStage: string | null
+  outcome: string | null
+  value: number | null
+  touchedAt: number
 }
-export type ForecastInputs = {
-  commercialOn: boolean
-  bounds: ForecastBounds
-  jobs: ForecastJob[] // every job incl. cancelled (cancelled never counts as a sale but still means "this deal has a job")
-  deals: ForecastDeal[] // every deal that can be in a row
-  contractSentDealIds: ReadonlySet<string> // deals with a project whose contract was sent
-  scheduledDealIds: ReadonlySet<string> // deals with an inspection booked from now to the period's end
-  /** Booked inspections that belong to no deal record (a lead's first appointment): counted and valued, but there is no deal to open. */
-  unlinkedScheduled?: number
+
+export type DealRowKey = LiveRowKey | QuietRowKey | typeof SAID_NO_KEY
+export type ForecastRow = { key: DealRowKey; ids: string[]; /** null = too few past deals like these to say. */ worth: number | null; /** Average chance across the row's deals, 0-1. */ chance: number | null; like: number; lastTouch: number | null }
+
+/** Where the clock starts for a deal, for "deals that had been open this long": the inspection, else the quote, else the day it came in. */
+function stageOf(d: ForecastDeal, shape: ForecastShape): { key: LiveRowKey; since: number } {
+  if (shape === 'quotes') return d.quotedAt !== null ? { key: 'quoted', since: d.quotedAt } : d.bookedAhead ? { key: 'booked', since: d.createdAt } : { key: 'early', since: d.createdAt }
+  if (d.satAt !== null) return { key: 'inspected', since: d.satAt }
+  return { key: d.bookedAhead ? 'booked' : 'early', since: d.createdAt }
 }
-export type ForecastRow = { key: string; jobs: ForecastJob[]; deals: ForecastDeal[]; unlinkedAppointments?: number }
-export type ForecastRows = Map<string, ForecastRow>
 
-const isCommercial = (on: boolean, category: string | null) => on && category === COMMERCIAL_CATEGORY
+/** Ages in days since the clock started. `movedAt` = when it went on to the next step (a new deal that got its inspection or quote). */
+export type Cohort = { ageAtSale: number | null; age: number; movedAt?: number | null }[]
 
-/** PURE: every row's members. The route's numbers and the list a row opens both come from here. */
-export function buildForecastRows(inp: ForecastInputs): ForecastRows {
-  const rows: ForecastRows = new Map()
-  const row = (key: string): ForecastRow => {
+/** Of the company's deals still unsigned after `age` days (and followed at least 30 days more), the share that signed later. */
+export function chanceAtAge(cohort: Cohort, age: number): { chance: number | null; like: number } {
+  const like = cohort.filter((c) => c.age >= age + 30 && (c.ageAtSale === null || c.ageAtSale > age) && (c.movedAt == null || c.movedAt > age))
+  if (like.length < MIN_LIKE) return { chance: null, like: like.length }
+  return { chance: like.filter((c) => c.ageAtSale !== null).length / like.length, like: like.length }
+}
+
+export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape: ForecastShape; now: number; averageSale: number | null }): Map<DealRowKey, ForecastRow> {
+  const { shape, now } = opts
+  // A booked visit has no result yet, so it is judged with the deals that were not inspected or quoted either: from the day it came in.
+  const cohorts: Record<'inspected' | 'quoted' | 'early', Cohort> = { inspected: [], quoted: [], early: [] }
+  const seen = (from: number, d: ForecastDeal) => ({ age: Math.floor((now - from) / DAY), ageAtSale: d.soldAt === null ? null : Math.max(0, Math.floor((d.soldAt - from) / DAY)) })
+  for (const d of deals) {
+    if (d.sold && d.soldAt === null) continue // a job with no signed agreement: no signing day to learn from
+    const moved = shape === 'quotes' ? d.quotedAt : d.satAt
+    cohorts.early.push({ ...seen(d.createdAt, d), movedAt: moved === null ? null : Math.max(0, Math.floor((moved - d.createdAt) / DAY)) })
+    if (d.satAt !== null) cohorts.inspected.push(seen(d.satAt, d))
+    if (d.quotedAt !== null) cohorts.quoted.push(seen(d.quotedAt, d))
+  }
+  const rows = new Map<DealRowKey, ForecastRow>()
+  const chances = new Map<string, number[]>()
+  const row = (key: DealRowKey) => {
     let r = rows.get(key)
-    if (!r) rows.set(key, (r = { key, jobs: [], deals: [] }))
+    if (!r) rows.set(key, (r = { key, ids: [], worth: null, chance: null, like: 0, lastTouch: null }))
     return r
   }
-  for (const b of ['retail', 'commercial'] as const) for (const s of DEAL_STEPS) row(dealRowKey(b, s))
-  const sold = new Set<string>(SOLD_JOB_STATUSES)
-
-  for (const j of inp.jobs) {
-    if (j.status === CANCELLED_JOB_STATUS) continue
-    const commercial = isCommercial(inp.commercialOn, j.category)
-    // Signed / active: a sold job with its sale date in the period.
-    if (sold.has(j.status) && j.sale_date && j.sale_date >= inp.bounds.startYmd && j.sale_date <= inp.bounds.endYmd) {
-      if (commercial) row(dealRowKey('commercial', 'signed')).jobs.push(j)
-      else if (j.job_source === 'retail') row(dealRowKey('retail', 'signed')).jobs.push(j)
-    }
-    // Insurance job still in the claim (not collected / cancelled): by its stage (no stage = the first). A COMMERCIAL insurance job
-    // is not counted here on purpose (the original company has none): it is in commercial_signed when its sale date is in the period, and is not
-    // otherwise forecast by claim progress; the claim stage probabilities are the insurance card's.
-    if (!commercial && j.job_source === 'insurance' && j.status !== 'collected') {
-      const stage = j.insurance_stage || 'contingency_signed'
-      row(insuranceRowKey(stage)).jobs.push(j)
-    }
+  for (const d of deals) {
+    if (!d.open || d.sold) continue
+    const { key, since } = stageOf(d, shape)
+    const quiet = now - d.touchedAt > QUIET_DAYS * DAY && !d.bookedAhead
+    const no = !d.bookedAhead && d.outcome !== null && NO_RESULTS.has(d.outcome)
+    const r = row(no ? SAID_NO_KEY : !quiet ? key : d.claimStage ? 'quiet_claim' : key === 'inspected' ? 'quiet_inspected' : key === 'quoted' ? 'quiet_quoted' : 'quiet_early')
+    r.ids.push(d.id)
+    r.lastTouch = Math.max(r.lastTouch ?? 0, d.touchedAt)
+    if (!(LIVE_ROW_KEYS as readonly string[]).includes(r.key)) continue
+    const { chance, like } = chanceAtAge(cohorts[key === 'booked' ? 'early' : key], Math.max(0, Math.floor((now - since) / DAY)))
+    const value = d.value && d.value > 0 ? d.value : opts.averageSale
+    if (chance === null || value === null) continue
+    r.worth = (r.worth ?? 0) + chance * value
+    r.like = r.like ? Math.min(r.like, like) : like
+    chances.set(r.key, [...(chances.get(r.key) ?? []), chance])
   }
-
-  for (const d of inp.deals) {
-    if (d.hasJob) continue // already a sale (its job is counted above); never pipeline again
-    const commercial = isCommercial(inp.commercialOn, d.category)
-    const bucket: ForecastBucket = commercial ? 'commercial' : 'retail'
-    const open = dealIsOpen(d.status)
-    if (d.job_source === 'insurance' && !commercial) {
-      if ((open || d.status === 'won') && d.insurance_stage) row(insuranceRowKey(d.insurance_stage)).deals.push(d)
-      continue
-    }
-    if (inp.contractSentDealIds.has(d.id) && open) row(dealRowKey(bucket, 'contract_sent')).deals.push(d)
-    if (d.status === 'in_progress' && !d.inspection_outcome) row(dealRowKey(bucket, 'ran_pending')).deals.push(d)
-    // Only OPEN deals: a won deal is already a sale (its job counts) and a lost deal is not pipeline. (The old rule counted booked
-    // inspections of won and lost deals too.)
-    if (inp.scheduledDealIds.has(d.id) && open) row(dealRowKey(bucket, 'scheduled')).deals.push(d)
-  }
-  // Booked inspections with no deal record keep counting as before (retail: no deal means no category), as a count-only line.
-  if (inp.unlinkedScheduled && inp.unlinkedScheduled > 0) row(dealRowKey('retail', 'scheduled')).unlinkedAppointments = inp.unlinkedScheduled
+  for (const [key, list] of Array.from(chances)) rows.get(key as LiveRowKey)!.chance = list.reduce((a, b) => a + b, 0) / list.length
   return rows
 }
 
-/** The deals (opportunity ids) a row stands for. A job counts as the deal it came from; `unlinkedJobs` have no deal record to open. */
-export function rowListIds(rows: ForecastRows, key: string): { jobIds: string[]; dealIds: string[]; unlinkedJobs: number; unlinkedAppointments: number } {
-  const members = (k: string) => rows.get(k) ?? { key: k, jobs: [], deals: [] }
-  const picked = key === INSURANCE_ALL_KEY ? Array.from(rows.values()).filter((r) => r.key.startsWith(INSURANCE_ROW_PREFIX)) : [members(key)]
-  const jobIds = new Set<string>()
-  const dealIds = new Set<string>()
-  let unlinked = 0
-  let unlinkedAppointments = 0
-  for (const r of picked) {
-    unlinkedAppointments += r.unlinkedAppointments ?? 0
-    for (const j of r.jobs) {
-      jobIds.add(j.id)
-      if (j.opportunity_id) dealIds.add(j.opportunity_id)
-      else unlinked++
-    }
-    for (const d of r.deals) dealIds.add(d.id)
-  }
-  return { jobIds: Array.from(jobIds), dealIds: Array.from(dealIds), unlinkedJobs: unlinked, unlinkedAppointments }
-}
+const time = (v: unknown): number | null => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null }
+const latest = (map: Map<string, number>, id: string | null | undefined, t: number | null) => { if (id && t !== null && t > (map.get(id) ?? -Infinity)) map.set(id, t) }
 
-// ── Money (probabilities unchanged) ────────────────────────────────────────────────────────────────────────────────
-export type RowMoney = { count: number; expectedRevenue: number; lockedRevenue: number }
-
-export function dealStepMoney(step: DealStep, r: ForecastRow, avgDealValue: number): RowMoney {
-  if (step === 'signed') {
-    const locked = r.jobs.reduce((s, j) => s + (j.sale_amount || avgDealValue), 0)
-    return { count: r.jobs.length, expectedRevenue: locked, lockedRevenue: locked }
-  }
-  const n = r.deals.length + (r.unlinkedAppointments ?? 0)
-  return { count: n, expectedRevenue: n * avgDealValue * DEAL_STEP_PROBABILITY[step], lockedRevenue: 0 }
-}
-
-export function insuranceStageMoney(stage: string, r: ForecastRow, avgDealValue: number): RowMoney {
-  const prob = INSURANCE_STAGE_PROBABILITY[stage] ?? 0.35
-  let expected = 0
-  let locked = 0
-  for (const d of r.deals) {
-    const value = d.estimated_value && d.estimated_value > 0 ? d.estimated_value : avgDealValue
-    expected += value * prob
-  }
-  for (const j of r.jobs) {
-    const totalExpected = (j.acv_amount || 0) + (j.depreciation_amount || 0) + (j.supplement_amount || 0)
-    const jobValue = totalExpected > 0 ? totalExpected : j.sale_amount || avgDealValue
-    const acvLocked = ACV_LOCKED_STAGES.includes(stage)
-    const lockedAmount = acvLocked ? j.acv_amount || 0 : 0
-    const pending = acvLocked ? ((j.depreciation_amount || 0) + (j.supplement_amount || 0)) * prob : jobValue * prob
-    expected += lockedAmount + pending
-    locked += lockedAmount
-  }
-  return { count: r.deals.length + r.jobs.length, expectedRevenue: expected, lockedRevenue: locked }
-}
-
-// ── Loading ────────────────────────────────────────────────────────────────────────────────────────────────────────
-type Admin = SupabaseClient
-
-async function pageAll<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<T[]> {
-  const out: T[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await read(from, from + 999)
-    if (error) throw Object.assign(new Error(`forecast: ${error.message}`), { code: error.code })
-    out.push(...(data ?? []))
-    if ((data ?? []).length < 1000) break
-  }
-  return out
-}
-
-async function inChunks<T>(ids: readonly string[], read: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<T[]> {
-  const out: T[] = []
-  for (const chunk of chunks(Array.from(new Set(ids)))) {
-    const { data, error } = await read(chunk)
-    if (error) throw Object.assign(new Error(`forecast: ${error.message}`), { code: error.code })
-    out.push(...(data ?? []))
-  }
-  return out
-}
-
-const JOB_COLS = 'id, project_id, customer_id, status, job_source, sale_amount, sale_date, insurance_stage, acv_amount, depreciation_amount, supplement_amount'
-
-/** Reads everything the rows need (company-scoped, paged, chunked) and builds them. Throws on a failed read: never a short list. */
+/** Every deal of the company with what happened on it. `viewerId` = who is looking: a contact they may not read is not counted as a touch. */
 export async function loadForecastRows(
-  admin: Admin,
+  admin: SupabaseClient,
   orgId: string,
-  period: ForecastPeriod,
-  now: Date = new Date()
-): Promise<{ rows: ForecastRows; bounds: ForecastBounds; commercialOn: boolean; timeZone: string; todayYmd: string }> {
+  opts: { shape: ForecastShape; viewerId: string; averageSale: number | null; now?: Date }
+): Promise<Map<DealRowKey, ForecastRow>> {
   const db = orgDb(admin, orgId)
-  const timeZone = await loadOrgTimeZone(admin, orgId)
-  const todayYmd = ymdInZone(now, timeZone)
-  const bounds = forecastBounds(period, todayYmd)
-  const categories = await loadOrgCategories(admin, orgId)
-  const commercialOn = categories.some((c) => c.slug === COMMERCIAL_CATEGORY && c.active)
-
-  // Jobs: every one (the ones with a cancelled status only mark "this deal has a job").
-  let jobCategoryOn = true
-  let rawJobs: Array<Record<string, unknown>>
-  try {
-    rawJobs = await pageAll((a, b) => db.from('production_jobs').select(`${JOB_COLS}, category`).order('id').range(a, b))
-  } catch (e) {
-    if (!isMissingColumn(e as { code?: string; message?: string }, 'category')) throw e
-    jobCategoryOn = false
-    rawJobs = await pageAll((a, b) => db.from('production_jobs').select(JOB_COLS).order('id').range(a, b))
+  const now = (opts.now ?? new Date()).getTime()
+  const all = <T>(table: string, cols: string, id = 'id') => fetchSupabaseAllPages<T>((a, b) => db.from(table).select(cols).order(id).range(a, b))
+  type Deal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; insurance_stage: string | null; estimated_value: number | string | null; inspection_outcome: string | null; inspection_outcome_at: string | null; created_at: string; updated_at: string | null }
+  const [deals, sits, sales, jobs, visits, results, quotes, closes, org] = await Promise.all([
+    all<Deal>('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, inspection_outcome_at, created_at, updated_at'),
+    all<{ opportunity_id: string; sat_at: string | null }>('rpt_sits', 'opportunity_id, sat_at', 'opportunity_id'),
+    all<{ opportunity_id: string | null; signed_at: string; is_change_order?: boolean | null; agreement_type: string | null }>('rpt_sales', 'contract_id, opportunity_id, signed_at, agreement_type', 'contract_id'),
+    all<{ id: string; status: string | null; project_id: string | null }>('production_jobs', 'id, status, project_id'),
+    all<{ id: string; opportunity_id: string | null; lead_id: string | null; scheduled_for: string; status: string | null; created_at: string | null }>('scheduled_appointments', 'id, opportunity_id, lead_id, scheduled_for, status, created_at'),
+    all<{ id: string; opportunity_id: string | null; lead_id: string | null; created_at: string | null }>('inspection_status_updates', 'id, opportunity_id, lead_id, created_at'),
+    all<{ id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_at: string | null; updated_at: string | null }>('proposals', 'id, opportunity_id, status, sent_at, accepted_at, created_at, updated_at'),
+    all<{ opportunity_id: string; outcome: string | null; outcome_submitted_at: string | null }>('close_appointments', 'id, opportunity_id, outcome, outcome_submitted_at'),
+    admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(),
+  ])
+  if (org.error) throw new Error(org.error.message)
+  // The last result of a deal is its newest answer, inspection or close visit.
+  const closeRows = (org.data?.settings as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes
+  const lastClose = new Map<string, { at: number; outcome: string }>()
+  for (const c of closes) {
+    const at = time(c.outcome_submitted_at)
+    if (c.outcome && at !== null && at > (lastClose.get(c.opportunity_id)?.at ?? -Infinity)) lastClose.set(c.opportunity_id, { at, outcome: closeOutcomeAsInspection(closeRows, c.outcome) ?? c.outcome })
   }
+  const lastResult = (d: Deal) => { const c = lastClose.get(d.id); return c && c.at > (time(d.inspection_outcome_at) ?? -Infinity) ? c.outcome : d.inspection_outcome }
 
-  // Projects: the deal behind each job, and the deals whose contract has gone out.
-  const jobProjectIds = rawJobs.map((j) => j.project_id as string | null).filter((x): x is string => !!x)
-  const projectOpp = new Map<string, string | null>()
-  for (const p of await inChunks<{ id: string; opportunity_id: string | null }>(jobProjectIds, (c) => db.from('projects').select('id, opportunity_id').in('id', c))) projectOpp.set(p.id, p.opportunity_id)
-  const sentProjects = await pageAll<{ id: string; opportunity_id: string | null }>((a, b) => db.from('projects').select('id, opportunity_id').not('contract_sent_at', 'is', null).order('id').range(a, b))
-  const contractSentDealIds = new Set(sentProjects.map((p) => p.opportunity_id).filter((x): x is string => !!x))
-  const dealIdsWithJob = new Set<string>()
-  for (const j of rawJobs) {
-    // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is pipeline again.
-    if (j.status === CANCELLED_JOB_STATUS) continue
-    const opp = j.project_id ? projectOpp.get(j.project_id as string) : null
-    if (opp) dealIdsWithJob.add(opp)
+  const soldAt = new Map<string, number>()
+  for (const s of sales) {
+    const t = time(s.signed_at)
+    if (s.agreement_type === 'change_order' || !s.opportunity_id || t === null) continue
+    soldAt.set(s.opportunity_id, Math.min(t, soldAt.get(s.opportunity_id) ?? Infinity))
   }
+  // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is open work again.
+  const liveProjects = Array.from(new Set(jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS && j.project_id).map((j) => j.project_id as string)))
+  const withJob = new Set((await selectIn<{ id: string; opportunity_id: string | null }>(liveProjects, (part) => db.from('projects').select('id, opportunity_id').in('id', part))).map((p) => p.opportunity_id))
+  const sat = new Map(sits.map((s) => [s.opportunity_id, time(s.sat_at)]))
 
-  // Inspections booked from now to the end of the period (company calendar day).
-  const endExclusive = localInstant(addDaysYmd(bounds.endYmd, 1), '00:00', timeZone)
-  const appts = await pageAll<{ id: string; opportunity_id: string | null }>((a, b) =>
-    db.from('scheduled_appointments').select('id, opportunity_id').gte('scheduled_for', now.toISOString()).lt('scheduled_for', endExclusive.toISOString()).order('id').range(a, b)
+  const touched = new Map<string, number>()
+  const touchedLead = new Map<string, number>()
+  const booked = new Set<string>()
+  const quotedAt = new Map<string, number>()
+  for (const v of visits) {
+    if (v.status === 'cancelled') continue
+    const when = time(v.scheduled_for)
+    if (when !== null && when >= now && v.opportunity_id) booked.add(v.opportunity_id)
+    for (const t of [time(v.created_at), when !== null && when < now ? when : null]) v.opportunity_id ? latest(touched, v.opportunity_id, t) : latest(touchedLead, v.lead_id, t)
+  }
+  for (const r of results) r.opportunity_id ? latest(touched, r.opportunity_id, time(r.created_at)) : latest(touchedLead, r.lead_id, time(r.created_at))
+  for (const [id, c] of Array.from(lastClose)) latest(touched, id, c.at)
+  for (const q of quotes) {
+    latest(touched, q.opportunity_id, time(q.updated_at) ?? time(q.created_at))
+    if (q.status !== 'draft') latest(quotedAt, q.opportunity_id, time(q.sent_at) ?? time(q.accepted_at) ?? time(q.created_at))
+  }
+  const openCustomers = deals.filter((d) => dealIsOpen(d.status) && d.customer_id).map((d) => d.customer_id as string)
+  const contacts = openCustomers.length ? await loadLastContacts(admin, orgId, opts.viewerId, openCustomers) : new Map<string, { at: string }>()
+
+  return buildForecastRows(
+    deals.map((d) => ({
+      id: d.id,
+      open: dealIsOpen(d.status),
+      sold: soldAt.has(d.id) || withJob.has(d.id),
+      soldAt: soldAt.get(d.id) ?? null,
+      createdAt: time(d.created_at) ?? now,
+      satAt: sat.get(d.id) ?? null,
+      quotedAt: quotedAt.get(d.id) ?? null,
+      bookedAhead: booked.has(d.id),
+      claimStage: d.insurance_stage,
+      outcome: lastResult(d),
+      value: d.estimated_value === null ? null : Number(d.estimated_value),
+      touchedAt: Math.max(...[time(d.created_at), time(d.updated_at), touched.get(d.id) ?? null, d.lead_id ? touchedLead.get(d.lead_id) ?? null : null, d.customer_id ? time(contacts.get(d.customer_id)?.at) : null].map((t) => t ?? 0)),
+    })),
+    { shape: opts.shape, now, averageSale: opts.averageSale }
   )
-  const scheduledDealIds = new Set(appts.map((x) => x.opportunity_id).filter((x): x is string => !!x))
-  const unlinkedScheduled = appts.filter((x) => !x.opportunity_id).length
-
-  // Deals: open ones, insurance ones, and the ones behind a sent contract or a booked inspection.
-  const DEAL_COLS = 'id, customer_id, lead_id, status, job_source, insurance_stage, estimated_value, inspection_outcome'
-  type RawDeal = { id: string; customer_id: string | null; lead_id: string | null; status: string | null; job_source: string | null; insurance_stage: string | null; estimated_value: number | null; inspection_outcome: string | null }
-  const dealMap = new Map<string, RawDeal>()
-  for (const d of await pageAll<RawDeal>((a, b) => db.from('opportunities').select(DEAL_COLS).in('status', [...OPEN_DEAL_STATUSES]).order('id').range(a, b))) dealMap.set(d.id, d)
-  for (const d of await pageAll<RawDeal>((a, b) => db.from('opportunities').select(DEAL_COLS).eq('job_source', 'insurance').eq('status', 'won').order('id').range(a, b))) dealMap.set(d.id, d)
-  const missing = Array.from(scheduledDealIds).filter((id) => !dealMap.has(id))
-  for (const d of await inChunks<RawDeal>(missing, (c) => db.from('opportunities').select(DEAL_COLS).in('id', c))) dealMap.set(d.id, d)
-
-  // Categories (only when commercial is on: nothing else reads them).
-  let customerCat = new Map<string, string | null>()
-  const leadCat = new Map<string, string | null>()
-  if (commercialOn) {
-    const custIds = [...rawJobs.map((j) => j.customer_id as string | null), ...Array.from(dealMap.values()).map((d) => d.customer_id)].filter((x): x is string => !!x)
-    customerCat = await customerCategoryMap(admin, orgId, custIds)
-    const leadIds = Array.from(dealMap.values()).filter((d) => !d.customer_id && d.lead_id).map((d) => d.lead_id as string)
-    try {
-      for (const l of await inChunks<{ id: string; category: string | null }>(leadIds, (c) => db.from('leads').select('id, category').in('id', c))) leadCat.set(l.id, l.category || null)
-    } catch (e) {
-      // leads.category not there yet (migration pending): a deal with no customer reads as Not set; the customer category still applies.
-      if (!isMissingColumn(e as { code?: string; message?: string }, 'category')) throw e
-    }
-  }
-
-  const jobs: ForecastJob[] = rawJobs.map((j) => ({
-    id: j.id as string,
-    project_id: (j.project_id as string | null) ?? null,
-    opportunity_id: j.project_id ? projectOpp.get(j.project_id as string) ?? null : null,
-    status: String(j.status ?? ''),
-    job_source: (j.job_source as string | null) ?? null,
-    sale_amount: (j.sale_amount as number | null) ?? null,
-    sale_date: j.sale_date ? String(j.sale_date).slice(0, 10) : null,
-    insurance_stage: (j.insurance_stage as string | null) ?? null,
-    acv_amount: (j.acv_amount as number | null) ?? null,
-    depreciation_amount: (j.depreciation_amount as number | null) ?? null,
-    supplement_amount: (j.supplement_amount as number | null) ?? null,
-    category: commercialOn ? effectiveCategory(jobCategoryOn ? (j.category as string | null) : null, j.customer_id ? customerCat.get(j.customer_id as string) : null).slug : null,
-  }))
-  const deals: ForecastDeal[] = Array.from(dealMap.values()).map((d) => ({
-    id: d.id,
-    status: d.status,
-    job_source: d.job_source,
-    insurance_stage: d.insurance_stage,
-    estimated_value: d.estimated_value,
-    inspection_outcome: d.inspection_outcome,
-    category: commercialOn ? (d.customer_id ? customerCat.get(d.customer_id) ?? null : d.lead_id ? leadCat.get(d.lead_id) ?? null : null) : null,
-    hasJob: dealIdsWithJob.has(d.id),
-  }))
-
-  return { rows: buildForecastRows({ commercialOn, bounds, jobs, deals, contractSentDealIds, scheduledDealIds, unlinkedScheduled }), bounds, commercialOn, timeZone, todayYmd }
 }
+
+/** The rows the page draws, in their fixed order. */
+export const liveRows = (rows: Map<DealRowKey, ForecastRow>) => LIVE_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])
+export const saidNoRow = (rows: Map<DealRowKey, ForecastRow>) => rows.get(SAID_NO_KEY) ?? null
+export const quietRows = (rows: Map<DealRowKey, ForecastRow>) => QUIET_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])

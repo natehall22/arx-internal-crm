@@ -91,10 +91,7 @@ export async function middleware(request: NextRequest) {
 
   // If no session cookie found, redirect to login
   if (!sessionData?.access_token) {
-    const loginUrl = new URL(request.url)
-    loginUrl.pathname = '/login'
-    loginUrl.searchParams.set('next', pathname)
-    return NextResponse.redirect(loginUrl)
+    return toSignIn(request)
   }
 
   // If the access token is expired or about to expire, silently refresh it
@@ -117,14 +114,24 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isExpired(sessionData.expires_at)) {
-    const loginUrl = new URL(request.url)
-    loginUrl.pathname = '/login'
-    loginUrl.searchParams.set('next', pathname)
-    return NextResponse.redirect(loginUrl)
+    return toSignIn(request)
   }
 
   // User has a valid session cookie - let them through
   return pass()
+}
+
+/**
+ * To sign-in, remembering the page asked for. Today is the home page (the company address and the home-screen icon both open
+ * it), so it is not "a page asked for": sign-in then decides where to go (lib/whats-new-landing.ts).
+ */
+function toSignIn(request: NextRequest): NextResponse {
+  const loginUrl = new URL(request.url)
+  loginUrl.pathname = '/login'
+  const { pathname } = request.nextUrl
+  if (pathname === '/today') loginUrl.searchParams.delete('next') // nor one typed onto it
+  else loginUrl.searchParams.set('next', pathname)
+  return NextResponse.redirect(loginUrl)
 }
 
 const NOT_FOUND_HTML =

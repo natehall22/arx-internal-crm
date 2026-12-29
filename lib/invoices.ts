@@ -1622,6 +1622,10 @@ export async function recordCustomerInvoicePayment(
   }
   // A plan invoice paid: the seller's recurring commission follows the money (no-op unless a pay plan has the rule; never fails the payment).
   if (!r.duplicate) await (await import('@/lib/payroll-recurring-commission')).followInvoiceMoney(supabase, orgId, invoiceId)
+  // Paid in full: a card saved for this one door sale has done its job. Best effort: the payment stands either way, and the card can pay nothing more.
+  if (r.status === 'paid') {
+    await import('@/lib/online-payments/door-card').then((m) => m.removePaidDoorCard(supabase, orgId, invoiceId)).catch((e) => console.error('remove the door sale card failed', invoiceId, e))
+  }
   return { ok: true, paymentId: String(r.payment_id), status: (r.status ?? 'partially_paid') as InvoiceStatus, balanceCents: Number(r.balance_cents ?? 0), duplicate: !!r.duplicate }
 }
 

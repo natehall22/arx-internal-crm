@@ -31,7 +31,7 @@ jobs:
       - name: Rule checks
         run: |
           xcodebuild -version
-          swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/LogicTests/main.swift" -o "$RUNNER_TEMP/logic"
+          swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/ARX Sales/SaveCardRule.swift" "ARX Sales/LogicTests/main.swift" -o "$RUNNER_TEMP/logic"
           "$RUNNER_TEMP/logic"
       - name: Build for the simulator
         run: |

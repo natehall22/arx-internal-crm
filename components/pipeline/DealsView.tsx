@@ -21,7 +21,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { customersWonPath, dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { customerViewPath } from '@/lib/customer-tiles'
-import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
+import { forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import DealPanel from '@/components/pipeline/DealPanel'
 import { useSidePanelUrl } from '@/components/ui/side-panel'
@@ -194,33 +194,29 @@ export default function DealsView() {
   }, [narrowed, countIds])
   const tileRef = useRef<string | null>(tile)
   tileRef.current = tile
-  // A Reports -> Forecast row (/opportunities?forecast=<row>&period=quarter) opens THIS list on exactly the deals that row counted:
-  // the ids come from the same rows the forecast numbers use (lib/forecast-rows.ts), whatever tab the deals sit in.
+  // A Reports -> Forecast row (/opportunities?forecast=<row>) opens THIS list on exactly the deals that row counted: the ids come
+  // from the same rows the forecast numbers use (lib/forecast-page.ts), whatever tab the deals sit in.
   const forecastParam = searchParams.get('forecast')
   const forecastKey = !tile && isForecastRowKey(forecastParam) ? forecastParam : null
-  const periodParam = searchParams.get('period')
-  const forecastPeriod = (FORECAST_PERIODS as readonly string[]).includes(String(periodParam)) ? String(periodParam) : 'quarter'
-  const forecastRef = useRef<{ row: string; period: string } | null>(null)
-  forecastRef.current = forecastKey ? { row: forecastKey, period: forecastPeriod } : null
-  const [forecastIds, setForecastIds] = useState<{ id: string; ids: Set<string> | null; label: string; unlinked: number; unlinkedAppts: number; jobs: number } | null>(null)
-  const forecastId = forecastKey ? `${forecastKey}|${forecastPeriod}` : null
+  const forecastRef = useRef(forecastKey)
+  forecastRef.current = forecastKey
+  const [forecastIds, setForecastIds] = useState<{ row: string; ids: Set<string> | null; label: string } | null>(null)
   useEffect(() => {
     if (!forecastKey) { setForecastIds(null); return }
     let live = true
-    const id = `${forecastKey}|${forecastPeriod}`
     void (async () => {
       try {
-        const r = await fetch(`/api/reports/forecast/ids?row=${encodeURIComponent(forecastKey)}&period=${forecastPeriod}`, { cache: 'no-store' })
+        const r = await fetch(`/api/reports/forecast/ids?row=${forecastKey}`, { cache: 'no-store' })
         const d = r.ok ? await r.json() : null
-        const ok = d && d.kind === 'deals' && Array.isArray(d.ids)
-        if (live) setForecastIds({ id, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey), unlinked: ok ? Number(d.unlinkedJobs) || 0 : 0, unlinkedAppts: ok ? Number(d.unlinkedAppointments) || 0 : 0, jobs: ok ? Number(d.jobCount) || 0 : 0 })
+        const ok = d && Array.isArray(d.ids)
+        if (live) setForecastIds({ row: forecastKey, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey) })
       } catch {
-        if (live) setForecastIds({ id, ids: null, label: forecastRowLabel(forecastKey), unlinked: 0, unlinkedAppts: 0, jobs: 0 })
+        if (live) setForecastIds({ row: forecastKey, ids: null, label: forecastRowLabel(forecastKey) })
       }
     })()
     return () => { live = false }
-  }, [forecastKey, forecastPeriod])
-  const forecastReady = forecastId !== null && forecastIds?.id === forecastId
+  }, [forecastKey])
+  const forecastReady = forecastKey !== null && forecastIds?.row === forecastKey
   const forecastFailed = forecastReady && forecastIds?.ids === null
   const forecastActive = forecastReady && !forecastFailed
   const tileReady = tile !== null && tileIds?.tile === tile
@@ -406,8 +402,8 @@ export default function DealsView() {
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
       // A tile stays on while the person searches or filters inside it; only its chip (or Clear filters) takes it off.
       if (!opts?.dropTile && tileRef.current) next.set('tile', tileRef.current)
-      if (!opts?.dropTile && forecastRef.current) { next.set('forecast', forecastRef.current.row); next.set('period', forecastRef.current.period) }
-      if (opts?.tile) { next.set('tile', opts.tile); next.delete('forecast'); next.delete('period') }
+      if (!opts?.dropTile && forecastRef.current) next.set('forecast', forecastRef.current)
+      if (opts?.tile) { next.set('tile', opts.tile); next.delete('forecast') }
       // The open deal stays open while the list behind it is searched or filtered.
       router.replace(panelUrl(pathname, next.toString(), parsePanelState(new URLSearchParams(window.location.search))), { scroll: false })
     },
@@ -751,16 +747,13 @@ export default function DealsView() {
                   </span>
                   <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
                   {forecastFailed ? <span>Could not load this list. Showing the usual tab instead.</span> : null}
-                  {forecastActive && forecastIds && forecastIds.jobs > 0 && forecastIds.jobs !== forecastIds.ids!.size ? <span>{forecastIds.jobs} {forecastIds.jobs === 1 ? 'job' : 'jobs'} on {forecastIds.ids!.size} {forecastIds.ids!.size === 1 ? 'deal' : 'deals'}</span> : null}
-                  {forecastActive && forecastIds && forecastIds.unlinked > 0 ? <span>{forecastIds.unlinked} {forecastIds.unlinked === 1 ? 'job in this row has' : 'jobs in this row have'} no deal record to show.</span> : null}
-                  {forecastActive && forecastIds && forecastIds.unlinkedAppts > 0 ? <span>{forecastIds.unlinkedAppts} {forecastIds.unlinkedAppts === 1 ? 'appointment has' : 'appointments have'} no deal record.</span> : null}
                   {forecastActive && forecastIds && forecastIds.ids!.size > stageOpportunities.length ? <span>{forecastIds.ids!.size - stageOpportunities.length} not shown (outside your deals).</span> : null}
                 </p>
               ) : null}
               {error ? null : (
               <OpportunitiesTable
                 onOpen={panel.open}
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${forecastActive ? forecastId : ''}`}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${forecastActive ? forecastKey : ''}`}
                 universe={forecastActive ? undefined : opportunities}
                 above={(api) => (api.blank ? null : <StatTiles tiles={dealTiles(api)} />)}
                 onShown={setShown}

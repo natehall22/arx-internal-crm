@@ -19,19 +19,31 @@ import { isSuperAdmin } from '@/lib/super-admin'
 
 type Profile = Parameters<typeof resolveServicePlanAccess>[2] & { role: string; is_super_admin?: boolean | null }
 
+type NavArgs = { profile: Profile; perms: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; orgProfile: Awaited<ReturnType<typeof loadOrgProfile>> }
+
+function navFor({ profile, perms, orgProfile }: NavArgs) {
+  const ctx = navContextFor({
+    role: profile.role, superAdmin: isSuperAdmin(profile as never), fullAccess: perms.fullAccess, permissionNames: perms.permissionNames, permsReady: true,
+    customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName,
+    features: orgProfile.features, profile: clientOrgProfile(orgProfile), payWeek: isPayWeekEnabled(),
+    jobProfit: mayOpenJobProfit(profile as never, perms),
+  })
+  return { ctx, ...visibleNav(ctx) }
+}
+
+/** The menu this person sees, decided on the server by the menu's own rules. */
+export function visibleNavFor(args: NavArgs) {
+  const { sections, canvass, admin } = navFor(args)
+  return { sections, canvass, admin }
+}
+
 export async function loadHomeActions(
   admin: SupabaseClient,
   args: { userId: string; profile: Profile; perms: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; orgProfile: Awaited<ReturnType<typeof loadOrgProfile>> }
 ): Promise<{ items: MenuItem[]; quickCreate: QuickCreateData }> {
   const { profile, perms, orgProfile } = args
   const client = clientOrgProfile(orgProfile)
-  const ctx = navContextFor({
-    role: profile.role, superAdmin: isSuperAdmin(profile as never), fullAccess: perms.fullAccess, permissionNames: perms.permissionNames, permsReady: true,
-    customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName,
-    features: orgProfile.features, profile: client, payWeek: isPayWeekEnabled(),
-    jobProfit: mayOpenJobProfit(profile as never, perms),
-  })
-  const nav = visibleNav(ctx)
+  const { ctx, ...nav } = navFor(args)
   const items = menuGroups(nav, client.nav.order).flatMap((g) => g.items)
   const visitEdit = orgProfile.features.servicePlans
     ? (await resolveServicePlanAccess(admin, args.userId, profile).catch(() => null))?.edit === true
