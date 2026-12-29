@@ -34,15 +34,13 @@ export default async function PrintInvoicePage({
   const doc = await loadInvoiceDocument(adminClient, profile.org_id, found, { office: true })
   const face = await loadCompanyFace(adminClient, profile.org_id)
   return (
-    <div data-light-only>
-      <InvoicePaper
-        view={invoicePaper(doc)}
-        logoHref={face.logoHref}
-        color={face.paperColor}
-        fixKey={`invoice:${found.id}`}
-        tools={<><BackLink href="/billing" label="Money" className="mb-0" /><PrintButton invoiceNumber={String(found.invoice_number ?? '')} /></>}
-        warning={doc.billTo.isLinked ? undefined : 'No customer is linked to this job, so the name and address come from the proposal. Link a customer to the job. This box does not print.'}
-      />
-    </div>
+    <InvoicePaper
+      view={invoicePaper(doc)}
+      logoHref={face.logoHref}
+      color={face.paperColor}
+      fixKey={`invoice:${found.id}`}
+      tools={<><BackLink href="/billing" label="Money" className="mb-0" /><PrintButton invoiceNumber={String(found.invoice_number ?? '')} /></>}
+      warning={doc.billTo.isLinked ? undefined : 'No customer is linked to this job, so the name and address come from the proposal. Link a customer to the job. This box does not print.'}
+    />
   )
 }

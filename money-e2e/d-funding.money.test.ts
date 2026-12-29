@@ -707,7 +707,7 @@ describe('a bank draw is billed to the bank, never the client', () => {
     const { renderToStaticMarkup } = await import('react-dom/server')
     const { default: PrintInvoicePage } = await import('@/app/invoices/[invoiceId]/print/page')
     const page = renderToStaticMarkup(await PrintInvoicePage({ params: { invoiceId: one } }))
-    expect(page).toMatch(/Bill To<\/div><div class="bill-to-name">First Bank</)
+    expect(page).toMatch(/Bill to<\/h2><div class="inv-strong">First Bank</)
     expect(page).toContain('Loan L-77')
     if (process.env.FUNDING_SHOT_HTML) require('fs').writeFileSync(process.env.FUNDING_SHOT_HTML, `<meta charset="utf-8"><meta name="viewport" content="width=device-width">${page}`)
     const d = (await doc(dep)).billTo

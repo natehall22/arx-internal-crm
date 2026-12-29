@@ -62,7 +62,7 @@ describe('dark mode colors', () => {
     expect(DARK_ROOT).toBe(':root[data-theme="dark"]:not(:has([data-light-only], .crew-skin))')
     const screen = (darkRules()['@media screen'] as Record<string, Record<string, string>>)
     expect(screen[DARK_ROOT]['--p-b-white']).toContain('!important')
-    for (const p of ['components/look/PlainLookScope.tsx', 'app/(canvass-app)/layout.tsx', 'components/AuthShell.tsx', 'app/invoices/[invoiceId]/print/page.tsx']) {
+    for (const p of ['components/look/PlainLookScope.tsx', 'app/(canvass-app)/layout.tsx', 'components/AuthShell.tsx', 'components/invoices/InvoicePaper.tsx']) {
       expect(readFileSync(join(process.cwd(), p), 'utf8')).toContain('data-light-only')
     }
   })

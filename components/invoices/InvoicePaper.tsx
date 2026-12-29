@@ -32,7 +32,7 @@ const CSS = `
 .inv-amount { font-size: 36px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; margin-top: 2px; overflow-wrap: normal; }
 .inv-facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
 .inv-facts dd { margin: 0; font-weight: 650; }
-.inv-paid { display: flex; align-items: center; gap: 12px; color: ${PAID_COLORS.ink}; font-size: 30px; }
+.inv-paid { display: flex; align-items: center; gap: 12px; margin-top: 7px; color: ${PAID_COLORS.ink}; font-size: 30px; }
 .inv-paid svg { flex: none; width: 32px; height: 32px; }
 .inv-who { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px 40px; break-inside: avoid; }
 .inv h2 { font-size: 13px; line-height: 1.4; font-weight: 500; margin: 0 0 4px; break-after: avoid; }
