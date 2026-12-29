@@ -193,7 +193,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
                         <span className="shrink-0 font-semibold tabular-nums">{formatCents(inv.openCents)}</span>
                       </span>
                       <span className="block break-words text-sm">
-                        {[inv.what ? inv.number : '', inv.dueAt ? `Due ${dueDay(inv.dueAt)}` : '', inv.payer === 'insurance' ? 'Insurance pays' : ''].filter(Boolean).join(' · ')}
+                        {[inv.what ? inv.number : '', inv.dueAt ? `Due ${dueDay(inv.dueAt)}` : '', inv.payer === 'insurance' ? 'Insurance pays' : ''].filter(Boolean).join(' · ')} {/* roofing-ok: only a carrier's insurance step has this payer */}
                       </span>
                       {goesTo.has(inv.id) ? <span className="block text-sm font-semibold tabular-nums">Gets {formatCents(goesTo.get(inv.id) ?? 0)} of this payment</span> : null}
                     </span>
