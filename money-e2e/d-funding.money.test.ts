@@ -17,6 +17,7 @@ import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { loadBillableJobs } from '@/lib/invoice-batch-db'
 import { POST as invoicesPOST } from '@/app/api/ops/jobs/[id]/invoices/route'
 import { GET as fundingGET, POST as fundingPOST } from '@/app/api/ops/jobs/[id]/funding/route'
+import { POST as cancelPOST, DELETE as uncancelDELETE } from '@/app/api/ops/jobs/[id]/cancel/route'
 import { GET as historyGET } from '@/app/api/ops/jobs/[id]/history/route'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
@@ -319,15 +320,25 @@ it('D13 a payer with lines (paid ones too) stays; without lines it comes off', a
   expect(v.notPlacedCents).toBe(15000000)
 })
 
-it('D14 a cancelled job keeps its plan and takes no change; bringing it back works again', async () => {
+it('D14 a cancelled job keeps its plan and takes no change; its open invoices are voided; bringing it back works again', async () => {
+  signInAs(co.ownerId)
   const { job } = await planned(200000, { draws: [10000000, 10000000] })
-  await admin().from('production_jobs').update({ status: 'cancelled' }).eq('id', job)
-  const l = await line(job, 'Draw 1')
-  await refused(job, 'ask', { line_id: l.id }, 'job_cancelled')
+  const params = { params: { id: job } }
+  const paid = await draw(job, 'Draw 1')
+  await pay(job, paid, 9000000)
+  const two = await draw(job, 'Draw 2')
+  const res = await cancelPOST(new Request('http://x', { method: 'POST', body: JSON.stringify({ reason: 'customer_backed_out', void_invoices: true }) }), params)
+  expect(res.status).toBe(200)
+  expect([inv(paid).status, inv(two).status]).toEqual(['paid', 'void'])
+  const l = await line(job, 'Draw 2')
+  expect([(await line(job, 'Draw 1')).state, l.state]).toEqual(['paid', 'approved'])
+  await refused(job, 'bill', { line_id: l.id }, 'job_cancelled')
+  await refused(job, 'pull_back', { line_id: l.id }, 'job_cancelled')
   await refused(job, 'add_lines', { lines: [{ payer_id: l.payerId, kind: 'draw', label: 'x', amount_cents: 1 }] }, 'job_cancelled')
   expect(await loadFundingPlan({ admin: admin(), orgId: co.id, jobId: job })).toMatchObject({ ready: true, locked: expect.stringContaining('cancelled') })
-  await admin().from('production_jobs').update({ status: 'sold' }).eq('id', job)
-  await ok(job, 'ask', { line_id: l.id })
+  expect((await uncancelDELETE(new Request('http://x', { method: 'DELETE' }), params)).status).toBe(200)
+  await ok(job, 'bill', { line_id: l.id })
+  expect((await line(job, 'Draw 2')).state).toBe('invoice_draft')
 })
 
 it('D15 hourly and unpriced jobs cannot have a plan', async () => {
@@ -447,12 +458,13 @@ it('D22 who may: field roles never (even with a money grant), another company ne
   expect(await get()).toBe(200)
   const l = await line(job, 'Draw 1')
   const post = async () => (await fundingPOST(new Request('http://x', { method: 'POST', body: JSON.stringify({ action: 'ask', line_id: l.id }) }), params)).status
-  for (const role of ['setter', 'canvasser', 'inside_sales', 'field_tech', 'sales_rep']) {
+  for (const role of ['setter', 'canvasser', 'field_tech', 'sales_rep', 'sub']) {
     const u = await makeUser(co.id, role, `F${role}`)
     signInAs(u)
     expect([role, await get(), await post()]).toEqual([role, 403, 403])
   }
   const setter = await makeUser(co.id, 'setter', 'Granted')
+  exec(`insert into permissions (name, display_name, category) select 'money:record', 'Record money', 'money' where not exists (select 1 from permissions where name='money:record')`)
   const perm = sql<any>(`select id from permissions where name='money:record'`)[0]
   await must(admin().from('user_permissions').insert({ org_id: co.id, user_id: setter, permission_id: perm.id }).select('id').single(), 'grant')
   signInAs(setter)
@@ -478,6 +490,7 @@ it('D22 who may: field roles never (even with a money grant), another company ne
 })
 
 it('D23 every change leaves one history line, and a person without money access never sees any of it', async () => {
+  signInAs(co.ownerId)
   const { job } = await planned(200000, { draws: [10000000] })
   const count = () => sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}'`)[0].c
   const l = await line(job, 'Draw 1')
