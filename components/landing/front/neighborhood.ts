@@ -29,5 +29,8 @@ export const HOUSES: { x: number; y: number; result: keyof typeof RESULTS }[] = 
 ]
 export const PICKED = HOUSES.length - 1
 
-/** The work area drawn around the houses, in the same percent. */
-export const AREA: [number, number][] = [[11.4, 36.5], [22.6, 19.8], [33.0, 16.5], [43.4, 13.2], [62.2, 13.2], [70.9, 16.9], [89.2, 30.7], [91.3, 42.4], [95.0, 52.5], [92.5, 68.6], [85.0, 79.5], [68.4, 78.7], [58.0, 68.6], [48.4, 78.0], [30.1, 82.4], [21.0, 71.5], [15.1, 54.0]]
+/** The work area on the picture, in the same percent: round all six houses, just inside the land's edge. */
+export const AREA: [number, number][] = [[4.3, 48.2], [7.7, 34.7], [22.6, 17.5], [45.5, 10.8], [68.4, 10.8], [76.7, 16.5], [86.5, 25.2], [92.7, 35.4], [95.9, 51.4], [89.2, 75.5], [80.5, 81.7], [31.0, 87.6], [16.8, 80.6]]
+
+/** The same area on the phone, in its map's own units (282 wide): every house and pin inside, clear of the screen's edges. */
+export const PHONE_AREA: [number, number][] = [[10, 156], [48, 72], [138, 56], [230, 76], [272, 180], [272, 270], [204, 302], [62, 304], [10, 232]]

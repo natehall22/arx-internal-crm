@@ -6,11 +6,11 @@
  * (CanvassNav.tsx) and the pin sheet while booking (LeadModal.tsx). The streets, names and times are made up.
  */
 import { DOORS } from './copy'
-import { AREA, HOUSES, NEIGHBORHOOD, PICKED, RESULTS } from './neighborhood'
+import { AREA, HOUSES, NEIGHBORHOOD, PHONE_AREA, PICKED, RESULTS } from './neighborhood'
 import s from './front.module.css'
 
 /** The phone's map is 282 wide under its header; the same percent places, seen from above. */
-const onMap = (x: number, y: number): [number, number] => [141 + (x - 53) * 3.2, 80 + y * 3.4]
+const onMap = (x: number, y: number): [number, number] => [141 + (x - 53) * 3.2, 55 + y * 3.4]
 
 /** The desktop drawing is 1216 by 620: the picture at 20,140 (790 wide), the phone at its right edge (300 wide). */
 const FROM = [20 + HOUSES[PICKED].x * 7.9, 140 + HOUSES[PICKED].y * 4.516]
@@ -69,13 +69,9 @@ function Phone() {
           </div>
           <svg className={s.doorMap} viewBox="0 0 282 532" preserveAspectRatio="xMidYMin slice">
             <rect width={282} height={532} fill="#edebe6" />
-            <g fill="none" stroke="#fff" strokeLinecap="round">
-              <path d="M141 251C148 300 186 318 192 370S200 470 198 540" strokeWidth={36} />
-              <path d="M-10 70C70 44 190 40 296 66" strokeWidth={24} />
-            </g>
-            <text x={142} y={52} textAnchor="middle" fontSize={11} fill="#3f4246">Alder Ridge Drive</text>
-            <circle cx={141} cy={251} r={48} fill="#fff" />
-            <circle cx={141} cy={251} r={16} fill="#dfe8d6" />
+            {/* the cul-de-sac: one street in, ending in its turnaround */}
+            <path d="M141 226C148 285 186 310 192 370S200 470 198 540" fill="none" stroke="#fff" strokeWidth={36} />
+            <circle cx={141} cy={226} r={50} fill="#fff" />
             {HOUSES.map((h, i) => {
               const [x, y] = onMap(h.x, h.y)
               return (
@@ -85,7 +81,8 @@ function Phone() {
                 </g>
               )
             })}
-            <Area points={AREA.map(([x, y]) => onMap(x, y))} />
+            <Area points={PHONE_AREA} />
+            <text x={141} y={230} textAnchor="middle" fontSize={10} fontWeight={600} fill="#3f4246">Alder Ridge Drive</text>
             <Pins at={(h) => onMap(h.x, h.y)} size={1.5} labels />
           </svg>
           <div className={s.doorTabs}>
