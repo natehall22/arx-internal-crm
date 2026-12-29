@@ -19,7 +19,7 @@ export const fakeServicePlanRpc = {
     const plans = (t.service_plans ??= [])
     const plan = plans.find((p) => p.id === args.p_plan_id && p.org_id === args.p_org_id)
     if (!plan) fail('P0002', 'service plan not found')
-    if (args.p_expected_updated_at && plan!.updated_at !== args.p_expected_updated_at) fail('40001', 'service plan changed')
+    if (args.p_expected_updated_at && plan!.updated_at !== args.p_expected_updated_at) fail('PT409', 'service plan changed')
     const patch = { ...(args.p_patch as Row) }
     for (const k of ['id', 'org_id', 'customer_id', 'created_by', 'created_at', 'updated_at']) delete patch[k]
     Object.assign(plan!, patch, { updated_at: stamp() })
