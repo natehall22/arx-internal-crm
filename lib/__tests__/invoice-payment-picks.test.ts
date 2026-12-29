@@ -17,11 +17,11 @@ jest.mock('@/lib/category-scope', () => ({ jobHiddenFrom: async () => false, rec
 let mockDb: ReturnType<typeof world>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.client }))
 
-import { GET as invoicePayments } from '@/app/api/invoices/[invoiceId]/payments/route'
+import { GET as invoicePayments, POST as applyPOST } from '@/app/api/invoices/[invoiceId]/payments/route'
 import { PATCH } from '@/app/api/invoices/[invoiceId]/route'
 import { GET as jobPayments, POST } from '@/app/api/ops/jobs/[id]/payments/route'
 import { contractLineWords, jobWorkName } from '@/lib/invoice-line-words'
-import { applyJobPaymentToOpenInvoices, createCustomAmountInvoice, createInvoiceForJob, voidInvoice } from '@/lib/invoices'
+import { applyJobPaymentToOpenInvoices, createCustomAmountInvoice, createInvoiceForJob, getDepositInfo, voidInvoice } from '@/lib/invoices'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { FAKE_PAYMENT_RPC } from '@/lib/test-helpers/fake-payment-rpc'
@@ -64,6 +64,10 @@ const add = async (body: Row, job = 'job1') => {
 }
 const patch = async (id: string, body: Row) => {
   const res = await PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify(body) }), { params: { invoiceId: id } })
+  return { status: res.status, body: await res.json() }
+}
+const applyTo = async (id: string, payment: string, cents: number) => {
+  const res = await applyPOST(new Request('http://x', { method: 'POST', body: JSON.stringify({ job_payment_id: payment, applied_cents: cents }) }), { params: { invoiceId: id } })
   return { status: res.status, body: await res.json() }
 }
 const markPaid = (id: string, body: Row = {}) => patch(id, { action: 'record_payment', amount_cents: 12000, paid_at: '2026-12-28', method: 'check', idempotency_key: 'm1', ...body })
@@ -133,31 +137,37 @@ describe('Add Payment: which invoice', () => {
     expect((await add({ invoice_ids: ['co1'] })).status).toBe(401)
     expect(rows('job_payments')).toHaveLength(0)
   })
-  it('someone else pays part of it in the same second: the rest still lands and nothing is over-applied', async () => {
-    let first = true
-    mockDb = world({}, {
-      apply_job_invoice_payment: (a: Row, t: Record<string, Row[]>) => {
-        if (first) {
-          first = false
-          t.job_payments.push({ id: 'theirs', job_id: 'job1', amount_cents: 5000 })
-          FAKE_PAYMENT_RPC.apply_job_invoice_payment({ ...a, p_payment: 'theirs', p_applied_cents: 5000 }, t)
+  it('someone else pays part of it between our read and our apply: the first try is refused, the rest lands, and the person is told', async () => {
+    const tries: number[] = []
+    // Put in BEFORE the call: the in-memory database rolls back what a refused call wrote, so a rival added inside it would vanish.
+    const client = mockDb.client as unknown as { rpc: (n: string, a: Row) => unknown }
+    const real = client.rpc.bind(client)
+    client.rpc = (name, a) => {
+      if (name === 'apply_job_invoice_payment') {
+        tries.push(Number(a.p_applied_cents))
+        if (tries.length === 1) {
+          rows('job_payments').push({ id: 'theirs', job_id: 'job1', amount_cents: 5000 })
+          rows('invoice_payments').push({ id: 'rival', invoice_id: 'co1', job_payment_id: 'theirs', applied_cents: 5000 })
         }
-        return FAKE_PAYMENT_RPC.apply_job_invoice_payment(a, t)
-      },
-    })
-    await add({ invoice_ids: ['co1'] })
-    expect([onInvoice('co1'), status('co1')]).toEqual([12000, 'paid'])
+      }
+      return real(name, a)
+    }
+    const r = await add({ invoice_ids: ['co1'] })
+    const ours = rows('invoice_payments').filter((a) => a.job_payment_id !== 'theirs').map((a) => a.applied_cents)
+    expect([tries, ours, onInvoice('co1'), status('co1')]).toEqual([[12000, 7000], [7000], 12000, 'paid'])
+    expect(r.body.notice).toMatch(/only \$70\.00 of it went on an invoice, not \$120\.00/)
   })
   it('saved but the invoice could not take it: the person is told', async () => {
     mockDb = world({}, { apply_job_invoice_payment: () => { throw Object.assign(new Error('boom'), { code: 'XX000' }) } })
     const r = await add({ invoice_ids: ['co1'] })
     expect(r.status).toBe(200)
-    expect(r.body.notice).toMatch(/saved on the job/)
+    expect(r.body.notice).toMatch(/The payment is saved, but only \$0\.00/)
   })
   it('the form gets the open invoices, each with who pays it', async () => {
     mockDb.tables.job_claim_invoices = [{ org_id: ORG, job_id: 'job1', invoice_id: 'draw3', kind: 'acv' }, { org_id: ORG, job_id: 'job1', invoice_id: 'co1', kind: 'deductible' }]
     const body = await (await jobPayments(new Request('http://x'), { params: { id: 'job1' } })).json()
-    expect(body.open_invoices.map((i: Row) => [i.id, i.payer])).toEqual([['draw3', 'insurance'], ['co1', 'homeowner'], ['co2', 'homeowner']])
+    expect(body.open_invoices.map((i: Row) => [i.id, i.payer, i.stepType])).toEqual([['draw3', 'insurance', 'insurance_acv'], ['co1', 'homeowner', 'deductible'], ['co2', 'homeowner', null]])
+    expect(body.default_payer).toBe('homeowner')
   })
 })
 
@@ -197,7 +207,7 @@ describe('Record payment on an invoice: who paid', () => {
     mockDb.tables.job_claim_invoices = carrier
     await markPaid('co1')
     expect(rows('job_payments')[0].payer).toBe('insurance')
-    expect(await markPaid('co2', { payer: 'builder', idempotency_key: 'm2' })).toMatchObject({ status: 400, body: { error: 'Pick who paid' } })
+    expect(await markPaid('co2', { payer: 'builder', idempotency_key: 'm2' })).toMatchObject({ status: 400, body: { error: 'Pick who paid. Refresh the page if it does not ask you.' } })
     expect(rows('job_payments')).toHaveLength(1)
   })
   it('the same tap twice saves one payment, sends one receipt, and is not refused as "more than the balance"', async () => {
@@ -210,17 +220,92 @@ describe('Record payment on an invoice: who paid', () => {
   })
 })
 
+describe('an insurance job', () => {
+  beforeEach(() => { rows('production_jobs')[0].job_source = 'insurance' })
+  it('an invoice with no insurance step does not say who pays: both forms start blank and the server refuses to guess', async () => {
+    const body = await (await invoicePayments(new Request('http://x'), { params: { invoiceId: 'co1' } })).json()
+    expect(body.payer).toBeNull()
+    const job = await (await jobPayments(new Request('http://x'), { params: { id: 'job1' } })).json()
+    expect([job.default_payer, ...job.open_invoices.map((i: Row) => i.payer)]).toEqual([null, null, null, null])
+    const r = await markPaid('co1')
+    expect([r.status, r.body.error, rows('job_payments').length, sendMail.mock.calls.length]).toEqual([400, 'Pick who paid. Refresh the page if it does not ask you.', 0, 0])
+    expect((await markPaid('co1', { payer: 'homeowner' })).status).toBe(200)
+  })
+})
+
+describe('money that was given back is gone', () => {
+  const undone = () => rows('job_payments').push({ id: 'p1', job_id: 'job1', amount_cents: 12000, payment_type: 'deposit', paid_at: '2026-12-01', idempotency_key: null }, { id: 'p2', job_id: 'job1', amount_cents: -12000, payment_type: 'deposit', paid_at: '2026-12-02', idempotency_key: 'undo:p1' })
+  it('an undone payment is not offered, not applied, and is no deposit', async () => {
+    undone()
+    const body = await (await invoicePayments(new Request('http://x'), { params: { invoiceId: 'co1' } })).json()
+    expect(body.available_payments).toEqual([])
+    const r = await applyTo('co1', 'p1', 12000)
+    expect([r.status, onInvoice('co1'), status('co1')]).toEqual([409, 0, 'sent'])
+    expect(r.body.error).toMatch(/undone or refunded/)
+    expect(await getDepositInfo(mockDb.client as never, 'job1')).toMatchObject({ hasDeposit: false, totalDepositCents: 0 })
+    expect(await applyJobPaymentToOpenInvoices(mockDb.client as never, ORG, 'job1', { id: 'p1', amount_cents: 12000 }, 'u1', ['co1'])).toBe(0)
+  })
+  it('a card payment partly refunded in Stripe is offered for what is left', async () => {
+    rows('job_payments').push({ id: 'p1', job_id: 'job1', amount_cents: 12000, paid_at: '2026-12-01', idempotency_key: 'stripe:pi_1' })
+    mockDb.tables.online_payments = [{ id: 'op1', org_id: ORG, job_payment_id: 'p1', refunded_cents: 3000, disputed_cents: 1000 }]
+    const body = await (await invoicePayments(new Request('http://x'), { params: { invoiceId: 'co1' } })).json()
+    expect(body.available_payments.map((p: Row) => p.remaining_cents)).toEqual([8000])
+    expect((await applyTo('co1', 'p1', 9000)).body.error).toMatch(/Only \$80\.00/)
+    expect((await applyTo('co1', 'p1', 8000)).status).toBe(200)
+  })
+})
+
 describe('voiding an invoice with money on it', () => {
-  it('is refused with what to do first; once the payment is undone it voids', async () => {
+  const facts = () => ({ payments: rows('job_payments').map((p) => ({ ...p })), collected: evaluateJobCollection({ saleAmount: 1000, payments: rows('job_payments') as never }), base: rows('production_jobs')[0].commission_base_amount, job: rows('production_jobs')[0].status, credit: rows('opportunities'), paymentEvents: rows('integration_outbox').filter((o) => String(o.event_type).startsWith('payment')).length })
+  const ask = (extra: Row = {}) => patch('co1', { action: 'void', reason: 'wrong price', ...extra })
+  const offered = async (id: string) => (await (await invoicePayments(new Request('http://x'), { params: { invoiceId: id } })).json()).available_payments as Row[]
+
+  it('asks first, naming the amount; on yes the money stays on the job and goes on another invoice; nothing else moves', async () => {
     await add({ amount_cents: 5000, invoice_ids: ['co1'] })
-    const r = await patch('co1', { action: 'void', reason: 'wrong price' })
-    expect(r.status).toBe(409)
-    expect(r.body.error).toMatch(/\$50\.00 paid on it.*Undo payment/)
-    expect([status('co1'), rows('integration_outbox').some((o) => o.event_type === 'invoice.voided')]).toEqual(['partially_paid', false])
-    const { undoJobPayment } = await import('@/lib/job-payment-undo')
-    await undoJobPayment(mockDb.client as never, { orgId: ORG, jobId: 'job1', paymentId: String(rows('job_payments')[0].id), reason: 'wrong invoice', actor: { id: 'u1', isOwner: true } })
-    expect((await patch('co1', { action: 'void', reason: 'wrong price' })).status).toBe(200)
-    expect(status('co1')).toBe('void')
+    const before = facts()
+    const first = await ask()
+    expect(first).toEqual({ status: 409, body: { error: '$50.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 5000 } })
+    expect([status('co1'), onInvoice('co1')]).toEqual(['partially_paid', 5000])
+    expect((await ask({ release_cents: 5000 })).status).toBe(200)
+    expect([status('co1'), onInvoice('co1')]).toEqual(['void', 0])
+    expect(facts()).toEqual(before)
+    expect(rows('integration_outbox').filter((o) => o.event_type === 'invoice.voided')).toHaveLength(1)
+    const [p] = await offered('co2')
+    expect(p.remaining_cents).toBe(5000)
+    expect((await applyTo('co2', String(p.id), 5000)).status).toBe(200)
+    expect([onInvoice('co2'), status('co2')]).toEqual([5000, 'partially_paid'])
+    // the confirmed tap again: yes, once, and it does not touch the money's new place
+    expect((await ask({ release_cents: 5000 })).status).toBe(200)
+    expect([onInvoice('co2'), rows('integration_outbox').filter((o) => o.event_type === 'invoice.voided').length, rows('production_job_changes').length]).toEqual([5000, 1, 1])
+  })
+  it('a card payment and a finished job work the same: no refund, no owner', async () => {
+    rows('production_jobs')[0].status = 'complete'
+    rows('job_payments').push({ id: 'card', job_id: 'job1', amount_cents: 5000, payer: 'homeowner', idempotency_key: 'stripe:pi_1' })
+    rows('invoice_payments').push({ id: 'x', invoice_id: 'co1', job_payment_id: 'card', applied_cents: 5000 })
+    rows('job_invoices').find((i) => i.id === 'co1')!.status = 'partially_paid'
+    expect((await ask({ release_cents: 5000 })).status).toBe(200)
+    expect((await offered('co2')).map((p) => [p.id, p.remaining_cents])).toEqual([['card', 5000]])
+  })
+  it('more money landed since the question: refused, nothing changed', async () => {
+    await add({ amount_cents: 5000, invoice_ids: ['co1'] })
+    await add({ amount_cents: 2000, invoice_ids: ['co1'], idempotency_key: 'k2' })
+    const r = await ask({ release_cents: 5000 })
+    expect([r.status, status('co1'), onInvoice('co1')]).toEqual([409, 'partially_paid', 7000])
+    expect(r.body.error).toMatch(/just changed.*Refresh the page/)
+  })
+  it('before the database update: refused, and the message names the owner rule and Stripe', async () => {
+    mockDb = world({}, { void_job_invoice_keep_money: () => { throw Object.assign(new Error('Could not find the function'), { code: 'PGRST202' }) } })
+    await add({ amount_cents: 5000, invoice_ids: ['co1'] })
+    for (const extra of [{}, { release_cents: 5000 }]) {
+      const r = await ask(extra)
+      expect([r.status, status('co1'), onInvoice('co1')]).toEqual([409, 'partially_paid', 5000])
+      expect(r.body.error).toMatch(/Undo payment.*only an owner.*Stripe/)
+    }
+  })
+  it('no billing access or another company: refused', async () => {
+    expect((await patch('other', { action: 'void', reason: 'x', release_cents: 1 })).status).toBe(404)
+    mayBill = false
+    expect((await ask({ release_cents: 5000 })).status).toBe(403)
   })
   it('no money on it: voids as before', async () => {
     expect((await patch('co1', { action: 'void', reason: 'typo' })).status).toBe(200)

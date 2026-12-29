@@ -296,6 +296,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           owedCents={owedCents}
           invoiceDue={summary?.invoice_due}
           openInvoices={summary?.open_invoices}
+          defaultPayer={summary?.default_payer}
         />
       )}
     </div>

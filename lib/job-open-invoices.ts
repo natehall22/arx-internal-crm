@@ -7,27 +7,38 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { CLAIM_INVOICE_INFO, isClaimInvoiceKind } from '@/lib/insurance-claims/rules'
+import { CLAIM_INVOICE_INFO, isClaimInvoiceKind, type ClaimInvoiceKind } from '@/lib/insurance-claims/rules'
 import { loadAppliedCents, OPEN_INVOICE_STATUSES, type OwedInvoiceRow } from '@/lib/invoice-balance'
 import { invoicePaidCents, oldestDueFirst } from '@/lib/invoice-lines'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
-import type { OpenJobInvoice, PaymentPayer } from '@/lib/types/job-payments'
+import type { OpenJobInvoice, PaymentPayer, PaymentType } from '@/lib/types/job-payments'
+
+type InvoiceStep = { payer: PaymentPayer | null; stepType: PaymentType | null }
+
+const STEP_PAYMENT_TYPE: Record<ClaimInvoiceKind, PaymentType> = { acv: 'insurance_acv', supplement: 'insurance_supplement', deductible: 'deductible', final: 'final' }
+
+/** Pure: who pays on a job when no insurance step says it. On an insurance job it could be the carrier or the homeowner, so nobody is assumed. */
+export function jobDefaultPayer(jobSource: string | null | undefined): PaymentPayer | null {
+  return jobSource === 'insurance' ? null : 'homeowner'
+}
 
 /**
- * Who pays each invoice, from what it already knows: an insurance step the carrier pays = insurance, anything else = the
- * customer. A failed read throws: "the customer paid" would be a guess, and a receipt could go to the wrong person.
+ * Who pays each invoice, from what it already knows: its insurance step says it, else the job (`jobDefaultPayer`). Null =
+ * unknown: the person must pick, and no receipt goes out on a guess. A failed read throws.
  */
-export async function loadInvoicePayers(admin: SupabaseClient, orgId: string, invoiceIds: string[]): Promise<Map<string, PaymentPayer>> {
-  const out = new Map<string, PaymentPayer>(invoiceIds.map((id) => [id, 'homeowner']))
-  if (invoiceIds.length === 0) return out
-  const { data, error } = await orgDb(admin, orgId).from('job_claim_invoices').select('invoice_id, kind').in('invoice_id', invoiceIds)
-  if (error) {
-    if (isMissingTable(error)) return out
-    throw new Error(`who pays an invoice: ${error.message}`)
-  }
-  for (const r of (data ?? []) as Array<{ invoice_id: string; kind: string }>) {
-    if (isClaimInvoiceKind(r.kind) && CLAIM_INVOICE_INFO[r.kind].payer === 'carrier') out.set(r.invoice_id, 'insurance')
+export async function loadInvoicePayers(admin: SupabaseClient, orgId: string, jobId: string, invoiceIds: string[]): Promise<Map<string, InvoiceStep>> {
+  if (invoiceIds.length === 0) return new Map()
+  const [job, steps] = await Promise.all([
+    orgDb(admin, orgId).from('production_jobs').select('job_source').eq('id', jobId).maybeSingle(),
+    orgDb(admin, orgId).from('job_claim_invoices').select('invoice_id, kind').in('invoice_id', invoiceIds),
+  ])
+  if (job.error) throw new Error(`who pays an invoice: ${job.error.message}`)
+  if (steps.error && !isMissingTable(steps.error)) throw new Error(`who pays an invoice: ${steps.error.message}`)
+  const payer = job.data ? jobDefaultPayer((job.data as { job_source?: string | null }).job_source) : null
+  const out = new Map<string, InvoiceStep>(invoiceIds.map((id) => [id, { payer, stepType: null }]))
+  for (const r of (steps.data ?? []) as Array<{ invoice_id: string; kind: string }>) {
+    if (isClaimInvoiceKind(r.kind)) out.set(r.invoice_id, { payer: CLAIM_INVOICE_INFO[r.kind].payer === 'carrier' ? 'insurance' : 'homeowner', stepType: STEP_PAYMENT_TYPE[r.kind] })
   }
   return out
 }
@@ -46,7 +57,7 @@ export async function loadOpenJobInvoices(admin: SupabaseClient, orgId: string, 
   if (open.length === 0) return []
   const ids = open.map((o) => o.row.id)
   const [payers, lines] = await Promise.all([
-    loadInvoicePayers(admin, orgId, ids),
+    loadInvoicePayers(admin, orgId, jobId, ids),
     // Only a word to tell the invoices apart, so an unread line leaves the invoice number alone on its row.
     admin.from('job_invoice_items').select('invoice_id, description, sort_order').in('invoice_id', ids).order('sort_order', { ascending: true }),
   ])
@@ -61,6 +72,7 @@ export async function loadOpenJobInvoices(admin: SupabaseClient, orgId: string, 
     what: what.get(row.id) ?? null,
     dueAt: row.due_at ? String(row.due_at).slice(0, 10) : null,
     openCents,
-    payer: payers.get(row.id) ?? 'homeowner',
+    payer: payers.get(row.id)?.payer ?? null,
+    stepType: payers.get(row.id)?.stepType ?? null,
   }))
 }

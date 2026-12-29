@@ -28,6 +28,8 @@ interface AddPaymentModalProps {
   invoiceDue?: { cents: number; kind: string | null } | null
   /** The invoices this money can go on. With two or more the form asks which; with one it goes there, as always. */
   openInvoices?: OpenJobInvoice[]
+  /** Who pays when no invoice says it. Null / left out = unknown: the person picks. */
+  defaultPayer?: PaymentPayer | null
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -50,7 +52,7 @@ function invoicePaymentType(kind: string | null, types: PaymentType[], fallback:
   return fallback !== 'deposit' ? fallback : types.includes('payment') ? 'payment' : 'other'
 }
 
-export default function AddPaymentModal({ jobId, onClose, onSave, options, owedCents = 0, invoiceDue = null, openInvoices }: AddPaymentModalProps) {
+export default function AddPaymentModal({ jobId, onClose, onSave, options, owedCents = 0, invoiceDue = null, openInvoices, defaultPayer = null }: AddPaymentModalProps) {
   const timeZone = useOrgTimeZone()
   // The choices come from ONE place per company (lib/payment-options.ts, resolved by the payments API); roofing keeps the old lists and default.
   const opts = options ?? paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
@@ -67,12 +69,13 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
   const [noInvoice, setNoInvoice] = useState(false)
   // What the person set by hand stays; the rest follows the invoices they pick.
   const [touched, setTouched] = useState<{ amount?: true; payment_type?: true; payer?: true }>({})
+  const startPayer = (p: PaymentPayer | null): PaymentPayer | '' => (p && payerChoices.includes(p) ? p : '')
   const [formData, setFormData] = useState({
     paid_at: todayYmd(timeZone),
     amount: mustPick ? '' : invoiceDue ? (invoiceDue.cents / 100).toFixed(2) : '',
-    payment_type: !mustPick && invoiceDue ? invoicePaymentType(invoiceDue.kind, typeChoices, opts.defaultType) : (opts.defaultType as PaymentType),
+    payment_type: !mustPick && open[0]?.stepType && typeChoices.includes(open[0].stepType) ? open[0].stepType : !mustPick && invoiceDue ? invoicePaymentType(invoiceDue.kind, typeChoices, opts.defaultType) : (opts.defaultType as PaymentType),
     method: 'check' as PaymentMethod,
-    payer: 'homeowner' as PaymentPayer | '',
+    payer: startPayer(open.length === 1 ? open[0].payer : mustPick || !openInvoices ? null : defaultPayer),
     note: '',
   })
 
@@ -82,13 +85,13 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
     setNoInvoice(none)
     const rows = open.filter((i) => ids.includes(i.id))
     const total = rows.reduce((t, i) => t + i.openCents, 0)
-    const kinds = Array.from(new Set(rows.map((i) => i.kind)))
+    const types = Array.from(new Set(rows.map((i) => (i.stepType && typeChoices.includes(i.stepType) ? i.stepType : invoicePaymentType(i.kind, typeChoices, opts.defaultType)))))
     const payers = Array.from(new Set(rows.map((i) => i.payer)))
     setFormData((f) => ({
       ...f,
       ...(touched.amount ? {} : { amount: total > 0 ? ((owedCents > 0 ? Math.min(total, owedCents) : total) / 100).toFixed(2) : '' }),
-      ...(touched.payment_type || rows.length === 0 ? {} : { payment_type: invoicePaymentType(kinds.length === 1 ? kinds[0] : null, typeChoices, opts.defaultType) }),
-      ...(touched.payer ? {} : { payer: payers.length === 0 ? ('homeowner' as const) : payers.length === 1 && payerChoices.includes(payers[0]) ? payers[0] : ('' as const) }),
+      ...(touched.payment_type || rows.length === 0 ? {} : { payment_type: types.length === 1 ? types[0] : invoicePaymentType(null, typeChoices, opts.defaultType) }),
+      ...(touched.payer ? {} : { payer: startPayer(payers.length === 0 ? (none ? defaultPayer : null) : payers.length === 1 ? payers[0] : null) }),
     }))
   }
   const amountCents = Math.round((parseFloat(formData.amount) || 0) * 100)
@@ -174,7 +177,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
         <form onSubmit={handleSubmit} className="space-y-4">
           {mustPick ? (
             <fieldset>
-              <legend className="mb-1 text-sm font-medium text-ink">Which invoice is this for?</legend>
+              <legend className="mb-1 text-sm font-medium text-ink">Which invoice is this for? Pick one or more.</legend>
               <div className="divide-y divide-gray-300 rounded-ui border border-gray-300">
                 {open.map((inv) => (
                   <label key={inv.id} className="flex min-h-[44px] cursor-pointer items-start gap-3 px-3 py-2.5 text-ink">
@@ -190,7 +193,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
                         <span className="shrink-0 font-semibold tabular-nums">{formatCents(inv.openCents)}</span>
                       </span>
                       <span className="block break-words text-sm">
-                        {[inv.what ? inv.number : '', inv.dueAt ? `Due ${dueDay(inv.dueAt)}` : ''].filter(Boolean).join(' · ')}
+                        {[inv.what ? inv.number : '', inv.dueAt ? `Due ${dueDay(inv.dueAt)}` : '', inv.payer === 'insurance' ? 'Insurance pays' : ''].filter(Boolean).join(' · ')}
                       </span>
                       {goesTo.has(inv.id) ? <span className="block text-sm font-semibold tabular-nums">Gets {formatCents(goesTo.get(inv.id) ?? 0)} of this payment</span> : null}
                     </span>
@@ -198,7 +201,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
                 ))}
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3 py-2.5 text-base text-ink">
                   <input type="checkbox" className="h-5 w-5 shrink-0" checked={noInvoice} onChange={(e) => pick([], e.target.checked)} />
-                  None of these yet
+                  Not for an invoice yet. Keep it on the job.
                 </label>
               </div>
               {(noInvoice || picked.length > 0) && split.leftoverCents > 0 ? (
@@ -206,19 +209,6 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
               ) : null}
             </fieldset>
           ) : null}
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-1">
-              Date
-            </label>
-            <input
-              type="date"
-              value={formData.paid_at}
-              onChange={(e) => setFormData({ ...formData, paid_at: e.target.value })}
-              className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-ink"
-              required
-            />
-          </div>
 
           <div>
             <label className="block text-sm font-medium text-ink mb-1">
@@ -247,6 +237,40 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
                 </Button>
               </div>
             ) : null}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-ink mb-1">
+              Who paid
+            </label>
+            <select
+              value={formData.payer}
+              onChange={(e) => {
+                setTouched((t) => ({ ...t, payer: true }))
+                setFormData({ ...formData, payer: e.target.value as PaymentPayer })
+              }}
+              className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-ink"
+            >
+              {formData.payer ? null : <option value="">Pick who paid</option>}
+              {payerChoices.map((payer) => (
+                <option key={payer} value={payer}>
+                  {paymentPayerLabel(profileId, payer)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-ink mb-1">
+              Date
+            </label>
+            <input
+              type="date"
+              value={formData.paid_at}
+              onChange={(e) => setFormData({ ...formData, paid_at: e.target.value })}
+              className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-ink"
+              required
+            />
           </div>
 
           <div>
@@ -281,27 +305,6 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
               {PAYMENT_METHODS.map((method) => (
                 <option key={method} value={method}>
                   {PAYMENT_METHOD_LABELS[method]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-1">
-              Payer
-            </label>
-            <select
-              value={formData.payer}
-              onChange={(e) => {
-                setTouched((t) => ({ ...t, payer: true }))
-                setFormData({ ...formData, payer: e.target.value as PaymentPayer })
-              }}
-              className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-ink"
-            >
-              {formData.payer ? null : <option value="">Pick who paid</option>}
-              {payerChoices.map((payer) => (
-                <option key={payer} value={payer}>
-                  {paymentPayerLabel(profileId, payer)}
                 </option>
               ))}
             </select>

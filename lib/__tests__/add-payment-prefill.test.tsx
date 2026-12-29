@@ -12,7 +12,7 @@ const roofing = paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
 const lawn = paymentOptionsFor({ profileId: 'lawn_landscape', insuranceOn: false })
 function open(props: Partial<Parameters<typeof AddPaymentModal>[0]>) {
   const { container, unmount } = render(<AddPaymentModal jobId="j1" onClose={() => {}} onSave={() => {}} options={roofing} {...props} />)
-  const values = () => [(container.querySelector('input[type="number"]') as HTMLInputElement).value, (container.querySelector('select') as HTMLSelectElement).value]
+  const values = () => [(container.querySelector('input[type="number"]') as HTMLInputElement).value, (screen.getByText('Payment Type').parentElement!.querySelector('select') as HTMLSelectElement).value]
   return { values, unmount }
 }
 
@@ -49,8 +49,8 @@ describe('the invoice Add Payment starts with', () => {
 
 describe('two or more open invoices: the person picks', () => {
   const two = [
-    { id: 'i1', number: 'INV-1', kind: 'standard', what: 'ACV payment', dueAt: '2026-12-10', openCents: 850000, payer: 'insurance' as const },
-    { id: 'i2', number: 'INV-2', kind: 'standard', what: 'Deductible', dueAt: '2026-12-20', openCents: 100000, payer: 'homeowner' as const },
+    { id: 'i1', number: 'INV-1', kind: 'standard', what: 'ACV payment', dueAt: '2026-12-10', openCents: 850000, payer: 'insurance' as const, stepType: 'insurance_acv' as const },
+    { id: 'i2', number: 'INV-2', kind: 'standard', what: 'Deductible', dueAt: '2026-12-20', openCents: 100000, payer: 'homeowner' as const, stepType: 'deductible' as const },
   ]
   const sent: Array<Record<string, unknown>> = []
   beforeEach(() => {
@@ -62,14 +62,15 @@ describe('two or more open invoices: the person picks', () => {
   it('nothing is picked for them; a pick sets the amount and who paid, and only the picked one is sent', async () => {
     const onSave = jest.fn()
     render(<AddPaymentModal jobId="j1" onClose={() => {}} onSave={onSave} options={roofing} invoiceDue={{ cents: 850000, kind: 'standard' }} owedCents={950000} openInvoices={two} />)
-    expect(field('Amount ($)').value).toBe('')
+    expect([field('Amount ($)').value, field('Who paid').value]).toEqual(['', ''])
+    expect(screen.getAllByText(/Insurance pays/)).toHaveLength(1)
     fireEvent.click(screen.getByRole('checkbox', { name: /ACV payment/ }))
-    expect([field('Amount ($)').value, field('Payer').value]).toEqual(['8500.00', 'insurance'])
+    expect([field('Amount ($)').value, field('Who paid').value, field('Payment Type').value]).toEqual(['8500.00', 'insurance', 'insurance_acv'])
     fireEvent.click(screen.getByRole('checkbox', { name: /Deductible/ }))
     // two that different people pay: the form does not guess
-    expect([field('Amount ($)').value, field('Payer').value]).toEqual(['9500.00', ''])
+    expect([field('Amount ($)').value, field('Who paid').value]).toEqual(['9500.00', ''])
     fireEvent.click(screen.getByRole('checkbox', { name: /ACV payment/ }))
-    expect(field('Payer').value).toBe('homeowner')
+    expect(field('Who paid').value).toBe('homeowner')
     fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }))
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(sent).toEqual([expect.objectContaining({ amount_cents: 100000, payer: 'homeowner', invoice_ids: ['i2'] })])
@@ -80,7 +81,7 @@ describe('two or more open invoices: the person picks', () => {
     fireEvent.submit(container.querySelector('form')!)
     fireEvent.click(screen.getByRole('checkbox', { name: /ACV payment/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Deductible/ }))
-    fireEvent.change(field('Payer'), { target: { value: 'homeowner' } })
+    fireEvent.change(field('Who paid'), { target: { value: 'homeowner' } })
     fireEvent.submit(container.querySelector('form')!)
     expect([sent.length, field('Amount ($)').value]).toEqual([0, '500'])
   })
@@ -95,17 +96,31 @@ describe('two or more open invoices: the person picks', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Add Payment' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }))
     expect([sent.length, onSave.mock.calls.length]).toEqual([0, 0])
-    fireEvent.click(screen.getByRole('checkbox', { name: /None of these yet/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Not for an invoice yet/ }))
     fireEvent.change(field('Amount ($)'), { target: { value: '100' } })
+    // nobody is assumed (this form was not told who pays by default)
+    fireEvent.change(field('Who paid'), { target: { value: 'insurance' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }))
     await waitFor(() => expect(sent).toEqual([expect.objectContaining({ invoice_ids: [] })]))
   })
   it('one open invoice: no question and no pick is sent', async () => {
     const onSave = jest.fn()
     render(<AddPaymentModal jobId="j1" onClose={() => {}} onSave={onSave} options={roofing} invoiceDue={{ cents: 850000, kind: 'standard' }} openInvoices={[two[0]]} />)
-    expect(screen.queryByText('Which invoice is this for?')).toBeNull()
+    expect(screen.queryByText(/Which invoice is this for/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }))
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(sent[0]).not.toHaveProperty('invoice_ids')
+    // the lone ACV invoice: the carrier paid it
+    expect(sent[0]).toMatchObject({ payer: 'insurance', payment_type: 'insurance_acv' })
+  })
+  it('who paid starts from the job when no invoice is open, and blank when nobody knows', () => {
+    const first = render(<AddPaymentModal jobId="j1" onClose={() => {}} onSave={() => {}} options={roofing} openInvoices={[]} defaultPayer="homeowner" />)
+    expect(field('Who paid').value).toBe('homeowner')
+    first.unmount()
+    for (const props of [{ openInvoices: [], defaultPayer: null }, { openInvoices: undefined, defaultPayer: 'homeowner' as const }, { openInvoices: [{ ...two[0], payer: null, stepType: null }], defaultPayer: null }]) {
+      const form = render(<AddPaymentModal jobId="j1" onClose={() => {}} onSave={() => {}} options={roofing} {...props} />)
+      expect(field('Who paid').value).toBe('')
+      form.unmount()
+    }
   })
 })

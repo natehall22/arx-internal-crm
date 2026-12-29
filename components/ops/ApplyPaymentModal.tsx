@@ -233,7 +233,7 @@ export default function ApplyPaymentModal({
             {availablePayments.length === 0 ? null : (
               <form onSubmit={handleApply} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label className="block text-sm font-medium text-gray-900 mb-2">
                     Or use money already on the job
                   </label>
                   <div className="space-y-2 max-h-48 overflow-y-auto">
@@ -257,11 +257,11 @@ export default function ApplyPaymentModal({
                             <span className="font-medium">
                               {new Date(payment.paid_at + 'T12:00:00').toLocaleDateString()}
                             </span>
-                            <span className="text-green-600 font-medium">
+                            <span className="text-gray-900 font-medium">
                               {formatCurrency(payment.remaining_cents)} available
                             </span>
                           </div>
-                          <div className="text-sm text-gray-700">
+                          <div className="text-sm text-gray-900">
                             {PAYMENT_TYPE_LABELS[payment.payment_type as keyof typeof PAYMENT_TYPE_LABELS] || payment.payment_type}
                             {' · '}
                             {PAYMENT_METHOD_LABELS[payment.method as keyof typeof PAYMENT_METHOD_LABELS] || payment.method}
@@ -276,7 +276,7 @@ export default function ApplyPaymentModal({
 
                 {selectedPayment && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <label className="block text-sm font-medium text-gray-900 mb-1">
                       Amount to Apply ($)
                     </label>
                     <input

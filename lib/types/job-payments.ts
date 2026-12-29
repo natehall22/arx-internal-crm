@@ -53,8 +53,10 @@ export type OpenJobInvoice = {
   dueAt: string | null
   /** What this invoice can still take. */
   openCents: number
-  /** Who pays it, from what the invoice already knows. */
-  payer: PaymentPayer
+  /** Who pays it, from what the invoice already knows. Null = it does not say: the person must pick. */
+  payer: PaymentPayer | null
+  /** The payment type of its insurance step, when it is one. */
+  stepType: PaymentType | null
 }
 
 export interface JobPaymentSummary {
@@ -74,6 +76,8 @@ export interface JobPaymentSummary {
   payment_count: number
   /** The invoices a payment can go on, oldest due first (the payments API). Two or more = the person picks. */
   open_invoices?: OpenJobInvoice[]
+  /** Who pays when no invoice says it: the customer, or null on an insurance job (the carrier or the homeowner could). */
+  default_payer?: PaymentPayer | null
   /** The unpaid invoice due soonest, and what it still owes (the payments API). Null = no invoice is waiting. */
   invoice_due?: { cents: number; kind: string | null } | null
   /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */

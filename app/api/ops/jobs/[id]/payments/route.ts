@@ -7,11 +7,11 @@ import { createServiceClient } from '@/lib/supabase/service'
 import type { JobPayment, JobPaymentSummary } from '@/lib/types/job-payments'
 import { JOB_COLLECTION_COLUMNS } from '@/lib/job-collection'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
-import { buildJobPaymentSummary } from '@/lib/job-payments'
+import { buildJobPaymentSummary, formatCurrency } from '@/lib/job-payments'
 import { recordJobPayment } from '@/lib/job-payment-record'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { loadInvoiceDue } from '@/lib/invoice-balance'
-import { loadOpenJobInvoices } from '@/lib/job-open-invoices'
+import { jobDefaultPayer, loadOpenJobInvoices } from '@/lib/job-open-invoices'
 
 // GET - Get all payments for a job with summary
 export async function GET(
@@ -36,7 +36,7 @@ export async function GET(
     // Verify job exists and belongs to user's org
     const { data: job, error: jobError } = await adminClient
       .from('production_jobs')
-      .select(`id, ${JOB_COLLECTION_COLUMNS}`)
+      .select(`id, job_source, ${JOB_COLLECTION_COLUMNS}`)
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .single()
@@ -66,6 +66,7 @@ export async function GET(
     summary.payment_options = await loadPaymentOptions(adminClient, profile.org_id)
     summary.invoice_due = await loadInvoiceDue(adminClient, profile.org_id, params.id)
     // Left out when it can't be read: the form then asks nothing, and saving a payment (below) asks when there are two or more.
+    summary.default_payer = jobDefaultPayer((job as unknown as { job_source?: string | null }).job_source)
     summary.open_invoices = await loadOpenJobInvoices(adminClient, profile.org_id, params.id).catch((e) => {
       console.error('open invoices not read', params.id, (e as Error).message)
       return undefined
@@ -123,6 +124,8 @@ export async function POST(
       return NextResponse.json({ error: 'Pick which invoice this payment goes to' }, { status: 400 })
     }
     const picked: string[] | undefined = body.invoice_ids
+    // What this payment should put on invoices, from what they could take just before it was saved. Null on a retry.
+    let expected: number | null = null
     if (Number(amount_cents) > 0) {
       // A retry of a payment already saved skips the check: its own invoices may be paid by now. The writer only finishes it.
       // org-scope-ok: jobHiddenFrom checked the job above and recordJobPayment refuses another company's; this only looks for this job's own key
@@ -130,11 +133,13 @@ export async function POST(
       if (!saved) {
         const open = await loadOpenJobInvoices(adminClient, profile.org_id, params.id)
         if (!picked && open.length > 1) {
-          return NextResponse.json({ error: 'This job has more than one open invoice. Pick which one this payment goes to.', open_invoices: open }, { status: 409 })
+          return NextResponse.json({ error: 'This job has more than one open invoice. Refresh the page, then pick which one this payment goes to.', open_invoices: open }, { status: 409 })
         }
         if (picked?.some((x) => !open.some((o) => o.id === x))) {
           return NextResponse.json({ error: 'One of those invoices was just paid or changed. Nothing was saved. Pick again.', open_invoices: open }, { status: 409 })
         }
+        const room = open.filter((o) => !picked || picked.includes(o.id)).reduce((t, o) => t + o.openCents, 0)
+        expected = Math.min(Number(amount_cents), room)
       }
     }
 
@@ -155,8 +160,8 @@ export async function POST(
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
     const payment = result.payment
 
-    // The payment is saved even when an invoice could not take it (someone else paid it a moment ago): say so, never stay silent.
-    const notice = picked?.length ? await pickedInvoiceMissed(adminClient, profile.org_id, params.id, payment, picked) : null
+    // The payment is saved even when an invoice could not take all of it (someone else paid it a moment ago): say so.
+    const notice = expected ? await lessThanExpected(adminClient, payment.id, expected) : null
     return NextResponse.json({ success: true, payment, ...(notice ? { notice } : {}) })
 
   } catch (error) {
@@ -165,14 +170,11 @@ export async function POST(
   }
 }
 
-const MISSED = 'The payment is saved on the job, but not all of it reached the invoice you picked. Open that invoice, tap Record payment and use the money already on the job.'
-
-/** A picked invoice still has room while this payment has money left = it did not get what it should have. */
-async function pickedInvoiceMissed(admin: ReturnType<typeof createServiceClient>, orgId: string, jobId: string, payment: JobPayment, picked: string[]): Promise<string | null> {
-  const { data, error } = await admin.from('invoice_payments').select('applied_cents').eq('job_payment_id', payment.id)
-  if (error) return MISSED
-  const left = payment.amount_cents - ((data ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + a.applied_cents, 0)
-  if (left <= 0) return null
-  const open = await loadOpenJobInvoices(admin, orgId, jobId).catch(() => null)
-  return !open || open.some((o) => picked.includes(o.id)) ? MISSED : null
+/** Less of the payment reached its invoice than there was room for when it was saved. */
+async function lessThanExpected(admin: ReturnType<typeof createServiceClient>, paymentId: string, expected: number): Promise<string | null> {
+  const { data, error } = await admin.from('invoice_payments').select('applied_cents').eq('job_payment_id', paymentId)
+  if (error) return 'The payment is saved on the job. Refresh the page and check the invoice it was for.'
+  const got = ((data ?? []) as Array<{ applied_cents: number }>).reduce((t, a) => t + a.applied_cents, 0)
+  if (got >= expected) return null
+  return `The payment is saved, but only ${formatCurrency(got)} of it went on an invoice, not ${formatCurrency(expected)}. The rest is on the job. Refresh the page and check the invoice.`
 }

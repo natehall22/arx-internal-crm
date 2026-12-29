@@ -17,6 +17,7 @@ import ApplyPaymentModal from './ApplyPaymentModal'
 import InvoiceDetailModal from './InvoiceDetailModal'
 import CreateInvoiceModal from './CreateInvoiceModal'
 import { toast } from '@/components/ui/toast'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 
 interface JobInvoicesCardProps {
@@ -124,12 +125,22 @@ export default function JobInvoicesCard({
     const reason = prompt('Enter reason for voiding this invoice:')
     if (!reason) return
 
-    try {
-      const response = await fetch(`/api/invoices/${invoiceId}`, {
+    const send = (extra: { release_cents?: number } = {}) =>
+      fetch(`/api/invoices/${invoiceId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'void', reason }),
+        body: JSON.stringify({ action: 'void', reason, ...extra }),
       })
+    try {
+      let response = await send()
+      if (response.status === 409) {
+        // Money is on it: say how much and where it goes, then void only on a yes (for exactly that amount).
+        const ask = await response.clone().json().catch(() => ({}))
+        if (ask.confirm_release_cents) {
+          if (!(await confirmDialog({ title: 'Void this invoice?', description: ask.error, confirmLabel: 'Void it, keep the money', destructive: true }))) return
+          response = await send({ release_cents: ask.confirm_release_cents })
+        }
+      }
 
       if (response.ok) {
         loadData()

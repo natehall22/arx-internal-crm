@@ -55,4 +55,18 @@ export const FAKE_PAYMENT_RPC = {
     if (inv.status !== 'void') inv.status = after >= Number(inv.total_cents) ? 'paid' : after > 0 ? 'partially_paid' : 'sent'
     return { applied_cents: cents, status: inv.status, duplicate: false }
   },
+  /** Mirror of migration 202612290050 (the real SQL runs in supabase/tests/void_invoice_keep_money.test.sql). */
+  void_job_invoice_keep_money: (a: Row, t: Tables) => {
+    const inv = (t.job_invoices ?? []).find((i) => i.id === a.p_invoice && (t.production_jobs ?? []).some((j) => j.id === i.job_id && j.org_id === a.p_org))
+    if (!inv) throw fail('Invoice not found', 'P0002')
+    const links = (t.invoice_payments ?? []).filter((x) => x.invoice_id === inv.id)
+    const net = links.reduce((s, x) => s + Number(x.applied_cents), 0)
+    if (inv.status === 'void') return { status: 'void', on_invoice_cents: 0, already_void: true }
+    if (a.p_expected_cents == null) return { status: inv.status, on_invoice_cents: net, already_void: false }
+    if (!['sent', 'partially_paid'].includes(String(inv.status)) || net <= 0 || net !== a.p_expected_cents) throw fail('invoice_changed', 'P0001')
+    t.invoice_payments = (t.invoice_payments ?? []).filter((x) => x.invoice_id !== inv.id)
+    Object.assign(inv, { status: 'void', voided_at: new Date().toISOString(), void_reason: a.p_reason })
+    ;(t.production_job_changes ??= []).push({ id: `chg-${++n}`, org_id: a.p_org, job_id: inv.job_id, changed_by: a.p_user, source: 'billing', changes: [{ field: 'invoice_money_kept', links }], note: a.p_reason })
+    return { status: 'void', on_invoice_cents: net, already_void: false }
+  },
 }
