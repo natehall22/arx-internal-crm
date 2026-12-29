@@ -1,0 +1,97 @@
+/** @jest-environment jsdom */
+import '@/lib/test-helpers/jsdom-text-encoder'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+const undoNotes: Array<Array<{ text: string; danger?: boolean }> | null | undefined> = []
+jest.mock('@/components/ui/toast', () => ({
+  toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), dismiss: jest.fn(), undo: jest.fn((_m: string, _u: () => void, _ms?: number, _a?: unknown, o?: { note?: Array<{ text: string }> | null }) => (undoNotes.push(o?.note), 't1')) }),
+}))
+const mockConfirm = jest.fn(async () => true)
+jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: (...a: unknown[]) => mockConfirm(...(a as [])) }))
+const mockPut = jest.fn(async (..._a: unknown[]) => ({ error: null as { message: string } | null }))
+jest.mock('@/lib/supabase/client', () => ({ uploadToSignedUrl: (...a: unknown[]) => mockPut(...a) }))
+
+import ScheduleJobModal from '@/components/ops/ScheduleJobModal'
+import { useScheduleMoves, type ScheduleCrew } from '@/components/schedule/schedule-kit'
+import TradePapersDialog from '@/components/subs/TradePapersDialog'
+import { dispatchCards } from '@/lib/dispatch'
+import type { PapersRow } from '@/lib/trade-papers'
+
+const row: PapersRow = { id: 's1', name: 'Peak Framing', insurance_expiry: '2026-12-01', workers_comp_expiry: null, license_number: null, license_expiry: null, w9_on_file: false, files: [] }
+const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = []
+beforeEach(() => {
+  calls.length = 0
+  undoNotes.length = 0
+  mockConfirm.mockClear()
+  globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null })
+    return { ok: true, status: 200, json: async () => ({ ok: true, paperId: 'p1', bucket: 'b', storagePath: 'x', token: 't', subs: [] }) }
+  }) as never
+})
+
+describe('the papers dialog', () => {
+  const show = () => {
+    const onChanged = jest.fn(async () => undefined)
+    const onClose = jest.fn()
+    render(<TradePapersDialog row={row} today="2026-12-28" onClose={onClose} onChanged={onChanged} />)
+    return { onChanged, onClose }
+  }
+  it('sends only the date that changed; a double tap saves once', async () => {
+    const { onClose } = show()
+    expect(screen.getByText('Ended Dec 1, 2026')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
+    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '2027-12-01' } })
+    const save = screen.getByRole('button', { name: 'Save' })
+    fireEvent.click(save)
+    fireEvent.click(save)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(calls).toEqual([{ url: '/api/admin/subs/s1/papers', method: 'PATCH', body: { insurance_expiry: '2027-12-01' } }])
+  })
+  it('a dropped file goes slot → storage → recorded, and keeps a date being typed', async () => {
+    const { onChanged } = show()
+    fireEvent.change(screen.getByLabelText('Workers’ comp good to'), { target: { value: '2027-05-01' } })
+    const file = new File(['%PDF-'], 'cert.pdf', { type: 'application/pdf' })
+    await act(async () => void fireEvent.drop(screen.getAllByRole('button', { name: /Add a copy/ })[0], { dataTransfer: { files: [file] } }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(calls.map((c) => c.body)).toEqual([{ kind: 'insurance', filename: 'cert.pdf', size: 5 }, { kind: 'insurance', paperId: 'p1' }])
+    expect(mockPut).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Workers’ comp good to')).toHaveProperty('value', '2027-05-01')
+  })
+  it('closing with an unsaved date asks first', async () => {
+    const { onClose } = show()
+    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '2027-12-01' } })
+    mockConfirm.mockResolvedValueOnce(false)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Close' })))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('scheduling warns', () => {
+  const papers = { insurance_expiry: '2027-01-04', workers_comp_expiry: null, license_expiry: null }
+  const trade = { id: 't1', trade: 'framing', label: 'Framing', scheduled_date: '2027-01-04', scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1' }
+  it('job page: the line shows when the work runs past the date, and Save still works', async () => {
+    const onSave = jest.fn()
+    render(<ScheduleJobModal trade={trade} jobLabel="26-0001" subs={[{ id: 's1', company_name: 'Peak Framing', services: [], papers }]} onClose={jest.fn()} onSave={onSave} />)
+    const warning = 'Peak Framing’s insurance is only good to Jan 4, 2027.'
+    expect(screen.queryByText(warning)).toBeNull()
+    fireEvent.change(document.querySelector('#trade-date') as Element, { target: { value: '2027-01-05' } })
+    expect(screen.getByText(warning)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+  })
+  it('a crew with no papers data (switch off) shows nothing', () => {
+    render(<ScheduleJobModal trade={{ ...trade, scheduled_date: '2030-01-05' }} jobLabel="26-0001" subs={[{ id: 's1', company_name: 'Peak Framing', services: [] }]} onClose={jest.fn()} onSave={jest.fn()} />)
+    expect(screen.queryByText(/only good to/)).toBeNull()
+  })
+  it('schedule board: the drop saves and the toast carries the warning', async () => {
+    const scheduled = { id: 't1', job_id: 'j1', job_number: '26-0001', trade: 'framing', customer_name: 'Cole', address_text: '1 Elm', lot_label: null, scheduled_date: '2027-01-04', scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled' }
+    const card = dispatchCards({ day: '2027-01-04', today: '2027-01-04', scheduled: [scheduled], queue: [], visits: [], tradeLabel: () => 'Framing' })[0]
+    const crews: ScheduleCrew[] = [{ id: 's1', name: 'Peak Framing', services: [], phone: null, schedulingEmail: null, papers }]
+    const postFn = jest.fn(async () => ({ ok: true, status: 200, body: { calendar: 'synced', subNotified: true } }))
+    const { result } = renderHook(() => useScheduleMoves({ crews, canEdit: true, onChanged: jest.fn(), postFn: postFn as never }))
+    await act(async () => void (await result.current.move([{ card, target: { fromDay: '2027-01-04', day: '2027-01-06', crew: 's1' } }])))
+    expect(postFn).toHaveBeenCalledTimes(1)
+    expect(undoNotes[0]).toEqual([{ text: 'Peak Framing’s insurance is only good to Jan 4, 2027', danger: true }])
+  })
+})

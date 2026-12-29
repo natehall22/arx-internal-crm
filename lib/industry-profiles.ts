@@ -414,7 +414,7 @@ const lawnLandscape: IndustryProfile = {
   version: 14,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
-  features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
+  features: { canvassing: false, incentives: false, tradePapers: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Lawn care', matchKeywords: ['\\blawn', 'mow', 'edging', 'fertiliz'] },
     { label: 'Landscaping', matchKeywords: ['landscap', 'mulch', 'sod\\b', 'plant', 'shrub', 'hardscape', 'paver'] },
@@ -517,7 +517,7 @@ const exteriorCleaning: IndustryProfile = {
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
-  features: { incentives: false, servicePlans: true, quoteApproval: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
+  features: { incentives: false, tradePapers: false, servicePlans: true, quoteApproval: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Pressure washing', matchKeywords: ['pressure ?wash', 'power ?wash'] },
     { label: 'Soft wash', matchKeywords: ['soft ?wash', 'house wash', 'roof wash'] },
@@ -677,7 +677,7 @@ const serviceTrades: IndustryProfile = {
   version: 1,
   label: 'Service trades',
   description: 'Plumbing, HVAC and electrical: service calls, repairs, installs and maintenance plans.',
-  features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, reminders: true, equipment: true, inventory: true, onlinePayments: true, areaMeasure: false, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
+  features: { canvassing: false, incentives: false, tradePapers: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, reminders: true, equipment: true, inventory: true, onlinePayments: true, areaMeasure: false, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Plumbing', matchKeywords: ['plumb', 'water heater', 'faucet', 'toilet', 'leak'] },
     { label: 'HVAC', matchKeywords: ['hvac', 'furnace', 'air condition', '\\ba/?c\\b', 'heat pump', 'duct'] },

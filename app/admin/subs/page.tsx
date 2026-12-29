@@ -21,6 +21,10 @@ import CrewDayCard from '@/components/subs/CrewDayCard'
 import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { CountTo } from '@/components/ui/count-to'
+import { Badge } from '@/components/ui/badge'
+import TradePapersDialog, { PAPER_PILL } from '@/components/subs/TradePapersDialog'
+import TradePapersBlockCard from '@/components/subs/TradePapersBlockCard'
+import { papersSummary, type PapersView } from '@/lib/trade-papers'
 
 interface SubContractor {
   id: string
@@ -36,6 +40,12 @@ interface SubContractor {
   portal_access_enabled: boolean
   rating: number | null
   created_at: string
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  zip?: string | null
+  license_number?: string | null
+  internal_notes?: string | null
 }
 
 const subColumns: ColumnDef<SubContractor, any>[] = [
@@ -121,8 +131,45 @@ export default function SubContractorsPage() {
   const serviceTrades = trades.filter((t) => t.active)
   const otherServices = formData.services.filter((v) => !serviceTrades.some((t) => serviceIsTrade(v, t)))
 
+  // Insurance, workers' comp, license and W-9 per crew (switch `tradePapers`). Off or not ready: this page is as it was.
+  const [papers, setPapers] = useState<PapersView>({ on: false })
+  const [papersError, setPapersError] = useState<string | null>(null)
+  const [papersFor, setPapersFor] = useState<string | null>(null)
+  const loadPapers = async () => {
+    const res = await fetch('/api/admin/subs/papers', { cache: 'no-store' }).catch(() => null)
+    const data = (await res?.json().catch(() => null)) as (PapersView & { error?: string }) | null
+    if (res?.ok && data) {
+      setPapers(data)
+      setPapersError(null)
+    } else if (res?.status !== 401 && res?.status !== 403) setPapersError(data?.error || 'Could not load the papers.')
+  }
+  const papersById = new Map((papers.on ? papers.rows : []).map((r) => [r.id, r]))
+  const openPapers = papersFor ? papersById.get(papersFor) : undefined
+  const summaryOf = (id: string) => {
+    const r = papersById.get(id)
+    return r && papers.on ? papersSummary(r, papers.today) : null
+  }
+  const papersColumn: ColumnDef<SubContractor, any> = {
+    id: 'papers',
+    header: 'Papers',
+    accessorFn: (x) => summaryOf(x.id)?.text ?? '',
+    cell: (c) => {
+      const x = c.row.original
+      const s = summaryOf(x.id)
+      if (!s) return papersById.get(x.id)?.ours ? <span className="text-ui-sm text-ink">Your own crew</span> : null
+      return (
+        <button type="button" onClick={(e) => { e.stopPropagation(); setPapersFor(x.id) }} aria-label={`Papers for ${x.company_name}: ${s.text}`} className="inline-flex min-h-tap items-center">
+          <Badge className={PAPER_PILL[s.state]}>{s.text}</Badge>
+        </button>
+      )
+    },
+  }
+  const baseColumns = isBase ? subColumns : subColumns.map((c) => (c.id === 'company' ? { ...c, header: 'Company / crew' } : c))
+  const columns = papers.on ? [...baseColumns.slice(0, -1), papersColumn, baseColumns[baseColumns.length - 1]] : baseColumns
+
   useEffect(() => {
     loadSubs()
+    void loadPapers()
   }, [])
 
   useEffect(() => () => {
@@ -188,13 +235,14 @@ export default function SubContractorsPage() {
         email: sub.email || '',
         scheduling_email: sub.scheduling_email || '',
         scheduling_calendar_id: sub.scheduling_calendar_id || '',
-        address: '',
-        city: '',
-        state: '',
-        zip: '',
-        license_number: '',
+        // Filled from the record: opened blank, a save used to wipe them.
+        address: sub.address || '',
+        city: sub.city || '',
+        state: sub.state || '',
+        zip: sub.zip || '',
+        license_number: sub.license_number || '',
         services: sub.services || [],
-        internal_notes: '',
+        internal_notes: sub.internal_notes || '',
         portal_access_enabled: sub.portal_access_enabled,
       })
     } else {
@@ -264,7 +312,8 @@ export default function SubContractorsPage() {
         city: formData.city || null,
         state: formData.state || null,
         zip: formData.zip || null,
-        license_number: formData.license_number || null,
+        // With papers on, an existing crew's license is kept in its Papers (one place), so this form does not send it.
+        ...(papers.on && editingSub ? {} : { license_number: formData.license_number || null }),
         services: formData.services,
         internal_notes: formData.internal_notes || null,
         portal_access_enabled: formData.portal_access_enabled,
@@ -294,7 +343,7 @@ export default function SubContractorsPage() {
       }
 
       setShowModal(false)
-      await loadSubs()
+      await Promise.all([loadSubs(), loadPapers()])
     } catch (error: any) {
       console.error('Error saving sub:', error)
       toast.error(error.message || 'Failed to save ' + oneLower)
@@ -384,6 +433,7 @@ export default function SubContractorsPage() {
           <CrewDayCard />
           <CompanyHolidaysCard />
           <WeatherLimitsCard />
+          {papers.on && papers.canSetBlock ? <TradePapersBlockCard on={papers.block} onChanged={loadPapers} /> : null}
         </div>
 
         {/* Stats */}
@@ -407,6 +457,13 @@ export default function SubContractorsPage() {
           </div>
         </div>
 
+        {papersError ? (
+          <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-ui-base font-semibold text-danger">
+            {papersError} <Button variant="secondary" size="sm" onClick={() => void loadPapers()}>Try again</Button>
+          </p>
+        ) : null}
+        {papers.on && openPapers ? <TradePapersDialog key={openPapers.id} row={openPapers} today={papers.today} onClose={() => setPapersFor(null)} onChanged={() => Promise.all([loadPapers(), loadSubs()])} /> : null}
+
         {/* Subs List */}
         {subs.length === 0 ? (
           <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
@@ -426,7 +483,7 @@ export default function SubContractorsPage() {
           </div>
         ) : (
           <DataTable
-            columns={isBase ? subColumns : subColumns.map((c) => (c.id === 'company' ? { ...c, header: 'Company / crew' } : c))}
+            columns={columns}
             data={subs}
             tableKey="subs"
             getRowId={(x) => x.id}
@@ -623,7 +680,7 @@ export default function SubContractorsPage() {
                   </div>
                 </div>
 
-                <div>
+                <div hidden={papers.on && !!editingSub}>
                   <label className="block text-sm font-medium text-gray-700 mb-2">License Number</label>
                   <input
                     type="text"

@@ -142,6 +142,17 @@ export const PHONE_API: Record<string, unknown> = {
   '/api/commissions/periods': { periods },
   '/api/admin/financing-programs': { programs: many(12, (i) => ({ id: `f${i}`, lender_name: i % 2 ? 'Sunlight Financial Home Improvement Lending' : 'Hearth', financing_rate: 9.99, term_months: 144, dealer_fee_percent: 24.5, sort_order: i, active: i % 5 !== 4 })) },
   '/api/admin/subs': { subs, orgId: 'org-1' },
+  '/api/admin/subs/papers': {
+    on: true, today: '2026-12-28', block: false, canSetBlock: true,
+    rows: subs.map((x, i) => ({
+      id: x.id, name: x.company_name, ours: i === 2, license_number: i % 2 ? 'NC-L.88123' : null, license_expiry: null, w9_on_file: i % 5 !== 4,
+      insurance_expiry: ['2027-08-01', '2026-12-01', null, '2027-01-09', null][i % 5], workers_comp_expiry: ['2027-08-01', '2026-11-20', null, '2027-06-30', null][i % 5],
+      files: i % 5 === 1 ? [
+        { id: `${x.id}-p1`, kind: 'insurance', filename: 'Certificate_of_liability_insurance_2026_Queen_City_Seamless_Gutter_final_signed.pdf', created_at: '2026-01-04T15:00:00Z', by: LONG_NAMES[0], canOpen: true },
+        { id: `${x.id}-p2`, kind: 'w9', filename: 'W-9.pdf', created_at: '2026-01-04T15:00:00Z', by: null, canOpen: false },
+      ] : [],
+    })),
+  },
   '/api/admin/crews': { crews: many(10, (i) => ({ id: `c${i}`, name: i % 2 ? 'Charlotte North repair and warranty crew' : `Crew ${i}`, crew_type: 'roofing', foreman_user_id: 'u0', members: ['u1', 'u2'], color: '#2563eb', phone: '(704) 555-0100', daily_capacity: 2, active: true, notes: LONG_NOTE, created_at: '2026-01-01T12:00:00Z' })), users: people, orgId: 'org-1' },
   '/api/admin/data': { teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },
   '/api/admin/roles': { permissions: [], roles: many(8, (i) => ({ id: `ro${i}`, name: `role_${i}`, display_name: i % 2 ? 'Regional production and warranty coordinator' : `Role ${i}`, description: LONG_NOTE, is_system: i < 3, permissions: [], user_count: 12 })) },

@@ -29,6 +29,8 @@ import { addDaysYmd, isYmd, SERVICE_VISIT_TYPE, visitHorizon, ymdInZone } from '
 import { applyVisitAction, createOneOffVisit, loadVisitsPage } from '@/lib/service-plans-db'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
+import { lastWorkDay } from '@/lib/trade-papers'
+import { crewPapersNote } from '@/lib/trade-papers-db'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { emergencyReady } from '@/lib/visit-window-db'
 import { cleanVisitTime, visitTimeHistoryText, EMERGENCY_NOT_READY } from '@/lib/visit-window'
@@ -315,6 +317,8 @@ export const scheduleJobCrew = writeTool({
       if (g.crewChanged && g.oldCrew) warnings.push(`${g.oldCrew} is taken off this work and its calendar invite (no email goes out), and their crew photo link stops working.`)
       if (g.crewChanged || !g.trade.crew_link_token) warnings.push(`A new crew photo link is made for ${g.crew.name}.`)
       warnings.push('The job\'s install date and status follow its crew schedule (a sold job moves to Scheduled).')
+      const papers = await crewPapersNote(ctx.admin, ctx.orgId, { id: g.crew.id, name: g.crew.name }, lastWorkDay(g.day, g.length))
+      if (papers) warnings.unshift(`${papers}.`)
       if (g.dayChanged && g.trade.scheduled_date) warnings.push('The move is kept in the job\'s change history.')
       warnings.push(`${NO_CUSTOMER_MESSAGE} If the customer uses the customer portal, it shows the new date.`)
       return {

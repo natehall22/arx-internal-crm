@@ -49,6 +49,7 @@ import {
   undoRequests,
   waitingTag,
   wrongTradeNote,
+  crewPapersWarning,
   cardsByDay,
   type BestFit,
   type CustomerNotice,
@@ -298,6 +299,8 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
         if (over > 0) warnings.push({ text: `${crewOfItem(w) ? crewName(crewOfItem(w)) : 'That day'} is over by ${Math.round(over * 100) / 100}h`, danger: true })
         const wrong = wrongTradeNote(w.card, latest.current.crews.find((c) => c.id === crewOfItem(w)), latest.current.trades ?? [])
         if (wrong) warnings.push({ text: wrong })
+        const papers = crewPapersWarning(w.card, latest.current.crews.find((c) => c.id === crewOfItem(w)), startOf(w), lengthOf(w))
+        if (papers && !warnings.some((x) => x.text === papers)) warnings.push({ text: papers, danger: true })
       }
       setPending((p) => ({ ...p, ...Object.fromEntries(work.map((w) => [w.card.key, { crew: w.target.crew, start: startOf(w), installDays: lengthOf(w) }])) }))
       // Busy on the crew's own calendar (free/busy only), asked alongside the save.
@@ -971,6 +974,8 @@ export function MoveSheet({
     const crew = crews.find((c) => c.id === id)
     return crew ? wrongTradeNote(card, crew, trades) : null
   }
+  /** Insurance, workers' comp or license runs out before the work is done. Asks on Book, never blocks here. */
+  const papersOut = (id: string | null) => (day ? crewPapersWarning(card, crews.find((c) => c.id === id), day, trade ? length : undefined) : null)
   const pickedName = crewPick === UNASSIGNED ? 'No crew yet' : crews.find((c) => c.id === crewPick)?.name ?? null
   const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined, ...(more ? { holidays: more.data.holidays } : {}) })
   const noCrew = card.column === UNASSIGNED ? preview(null) : null
@@ -1028,6 +1033,7 @@ export function MoveSheet({
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <span className="min-w-0 break-words text-ui-base font-semibold">{c.name}</span>
                       {best === c.id ? <span /* ui-ok: why this crew is preselected */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
+                      {picked && papersOut(c.id) ? <span className="w-full break-words text-ui-sm font-semibold text-danger">{papersOut(c.id)}</span> : null}
                     </span>
                     {/* ONE chip, even when both apply: two stacked made a row tall enough to hide behind the Book button. */}
                     {p && p.over > 0 ? (
@@ -1061,7 +1067,7 @@ export function MoveSheet({
               const chosen = crewPick === UNASSIGNED ? null : crewPick
               const p = preview(chosen)
               const crewName = crews.find((c) => c.id === chosen)?.name ?? 'That crew'
-              const concerns = [notListed(chosen), p && p.over > 0 ? `${crewName} is ${p.text.toLowerCase()} that day` : null].filter(Boolean)
+              const concerns = [papersOut(chosen), notListed(chosen), p && p.over > 0 ? `${crewName} is ${p.text.toLowerCase()} that day` : null].filter(Boolean)
               if (concerns.length && !(await confirmDialog({ title: `${concerns.join('. ')}. Book ${cardName(card)} anyway?`, confirmLabel: 'Book', cancelLabel: 'Cancel' }))) return
               onMove(item(chosen))
             }}

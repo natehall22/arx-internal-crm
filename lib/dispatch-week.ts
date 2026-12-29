@@ -16,6 +16,7 @@ import { capacityTone, crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type 
 import { calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade } from '@/lib/org-trades'
 import { addDaysYmd, daysBetweenYmd, weekdayOfYmd } from '@/lib/service-plans'
+import { lastWorkDay, papersNote, type CrewPapers } from '@/lib/trade-papers'
 
 export const WEEK_LENGTH = 7
 /** Monday: the week start when the company has not picked one (Settings → Crews & subcontractors). */
@@ -393,7 +394,7 @@ export function sortTray<T extends { card: DispatchCard; soldAt: string | null; 
   return [...items].sort((a, b) => Number(!!b.card.emergency) - Number(!!a.card.emergency) || key(a).localeCompare(key(b), undefined, { numeric: true }) || (a.soldAt ?? '\uffff').localeCompare(b.soldAt ?? '\uffff') || a.card.key.localeCompare(b.card.key))
 }
 
-export type FitCrew = { id: string; name: string; services?: readonly string[] | null }
+export type FitCrew = { id: string; name: string; services?: readonly string[] | null; papers?: CrewPapers }
 
 export type BestFit = { crew: string; crewName: string; day: string; free: number }
 
@@ -601,3 +602,6 @@ export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, tr
   return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
 }
 
+/** The crew's papers run out before this work is done (insurance, workers' comp, license): the words to warn with, else null. */
+export const crewPapersWarning = (card: DispatchCard, crew: FitCrew | undefined, start: string, lengthDays?: number): string | null =>
+  crew?.papers ? papersNote(crew.name, crew.papers, card.kind === 'trade' ? lastWorkDay(start, lengthDays ?? card.installDays) : start) : null

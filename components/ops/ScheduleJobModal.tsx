@@ -7,6 +7,8 @@ import { HALF_DAY_STARTS, INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDa
 import { subServicesMatchTrade, type Trade } from '@/lib/org-trades'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
+import PapersWarning from '@/components/subs/PapersWarning'
+import { lastWorkDay, papersNote, type CrewPapers } from '@/lib/trade-papers'
 
 /** One trade (crew) of a job, as the modal needs it. */
 export interface ScheduleTrade {
@@ -24,6 +26,8 @@ export interface SubContractor {
   id: string
   company_name: string
   services: string[]
+  /** Paper dates (switch `tradePapers`): warns when one runs out before this work is done. */
+  papers?: CrewPapers
 }
 
 /** The crews the modal offers (GET /api/ops/scheduling-assignees). null = could not load (callers keep what they had). Shared by every opener. */
@@ -76,6 +80,8 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
   const matchingSubs = subs.filter((sub) => subServicesMatchTrade(sub.services, { slug: trade.trade, label: trade.label }))
   const visibleSubs = showAllSubs ? subs : matchingSubs
   const hiddenCount = subs.length - matchingSubs.length
+  const picked = subs.find((s) => s.id === selectedSubId)
+  const papersOut = picked && scheduledDate ? papersNote(picked.company_name, picked.papers, lastWorkDay(scheduledDate, installDays)) : null
 
   const handleSave = async () => {
     if (!scheduledDate) return setError('Pick a date')
@@ -226,6 +232,8 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
               </button>
             )}
           </div>
+
+          <PapersWarning note={papersOut} />
 
           {error && (
             <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">

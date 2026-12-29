@@ -17,6 +17,8 @@ import { loadTradeWithJob, syncTradeCalendar } from '@/lib/job-trade-calendar'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { JOB_TRADE_COLUMNS, newCrewLinkToken, parseInstallDays, type JobTradeRow } from '@/lib/job-trades'
+import { lastWorkDay } from '@/lib/trade-papers'
+import { papersRefusal } from '@/lib/trade-papers-db'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { markMaterialsOrdered } from '@/lib/job-status-events'
 import { writeJobNote } from '@/lib/threads/job-notes'
@@ -87,7 +89,24 @@ export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, act
   const refused = await staffAssignRefusal(adminClient, actor, source)
   if (refused) return refused
   if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
+  const stopped = await papersStop(adminClient, actor.profile.org_id, input)
+  if (stopped) return stopped
   return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null }, refusePastDay: true }, input)
+}
+
+/**
+ * An owner's setting may refuse a crew whose papers run out before the work is done (off by default; lib/trade-papers-db.ts). Asked
+ * only when the crew or the day changes, and only of a person: a crew's phone roll and the nightly carry-over never stop on it.
+ */
+async function papersStop(admin: SupabaseClient, orgId: string, input: AssignInput): Promise<AssignResult | null> {
+  const { subId } = input
+  if (!subId) return null
+  const no = await papersRefusal(admin, orgId, subId, async () => {
+    const trade = (await loadTradeWithJob(admin, orgId, input.workOrderId))?.trade
+    const day = input.scheduledDate ?? trade?.scheduled_date
+    return !trade || !day || (trade.assigned_sub_id === subId && trade.scheduled_date === day) ? null : lastWorkDay(day, input.installDays ?? trade.install_days)
+  })
+  return no ? { status: no.status, body: { error: no.error, code: 'papers_out_of_date' } } : null
 }
 
 /**

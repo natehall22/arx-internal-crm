@@ -1,6 +1,7 @@
 'use client'
 
-import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useSubWords } from '@/hooks/useSubWords'
 import { useCallback, useEffect, useState } from 'react'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 
@@ -46,6 +47,11 @@ export default function SuppliersClient() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loaded, setLoaded] = useState(false)
   const [unlinkedSubs, setUnlinkedSubs] = useState<UnlinkedSub[]>([])
+  const linksOn = useOrgFeatures().tradePapers
+  const w = useSubWords()
+  const crewWord = w('subcontractor', 'one', { lower: true })
+  const [crewNames, setCrewNames] = useState<Record<string, string>>({})
+  const [linking, setLinking] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'supplier' | 'sub'>('all')
   const [vendorTradesText, setVendorTradesText] = useState('')
   const [draft, setDraft] = useState<Supplier | null>(null)
@@ -64,9 +70,21 @@ export default function SuppliersClient() {
     }
     setSuppliers(json.suppliers)
     setUnlinkedSubs(json.unlinkedSubs ?? [])
+    setCrewNames(json.crewNames ?? {})
     setLoaded(true)
   }, [])
   useEffect(() => { void load() }, [load])
+
+  // Two lists, linked: this vendor is that crew on the schedule, so a bill can see its insurance and W-9.
+  const link = async (s: Supplier, subContractorId: string | null) => {
+    if (!s.id || linking) return
+    setLinking(s.id)
+    const res = await fetch('/api/admin/suppliers', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vendorId: s.id, subContractorId }) }).catch(() => null)
+    const json = (await res?.json().catch(() => null)) as { error?: string } | null
+    setMessage(res?.ok ? 'Saved.' : json?.error || 'Could not save the link. Try again.')
+    await load()
+    setLinking(null)
+  }
 
   const openEditor = (s: Supplier) => {
     setDraft({ ...s })
@@ -134,6 +152,15 @@ export default function SuppliersClient() {
               {s.last_order ? <>{s.last_order.to} on {when(s.last_order.at)} ({s.last_order.po})</> : <span>no order sent yet</span>}
             </p>
             <p className="mb-0 mt-1 text-sm">Default for: {(s.default_for_trades ?? []).join(', ') || 'no trades'} · Sent by {s.connection_type === 'api' ? 'supplier API' : 'email'}</p>
+            {linksOn && (s.sub_contractor_id || (s.vendor_type ?? 'supplier') !== 'supplier') ? (
+              <label className="mt-2 block text-sm font-medium">Same as {crewWord}
+                <select className={ctl} value={s.sub_contractor_id ?? ''} disabled={linking !== null} onChange={(e) => void link(s, e.target.value || null)}>
+                  <option value="">Not linked</option>
+                  {s.sub_contractor_id && !crewNames[s.sub_contractor_id] ? <option value={s.sub_contractor_id}>No longer active</option> : null}
+                  {Object.entries(crewNames).filter(([id]) => id === s.sub_contractor_id || unlinkedSubs.some((u) => u.id === id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>
+            ) : null}
             {(s.log ?? []).length > 0 && (
               <details className="mt-2">
                 <summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-semibold">Change history ({s.log!.length})</summary>

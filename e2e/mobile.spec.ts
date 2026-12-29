@@ -319,6 +319,7 @@ const phoneApi = async (p: Page) => {
 }
 const tab = (name: string, label: string, ready: string) => ({ name, run: async (p: Page) => { await p.getByRole('button', { name: label, exact: true }).click(); await p.waitForSelector(`${ready} >> visible=true`) } })
 const PHONE_STATES: Record<string, Screen['states']> = {
+  'admin-subs': [{ name: 'papers', run: async (p) => { await p.getByRole('button', { name: /^Papers for .*: Insurance ended/ }).locator('visible=true').first().click(); await p.waitForSelector('text=A date is the last day it is good') } }],
   campaigns: [
     { name: 'new-campaign', run: async (p) => { await p.getByRole('button', { name: 'New Campaign' }).click(); await p.waitForSelector('text=UTM Parameters') } },
     { name: 'sources', run: async (p) => { await p.getByRole('button', { name: /^Lead Sources/ }).click(); await p.waitForSelector('text=Webhook URL >> visible=true') } },

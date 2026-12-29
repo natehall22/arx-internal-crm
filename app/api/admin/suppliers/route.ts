@@ -3,6 +3,7 @@
  * a supplier's order email decides where a job's address and materials list are sent.
  *   GET  — suppliers + "last order sent to" + the recent change log
  *   POST — create or update one supplier; validated (lib/supplier-admin.ts) and logged old → new
+ *   PUT  — { vendorId, subContractorId | null }: this vendor is that trade partner (or no longer). Two lists, linked; never a third.
  * Atomic save + log and the one-default-per-trade rule live in the database (save_supplier + trigger).
  */
 import { NextRequest, NextResponse } from 'next/server'
@@ -10,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { linkVendorToTradePartner } from '@/lib/vendor-link-db'
 import { canManageSuppliers, describeChange, parseSupplierInput, type FieldChange } from '@/lib/supplier-admin'
 
 export const dynamic = 'force-dynamic'
@@ -56,6 +58,9 @@ export async function GET() {
     .filter((x) => !linked.has(x.id))
     .map((x) => ({ id: x.id, name: x.company_name, contact_name: x.contact_name ?? null, phone: x.phone ?? null, email: x.email ?? null, services: x.services ?? [] }))
 
+  /** Every active crew (id → name), so a vendor can say which one it is. */
+  const crewNames = Object.fromEntries(((subsRes.data ?? []) as Array<Record<string, any>>).map((x) => [x.id, x.company_name]))
+
   // Last REAL email per supplier ("sent by hand" has no address). One small query each, so an old
   // supplier is never crowded out by newer sends to others.
   const lastOrder = new Map<string, { to: string; at: string | null; po: string }>()
@@ -90,6 +95,7 @@ export async function GET() {
 
   return NextResponse.json({
     unlinkedSubs,
+    crewNames,
     suppliers: vendorRows.map((s) => ({
       ...s,
       last_order: lastOrder.get(s.id as string) ?? null,
@@ -137,4 +143,14 @@ export async function POST(request: NextRequest) {
   }
   const result = data as { id: string; updated_at: string; changes: FieldChange[]; unchanged?: boolean }
   return NextResponse.json({ supplier: { id: result.id, updated_at: result.updated_at }, changes: (result.changes ?? []).map(describeChange), unchanged: !!result.unchanged })
+}
+
+export async function PUT(request: NextRequest) {
+  const a = await authorize()
+  if ('error' in a) return a.error
+  const planOff = await orgFeatureOffResponse(a.profile.org_id, 'tradePapers')
+  if (planOff) return planOff
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  const res = await linkVendorToTradePartner(a.admin, a.profile.org_id, a.profile.id, body?.vendorId, body?.subContractorId ?? null)
+  return res.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: res.error }, { status: res.status })
 }
