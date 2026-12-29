@@ -123,7 +123,7 @@ export function StartForm({ start, act, onClose }: { start: NonNullable<ReadySta
           {rows.map((r, i) => (
             <div key={r.id} className="flex flex-col gap-2 rounded-box bg-inset p-3">
               <p className="text-ui-base text-ink">{start.invoices[i].number}, <strong className="tabular-nums">{usd(start.invoices[i].cents)}</strong></p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="Name on the plan">{(f) => <Input {...f} value={r.label} maxLength={120} onChange={(e) => set(r.id, { label: e.target.value })} />}</Field>
                 {loan ? <Field label="Who pays it">{(f) => <Select {...f} value={r.by} onChange={(e) => set(r.id, { by: e.target.value })}><option value="buyer">Buyer</option><option value="bank">Bank</option></Select>}</Field> : null}
               </div>
@@ -178,7 +178,7 @@ export function PayerForm({ payer, view, act, onClose }: { payer: FundingPayer |
       {kind !== 'own_money' ? (
         <>
           <Field label="Contact">{(f) => <Input {...f} value={contact} maxLength={120} onChange={(e) => setContact(e.target.value)} />}</Field>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Email">{(f) => <Input {...f} type="email" value={email} maxLength={200} onChange={(e) => setEmail(e.target.value)} />}</Field>
             <Field label="Phone">{(f) => <Input {...f} type="tel" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />}</Field>
           </div>
