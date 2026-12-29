@@ -777,6 +777,11 @@ const SCREENS: Screen[] = [
       await p.waitForSelector('text=ready to go on another invoice')
       await expect(p.getByRole('dialog')).toHaveCount(1)
       await p.getByRole('button', { name: 'Void it, keep the money' }).waitFor()
+      // At 320 the × beside Close keeps its size.
+      const size = p.viewportSize()!
+      await p.setViewportSize({ width: 320, height: size.height })
+      expect((await p.getByRole('button', { name: 'Close' }).locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(19)
+      await p.setViewportSize(size)
     } }] },
   { name: 'materials-cost-entry', path: '/dev-harness/materials-costs', ready: 'text=Total job costs',
     states: [{ name: 'add-cost-open', run: async (p) => { await p.getByRole('button', { name: /Add a cost/i }).first().click(); await p.waitForTimeout(300) } }] },

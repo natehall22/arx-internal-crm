@@ -25,6 +25,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 ## Lessons
 
 - 2026-12-29 · A switch read with `useOrgFeatures()` inside a card starts at its default: a default-off part pops in late, and never comes when that read fails. On a page whose server already resolved the switches, pass them down; test the card with the permissions read answering 503.
+- 2026-12-29 · A default Playwright run reuses whatever already answers on port 3111, which may be another worktree's server: you test the wrong app. Start your own server on another port with a temporary config, and check the process's folder first.
+- 2026-12-29 · A button that turns into a different question in the same spot is answered by the second half of a slow double tap. Ignore taps for a moment after it changes, and test a tap right after.
 - 2026-12-29 · A question that comes back as the answer to a save (409 "money is on it") is lost if the dialog can be closed while it saves: the person thinks it is done. Hold the dialog until the answer, and test closing it mid-save.
 - 2026-12-29 · "Staff can't share it any more" leaves the old yes in the data. Test the customer's list AND link with the row still marked shared, and with enough hidden rows to fill the list limit.
 - 2026-12-29 · An error from a write is not proof that nothing was saved: the answer can be lost after the save. Before undoing the step in front of it, read the row again; and make the "already done" path finish what the first try may have left. Test the lost answer, then the retry.
