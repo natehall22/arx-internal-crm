@@ -355,6 +355,68 @@ describe('vendor bills land in the one job cost ledger, once', () => {
     expect(db.tables.supplier_orders[0].status).not.toBe('billed')
   })
 
+  describe('voiding when the answer goes missing', () => {
+    /** The next writes / reads of one table answer with an error; `saved` = the write went through and only its answer was lost. */
+    const shaky = (db: ReturnType<typeof world>, plan: { update?: { saved: boolean; message?: string }; look?: boolean }) => {
+      const real = db.client as never as { from: (t: string) => any }
+      let looks = 0
+      return { ...real, from: (t: string) => {
+        const q = real.from(t)
+        if (t !== 'purchase_order_bills') return q
+        return new Proxy(q, { get: (o, k) => {
+          if (k === 'update' && plan.update) {
+            const { saved, message = 'fetch failed' } = plan.update
+            return (patch: unknown) => {
+              const chain: any = saved ? o.update(patch) : null
+              const c: any = { eq: (a: string, v: unknown) => { chain?.eq(a, v); return c }, then: (res: any, rej: any) => Promise.resolve(chain).then(() => ({ data: null, error: { message } })).then(res, rej) }
+              return c
+            }
+          }
+          if (k === 'select' && ++looks === 2 && plan.look === false) {
+            const c: any = { eq: () => c, maybeSingle: async () => ({ data: null, error: { message: 'fetch failed' } }) }
+            return () => c
+          }
+          return typeof o[k] === 'function' ? o[k].bind(o) : o[k]
+        } })
+      } } as never
+    }
+    const billed = async () => {
+      const { db, id } = await sentPo()
+      const r = await recordPoBill(db.client as never, ORG, USER, id, bill, { over: false, duplicate: false })
+      if (!r.ok) throw new Error(r.message)
+      db.tables.purchase_order_bills[0].status = 'active' // the database's own default
+      const state = () => [db.tables.purchase_order_bills[0].status, db.tables.job_cost_lines[0].status]
+      return { db, id, billId: r.billId, state }
+    }
+    it('saved, answer lost: the bill is seen to be void, so the cost stays off', async () => {
+      const { db, id, billId, state } = await billed()
+      expect((await voidPoBill(shaky(db, { update: { saved: true } }), ORG, USER, id, billId)).ok).toBe(true)
+      expect(state()).toEqual(['void', 'archived'])
+    })
+    it('saved, answer lost and no way to look: says it does not know; the retry says done, cost off', async () => {
+      const { db, id, billId, state } = await billed()
+      expect(await voidPoBill(shaky(db, { update: { saved: true }, look: false }), ORG, USER, id, billId)).toMatchObject({ ok: false, message: expect.stringContaining('Could not tell') })
+      expect(state()).toEqual(['void', 'archived'])
+      expect((await voidPoBill(db.client as never, ORG, USER, id, billId)).ok).toBe(true)
+      expect(state()).toEqual(['void', 'archived'])
+    })
+    it('a void bill whose cost is still on (left by an older try): voiding again takes it off', async () => {
+      const { db, id, billId, state } = await billed()
+      db.tables.purchase_order_bills[0].status = 'void'
+      expect((await voidPoBill(db.client as never, ORG, USER, id, billId)).ok).toBe(true)
+      expect(state()).toEqual(['void', 'archived'])
+      const day = db.tables.job_cost_lines[0].deleted_at
+      await voidPoBill(db.client as never, ORG, USER, id, billId)
+      expect(db.tables.job_cost_lines[0].deleted_at).toBe(day)
+    })
+    it.each([['not saved', { saved: false }], ['refused, a payment came first', { saved: false, message: 'bill_has_payments' }]])('%s: the bill stands and so does its cost', async (_n, update) => {
+      const { db, id, billId, state } = await billed()
+      expect((await voidPoBill(shaky(db, { update }), ORG, USER, id, billId)).ok).toBe(false)
+      expect(state()).toEqual(['active', 'active'])
+      expect(db.tables.job_cost_lines[0].deleted_at).toBeNull()
+    })
+  })
+
   it('bills past the order total, or money already typed on the job by hand, ask before counting twice', async () => {
     const { db, id } = await sentPo()
     const over = await recordPoBill(db.client as never, ORG, USER, id, { ...bill, amountCents: 30000 }, { over: false, duplicate: false })

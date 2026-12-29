@@ -286,7 +286,7 @@ export const BILL_ACTIONS = {
       const { data, error } = await orgDb(ctx.admin, ctx.orgId).from('vendor_bill_payments').select('check_number, client_key').eq('bill_id', String(i.bill_id)).is('voided_at', null).not('check_number', 'is', null)
       if (error) return isMissingTable(error) ? fail(503, 'Trade bills are not switched on yet (database update pending).') : fail(503, 'Could not check the check number. Try again.')
       // The same form again (a retry) is not a second check.
-      if (((data ?? []) as Row[]).some((p) => p.client_key !== i.key && String(p.check_number).toLowerCase() === check.toLowerCase())) return { ...fail(409, 'This check is already recorded. Record it again?'), needsConfirm: true }
+      if (((data ?? []) as Row[]).some((p) => p.client_key !== i.key && String(p.check_number).toLowerCase() === check.toLowerCase())) return { ...fail(409, 'This check is already recorded. Record it again?'), needsConfirm: true as const }
     }
     return run(ctx, 'record_vendor_bill_payment', { p_bill: i.bill_id, p_amount: c / 100, p_paid_on: i.paid_on, p_method: credit ? 'credit' : i.method, p_check: check, p_note: text(i.note, 300), p_key: i.key, p_credit_bill: credit })
   },

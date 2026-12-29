@@ -96,14 +96,14 @@ describe('one bill, from recorded to paid', () => {
     await change(id, 'set_held', { amount: 1800 })
     expect((await pay(id, 10000)).status).toBe(200)
     expect(await money()).toBe(before)
-    const over = await pay(id, 6200.01)
+    const over = await pay(id, 6200.01, { check_number: '1042' })
     expect(over).toMatchObject({ status: 409, body: { openCents: 620000 } })
-    expect((await pay(id, 6200)).status).toBe(200)
+    expect((await pay(id, 6200, { check_number: '1042' })).status).toBe(200)
     await change(id, 'set_held', { amount: 0 })
     expect((await pay(id, 1800, { method: 'ach', check_number: '99' })).status).toBe(200)
     const b = await bill(id)
     expect(b).toMatchObject({ settledCents: 1800000, heldCents: 0 })
-    expect(b.payments.map((p) => [p.amountCents, p.method, p.checkNumber])).toEqual([[1000000, 'check', '1041'], [620000, 'check', '1041'], [180000, 'ach', null]])
+    expect(b.payments.map((p) => [p.amountCents, p.method, p.checkNumber])).toEqual([[1000000, 'check', '1041'], [620000, 'check', '1042'], [180000, 'ach', null]])
     expect(await money()).toBe(before)
     await qb.run(co.id)
     await qb.run(co.id)
@@ -117,9 +117,27 @@ describe('one bill, from recorded to paid', () => {
     expect(both.map((r) => r.status)).toEqual([200, 200])
     expect((await bill(b2)).settledCents).toBe(40000)
     // Two people, two forms, each for all that is left: one wins.
-    const race = await Promise.all([pay(b2, 600), pay(b2, 600)])
+    const race = await Promise.all([pay(b2, 600, { check_number: '1' }), pay(b2, 600, { check_number: '2' })])
     expect(race.map((r) => r.status).sort()).toEqual([200, 409])
     expect((await bill(b2)).settledCents).toBe(100000)
+  })
+  it('E3b the same form with another amount is refused, and so is one whose payment was taken off; the same check asks first', async () => {
+    const b = await addBill(po, 1000, { billNumber: 'TC-3B' })
+    const key = 'form-key-3b'
+    const first = { key, check_number: '2001' }
+    expect((await pay(b, 300, first)).status).toBe(200)
+    expect(await pay(b, 300, first)).toMatchObject({ status: 200, body: { changed: false } })
+    for (const other of [pay(b, 301, first), pay(b, 300, { ...first, check_number: '2002' }), pay(b, 300, { ...first, method: 'ach' }), pay(b, 300, { ...first, note: 'x' })]) expect((await other)).toMatchObject({ status: 409, body: { error: expect.stringContaining('other details') } })
+    expect((await bill(b)).settledCents).toBe(30000)
+
+    expect(await pay(b, 100, { check_number: ' 2001 ' })).toMatchObject({ status: 409, body: { needsConfirm: true, error: 'This check is already recorded. Record it again?' } })
+    expect((await bill(b)).settledCents).toBe(30000)
+    expect((await pay(b, 100, { check_number: '2001', confirm_check: true })).status).toBe(200)
+    expect((await bill(b)).settledCents).toBe(40000)
+
+    await post({ action: 'remove_payment', bill_id: b, payment_id: (await bill(b)).payments[0].id })
+    expect(await pay(b, 300, { ...first, confirm_check: true })).toMatchObject({ status: 409, body: { error: expect.stringContaining('taken off') } })
+    expect((await bill(b)).settledCents).toBe(10000)
   })
   it('E4 a bill with a payment cannot be voided; taken off, it can, and only then the cost leaves', async () => {
     const b3 = await addBill(po, 500, { billNumber: 'TC-3' })

@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · An error from a write is not proof that nothing was saved: the answer can be lost after the save. Before undoing the step in front of it, read the row again; and make the "already done" path finish what the first try may have left. Test the lost answer, then the retry.
+- 2026-12-29 · A box filled from the record once keeps the old value after a "someone changed this" refusal, and saving on leaving it puts the old value back. Reset the box when the record's version changes; and a button disabled by the box's own save loses the tap that left the box.
 - 2026-12-29 · "Nothing changes when a bill is paid" is proved by reading every money number before and after through the app's own readers (job page, board, reports, commission, QuickBooks) and comparing the whole thing, not by checking the one field you thought of.
 - 2026-12-28 · A payment row that is never deleted still reads its full amount after an undo or a refund. Any code that offers or applies "money left" subtracts what was given back.
 - 2026-12-28 · A refusal needs a way out for every case it catches: "undo the payment first" was a dead end for card money and for a finished job. The in-memory database rolls back a refused call, so a test's rival write goes in before the call, never inside it.

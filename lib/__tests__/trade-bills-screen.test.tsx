@@ -135,3 +135,61 @@ it('the budget from the bid: known costs filled in, unknown blank, a blank line 
   await act(async () => { fireEvent.click(within(d).getByText('Save budget')) })
   expect(posts[0].body).toEqual({ lines: [{ code: 'materials', amount: '42000.00' }, { code: 'labor', amount: '18000.00' }] })
 })
+
+describe('someone else changed the bill', () => {
+  const changedBy = (over: object) => { const v = harnessBills(); v.bills = v.bills.map((b) => (b.id === 'b3' ? { ...b, version: 2, ...over } : b)); return v }
+  const open3 = async () => { await show(); await screen.findByTestId('bills-card'); return openBill('Carolina Drywall') }
+  const due = (d: HTMLElement) => within(d).getByLabelText('Due date') as HTMLInputElement
+  const held = (d: HTMLElement) => within(d).getByLabelText('Held back') as HTMLInputElement
+
+  it('after the refusal both boxes show what is there now, and leaving the date box saves nothing over it', async () => {
+    const d = await open3()
+    fireEvent.change(held(d), { target: { value: '50' } })
+    bills = changedBy({ dueDate: '2027-02-01', heldCents: 12300 })
+    answer = { status: 409, body: { error: 'Someone changed this bill.' } }
+    fireEvent.change(due(d), { target: { value: '2027-01-20' } })
+    await act(async () => { fireEvent.blur(due(d)) })
+    expect(within(d).getByRole('alert').textContent).toBe('Someone changed this bill.')
+    expect([due(d).value, held(d).value]).toEqual(['2027-02-01', '123.00'])
+    await act(async () => { fireEvent.focus(due(d)); fireEvent.blur(due(d)) })
+    expect(posts).toHaveLength(1)
+  })
+  it('refused on something else: a date typed but not saved gives way too', async () => {
+    const d = await open3()
+    fireEvent.change(due(d), { target: { value: '2027-01-20' } })
+    bills = changedBy({})
+    answer = { status: 409, body: { error: 'Someone changed this bill.' } }
+    await act(async () => { fireEvent.change(within(d).getByLabelText('Cost code'), { target: { value: 'labor' } }) })
+    expect(due(d).value).toBe('2027-01-15')
+  })
+  it('our own save of the date keeps the held amount being typed', async () => {
+    const d = await open3()
+    fireEvent.change(held(d), { target: { value: '50' } })
+    bills = changedBy({ dueDate: '2027-01-20' })
+    answer = { status: 200, body: { ok: true, changed: true, version: 2 } }
+    fireEvent.change(due(d), { target: { value: '2027-01-20' } })
+    await act(async () => { fireEvent.blur(due(d)) })
+    expect([due(d).value, held(d).value]).toEqual(['2027-01-20', '50'])
+  })
+})
+it('a tap while another save runs waits its turn, and goes in with the bill as the first save left it', async () => {
+  await show()
+  await screen.findByTestId('bills-card')
+  const d = await openBill('Blue Ridge Plumbing and Gas Company')
+  let release = () => {}
+  const real = global.fetch as jest.Mock
+  const gate = new Promise<void>((r) => { release = r })
+  global.fetch = jest.fn(async (u: string, init?: RequestInit) => { const n = posts.length; const r = await real(u, init); if (init?.method === 'POST' && n === 0) await gate; return r }) as never
+  answer = { status: 200, body: { ok: true, changed: true, version: 2 } }
+  const box = within(d).getByLabelText('Due date')
+  fireEvent.change(box, { target: { value: '2027-01-20' } })
+  await act(async () => { fireEvent.blur(box) })
+  const undo = within(d).getByText('Undo') as HTMLButtonElement
+  expect(undo.disabled).toBe(false)
+  await act(async () => { fireEvent.click(undo) })
+  expect(posts).toHaveLength(1)
+  await act(async () => { release() })
+  await waitFor(() => expect(posts).toHaveLength(2))
+  expect(posts.map((p) => [p.body.action, p.body.version])).toEqual([['set_due', 1], ['ok_to_pay', 2]])
+})
+
