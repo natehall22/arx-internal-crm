@@ -1,6 +1,7 @@
 import { loadOrgFeatures } from './org-features'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { EnqueueEventParams } from './types/integrations'
+import { orgDb } from '@/lib/supabase/org-db'
 import { supportBlocksSend } from '@/lib/support/send-guard'
 
 /**
@@ -193,5 +194,23 @@ export async function enqueueRecordEvent(
     await enqueueIntegrationEvent(supabase, { orgId, provider: 'quickbooks', eventType: e.eventType, entityTable: e.table, entityId: e.id, payload: {}, version: e.version ?? 1 })
   } catch (err) {
     console.error('Failed to enqueue QuickBooks event:', e.eventType, err instanceof Error ? err.message : err)
+  }
+}
+
+/**
+ * A payment went on an invoice in the CRM: when QuickBooks already HAS that payment, queue its move there (one row per payment and invoice; a repeat
+ * re-queues the same row and the worker writes nothing twice). A payment not sent yet needs nothing: it is sent with the invoices it is on by then.
+ * Never throws: the CRM's own apply must not fail because of the accounting queue.
+ */
+export async function enqueuePaymentApplied(supabase: SupabaseClient, orgId: string, paymentId: string, invoiceId: string): Promise<void> {
+  try {
+    const { data, error } = await orgDb(supabase, orgId).from('qb_links').select('qb_id').eq('crm_table', 'job_payments').eq('crm_id', paymentId).eq('qb_type', 'Payment').maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!data) return
+    let version = 7
+    for (let i = 0; i < invoiceId.length; i++) version = (version * 31 + invoiceId.charCodeAt(i)) >>> 0
+    await enqueueIntegrationEvent(supabase, { orgId, provider: 'quickbooks', eventType: 'payment.applied', entityTable: 'job_payments', entityId: paymentId, payload: { invoice_id: invoiceId }, version })
+  } catch (err) {
+    console.error('Failed to queue a payment move for QuickBooks:', paymentId, err instanceof Error ? err.message : err)
   }
 }

@@ -38,11 +38,12 @@ import {
   type QbRefKind,
 } from './builders'
 import type { QbClient, QbEntity, QbObject } from './client'
-import { loadBill, loadCrmInvoice, loadCustomer, loadJob, loadJobSaleInvoice, loadPayment, loadVendor, type CrmInvoice, type CrmJob } from './crm'
+import { loadBill, loadCrmInvoice, loadCustomer, loadJob, loadJobSaleInvoice, loadPayment, loadVendor, type CrmInvoice, type CrmJob, type CrmPayment } from './crm'
 import { isRetryable, plainReason, type QbCallError, type QbResult } from './faults'
 import type { QbLinks } from './links'
 import type { QbSettings } from './mapping'
 import type { OutboxRow } from './outbox'
+import { orgDb } from '@/lib/supabase/org-db'
 
 export type Outcome =
   | { kind: 'done'; qbType: string | null; qbId: string | null; warning?: { code: string; message: string } | null }
@@ -350,12 +351,49 @@ async function reissueAfterVoid(ctx: HandlerCtx, inv: CrmInvoice, customerRef: s
   return needsYou('6210', `Could not find a free document number to send invoice ${inv.docNumber} again. Fix the numbers in QuickBooks, then press Retry.`)
 }
 
+type Relink = { state: 'linked' | 'no_room'; applied: number } | { state: 'failed'; applied: 0; error: QbCallError }
+
+/**
+ * Put ONE payment QuickBooks already has onto an invoice. THE writer of that move (a sale sent again, money moved in the CRM). A Payment update replaces its Line list
+ * (Intuit: full update, omitted writable fields become null), so its lines to other invoices are sent back unchanged; `off` names the invoices it has
+ * left. Idempotent: already on the invoice = nothing written; a stale SyncToken is re-read once. Never more than the invoice owes (`owes`), the
+ * payment has left, or `max`.
+ */
+async function relinkPayment(ctx: HandlerCtx, paymentId: string, qbPaymentId: string, to: { newId: string; owes: number; max: number; off: (txnId: string) => Promise<boolean> }): Promise<Relink> {
+  let last: QbCallError | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const read = await ctx.client.read<QbObject>('Payment', qbPaymentId)
+    if (!read.ok) {
+      last = read
+      if (!isRetryable(read.kind)) break
+      continue
+    }
+    const cur = read.value
+    const keep: Array<{ Amount?: number; LinkedTxn?: Array<{ TxnId?: string }> }> = []
+    for (const l of (cur.Line ?? []) as typeof keep) {
+      const on = (l.LinkedTxn ?? []).map((x) => String(x.TxnId))
+      if (on.includes(to.newId)) return { state: 'linked', applied: 0 }
+      let left = false
+      for (const id of on) left = left || (await to.off(id))
+      if (!left) keep.push(l)
+    }
+    const used = keep.reduce((t, l) => t + qbCents(l.Amount), 0)
+    const apply = Math.min(qbCents(cur.TotalAmt) - used, to.owes, to.max)
+    if (apply <= 0) return { state: 'no_room', applied: 0 }
+    const { MetaData: _m, UnappliedAmt: _u, sparse: _s, ...rest } = cur as Record<string, unknown>
+    const body = { ...rest, Id: String(cur.Id), SyncToken: String(cur.SyncToken ?? '0'), Line: [...keep, { Amount: apply / 100, LinkedTxn: [{ TxnId: to.newId, TxnType: 'Invoice' }] }] }
+    const r = await ctx.client.update<QbObject>('Payment', body, requestIdFor(ctx.orgId, `pay-reapply:${paymentId}:${to.newId}`, { st: cur.SyncToken, apply }))
+    if (r.ok) return { state: 'linked', applied: apply }
+    last = r
+    if (r.kind !== 'stale') break
+  }
+  return { state: 'failed', applied: 0, error: last! }
+}
+
 /**
  * Voiding a paid invoice leaves each payment in QuickBooks as an unapplied credit on the customer (QuickBooks community: "the payment stays
  * on record ... leaves a credit on the customer's account"). When the sale is reissued, the payments the CRM already sent are applied to the
- * NEW invoice, so its balance is what the CRM says is still owed. A Payment update replaces its Line list (Intuit: full update, omitted
- * writable fields become null), so the existing lines to other invoices are sent back unchanged. Idempotent: a payment already applied to the new
- * invoice is left alone; a stale SyncToken is re-read once. Returns a plain-words warning (steps included) when one could not be applied.
+ * NEW invoice (`relinkPayment`), so its balance is what the CRM says is still owed. Returns a plain-words warning (steps included) when one could not be applied.
  */
 async function reapplyPayments(ctx: HandlerCtx, inv: CrmInvoice, voidedQbId: string, fresh: QbObject): Promise<{ code: string; message: string } | null> {
   const newId = String(fresh.Id)
@@ -374,23 +412,9 @@ async function reapplyPayments(ctx: HandlerCtx, inv: CrmInvoice, voidedQbId: str
   for (const pid of Array.from(new Set(ids))) {
     const link = await ctx.links.get('job_payments', pid, 'Payment')
     if (!link) continue // not sent yet: it will apply to the live invoice when it is sent
-    let done = false
-    for (let attempt = 0; attempt < 2 && !done; attempt++) {
-      const read = await ctx.client.read<QbObject>('Payment', link.qb_id)
-      if (!read.ok) { if (attempt === 1 || !isRetryable(read.kind)) problems.push(`payment ${link.qb_id}`); continue }
-      const cur = read.value
-      const lines = ((cur.Line ?? []) as Array<{ Amount?: number; LinkedTxn?: Array<{ TxnId?: string }> }>)
-      if (lines.some((l) => l.LinkedTxn?.some((x) => String(x.TxnId) === newId))) { done = true; break } // already applied to the new invoice
-      const keep = lines.filter((l) => !l.LinkedTxn?.some((x) => String(x.TxnId) === voidedQbId))
-      const used = keep.reduce((t, l) => t + qbCents(l.Amount), 0)
-      const apply = Math.min(qbCents(cur.TotalAmt) - used, owes)
-      if (apply <= 0) { done = true; break }
-      const { MetaData: _m, UnappliedAmt: _u, sparse: _s, ...rest } = cur as Record<string, unknown>
-      const body = { ...rest, Id: String(cur.Id), SyncToken: String(cur.SyncToken ?? '0'), Line: [...keep, { Amount: apply / 100, LinkedTxn: [{ TxnId: newId, TxnType: 'Invoice' }] }] }
-      const r = await ctx.client.update<QbObject>('Payment', body, requestIdFor(ctx.orgId, `pay-reapply:${pid}:${newId}`, { st: cur.SyncToken, apply }))
-      if (r.ok) { owes -= apply; done = true } else if (!(r.kind === 'stale' && attempt === 0)) { problems.push(`payment ${link.qb_id}`); break }
-    }
-    if (!done && !problems.some((x) => x.includes(link.qb_id))) problems.push(`payment ${link.qb_id}`)
+    const r = await relinkPayment(ctx, pid, link.qb_id, { newId, owes, max: Number.MAX_SAFE_INTEGER, off: async (txnId) => txnId === voidedQbId })
+    if (r.state === 'failed') problems.push(`payment ${link.qb_id}`)
+    else owes -= r.applied
   }
   if (problems.length === 0) return null
   return { code: 'payments_not_reapplied', message: `Invoice ${inv.docNumber} was sent again as ${String(fresh.DocNumber ?? '')} after the sale was restored, but the customer's earlier ${problems.join(', ')} could not be moved onto it automatically (QuickBooks left it as a credit on the customer). In QuickBooks open the customer, choose Receive payment, check ${String(fresh.DocNumber ?? 'the new invoice')} and apply the credit, then press Skip here.` }
@@ -527,6 +551,90 @@ const paymentVoided: EventHandler = async (ctx, row) => {
   return { kind: 'needs_you', code: '5010', message: 'This payment kept changing in QuickBooks while we tried to void it. Press Retry.' }
 }
 
+/**
+ * "This payment went on another invoice in the CRM" (lib/invoices.ts applyPaymentToInvoice, queued only when QuickBooks already has the payment): its
+ * invoice was voided with the money kept on the job, or it was waiting on the job. QuickBooks follows the CRM as it is NOW: each invoice the
+ * payment is on gets its line, lines to invoices void in the CRM go. One sale invoice per job = nothing to move.
+ */
+const paymentApplied: EventHandler = async (ctx, row) => {
+  if (row.entity_table !== 'job_payments') return badEvent(row)
+  const p = await loadPayment(ctx.admin, ctx.orgId, row.entity_id)
+  if (!p) return needsYou('not_found', 'This payment is no longer in the CRM.')
+  const link = await ctx.links.get('job_payments', p.id, 'Payment')
+  if (!link) return { kind: 'skipped', code: 'not_in_quickbooks', message: 'This payment is not in QuickBooks yet. It goes there on the right invoice when it is sent.' }
+  const job = p.jobId ? await loadJob(ctx.admin, ctx.orgId, p.jobId) : null
+  if (job && (await soldAsOneInvoice(ctx, job))) return { kind: 'skipped', code: 'one_invoice_per_job', message: 'This job is invoiced once for its sale amount, so the payment stays on that invoice.' }
+  if (p.jobId) {
+    // org-scope-ok: p.jobId was verified in this company by loadPayment
+    const { data: undone, error } = await ctx.admin.from('job_payments').select('id').eq('job_id', p.jobId).eq('idempotency_key', `undo:${p.id}`).maybeSingle()
+    if (error) throw new Error(`undo read failed: ${error.message}`)
+    if (undone) return { kind: 'skipped', code: 'undone', message: 'This payment was undone in the CRM.' }
+  }
+  const off = async (txnId: string) => {
+    const held = await ctx.links.holder('Invoice', txnId)
+    return held?.crm_table === 'job_invoices' && (held.sent_total_cents === 0 || !!(await loadCrmInvoice(ctx.admin, ctx.orgId, held.crm_id))?.voided)
+  }
+  const stuck: string[] = []
+  for (const a of p.applications) {
+    if (a.appliedCents <= 0) continue
+    const inv = await loadCrmInvoice(ctx.admin, ctx.orgId, a.invoiceId)
+    if (!inv || inv.voided || inv.draft) continue
+    const qbInv = await invoiceForPayment(ctx, 'job_invoices', a.invoiceId)
+    const r = await relinkPayment(ctx, p.id, link.qb_id, { newId: String(qbInv.Id), owes: qbCents(qbInv.Balance ?? qbInv.TotalAmt), max: a.appliedCents, off })
+    if (r.state === 'failed') {
+      const o = outcomeForError(r.error)
+      if (o.kind !== 'needs_you') throw new Halt(o)
+      stuck.push(inv.docNumber)
+    } else if (r.state === 'no_room') stuck.push(inv.docNumber)
+  }
+  if (stuck.length > 0) {
+    return needsYou('payment_not_moved', `This payment was put on invoice ${stuck.join(', ')} in the CRM, but it could not be put there in QuickBooks. In QuickBooks open the customer, open the payment and check that invoice, then press Skip.`)
+  }
+  return { kind: 'done', qbType: 'Payment', qbId: link.qb_id }
+}
+
+/**
+ * Is this refund for money whose invoice was voided with the money kept on the job, and which is NOT back on a live invoice in QuickBooks? Then the
+ * payment is a customer credit there and a Refund Receipt would cut income twice. Which payments were kept is in the job's history row the void
+ * writes (SQL void_job_invoice_keep_money); which one a Stripe refund belongs to is the one whose online payment shows money given back.
+ */
+async function refundOfUnlinkedMoney(ctx: HandlerCtx, refund: CrmPayment): Promise<boolean> {
+  const { data: history, error } = await orgDb(ctx.admin, ctx.orgId).from('production_job_changes').select('changes').eq('job_id', refund.jobId as string).eq('source', 'billing')
+  if (error) throw new Error(`job history read failed: ${error.message}`)
+  const kept = new Set<string>()
+  for (const h of (history ?? []) as Array<{ changes: unknown }>) {
+    for (const c of (Array.isArray(h.changes) ? h.changes : []) as Array<{ field?: string; links?: Array<{ payment?: string; cents?: number }> }>) {
+      if (c?.field === 'invoice_money_kept') for (const l of c.links ?? []) if (l.payment && Number(l.cents) > 0) kept.add(l.payment)
+    }
+  }
+  if (kept.size === 0) return false
+  // org-scope-ok: the refund was verified in this company by loadPayment; this is its own row
+  const { data: own, error: ownError } = await ctx.admin.from('job_payments').select('idempotency_key').eq('id', refund.id).maybeSingle()
+  if (ownError) throw new Error(`refund read failed: ${ownError.message}`)
+  let mine = Array.from(kept)
+  if (String((own as { idempotency_key?: string | null } | null)?.idempotency_key ?? '').startsWith('stripe-')) {
+    const { data: online, error: onlineError } = await orgDb(ctx.admin, ctx.orgId).from('online_payments').select('job_payment_id, refunded_cents, disputed_cents').in('job_payment_id', mine)
+    if (onlineError) throw new Error(`online payments read failed: ${onlineError.message}`)
+    mine = ((online ?? []) as Array<{ job_payment_id: string; refunded_cents: number | null; disputed_cents: number | null }>).filter((o) => Number(o.refunded_cents ?? 0) + Number(o.disputed_cents ?? 0) > 0).map((o) => o.job_payment_id)
+  }
+  if (mine.length === 0) return false
+  // The refund came off live invoices for its whole amount, or part of it was money waiting on the job (a credit in QuickBooks).
+  const offInvoices = refund.applications.filter((a) => a.appliedCents < 0)
+  if (offInvoices.reduce((t, a) => t - a.appliedCents, 0) < Math.abs(refund.amountCents)) return true
+  for (const id of mine) {
+    const pay = await loadPayment(ctx.admin, ctx.orgId, id)
+    const on = offInvoices.filter((a) => pay?.applications.some((x) => x.invoiceId === a.invoiceId && x.appliedCents > 0))
+    const link = on.length > 0 ? await ctx.links.get('job_payments', id, 'Payment') : null
+    if (!link) continue // another payment's refund, or not sent yet: it will be sent on the invoice it is on now
+    const lines = ((must(await ctx.client.read<QbObject>('Payment', link.qb_id)).Line ?? []) as Array<{ LinkedTxn?: Array<{ TxnId?: string }> }>).flatMap((l) => (l.LinkedTxn ?? []).map((x) => String(x.TxnId)))
+    for (const a of on) {
+      const inv = await ctx.links.get('job_invoices', a.invoiceId, 'Invoice')
+      if (!inv || !lines.includes(inv.qb_id)) return true
+    }
+  }
+  return false
+}
+
 const paymentHandler = (refund: 'auto' | 'disputed'): EventHandler => async (ctx, row) => {
   if (row.entity_table !== 'job_payments') return badEvent(row)
   const p = await loadPayment(ctx.admin, ctx.orgId, row.entity_id)
@@ -556,6 +664,9 @@ const paymentHandler = (refund: 'auto' | 'disputed'): EventHandler => async (ctx
     const voidedTargets = await Promise.all((job && oneInvoice ? [{ t: 'production_jobs', id: job.id }] : p.applications.map((a) => ({ t: 'job_invoices', id: a.invoiceId }))).map((x) => ctx.links.get(x.t, x.id, 'Invoice')))
     if ((job && job.status === 'cancelled') || voidedTargets.some((l) => l && l.sent_total_cents === 0)) {
       return needsYou('refund_after_void', 'This refund is for a sale that was cancelled, so its invoice is voided in QuickBooks and the customer’s payment now sits there as a credit. To record the refund: in QuickBooks open the customer, find that credit and refund it. The CRM does not post a second refund (it would count the money back twice). When that is done, press Skip.')
+    }
+    if (job && !oneInvoice && (await refundOfUnlinkedMoney(ctx, p))) {
+      return needsYou('refund_after_void', 'This refund is for a payment whose invoice was voided in the CRM while the money stayed on the job. In QuickBooks that payment is not on a live invoice for the refunded amount, so it sits there as a credit on the customer. To record the refund: in QuickBooks open the customer, find that credit and refund it. The CRM does not post a second refund (it would count the money back twice). When that is done, press Skip.')
     }
     const body = buildRefundReceiptBody({ ...p, amountCents: Math.abs(p.amountCents) }, { settings: s, customerRef, disputed: row.event_type === 'payment.disputed' })
     const ours = await findOurs(ctx, 'RefundReceipt', crmMarker('ref', p.id), [`CustomerRef = ${qbQuoteLocal(customerRef)}`])
@@ -648,6 +759,7 @@ export const HANDLERS: Record<string, EventHandler> = {
   'payment.refunded': paymentHandler('auto'),
   'payment.disputed': paymentHandler('disputed'),
   'payment.voided': paymentVoided,
+  'payment.applied': paymentApplied,
   'bill.recorded': billRecorded,
   'bill.voided': billVoided,
 }

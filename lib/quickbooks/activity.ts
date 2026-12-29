@@ -87,6 +87,7 @@ const VERB: Record<string, string> = {
   'payment.refunded': 'Refund',
   'payment.disputed': 'Lost dispute',
   'payment.voided': 'Void payment',
+  'payment.applied': 'Move payment to its invoice',
   'bill.recorded': 'Vendor bill',
   'bill.voided': 'Vendor bill voided',
 }

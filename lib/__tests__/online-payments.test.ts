@@ -562,6 +562,77 @@ describe('review: refunds and disputes', () => {
     expect(d.tables.job_invoices.find((i) => i.id === 'inv-dep')?.status).toBe('paid')
   })
 
+  test('the invoice was voided with the card money kept on the job, then put on another invoice: later refunds come off the new one', async () => {
+    const { applyPaymentToInvoice, voidInvoice } = await import('@/lib/invoices')
+    const d = seed()
+    d.tables.job_invoices.push({ id: 'inv-new', org_id: ORG, job_id: 'job1', customer_id: null, invoice_number: 'INV-26-0100-2', invoice_kind: 'standard', status: 'sent', total_cents: 4000, tax_cents: 0 }, { id: 'inv-old-kept', org_id: ORG, job_id: 'job1', customer_id: null, invoice_number: 'INV-26-0100-3', invoice_kind: 'deposit', status: 'sent', total_cents: 6000, tax_cents: 0 })
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-old-kept' }
+    stripe['GET /v1/payment_intents/pi_mv'] = () => ({ json: pi('pi_mv', meta, { amount: 5000, amount_received: 5000 }) })
+    await handleStripeWebhookEvent(d.client as never, event('evt_mv', 'payment_intent.succeeded', { id: 'pi_mv', metadata: meta }), NOW)
+    const refunds: Row[] = []
+    stripe['GET /v1/refunds'] = () => ({ json: { data: refunds } })
+    stripe['GET /v1/disputes'] = () => ({ json: { data: [] } })
+    const refund = async (id: string, amount: number) => {
+      refunds.push({ id, amount, status: 'succeeded', created: visaCharge.created + refunds.length })
+      await handleStripeWebhookEvent(d.client as never, event(`evt_${id}`, 'charge.refunded', { id: 'ch_1', payment_intent: 'pi_mv' }), NOW)
+    }
+    const on = (id: string) => d.tables.invoice_payments.filter((x) => x.invoice_id === id).reduce((t, x) => t + Number(x.applied_cents), 0)
+    // $10 back while it is still on its own invoice, then the void keeps the other $40 on the job
+    await refund('re_a', 1000)
+    expect(on('inv-old-kept')).toBe(4000)
+    await voidInvoice(d.client as never, 'inv-old-kept', 'wrong invoice', { releaseCents: 4000 })
+    const pay = String(d.tables.job_payments[0].id)
+    // the refunded $10 can't come back to life on the new invoice
+    await expect(applyPaymentToInvoice(d.client as never, ORG, 'inv-new', pay, 5000)).rejects.toThrow('Only $40.00')
+    await applyPaymentToInvoice(d.client as never, ORG, 'inv-new', pay, 4000)
+    expect(d.tables.job_invoices.find((i) => i.id === 'inv-new')?.status).toBe('paid')
+    await refund('re_b', 1500)
+    await handleStripeWebhookEvent(d.client as never, event('evt_replay', 'charge.refund.updated', { id: 're_b', payment_intent: 'pi_mv' }), NOW)
+    expect([on('inv-new'), on('inv-old-kept'), d.tables.job_invoices.find((i) => i.id === 'inv-new')?.status]).toEqual([2500, 0, 'partially_paid'])
+    await refund('re_c', 2500)
+    expect([on('inv-new'), d.tables.job_invoices.find((i) => i.id === 'inv-new')?.status, d.tables.job_invoices.find((i) => i.id === 'inv-old-kept')?.status]).toEqual([0, 'sent', 'void'])
+    expect(d.tables.job_payments.reduce((t, p) => t + Number(p.amount_cents), 0)).toBe(0)
+  })
+
+  test('paid in full by card on the wrong invoice, moved, then refunded: the refund comes off the new invoice; the totals are set before the rows', async () => {
+    const { applyPaymentToInvoice, voidInvoice } = await import('@/lib/invoices')
+    const d = seed()
+    d.tables.job_invoices.push({ id: 'inv-new', org_id: ORG, job_id: 'job1', customer_id: null, invoice_number: 'INV-26-0100-2', invoice_kind: 'standard', status: 'sent', total_cents: 9000, tax_cents: 0 })
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-dep' }
+    stripe['GET /v1/payment_intents/pi_full'] = () => ({ json: pi('pi_full', meta, { amount: 5000, amount_received: 5000 }) })
+    await handleStripeWebhookEvent(d.client as never, event('evt_full', 'payment_intent.succeeded', { id: 'pi_full', metadata: meta }), NOW)
+    const st = (id: string) => d.tables.job_invoices.find((i) => i.id === id)?.status
+    expect(st('inv-dep')).toBe('paid')
+    await voidInvoice(d.client as never, 'inv-dep', 'wrong invoice', { releaseCents: 5000 })
+    await applyPaymentToInvoice(d.client as never, ORG, 'inv-new', String(d.tables.job_payments[0].id), 5000)
+    stripe['GET /v1/refunds'] = () => ({ json: { data: [{ id: 're_f', amount: 5000, status: 'succeeded', created: visaCharge.created }] } })
+    stripe['GET /v1/disputes'] = () => ({ json: { data: [] } })
+    const client = d.client as unknown as { rpc: (n: string, a: Row) => unknown }
+    const real = client.rpc.bind(client)
+    const refundedAtWrite: unknown[] = []
+    client.rpc = (n, a) => { if (n === 'record_job_payment') refundedAtWrite.push(d.tables.online_payments[0].refunded_cents); return real(n, a) }
+    await handleStripeWebhookEvent(d.client as never, event('evt_full_r', 'charge.refunded', { id: 'ch_1', payment_intent: 'pi_full' }), NOW)
+    expect(refundedAtWrite).toEqual([5000])
+    expect([st('inv-new'), st('inv-dep')]).toEqual(['sent', 'void'])
+    expect(d.tables.job_payments.map((p) => p.amount_cents)).toEqual([5000, -5000])
+  })
+
+  test('refunded while it waits on the job, on no invoice: the job total drops and it can go on nothing', async () => {
+    const { applyPaymentToInvoice, voidInvoice } = await import('@/lib/invoices')
+    const d = seed()
+    d.tables.job_invoices.find((i) => i.id === 'inv-dep')!.total_cents = 6000
+    const meta = { crm_org_id: ORG, invoice_id: 'inv-dep' }
+    stripe['GET /v1/payment_intents/pi_w'] = () => ({ json: pi('pi_w', meta, { amount: 5000, amount_received: 5000 }) })
+    await handleStripeWebhookEvent(d.client as never, event('evt_w', 'payment_intent.succeeded', { id: 'pi_w', metadata: meta }), NOW)
+    await voidInvoice(d.client as never, 'inv-dep', 'wrong invoice', { releaseCents: 5000 })
+    d.tables.job_invoices.push({ id: 'inv-new', org_id: ORG, job_id: 'job1', customer_id: null, invoice_number: 'INV-26-0100-2', invoice_kind: 'standard', status: 'sent', total_cents: 5000, tax_cents: 0 })
+    stripe['GET /v1/refunds'] = () => ({ json: { data: [{ id: 're_w', amount: 5000, status: 'succeeded', created: visaCharge.created }] } })
+    stripe['GET /v1/disputes'] = () => ({ json: { data: [] } })
+    await handleStripeWebhookEvent(d.client as never, event('evt_w_r', 'charge.refunded', { id: 'ch_1', payment_intent: 'pi_w' }), NOW)
+    expect(d.tables.job_payments.map((p) => p.amount_cents)).toEqual([5000, -5000])
+    await expect(applyPaymentToInvoice(d.client as never, ORG, 'inv-new', String(d.tables.job_payments[0].id), 5000)).rejects.toThrow('undone or refunded')
+  })
+
   test('lost dispute: a negative payment (outbox payment.disputed), the invoice re-opens, the job is no longer paid in full', async () => {
     const d = seed()
     const meta = { crm_org_id: ORG, invoice_id: 'inv-dep' }
