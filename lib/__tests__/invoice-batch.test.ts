@@ -38,8 +38,9 @@ jest.mock('@/lib/visit-collections-db', () => ({ payPart: (...a: PayPartArgs) =>
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import {
-  batchDevelopment, batchLineWhere, batchNumberFor, developmentOptions, filterByDevelopment, nextBatchSeq, normalizeCustomerPo, renderBatchEmail, splitBatchPayment, type BatchDocument,
+  batchDevelopment, batchLineWhere, batchNumberFor, developmentOptions, filterByDevelopment, nextBatchSeq, normalizeCustomerPo, splitBatchPayment, type BatchDocument,
 } from '@/lib/invoice-batch'
+import { renderBatchEmail } from '@/lib/invoice-paper-email'
 import { createInvoiceBatch, loadBatchDocument, loadBillableJobs, recordBatchPayment, sendInvoiceBatch } from '@/lib/invoice-batch-db'
 import { invoiceRowsToResult, invoiceSearchText } from '@/lib/invoice-list'
 

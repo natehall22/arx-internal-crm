@@ -26,6 +26,8 @@
  * subtotal (all-taxable → the whole discount; nothing taxable → none), rounded once.
  */
 
+import { formatCents } from '@/lib/format'
+
 export const SALES_TAX_SETTINGS_KEY = 'salesTax'
 
 /** Starting rate of a NOT-SET-UP company's proposal builder (the original hard-coded value; byte-identical). */
@@ -253,11 +255,26 @@ export function taxLineLabel(line: Pick<TaxLine, 'name' | 'percent'>): string {
 }
 
 /**
- * Tax rows to print on an invoice (screen + print page): one per stored rate. Invoices with no snapshot (created
- * before sales tax, or never taxed) print none — their total is the subtotal, as before.
+ * The part of an invoice that was taxed, only when just some of it was and the saved lines prove it: the lines marked taxable add up to
+ * the taxable amount saved with the tax, and every saved rate on that amount gives exactly its saved tax. Null = say nothing about it;
+ * it is never worked back from the tax.
  */
-export function invoiceTaxRows(invoice: { tax_lines?: unknown }): Array<{ label: string; amountCents: number }> {
-  return (readStoredTaxLines(invoice.tax_lines) ?? []).map((l) => ({ label: taxLineLabel(l), amountCents: l.amount_cents }))
+function partTaxedCents(invoice: { taxable_subtotal_cents?: number | null; subtotal_cents?: number | null }, items: readonly { line_total_cents: number; taxable?: boolean | null }[], rows: readonly TaxLine[]): number | null {
+  const taxed = items.filter((i) => i.taxable === true).reduce((s, i) => s + i.line_total_cents, 0)
+  if (taxed <= 0 || taxed !== invoice.taxable_subtotal_cents) return null
+  if (items.reduce((s, i) => s + i.line_total_cents, 0) !== invoice.subtotal_cents || taxed === invoice.subtotal_cents) return null
+  return rows.every((r) => Math.round(taxed * (r.percent / 100)) === r.amount_cents) ? taxed : null
+}
+
+/**
+ * Tax rows to print on an invoice (screen + print page): one per stored rate. Invoices with no snapshot (created
+ * before sales tax, or never taxed) print none — their total is the subtotal, as before. With the invoice's lines, a partly taxed one
+ * names the amount: "Sales tax (7% of $4,880.00)".
+ */
+export function invoiceTaxRows(invoice: { tax_lines?: unknown; taxable_subtotal_cents?: number | null; subtotal_cents?: number | null }, items: readonly { line_total_cents: number; taxable?: boolean | null }[] = []): Array<{ label: string; amountCents: number }> {
+  const rows = readStoredTaxLines(invoice.tax_lines) ?? []
+  const part = partTaxedCents(invoice, items, rows)
+  return rows.map((l) => ({ label: part === null ? taxLineLabel(l) : `${l.name} (${l.percent}% of ${formatCents(part)})`, amountCents: l.amount_cents }))
 }
 
 export type TaxExemptionPatch = {

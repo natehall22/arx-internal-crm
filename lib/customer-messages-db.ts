@@ -82,7 +82,7 @@ import {
   type RenderedMessage,
   type RowKind,
 } from '@/lib/customer-messages'
-import { orgLogoHref } from '@/lib/files/files-object'
+import { loadEmailLogo } from '@/lib/email-logo'
 import { loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
 import { formatCents } from '@/lib/format'
 import { findOrgInvoice } from '@/lib/invoices'
@@ -188,7 +188,7 @@ export const BLOCK_REASON_TEXT: Record<BlockReason, string> = {
  * `orgs` columns, website `settings.brand.website` — never a fallback (no other company's values can ever appear, whatever
  * the deployment). `missing` = required fields that are blank: nothing is sent until they are filled.
  */
-export function companyIdentity(org: OrgRow, appUrl: string | null): { company: EmailCompany; from: { name: string; address: string }; missing: BlockReason[] } {
+export function companyIdentity(org: OrgRow): { company: EmailCompany; from: { name: string; address: string }; missing: BlockReason[] } {
   const brand = (org.settings?.brand ?? {}) as Record<string, unknown>
   const name = present(org.name)
   const email = normalizeEmail(org.email) ?? ''
@@ -208,7 +208,7 @@ export function companyIdentity(org: OrgRow, appUrl: string | null): { company: 
       email,
       website: present(brand.website),
       addressLine,
-      logoUrl: appUrl ? orgLogoHref(org.id, org as Parameters<typeof orgLogoHref>[1], { appUrl }) : null,
+      logo: null, // the email's sender adds it (lib/email-logo.ts): it takes a read
     },
     from: { name, address: email },
     missing,
@@ -276,7 +276,8 @@ export async function loadSendContext(
   const appUrl = await tryOrgAppUrl(orgId, 'customer-messages')
   if (!appUrl && (!sms || purpose === 'auto')) return { ok: false, reason: 'no_app_url' }
   const timeZone = orgTimeZone(o.timezone)
-  const id = companyIdentity(o, appUrl)
+  const id = companyIdentity(o)
+  if (!sms) id.company.logo = await loadEmailLogo(admin, o, appUrl)
   // A text goes out under the company's NAME and number: the email and postal address are an email's requirements.
   const blocked = sms ? (id.missing.includes('missing_company_name') ? 'missing_company_name' : null) : (id.missing[0] ?? null)
   return {
@@ -313,7 +314,7 @@ export async function loadCustomerMessagesBlockedQueue(admin: SupabaseClient, or
   if (!features.customerMessages) return null
   const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings').eq('id', orgId).maybeSingle()
   if (!org || !anyMessageOn(messageSettingsOf((org as OrgRow).settings))) return null
-  const { missing } = companyIdentity(org as OrgRow, null)
+  const { missing } = companyIdentity(org as OrgRow)
   if (missing.length === 0) return null
   const { count } = await orgDb(admin, orgId).from('customer_messages').select('id', { count: 'exact', head: true }).eq('status', 'blocked')
   return {
@@ -1393,7 +1394,7 @@ export async function visitMessageOutlook(admin: SupabaseClient, orgId: string, 
   const { data: org } = await admin.from('orgs').select('id, name, address, phone, email, settings, timezone').eq('id', orgId).maybeSingle()
   if (!org) return none
   const settings = messageSettingsOf((org as OrgRow).settings)
-  const identity = companyIdentity(org as OrgRow, null)
+  const identity = companyIdentity(org as OrgRow)
   const customer = await loadCustomer(admin, orgId, customerId)
   if (!customer || customer.off) return none
   const kinds: VisitMessageOutlook['kinds'] = []

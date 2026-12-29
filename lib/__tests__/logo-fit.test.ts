@@ -6,6 +6,7 @@ import { execSync } from 'child_process'
 import { jsPDF } from 'jspdf'
 import * as zlib from 'zlib'
 
+import { emailLogoImg } from '@/lib/customer-email-layout'
 import { drawLogo, fitLogo } from '@/lib/pdf/logo-fit'
 
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
@@ -47,9 +48,9 @@ describe('guard: no jsPDF image is drawn outside the logo helper', () => {
     expect(stray).toEqual([])
     for (const f of SIGNATURE_ONLY) expect(readFileSync(join(root, f), 'utf8')).not.toMatch(/addImage\([^)]*logo/i)
   })
-  it('the proposal PDF logo box contains (never stretches) and the email logo only has max sizes', () => {
+  it('the proposal PDF logo box contains (never stretches) and the email logo has its own worked-out width and height', () => {
     const root = join(__dirname, '..', '..')
     expect(readFileSync(join(root, 'components/ProposalPDFv2.tsx'), 'utf8')).toMatch(/coverLogo: \{[\s\S]*?objectFit: 'contain'/)
-    expect(readFileSync(join(root, 'lib/customer-email-layout.ts'), 'utf8')).toMatch(/height:auto;width:auto;max-height:56px;max-width:220px/)
+    expect(emailLogoImg({ url: 'https://x.test/l.png', width: 240, height: 24 }, 'Co', 0)).toMatch(/width="240" height="24" style="[^"]*width:240px;height:24px/)
   })
 })

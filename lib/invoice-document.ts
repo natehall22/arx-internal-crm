@@ -11,6 +11,8 @@ import { formatPhone } from '@/lib/format'
 import { paperPayerOf, type ClientRest, type OutsidePayer } from '@/lib/funding/invoice-payer'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { invoiceTaxRows } from '@/lib/sales-tax'
+import { loadPaidOn } from '@/lib/invoice-paid-on'
+import { hidesLinePrices, withoutLinePrices, type InvoiceDocItem } from '@/lib/invoice-line-prices'
 import { invoiceOwed } from '@/lib/invoice-balance'
 import type { JobInvoice, JobInvoiceItem } from '@/lib/types/invoices'
 import { isUuid } from '@/lib/uuid'
@@ -28,10 +30,14 @@ export interface InvoiceBillTo {
 
 export interface InvoiceDocument {
   invoice: JobInvoice
-  items: JobInvoiceItem[]
+  items: InvoiceDocItem[]
+  /** The lines' prices are not for this reader and are not in `items` (lib/invoice-line-prices.ts); a credit keeps its amount. */
+  linePricesHidden?: true
   appliedCents: number
   balanceCents: number
   isPaid: boolean
+  /** The day it was paid in full (lib/invoice-paid-on.ts); null = not paid, or not known. */
+  paidOn?: string | null
   taxRows: Array<{ label: string; amountCents: number }>
   company: { legalName: string; address: string; phone: string; email: string }
   billTo: InvoiceBillTo
@@ -195,15 +201,26 @@ export function restDocument(doc: InvoiceDocument, rest: ClientRest): InvoiceDoc
     appliedCents: rest.totalCents - Math.max(0, balanceCents),
     balanceCents,
     isPaid: balanceCents <= 0,
+    // The day belongs to the whole draw, bank money included, not to what the client paid.
+    paidOn: null,
   }
+}
+
+/** How the job is billed (`time_materials` = by the hour), or null: a fixed price, or not readable. */
+async function jobBillingMode(admin: SupabaseClient, orgId: string, jobId: string): Promise<string | null> {
+  const { data, error } = await admin.from('production_jobs').select('billing_mode').eq('id', jobId).eq('org_id', orgId).maybeSingle()
+  if (error) console.error('loadInvoiceDocument: billing mode not readable, read as a fixed price', jobId, error.message)
+  return (data as { billing_mode?: string | null } | null)?.billing_mode ?? null
 }
 
 /**
  * The whole document for an invoice already found in `orgId` (findOrgInvoice / findPrintableInvoice), as the one who owes it now gets it.
  * `office` = our own copy: always as it was billed, whoever was marked for the rest of a short draw since.
+ * A fixed-price job's line prices are left out for everyone who reads it as a customer, our printed copy included (it is the paper the
+ * customer gets; staff see the lines on the invoice window). `linePrices` = keep them: only the insurance carrier's copy.
  */
-export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, invoice: JobInvoice, opts: { office?: boolean } = {}): Promise<InvoiceDocument> {
-  const [itemsRes, owed, orgRes, paper] = await Promise.all([
+export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, invoice: JobInvoice, opts: { office?: boolean; linePrices?: boolean } = {}): Promise<InvoiceDocument> {
+  const [itemsRes, owed, orgRes, paper, billingMode] = await Promise.all([
     admin.from('job_invoice_items').select('*').eq('invoice_id', invoice.id).order('sort_order', { ascending: true }),
     // THE balance rule (lib/invoice-balance.ts): a job invoice on a job paid in full owes $0, whatever was applied to it.
     invoiceOwed(admin, orgId, invoice),
@@ -211,6 +228,7 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     invoice.job_id
       ? jobInvoicePaper(admin, orgId, invoice, invoice.job_id, opts.office === true)
       : billToForCustomer(admin, orgId, String(invoice.customer_id), invoice.property_id ?? null).then((billTo) => ({ billTo, rest: null })),
+    invoice.job_id ? jobBillingMode(admin, orgId, invoice.job_id) : null,
   ])
   const appliedCents = owed.paidCents
   const balanceCents = owed.balanceCents
@@ -225,7 +243,8 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     appliedCents,
     balanceCents,
     isPaid: balanceCents <= 0,
-    taxRows: invoiceTaxRows(invoice),
+    paidOn: balanceCents <= 0 && invoice.status !== 'void' ? ((await loadPaidOn(admin, [invoice])).get(invoice.id) ?? null) : null,
+    taxRows: invoiceTaxRows(invoice, (itemsRes.data ?? []) as JobInvoiceItem[]),
     company: {
       legalName: brand.legalName,
       address: brand.address,
@@ -234,5 +253,7 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     },
     billTo: paper.billTo,
   }
-  return paper.rest ? restDocument(doc, paper.rest) : doc
+  const hide = !opts.linePrices && hidesLinePrices({ settings: org?.settings, jobId: invoice.job_id, billingMode, items: doc.items })
+  const shown = paper.rest ? restDocument(doc, paper.rest) : doc
+  return hide ? withoutLinePrices(shown) : shown
 }

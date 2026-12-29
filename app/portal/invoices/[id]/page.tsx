@@ -5,6 +5,7 @@ import { CUSTOMER_LINK } from '@/components/customer/ui'
 import { PayButton, PrintButton } from '@/components/portal/PortalActions'
 import { money, shortDate } from '@/components/portal/format'
 import PortalShell, { Panel } from '@/components/portal/PortalShell'
+import { quantityNote } from '@/lib/invoice-line-prices'
 import { loadInvoiceDocument } from '@/lib/invoice-document'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { loadPortalCompany } from '@/lib/portal/brand'
@@ -17,7 +18,7 @@ import type { JobInvoice } from '@/lib/types/invoices'
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Invoice', robots: { index: false, follow: false }, referrer: 'no-referrer' }
 
-/** One invoice of the signed-in customer: lines, tax, what is paid, Pay, and print / save as PDF. Never notes or costs. */
+/** One invoice of the signed-in customer: lines (a fixed-price job's without prices, lib/invoice-line-prices.ts), tax, what is paid, Pay, and print / save as PDF. Never notes or costs. */
 export default async function PortalInvoicePage({ params }: { params: { id: string } }) {
   const admin = createServiceClient()
   const session = await getPortalSession(admin)
@@ -41,8 +42,8 @@ export default async function PortalInvoicePage({ params }: { params: { id: stri
         <ul className="mt-4 divide-y divide-[#e5e3dc]">
           {doc.items.map((it) => (
             <li key={it.id} className="flex justify-between gap-3 py-2 text-base">
-              <span className="min-w-0 break-words">{it.description}</span>
-              <span className="font-semibold tabular-nums">{money(it.line_total_cents)}</span>
+              <span className="min-w-0 whitespace-pre-line break-words">{it.description}{doc.linePricesHidden && quantityNote(it.qty) ? <span className="block">{quantityNote(it.qty)}</span> : null}</span>
+              {it.line_total_cents === null ? null : <span className="shrink-0 font-semibold tabular-nums">{money(it.line_total_cents)}</span>}
             </li>
           ))}
         </ul>

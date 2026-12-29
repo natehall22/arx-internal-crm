@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { clientViewOf } from '@/lib/funding/invoice-payer'
-import { readCustomerButton } from '@/lib/company-look'
+import { paperColorOf, settingsOfRow } from '@/lib/company-look'
 import { fenceAllowsOrg } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { orgLogoHref } from '@/lib/files/files-object'
@@ -52,7 +52,8 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
   const brand = await getDocumentBrand(admin, orgId)
   const { data: org } = await admin.from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
   const logoHref = orgLogoHref(orgId, (org ?? {}) as Parameters<typeof orgLogoHref>[1])
-  const company = { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref, color: readCustomerButton((org as { settings?: unknown } | null)?.settings) }
+  // The same color as the Pay button in the invoice email that led here.
+  const company = { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref, color: paperColorOf(settingsOfRow(org)) }
   const base = {
     company,
     allowPartial: online.settings.allowPartial,
