@@ -1,3 +1,5 @@
+import { COST_FILE_CATEGORY, isCostFile } from '@/lib/files/cost-files'
+
 export type LinkedRecordType = 'contract' | 'change_order' | null
 
 export type DocumentRole =
@@ -23,6 +25,7 @@ export interface DocumentRowForVersioning {
   description: string | null
   is_protected: boolean
   version: number
+  storage_path?: string | null
   /** Customer portal "Show to customer". Missing (column not yet applied / not selected) = not shared. */
   shared_with_customer?: boolean | null
 }
@@ -35,7 +38,7 @@ export function isMissingColumnError(error: { code?: string | null; message?: st
 
 /** The columns Replace Version reads from the version it replaces (both replace routes). */
 export const REPLACE_SOURCE_BASE_COLUMNS =
-  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version'
+  'id, org_id, job_id, customer_id, linked_record_type, linked_record_id, document_role, category, title, description, is_protected, version, storage_path'
 
 /**
  * The version being replaced, read with its share tick. `shared_with_customer` only exists once the customer-portal
@@ -154,7 +157,8 @@ export function createReplacementDocumentVersion(args: {
       filename: args.filename,
       file_size: args.fileSize ?? null,
       mime_type: args.mimeType ?? null,
-      category: args.previous.category,
+      // A cost file stays one, whatever its label was changed to.
+      category: isCostFile(args.previous) ? COST_FILE_CATEGORY : args.previous.category,
       title: args.previous.title,
       description: args.previous.description,
       status: 'active' as DocumentStatus,

@@ -86,7 +86,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
         <p className="px-1 text-ui-base text-ink">No deals yet.</p>
         <OtherWorkList lines={otherWork} />
         {builder ? null : <CustomerRecords customerId={c.id} extras={extras} headerAdd />}
-        <CustomerDocuments customerId={c.id} orgId={viewer.orgId} extras={extras} />
+        <CustomerDocuments customerId={c.id} orgId={viewer.orgId} extras={extras} profile={profile} />
         <JobberHistoryCard entries={jobberHistory} />
       </main>
     </div>

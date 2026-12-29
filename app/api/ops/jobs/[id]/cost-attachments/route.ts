@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildCostAttachmentStoragePath } from '@/lib/files/storage'
+import { COST_FILE_CATEGORY } from '@/lib/files/cost-files'
 import { newDocumentInsert } from '@/lib/files/documents'
+import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const runtime = 'nodejs'
@@ -18,6 +20,9 @@ export async function POST(
     if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
+    // Who may attach a cost file: lib/cost-file-access.ts.
+    const refused = await costFileRefusal(supabase, profile)
+    if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
     const jobId = params.id
 
     const { data: job } = await supabase
@@ -88,7 +93,7 @@ export async function POST(
       filename: file.name,
       fileSize: file.size,
       mimeType: file.type || null,
-      category: 'cost_attachment',
+      category: COST_FILE_CATEGORY,
       title: null,
       description: null,
       uploadedBy: profile.id,

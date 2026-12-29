@@ -137,3 +137,27 @@ describe('before the database update', () => {
     await expect(loadPermitNeeds(broken, 'o1', [{ id: 'j1', status: 'sold' }], new Date())).rejects.toThrow('timeout')
   })
 })
+
+it('a supplier cost file is neither shown on a permit nor added to one by someone who may not see cost files', async () => {
+  const patches: unknown[] = []
+  const db = createFakeDb(
+    {
+      production_jobs: [{ id: 'j1', org_id: 'o1', permit_required: true, permit_status: 'approved', permit_number: null }],
+      job_permits: [{ id: 'p1', org_id: 'o1', job_id: 'j1', permit_type: 'Building', status: 'approved', document_ids: ['d-plan', 'd-bill'], voided_at: null }],
+      job_permit_inspections: [],
+      documents: [
+        { id: 'd-plan', org_id: 'o1', job_id: 'j1', filename: 'plan.pdf', category: 'permit', storage_path: 'o1/jobs/j1/documents/plan.pdf', status: 'active', deleted_at: null },
+        { id: 'd-bill', org_id: 'o1', job_id: 'j1', filename: 'bill.pdf', category: 'cost_attachment', storage_path: 'o1/jobs/j1/costs/bill.pdf', status: 'active', deleted_at: null },
+      ],
+    },
+    { rpc: { save_job_permit: (a) => { patches.push(a.p_patch); return { permit: { id: 'p1' }, before: null, created: false } } } }
+  )
+  const ctx = { orgId: 'o1', userId: 'u1', jobId: 'j1', canSeeMoney: false }
+  const names = async (seesCostFiles?: boolean) => (await loadJobPermits(db.client, { ...ctx, seesCostFiles }))![0].files.map((f) => f.name)
+  expect([await names(), await names(false), await names(true)]).toEqual([['plan.pdf'], ['plan.pdf'], ['plan.pdf', 'bill.pdf']])
+  const add = (doc: string, seesCostFiles: boolean) => saveJobPermit(db.client, { ...ctx, seesCostFiles }, { permitId: 'p1', body: { add_document: doc } })
+  expect(await add('d-bill', false)).toEqual({ error: 'That file is not on this job', status: 404 })
+  expect(patches).toEqual([])
+  expect(await add('d-plan', false)).toEqual({ permitId: 'p1' })
+  expect(await add('d-bill', true)).toEqual({ permitId: 'p1' })
+})

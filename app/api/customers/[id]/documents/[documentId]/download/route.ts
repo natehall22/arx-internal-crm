@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { findCustomerDocument } from '@/lib/customer-documents'
+import { maySeeCustomerCostFiles } from '@/lib/cost-file-access'
 import { signStoredDocument } from '@/lib/files/stored-document'
 import { threadAuth } from '@/lib/threads/api'
 
@@ -18,7 +19,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
   const access = await resolveCustomerAccess(ctx.admin, ctx.viewer, params.id)
   if (!access?.read || !access.documents) return notFound()
-  const doc = await findCustomerDocument(ctx.admin, ctx.viewer.orgId, params.id, params.documentId, access.own)
+  const doc = await findCustomerDocument(ctx.admin, ctx.viewer.orgId, params.id, params.documentId, access.own, () => maySeeCustomerCostFiles(ctx.admin, ctx.profile))
   if (!doc) return notFound()
   const url = await signStoredDocument(ctx.admin, ctx.viewer.orgId, doc.storage_path, 60 * 10, { download: true })
   if (!url) return notFound()

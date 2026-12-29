@@ -4,6 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildCostAttachmentStoragePath, safeUploadFilename } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
+import { costFileRefusal } from '@/lib/cost-file-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const runtime = 'nodejs'
@@ -18,6 +19,9 @@ export async function POST(
     if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
+    // Who may attach a cost file: lib/cost-file-access.ts.
+    const refused = await costFileRefusal(supabase, profile)
+    if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status })
     const jobId = params.id
 
     const { data: job } = await supabase

@@ -1,3 +1,4 @@
+import { mayAttachCostFiles } from '@/lib/cost-file-access'
 import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
 import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
@@ -109,6 +110,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
 
   const moneyGates = await resolveJobMoneyGates(admin, profile, opsAccess)
   const canViewJobBilling = moneyGates.books
+  const canAttachCostFiles = await mayAttachCostFiles(admin, profile)
 
   const jobQueryWithPaymentMethod = supabase
     .from('production_jobs')
@@ -640,6 +642,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       canCancelJob={canCancelJob}
       canEditJobs={canEditJobs}
       canViewJobBilling={canViewJobBilling}
+      canAttachCostFiles={canAttachCostFiles}
       canEditPayrollAttribution={canEditPayrollAttribution}
       isSuperAdmin={isSuperAdmin(profile)}
       canEditFinancialSource={canEditFinancialSource}
