@@ -28,7 +28,7 @@ export default async function CustomerStatementPage({ params }: { params: { id: 
   return (
     <div className="mx-auto max-w-3xl bg-white p-8 text-black">
       <style>{'@media print{.no-print{display:none !important}}'}</style>
-      <PrintButton />
+      <div className="no-print mb-4 flex justify-end"><PrintButton /></div>
       <h1 className="text-2xl font-bold">{company?.name ?? ''}</h1>
       {company?.addressLine ? <div className="text-sm">{company.addressLine}</div> : null}
       {company ? <div className="text-sm">{[company.phone, company.email].filter(Boolean).join(' · ')}</div> : null}

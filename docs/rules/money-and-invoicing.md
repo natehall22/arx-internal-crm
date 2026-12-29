@@ -178,6 +178,8 @@ ONE invoice system: `job_invoices` (+ items, `invoice_payments`, `job_payments`)
   really emailed (`sendCustomerInvoice`: email first, then mark sent); job invoices keep the old "mark sent" stub — the
   original company is unchanged. `renderInvoiceEmail(doc, { payUrl })` is where a card pay link goes.
 
+- **Invoice paper (2026-12-29, Nathan):** `lib/invoice-paper.ts` holds every label and figure (`invoicePaper`, `batchPaper` for a master invoice) and `components/invoices/InvoicePaper.tsx` is the ONE drawing of it for the print pages; the invoice emails (`lib/invoice-paper-email.ts`) and the claim-package PDF (`buildInvoicePdfBuffer`, drawn on the server) lay out the same view. Never a second set of labels or sums. Only the company's own logo and paper color (`loadCompanyFace`, the color a quote starts in), all words ink (`paperColors` keeps the panel light), paid = the app's paid green, no thank-you footer. A sheet number shows only from the second sheet on. Samples: `e2e/invoice-fixtures.ts`, `/dev-harness/invoice-paper?s=`.
+
 - **Money in:** ONE writer `recordCustomerInvoicePayment` → SQL `record_customer_invoice_payment` (locks the invoice, never over
   the balance, a draft is issued on the spot) = a `job_payments` row with `job_id` NULL + `org_id` + `customer_id` and its
   `invoice_payments` application. The Stripe webhook calls this same function (key `stripe:<payment intent>`, see "Online payments"). Every job reader filters

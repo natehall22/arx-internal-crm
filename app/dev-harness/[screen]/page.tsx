@@ -238,6 +238,11 @@ import { HARNESS_BATCH_DOC } from '@/e2e/fixtures'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import PayClient from '@/components/pay/PayClient'
 import DrawRequestView from '@/components/funding/DrawRequest'
+import BackLink from '@/components/BackLink'
+import InvoicePrintButton from '@/app/invoices/[invoiceId]/print/PrintButton'
+import InvoicePaper from '@/components/invoices/InvoicePaper'
+import { FACES, INVOICES, MASTER } from '@/e2e/invoice-fixtures'
+import { batchPaper, invoicePaper } from '@/lib/invoice-paper'
 import { harnessDraw } from '@/e2e/funding-fixtures'
 import PortalHomeView from '@/components/portal/PortalHomeView'
 import PortalSignIn from '@/components/portal/PortalSignIn'
@@ -1074,6 +1079,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           />
         </div>
       )
+    case 'invoice-paper': {
+      // ?s= a sample of e2e/invoice-fixtures.ts, or `master`.
+      const sample = INVOICES[searchParams?.s ?? 'open']
+      const face = FACES[sample?.f ?? 'lawn']
+      return <InvoicePaper view={sample ? invoicePaper(sample.doc) : batchPaper(MASTER, '2026-12-15')} logoHref={face.logoHref} color={face.color} tools={<><BackLink href="/billing" label="Money" className="mb-0" /><InvoicePrintButton /></>} />
+    }
     case 'draw-request':
       return <DrawRequestView draw={harnessDraw(searchParams?.big === '1')} jobId="job-0037" today="2026-12-28" company={{ name: 'Summit Homes', address: '100 Main Street, Concord NC 28025', phone: '(704) 555-0100', email: 'office@summit.test', read: true }} />
     case 'job-tabs':
