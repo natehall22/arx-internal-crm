@@ -17,6 +17,7 @@ import { loadTradeWithJob, syncTradeCalendar } from '@/lib/job-trade-calendar'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { JOB_TRADE_COLUMNS, newCrewLinkToken, parseInstallDays, type JobTradeRow } from '@/lib/job-trades'
+import { papersStop } from '@/lib/trade-papers-stop'
 import { syncJobScheduleFromTrades } from '@/lib/job-trades-db'
 import { markMaterialsOrdered } from '@/lib/job-status-events'
 import { writeJobNote } from '@/lib/threads/job-notes'
@@ -87,6 +88,9 @@ export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, act
   const refused = await staffAssignRefusal(adminClient, actor, source)
   if (refused) return refused
   if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
+  // An owner's setting may refuse a crew on out-of-date papers (off by default).
+  const stopped = await papersStop(adminClient, actor.profile.org_id, input)
+  if (stopped) return { status: stopped.status, body: { error: stopped.error, code: 'papers_out_of_date' } }
   return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null }, refusePastDay: true }, input)
 }
 

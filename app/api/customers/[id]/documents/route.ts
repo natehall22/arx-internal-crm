@@ -20,7 +20,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   if (ctx instanceof NextResponse) return ctx
   const access = await resolveCustomerAccess(ctx.admin, ctx.viewer, params.id)
   if (!access?.read || !access.documents) return notFound()
-  const documents = await loadCustomerDocuments(ctx.admin, ctx.viewer.orgId, params.id, access.own, () => maySeeCustomerCostFiles(ctx.admin, ctx.profile))
+  const documents = await loadCustomerDocuments(ctx.admin, ctx.viewer.orgId, params.id, access.own, { strict: true, seesCosts: () => maySeeCustomerCostFiles(ctx.admin, ctx.profile) }).catch(() => null)
+  if (!documents) return NextResponse.json({ error: 'Could not load the documents' }, { status: 500 })
   return NextResponse.json({ documents, canUpload: access.editDocuments })
 }
 

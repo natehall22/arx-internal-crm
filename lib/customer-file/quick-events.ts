@@ -62,7 +62,7 @@ export function useInvoicesChanged(handler: () => void): void {
  * checks (app/ops/jobs/[id]/JobDetailClient.tsx). The section may not be on screen yet (the tap also opens it), so the ask is
  * held until it mounts, briefly: an old ask must never open a dialog later. Not counted.
  */
-export type JobAction = 'schedule' | 'complete'
+export type JobAction = 'schedule' | 'complete' | 'collect' | 'resume'
 export const JOB_ACTION_EVENT = 'file:job-action'
 const ASK_LASTS_MS = 30_000
 let asked: { jobId: string; action: JobAction; at: number } | null = null

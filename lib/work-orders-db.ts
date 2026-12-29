@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf, customerInScope, filterWorkOrdersToScope, recordScopeOf, seesEveryRecord, workOrderInScope, type CategoryScope } from '@/lib/category-scope'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
+import { papersRefusal } from '@/lib/trade-papers-db'
 
 /**
  * Service work orders (go-backs, repairs, warranty, punch list, inspections, service calls): the ONE place they are created,
@@ -90,6 +92,9 @@ export async function createWorkOrder(admin: SupabaseClient, actor: WorkOrderAct
 
   const scheduled = clip(input.scheduled_date, 10)
   if (scheduled && !/^\d{4}-\d{2}-\d{2}$/.test(scheduled)) return { ok: false, status: 400, error: 'Scheduled date must be a date' }
+  // An owner's setting may refuse a crew with out-of-date papers (off by default). No day yet = judged on today.
+  const stopped = assignedSubId ? await papersRefusal(admin, actor.orgId, assignedSubId, async () => scheduled ?? (await orgTodayYmd(admin, actor.orgId))) : null
+  if (stopped) return stopped
   const hoursRaw = input.estimated_hours
   const hours = hoursRaw === '' || hoursRaw === null || hoursRaw === undefined ? null : Number(hoursRaw)
   if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 10000)) return { ok: false, status: 400, error: 'Estimated hours must be a number' }

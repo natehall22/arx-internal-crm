@@ -8,6 +8,8 @@ import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import { toast } from '@/components/ui/toast'
+import PapersWarning from '@/components/subs/PapersWarning'
+import { papersWarning, type CrewPapers } from '@/lib/trade-papers'
 
 interface Customer {
   id: string
@@ -33,6 +35,7 @@ interface SubContractor {
   company_name: string
   contact_name: string
   services: string[]
+  papers?: CrewPapers
 }
 
 interface NewWorkOrderClientProps {
@@ -40,6 +43,8 @@ interface NewWorkOrderClientProps {
   projects: Project[]
   users: User[]
   subs: SubContractor[]
+  /** The company's day: papers are judged on it while the work order has no date. */
+  today?: string
   initialCustomerId?: string
   initialProjectId?: string
   initialJobId?: string
@@ -51,6 +56,7 @@ export default function NewWorkOrderClient({
   projects,
   users,
   subs,
+  today,
   initialCustomerId,
   initialProjectId,
   initialJobId,
@@ -129,6 +135,9 @@ export default function NewWorkOrderClient({
   }
 
   const [formData, setFormData] = useState(getInitialFormData)
+  const crew = formData.assignee_type === 'sub' ? subs.find((s) => s.id === formData.assigned_sub_id) : undefined
+  const workDay = formData.scheduled_date || today
+  const papersOut = crew && workDay ? papersWarning(crew.company_name, crew.papers, workDay) : null
 
   const handleCustomerChange = (customerId: string) => {
     setFormData(prev => ({ ...prev, customer_id: customerId, project_id: '' }))
@@ -427,6 +436,7 @@ export default function NewWorkOrderClient({
                     ))}
                   </select>
                 )}
+                <PapersWarning note={papersOut?.text ?? null} className="mt-2" />
               </div>
             </div>
 
