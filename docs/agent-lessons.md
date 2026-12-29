@@ -519,3 +519,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
 - 2026-12-28 · A function passed into a call higher up can use a `const` declared lower down (type check and source-text tests both pass, the page crashes): run the page function in a test.
 - 2026-12-28 · The tabbed job was approved from pictures of the standalone page, but every job opens inside the customer file, where it showed a second header card, two gold buttons and the balance twice: take the pictures and run the tests on the page where people really open it.
+- 2026-12-29 · A button that moved to a new place lost what the old path did first (read the payments fresh, ignore a second tap, carry the "Fix it" marker). List what the old button's handler and markup did and keep each one.
+- 2026-12-29 · "Says so when it fails" needs the route to fail: a loader that swallows a read error answers an empty list with 200, and the screen shows "none".

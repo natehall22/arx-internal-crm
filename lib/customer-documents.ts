@@ -36,7 +36,8 @@ const COLS = 'id, title, filename, category, mime_type, file_size, created_at'
 const LINK_COLS = 'linked_record_type, linked_record_id, document_role'
 
 /** The customer's own documents (no job), newest first. property_id is read only once the properties migration is in. */
-export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope): Promise<CustomerDocument[]> {
+/** `strict`: a failed read throws, so the caller can say so instead of showing no documents. */
+export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string, customerId: string, own?: OwnScope, opts?: { strict?: boolean }): Promise<CustomerDocument[]> {
   const base = () =>
     orgDb(admin, orgId).from('documents')
   const run = (cols: string) =>
@@ -48,6 +49,7 @@ export async function loadCustomerDocuments(admin: SupabaseClient, orgId: string
   if (error && isPropertiesNotReadyError(error)) ({ data, error } = await run(COLS))
   if (error) {
     console.error('[customer-documents] load failed', error)
+    if (opts?.strict) throw new Error('Could not load the customer’s documents')
     return []
   }
   let rows = (data ?? []) as Array<Record<string, unknown>>

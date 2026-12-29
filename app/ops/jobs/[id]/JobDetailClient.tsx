@@ -200,7 +200,7 @@ interface Job {
     payment_method?: string | null
     sold_roof_squares?: number | null
   } | null
-  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null
+  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string; filed_doc_ids?: string[] } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
   /** Sold scope card extras read with the job (total null without job financials). */
@@ -295,7 +295,7 @@ function renderWorkflowButton(
     handleCompleteClick: () => void
     /** The payments are being read before the job is marked complete. */
     completeReading?: boolean
-    handleCollectedClick: () => void
+    handleCollectedClick: () => void | Promise<void>
     markCollectedDisabled: boolean
     markCollectedTitle?: string
   }
@@ -361,7 +361,7 @@ function renderWorkflowButton(
           key={id}
           type="button"
           onClick={handleCollectedClick}
-          disabled={saving || markCollectedDisabled}
+          disabled={saving || completeReading || markCollectedDisabled}
           title={markCollectedTitle}
           className={pc}
         >
@@ -441,6 +441,8 @@ interface JobDetailClientProps {
   moneySlot?: React.ReactNode
   filesSlot?: React.ReactNode
   /** In the Customer File: what needs doing on this record (top of Overview) and the rest of the file (bottom of Overview). */
+  /** The file's quick actions: on every tab. */
+  quickSlot?: React.ReactNode
   overviewSlot?: React.ReactNode
   overviewEndSlot?: React.ReactNode
   /** The customer file's header card is this job's header: draw into it. `next` = its own next-step button, if it has one. */
@@ -673,6 +675,7 @@ export default function JobDetailClient({
   notesSlot,
   moneySlot,
   filesSlot,
+  quickSlot,
   overviewSlot,
   overviewEndSlot,
   fileHeader,
@@ -1198,23 +1201,33 @@ export default function JobDetailClient({
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
 
-  // Every "mark complete" (the header's button, the paid banner, the file header) comes through here. The payments are read
-  // again first: a figure from before an undone payment would skip the balance window. One at a time.
-  const completeBusy = useRef(false)
+  // Every "mark complete" and "mark collected" (the job's buttons, the paid banner, the file header) comes through the two
+  // below. The payments are read again first: a figure from before a payment (or an undone one) would open the wrong window.
+  // One at a time.
+  const closeBusy = useRef(false)
   const [completeReading, setCompleteReading] = useState(false)
+  /** Null = they could not be read, and the person has been told. */
+  const readPaymentsNow = async (): Promise<JobPaymentSummary | null> => {
+    setCompleteReading(true)
+    const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
+    const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
+    setCompleteReading(false)
+    if (!fresh) {
+      couldNotLoad('payments')
+      return null
+    }
+    setPaymentSummary(fresh)
+    setPaymentsFailed(false)
+    return fresh
+  }
   const handleCompleteClick = async () => {
-    if (completeBusy.current) return
-    completeBusy.current = true
+    if (closeBusy.current) return
+    closeBusy.current = true
     try {
       let owedCents = unpaidContractCents
       if (canViewJobBilling) {
-        setCompleteReading(true)
-        const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
-        const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
-        setCompleteReading(false)
-        if (!fresh) return couldNotLoad('payments')
-        setPaymentSummary(fresh)
-        setPaymentsFailed(false)
+        const fresh = await readPaymentsNow()
+        if (!fresh) return
         owedCents = unpaidContractBalanceCents({ paymentSummary: fresh, contractSaleAmountCents, recordedCollectedCents })
       }
       // Warn, don't block: crews finish out one at a time, and ops may know a
@@ -1235,10 +1248,12 @@ export default function JobDetailClient({
         await updateStatus('complete')
       }
     } finally {
-      completeBusy.current = false
+      closeBusy.current = false
     }
   }
 
+  // One header action at a time: a second tap while the first is still saving is dropped.
+  const headerBusy = useRef(false)
   // The file header's ask waits for the crews. A read that failed says so and drops the ask, so it never runs later on its own.
   useEffect(() => {
     if (!headerAsk) return
@@ -1249,11 +1264,16 @@ export default function JobDetailClient({
     }
     if (!tradesLoaded) return
     setHeaderAsk(null)
-    if (headerAsk === 'schedule') return scheduleCrew()
-    if (headerAsk === 'resume') return job.status === 'on_hold' ? void updateStatus(resumeStatusForJob(job)) : undefined
-    if (headerAsk === 'collect') return job.status === 'complete' ? handleCollectedClick() : undefined
-    if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
-    void handleCompleteClick()
+    if (headerBusy.current) return
+    headerBusy.current = true
+    const run = async () => {
+      if (headerAsk === 'schedule') return scheduleCrew()
+      if (headerAsk === 'resume') return job.status === 'on_hold' ? updateStatus(resumeStatusForJob(job)) : undefined
+      if (headerAsk === 'collect') return handleCollectedClick()
+      if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
+      return handleCompleteClick()
+    }
+    void run().finally(() => { headerBusy.current = false })
   }, [headerAsk, tradesLoaded, tradesFailed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
@@ -1292,23 +1312,22 @@ export default function JobDetailClient({
     }
   }
 
-  const handleCollectedClick = () => {
-    if (job.status !== 'complete') return
-
-    if (forcedPaidInFull) {
-      void updateStatus('collected')
-      return
+  const handleCollectedClick = async () => {
+    if (job.status !== 'complete' || closeBusy.current) return
+    closeBusy.current = true
+    try {
+      if (forcedPaidInFull) return await updateStatus('collected')
+      let summary = paymentSummary
+      if (canViewJobBilling) {
+        summary = await readPaymentsNow()
+        if (!summary) return
+      }
+      /** Skip the modal only when the billing summary says paid in full (same rule the server enforces). */
+      if (summary?.paid_in_full === true) return await updateStatus('collected')
+      setShowCollectModal(true)
+    } finally {
+      closeBusy.current = false
     }
-
-    /** Skip the modal only when the billing summary says paid in full (same rule the server enforces). */
-    const paymentSummarySaysFullyPaid = paymentSummary?.paid_in_full === true
-
-    if (paymentSummarySaysFullyPaid) {
-      void updateStatus('collected')
-      return
-    }
-
-    setShowCollectModal(true)
   }
 
   /** One tap: materials ordered (or undo). Server records the date and moves Sold → Material Ordering. */
@@ -1596,6 +1615,11 @@ export default function JobDetailClient({
     : headerNext.act ? id === (headerNext.act === 'collect' ? 'collected' : headerNext.act)
     // "Order materials" goes where this button goes only for a company that orders by purchase order; else it records the order.
     : id === 'materials' && headerNext.jobTab === 'materials' && orderViaPurchaseOrder
+  // "Fix it" from Today: the header marks its gold button when that button does the thing; the rest is marked here.
+  const boxFixSpots = [
+    headerNext?.act === 'complete' ? null : 'crews_done_job_open',
+    headerNext?.act === 'collect' ? null : 'paid_not_marked_collected',
+  ].filter(Boolean).join(' ') || undefined
   const headerOpens = (tab: JobTab): boolean => !!headerNext && !headerNext.act && (headerNext.tab === 'money' ? tab === 'money' : headerNext.jobTab === tab)
   const leadButton =
     lead === null ? null
@@ -1669,7 +1693,7 @@ export default function JobDetailClient({
   }, [inFile, measureHref, canPause, cancellableStatus, canCancelJob, canDeletePausedJob, saving, deleting])
   // Balance is said once: while the strip shows the header's own figure, the header's Owed button stands down.
   const owedInHeader = useJobHeader('owed')
-  const stripCents = inFile && jobSlot && canViewJobBilling && paymentSummary ? unpaidContractCents : null
+  const stripCents = inFile && jobSlot && canViewJobBilling && paymentSummary ? (isCancelled ? 0 : unpaidContractCents) : null
   useEffect(() => {
     setJobHeader({ stripCents })
     return () => setJobHeader({ stripCents: null })
@@ -1709,8 +1733,12 @@ export default function JobDetailClient({
     costs: canViewProfitability && orgFeatures.jobCosts ? shown(overview.costs, (v) => ({ count: v.total === null ? v.lines : formatMoney(v.total, { whole: true }), status: v.lines === 0 ? 'None entered' : `${v.lines} ${v.lines === 1 ? 'line' : 'lines'}` })) : undefined,
     documents: shown(overview.documents, (n) => {
       // What Files shows: the job's documents, and in the customer file the customer's papers and the Related links.
+      if (fileHeader && initialJob.customer?.id && overview.customerDocs === undefined) return { count: null, status: 'Loading…' }
+      if (overview.customerDocs === 'failed') return { count: null, status: 'Couldn’t load' }
       const theirs = ok(overview.customerDocs) ? overview.customerDocs : null
-      const links = fileHeader ? (agreementSigned && job.installation_agreement?.pdf_url && !theirs?.contracts ? 1 : 0) + (job.roof_report?.pdf_generated_at ? 1 : 0) : 0
+      // This job's agreement is counted once: not again when its filed copy is among the customer's papers.
+      const filed = !!theirs && (job.installation_agreement?.filed_doc_ids ?? []).some((id) => theirs.ids.includes(id))
+      const links = fileHeader ? (agreementSigned && job.installation_agreement?.pdf_url && !filed ? 1 : 0) + (job.roof_report?.pdf_generated_at ? 1 : 0) : 0
       const all = n + (theirs?.count ?? 0) + links
       return { count: countAtLeast(all, ROUTE_LIMITS.documents + (all - n)), status: agreementSigned ? 'Agreement signed' : all === 0 ? 'None yet' : 'On file' }
     }),
@@ -1819,6 +1847,8 @@ export default function JobDetailClient({
                 {canViewJobBilling && paymentSummary && (() => {
                   const requiredCents = paymentSummary.sale_amount_cents
                   if (requiredCents <= 0) return null
+                  // A cancelled job's card says nothing is owed: no "Unpaid" beside it.
+                  if (fileHeader && isCancelled && paymentSummary.paid_in_full !== true) return null
                   const collected = paymentSummary.collected_cents
                   const full = paymentSummary.paid_in_full === true
                   const partial = collected > 0 && !full
@@ -1893,7 +1923,7 @@ export default function JobDetailClient({
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.collected_cents) : '—'}</span>
               </PanelFact>
               <PanelFact label={balanceCovers?.due ? `Balance · ${balanceCovers.due}` : 'Balance'} onSelect={balanceCovers?.open ?? openPayments}>
-                <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
+                <span className="tabular-nums">{inFile && isCancelled ? 'Not owed' : paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
             </div>
           ) : null}
@@ -1925,7 +1955,7 @@ export default function JobDetailClient({
           <>
             <FixSpotlight jobId={job.id} open={openFixSpot} />
             {chipsSlot ? createPortal(<>{statusChips}{methodAndTrade}</>, chipsSlot) : null}
-            {actionsSlot ? createPortal(<>{leadButton}{otherButtons}</>, actionsSlot) : null}
+            {actionsSlot ? createPortal(<div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-fix={boxFixSpots}>{leadButton}{otherButtons}</div>, actionsSlot) : null}
             {jobSlot ? createPortal(
               <>
                 {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
@@ -2135,6 +2165,7 @@ export default function JobDetailClient({
         <JobTabBar tabs={jobTabs} active={activeTab} attention={tabAttention} labels={materialsShown ? undefined : { materials: 'Purchase orders' }} onSelect={(t) => selectJobTab(t)} />
 
         {/* Outside the tabs: waiting photos send whichever tab is open. */}
+        {quickSlot}
         <JobPagePhotoQueue jobId={job.id} show={activeTab === 'overview'} />
 
         <JobPanel tab="overview" active={activeTab === 'overview'} mounted={seen('overview')} plain>
