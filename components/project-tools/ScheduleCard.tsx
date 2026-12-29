@@ -222,7 +222,7 @@ function AddedDays({ co, stages, today, busy, onSave }: { co: WaitingDays; stage
   const now = scheduleSpan(stages)
   const next = days === null ? null : scheduleSpan(addDaysToSchedule(stages, days, today))
   return (
-    <div data-testid="added-days" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base text-gray-900">
+    <div data-testid="added-days" className="mb-3 rounded-box border border-amber-300 bg-amber-50 p-3 text-base text-gray-900">
       <p><strong>{co.number} adds {co.days} work {co.days === 1 ? 'day' : 'days'}.</strong> Change the number if it overlaps another delay.</p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <label className="text-sm font-semibold">Work days to add
