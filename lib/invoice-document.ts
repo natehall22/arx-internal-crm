@@ -189,7 +189,7 @@ export function restDocument(doc: InvoiceDocument, rest: ClientRest): InvoiceDoc
   const balanceCents = Math.min(doc.balanceCents, rest.totalCents)
   return {
     ...doc,
-    invoice: { ...doc.invoice, subtotal_cents: rest.totalCents, tax_cents: 0, total_cents: rest.totalCents, public_note: null, internal_note: null, notes: null },
+    invoice: { ...doc.invoice, subtotal_cents: rest.totalCents, tax_cents: 0, total_cents: rest.totalCents, public_note: null, notes: null },
     items: [{ id: `rest-${doc.invoice.id}`, invoice_id: doc.invoice.id, description: rest.label, qty: 1, unit_price_cents: rest.totalCents, line_total_cents: rest.totalCents, sort_order: 0 } as JobInvoiceItem],
     taxRows: [],
     appliedCents: rest.totalCents - Math.max(0, balanceCents),

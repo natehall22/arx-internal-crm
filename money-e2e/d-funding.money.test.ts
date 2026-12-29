@@ -38,6 +38,11 @@ import { GET as historyGET } from '@/app/api/ops/jobs/[id]/history/route'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
 jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`) }, useRouter: () => ({ back() {}, push() {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+let mockPlanUnreadable = false
+jest.mock('@/lib/org-features-server', () => {
+  const real = jest.requireActual('@/lib/org-features-server')
+  return { ...real, isOrgFeatureOn: async (org: string, feature: string) => (mockPlanUnreadable ? false : real.isOrgFeatureOn(org, feature)) }
+})
 const mockMail: Array<{ to: string; subject: string; html: string; text: string }> = []
 jest.mock('@/lib/setter-email', () => ({ ...jest.requireActual('@/lib/setter-email'), getMailTransport: () => ({ sendMail: async (m: any) => { mockMail.push(m) } }) }))
 
@@ -991,8 +996,9 @@ describe('the rest of a short draw, and money taken back', () => {
       await setOrgSettings(co.id, { features: { ...before.features, fundingPlan: false } })
       await hidden()
     } finally { await setOrgSettings(co.id, before) }
-    const features = jest.spyOn(require('@/lib/org-features-server'), 'isOrgFeatureOn').mockResolvedValue(false)
-    try { await hidden() } finally { features.mockRestore() }
+    // A plan that cannot be read answers every feature question with no.
+    mockPlanUnreadable = true
+    try { await hidden() } finally { mockPlanUnreadable = false }
   })
 
   it('D43 the client marked for the rest sees only "Rest of Draw 1, $3,000", everywhere; our own copy stays as billed', async () => {
