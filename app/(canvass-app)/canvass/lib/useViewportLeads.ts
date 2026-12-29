@@ -62,6 +62,8 @@ export interface FullPinData {
 const CACHE_PREFIX = VIEWPORT_CACHE_PREFIX
 const DEBOUNCE_MS = 400  // Increased to reduce flicker during pan/zoom
 const MIN_ZOOM_FOR_FETCH = 10
+/** The details route answers at most this many pins at once. */
+const DETAILS_AT_ONCE = 50
 const TILE_PRECISION = 3  // Decimal places for tile keys (lower = larger tiles)
 
 /** Same padding as `/api/canvass/leads/viewport` query — keeps pins we could have just fetched, drops everything else. */
@@ -133,6 +135,8 @@ interface UseViewportLeadsReturn {
   addPin: (pin: ViewportPin) => void  // Add a newly created pin to the display
   updatePin: (pin: ViewportPin) => void  // Update an existing pin
   removePin: (id: string) => void  // Remove a pin from the display
+  /** Read these pins from the server again; one that is gone (or no longer theirs to see) leaves the map. No signal: nothing changes. */
+  refreshPins: (ids: string[]) => Promise<void>
   // Disposition filter
   dispositionFilter: string | null
   setDispositionFilter: (d: string | null) => void
@@ -515,6 +519,34 @@ export function useViewportLeads(): UseViewportLeadsReturn {
     })
   }, [])
 
+  const refreshPins = useCallback(async (ids: string[]) => {
+    for (let i = 0; i < ids.length; i += DETAILS_AT_ONCE) {
+      const chunk = ids.slice(i, i + DETAILS_AT_ONCE)
+      let leads: FullPinData[] | null = null
+      try {
+        const res = await fetch('/api/canvass/leads/viewport', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: chunk }) })
+        const data = res.ok ? await res.json() : null
+        if (Array.isArray(data?.leads)) leads = data.leads
+      } catch {
+        // no signal: keep what is shown
+      }
+      setState(prev => {
+        const pins = new Map(prev.pins)
+        const pinDetails = new Map(prev.pinDetails)
+        for (const id of chunk) {
+          pinDetails.delete(id) // never open an old copy
+          if (leads) pins.delete(id)
+        }
+        for (const l of leads ?? []) {
+          pinDetails.set(l.id, l)
+          pins.set(l.id, { id: l.id, lat: Number(l.lat), lng: Number(l.lng), d: l.canvass_disposition || null, s: l.status, o: l.owner_user_id || null, t: l.created_at, ia: Boolean(l.installation_agreement_signed_at) })
+        }
+        loadedPinIdsRef.current = new Set(pins.keys())
+        return { ...prev, pins, pinDetails, totalLoaded: pins.size }
+      })
+    }
+  }, [])
+
   // When disposition filter changes, reset tile cache and pin store so merges
   // cannot leave stale pins from a previous filter (viewport API merges by ID).
   useEffect(() => {
@@ -577,6 +609,7 @@ export function useViewportLeads(): UseViewportLeadsReturn {
     addPin,
     updatePin,
     removePin,
+    refreshPins,
     dispositionFilter,
     setDispositionFilter,
   }

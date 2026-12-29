@@ -24,6 +24,7 @@ import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { deleteCanvassLeadWithDependencies } from '@/lib/canvass-lead-delete'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isRefusedWrite } from '@/lib/supabase/errors'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { resolveCompanyRecipient } from '@/lib/company-recipient'
 import { isCanvassDoorEligible } from '@/lib/canvass-lead-attribution'
@@ -31,6 +32,7 @@ import { knockSourceToLog } from '@/lib/door-counts'
 import { isContactScoped, LEAD_CONTACT_FIELDS, myLeadIds } from '@/lib/contact-scope'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { DOOR_OWNER_MISMATCH, doorTagMismatch } from '@/lib/canvass-door-owner'
+import { PIN_GONE, readQueuedEdit, resolveQueuedEdit } from '@/lib/canvass-queued-edit'
 import { getOrgFeatureState, orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
@@ -373,6 +375,12 @@ export async function POST(request: Request) {
     }
     
     const scheduleInspection = Boolean(body.schedule_inspection)
+    // A change to a saved pin that waited on a phone with no signal (lib/canvass-queued-edit.ts). Never a booking.
+    const queuedEdit = leadId && !scheduleInspection ? readQueuedEdit(body.queued_edit) : null
+    /** Fields where someone else's newer value stayed. The phone tells the rep. */
+    let keptNewer: string[] = []
+    /** When the pin was last saved by someone else than this phone's own waiting changes. */
+    let savedBefore: string | null = null
     
     console.log('Canvass lead API called:', {
       scheduleInspection,
@@ -475,10 +483,7 @@ export async function POST(request: Request) {
       homeowner_name: body.homeowner_name,
     })
 
-    const leadPayload: Record<string, any> = {
-      closer_user_id: closerUserId,
-      inspection_scheduled_for: inspectionScheduledFor,
-    }
+    const leadPayload: Record<string, any> = {}
 
     const patchLeadFieldIfPresent = (key: string, value: unknown) => {
       if (Object.prototype.hasOwnProperty.call(body, key)) {
@@ -501,24 +506,31 @@ export async function POST(request: Request) {
     patchLeadFieldIfPresent('lng', body.lng ?? null)
     patchLeadFieldIfPresent('source', body.source || null)
 
-    if (scheduleInspection) {
-      leadPayload.status = 'inspection'
-      // Note: We don't change canvass_disposition here - the frontend map uses lead.status
-      // to determine the pin color for scheduled inspections
-      leadPayload.inspection_scheduled_at = new Date().toISOString()
-      // NOTE: We no longer change lead.owner_user_id to the closer
-      // The lead owner stays as the setter (who knocked the door)
-      // The closer is tracked in lead.closer_user_id and opportunity.owner_user_id
-      // This ensures the setter gets credit for door knocks in stats
-      if (closerUserId) {
-        leadPayload.closer_user_id = closerUserId
-      }
+    // The booking on the lead (who runs the visit, and when). A plain edit of a pin says nothing about it, so it must not touch it:
+    // writing null here took a booked visit's closer off the lead on every edit (2026-12-28). Outside a booking only a field the
+    // caller names is written, and naming it with null is how a caller takes it off.
+    if (!scheduleInspection) {
+      if (!teamIdForRoundRobin) patchLeadFieldIfPresent('closer_user_id', closerUserId)
+      patchLeadFieldIfPresent('inspection_scheduled_for', inspectionScheduledFor)
     }
+
+    /**
+     * What a booking puts on the lead. An existing lead gets it only once the visit exists (after the appointment below): a refused
+     * booking must leave the lead, and the visit it may already have, as they were. A new lead is made with it and removed on a refusal.
+     * canvass_disposition stays: the map colors a booked pin by lead.status. The lead's owner stays the setter who knocked the door
+     * (their credit); the closer is lead.closer_user_id and opportunity.owner_user_id.
+     */
+    const bookedLeadFields = () => ({
+      closer_user_id: closerUserId,
+      inspection_scheduled_for: inspectionScheduledFor,
+      status: 'inspection',
+      inspection_scheduled_at: new Date().toISOString(),
+    })
 
     // Booking for ONE deal on this lead (a deal-page booking): validate it here and pin everything to it below. When the lead already has a
     // won/lost deal, the lead's own status / inspection fields stay as they are (they follow that deal).
     let pinnedOpportunityId: string | null = null
-    /** The lead belongs to a won/lost deal: nothing in this request may rewrite its closer (checked at every closer write below). */
+    /** The lead belongs to a won/lost deal: nothing in this request may rewrite its booking fields. */
     let protectLeadCloser = false
     if (scheduleInspection && leadId && typeof body.opportunity_id === 'string' && body.opportunity_id.trim()) {
       const pin = await resolvePinnedDeal(supabase, profile.org_id, leadId, body.opportunity_id.trim(), { id: profile.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
@@ -526,18 +538,25 @@ export async function POST(request: Request) {
       pinnedOpportunityId = pin.dealId
       if (pin.leadHasClosedDeal) {
         protectLeadCloser = true
-        delete leadPayload.status
-        delete leadPayload.inspection_scheduled_for
-        delete leadPayload.inspection_scheduled_at
-        delete leadPayload.closer_user_id
       }
     }
 
     let leadRow: any = null
     /** True when this request inserted a new lead row (not update or client-id dedupe reuse). */
     let insertedNewLeadThisRequest = false
-    /** True only when we inserted a new opportunities row in this request (not reused existing). */
-    let opportunityInsertedThisRequest = false
+    /**
+     * A refused booking takes back the lead it made, so a retry does not leave two. Not when a second send of the same booking (double tap,
+     * lost answer) already put a visit or a deal on it, and not when that can't be read.
+     */
+    const takeBackNewLead = async (why: string) => {
+      if (!insertedNewLeadThisRequest || !leadRow?.id) return
+      const used = await Promise.all(
+        (['scheduled_appointments', 'opportunities'] as const).map((t) => supabase.from(t).select('id').eq('org_id', profile.org_id).eq('lead_id', leadRow.id).limit(1))
+      )
+      if (used.some((u) => u.error || (u.data?.length ?? 0) > 0)) return
+      await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
+      console.log(`Rolled back new lead after ${why}:`, leadRow.id)
+    }
 
     const clientLeadId =
       typeof body.client_lead_id === 'string' && body.client_lead_id.trim()
@@ -545,14 +564,20 @@ export async function POST(request: Request) {
         : null
 
     if (leadId) {
-      const { data: existingLead } = await supabase
+      const { data: existingLead, error: existingLeadError } = await supabase
         .from('leads')
         .select(
-          'rep_lat, owner_user_id, pin_attributed_user_id, updated_at, created_at, ownership_history',
+          'rep_lat, owner_user_id, pin_attributed_user_id, updated_at, created_at, ownership_history, homeowner_name, phone, email, address_text, notes, canvass_notes, canvass_disposition',
         )
         .eq('id', leadId)
         .eq('org_id', profile.org_id)
         .maybeSingle()
+
+      if (queuedEdit) {
+        // A failed read is not a deleted pin: 503 keeps the change on the phone for the next try.
+        if (existingLeadError) return NextResponse.json({ error: 'Could not read this pin right now. Try again.' }, { status: 503 })
+        if (!existingLead) return NextResponse.json({ error: 'This pin was deleted.', code: PIN_GONE }, { status: 404 })
+      }
 
       let ownershipPatch: Record<string, unknown> = {}
       if (existingLead) {
@@ -561,7 +586,8 @@ export async function POST(request: Request) {
           !!existingLead.owner_user_id && existingLead.owner_user_id !== profile.id
         const isStale =
           !!lastKnockAt &&
-          Date.now() - new Date(lastKnockAt).getTime() >= REASSIGN_AFTER_DAYS * 86_400_000
+          // A change that waited counts from when the rep was at the door, not from when the signal came back.
+          Date.now() - (queuedEdit?.ageMs ?? 0) - new Date(lastKnockAt).getTime() >= REASSIGN_AFTER_DAYS * 86_400_000
 
         if (isDifferentRep && isStale && existingLead.owner_user_id) {
           const reassignedAt = new Date().toISOString()
@@ -590,7 +616,17 @@ export async function POST(request: Request) {
         }
       }
 
+      if (queuedEdit && existingLead) {
+        const settled = resolveQueuedEdit(leadPayload, existingLead, queuedEdit)
+        keptNewer = settled.kept
+        savedBefore = settled.rowSaved
+        for (const key of Object.keys(leadPayload)) delete leadPayload[key]
+        Object.assign(leadPayload, settled.patch)
+      }
+
       const updatePayload = {
+        // "Nothing changed" is still a visit, and an update needs at least one column (the database stamps this one anyway).
+        updated_at: new Date().toISOString(),
         ...leadPayload,
         ...ownershipPatch,
         // Only set rep geo on update if not already captured (first-touch wins)
@@ -609,7 +645,8 @@ export async function POST(request: Request) {
 
       if (updateError) {
         console.error('Lead update error:', updateError)
-        return NextResponse.json({ error: `Failed to update lead: ${updateError.message}` }, { status: 400 })
+        // 503 = nothing is wrong with the change (a lock, a timeout): the phones keep it and send it again, in order.
+        return NextResponse.json({ error: `Failed to update lead: ${updateError.message}` }, { status: isRefusedWrite(updateError) ? 400 : 503 })
       }
       leadRow = updatedLead
     } else {
@@ -642,9 +679,10 @@ export async function POST(request: Request) {
         .from('leads')
         .insert({
           org_id: profile.org_id,
-          status: scheduleInspection ? 'inspection' : 'new',
+          status: 'new',
           source: body.source || 'door_to_door',
           ...leadPayload,
+          ...(scheduleInspection ? bookedLeadFields() : {}),
           client_lead_id: clientLeadId,
           rep_lat,
           rep_lng,
@@ -680,11 +718,11 @@ export async function POST(request: Request) {
             })
           } else {
             console.error('Lead creation error (unique-violation, no row found on re-query):', createError)
-            return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: 400 })
+            return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: isRefusedWrite(createError) ? 400 : 503 })
           }
         } else {
           console.error('Lead creation error:', createError)
-          return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: 400 })
+          return NextResponse.json({ error: `Failed to create lead: ${createError.message}` }, { status: isRefusedWrite(createError) ? 400 : 503 })
         }
       } else {
         leadRow = createdLead
@@ -731,7 +769,9 @@ export async function POST(request: Request) {
     // happened to reach the server — otherwise a whole offline batch lands on the sync
     // date and can shift doors into the wrong setter-ramp pay period. Falling back to
     // undefined (server NOW()) covers any caller that predates this field.
-    const newDisposition = typeof leadRow.canvass_disposition === 'string' ? leadRow.canvass_disposition : null
+    // A change that waited logs what the rep found at the door, also when someone else's newer result stayed on the pin.
+    const newDisposition =
+      queuedEdit?.knockDisposition ?? (typeof leadRow.canvass_disposition === 'string' ? leadRow.canvass_disposition : null)
     // Parse before sending rather than forwarding the raw string: an unparseable value
     // reaches Postgres as a failed TIMESTAMPTZ cast, which throws the whole RPC. Because
     // the knock call below is deliberately non-blocking (the lead save already returned
@@ -791,10 +831,7 @@ export async function POST(request: Request) {
         })
         leadRow = { ...leadRow, lat: mapPin.lat, lng: mapPin.lng }
       } catch (pinError) {
-        if (insertedNewLeadThisRequest && leadRow?.id) {
-          await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-          console.log('Rolled back new lead after map pin failure:', leadRow.id)
-        }
+        await takeBackNewLead('MAP_PIN_FAILED')
         return NextResponse.json(
           {
             error: pinError instanceof Error ? pinError.message : 'Could not place a house pin for this inspection.',
@@ -892,15 +929,6 @@ export async function POST(request: Request) {
           assignedCloserName = assignment.closerName || null
           appointmentId = assignment.appointmentId || null
           roundRobinGoogleEventId = assignment.googleEventId || null
-
-          if (!protectLeadCloser) {
-            await supabase
-              .from('leads')
-              .update({
-                closer_user_id: closerUserId,
-              })
-              .eq('id', leadRow.id)
-          }
         } else {
           console.log('Round-robin assignment failed:', assignment.error)
           roundRobinFailureDetail = assignment.error
@@ -937,7 +965,6 @@ export async function POST(request: Request) {
           .eq('id', closerUserId)
           .maybeSingle()
         assignedCloserName = closerNameRow?.full_name ?? assignedCloserName
-        if (!protectLeadCloser) await supabase.from('leads').update({ closer_user_id: closerUserId }).eq('id', leadRow.id)
         console.log('Recovered closer from existing appointment (concurrent scheduling):', {
           leadId: leadRow.id,
           closerUserId,
@@ -949,10 +976,7 @@ export async function POST(request: Request) {
     // Do not allow "scheduled" inspections without an assigned closer (round-robin failure, empty queue, etc.).
     if (scheduleInspection && inspectionScheduledFor && !closerUserId) {
       // Lead was already inserted; without rollback the user retries and gets duplicate Sheryl Blacks.
-      if (insertedNewLeadThisRequest && leadRow?.id) {
-        await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-        console.log('Rolled back new lead after NO_CLOSER_ASSIGNED:', leadRow.id)
-      }
+      await takeBackNewLead('NO_CLOSER_ASSIGNED')
       return NextResponse.json(
         {
           error:
@@ -965,7 +989,8 @@ export async function POST(request: Request) {
     }
 
     if (scheduleInspection) {
-      const { data: existingOpportunity } = pinnedOpportunityId
+      const findDeal = async (): Promise<string | null> => {
+        const { data } = pinnedOpportunityId
         ? { data: { id: pinnedOpportunityId } }
         : await supabase
             .from('opportunities')
@@ -975,41 +1000,9 @@ export async function POST(request: Request) {
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle()
-      opportunityId = existingOpportunity?.id ?? null
-
-      // Restore legacy behavior: scheduling an inspection should create an opportunity.
-      if (!opportunityId) {
-        const opportunityInsertPayload = {
-          org_id: profile.org_id,
-          lead_id: leadRow.id,
-          customer_id: await customerIdForLead(supabase, profile.org_id, leadRow),
-          owner_user_id: closerUserId || leadRow.owner_user_id || profile.id,
-          setter_user_id: profile.id,
-          status: 'open',
-          address_text: leadRow.address_text || null,
-          lat: leadRow.lat ?? null,
-          lng: leadRow.lng ?? null,
-          notes: leadRow.notes || null,
-        }
-
-        const { data: newOpportunity, error: newOpportunityError } = await insertOpportunityRow(supabase, profile.org_id, opportunityInsertPayload, 'id')
-
-        if (newOpportunityError) {
-          console.error('Failed to create opportunity during inspection scheduling:', newOpportunityError)
-          const { data: fallbackOpportunity } = await supabase
-            .from('opportunities')
-            .select('id')
-            .eq('org_id', profile.org_id)
-            .eq('lead_id', leadRow.id)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle()
-          opportunityId = fallbackOpportunity?.id ?? null
-        } else {
-          opportunityId = newOpportunity?.id ?? null
-          if (opportunityId) opportunityInsertedThisRequest = true
-        }
+        return data?.id ?? null
       }
+      opportunityId = await findDeal()
 
       // Create scheduled_appointments record if not already created by round-robin
       // This ensures appointments are tracked even when closer is manually selected
@@ -1024,13 +1017,7 @@ export async function POST(request: Request) {
         )
 
         if (!availabilityCheck.available) {
-          if (insertedNewLeadThisRequest && leadRow?.id) {
-            if (opportunityInsertedThisRequest && opportunityId) {
-              await supabase.from('opportunities').delete().eq('id', opportunityId).eq('org_id', profile.org_id)
-            }
-            await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-            console.log('Rolled back new lead (and new opportunity if any) after SCHEDULING_CONFLICT:', leadRow.id)
-          }
+          await takeBackNewLead('SCHEDULING_CONFLICT')
           return NextResponse.json(
             {
               error: availabilityCheck.error || 'Selected closer is not available at that time',
@@ -1080,25 +1067,13 @@ export async function POST(request: Request) {
             reusedExistingAppointment = true
             if (existingAfterConflict.closer_user_id) {
               closerUserId = existingAfterConflict.closer_user_id
-              if (!protectLeadCloser) {
-                await supabase
-                  .from('leads')
-                  .update({ closer_user_id: closerUserId })
-                  .eq('id', leadRow.id)
-              }
             }
             console.log('Recovered existing appointment row after insert error:', {
               appointmentId,
               reason: apptError.message,
             })
           } else {
-            if (insertedNewLeadThisRequest && leadRow?.id) {
-              if (opportunityInsertedThisRequest && opportunityId) {
-                await supabase.from('opportunities').delete().eq('id', opportunityId).eq('org_id', profile.org_id)
-              }
-              await supabase.from('leads').delete().eq('id', leadRow.id).eq('org_id', profile.org_id)
-              console.log('Rolled back new lead after appointment insert failure:', leadRow.id)
-            }
+            await takeBackNewLead('APPOINTMENT_INSERT_FAILED')
             return NextResponse.json(
               {
                 error: formatScheduledAppointmentInsertError(apptError.message),
@@ -1114,7 +1089,44 @@ export async function POST(request: Request) {
         }
       }
 
-      // Update appointment with opportunity_id if round-robin created it without one
+      // The visit exists: now the lead says so.
+      if (appointmentId && !protectLeadCloser) {
+        const booked = bookedLeadFields()
+        const markBooked = () => supabase.from('leads').update(booked).eq('id', leadRow.id).eq('org_id', profile.org_id)
+        let { error: bookedError } = await markBooked()
+        if (bookedError) ({ error: bookedError } = await markBooked())
+        if (bookedError) console.error('Booked, but the lead does not show it:', leadRow.id, bookedError.message)
+        else leadRow = { ...leadRow, ...booked }
+      }
+
+      // Scheduling an inspection makes the deal, once the visit is certain. A refused booking so has no deal to take back: taking one
+      // back could take it from another booking of this lead that found it and is using it. Looked up again first for the same reason.
+      if (!opportunityId) opportunityId = await findDeal()
+      if (!opportunityId) {
+        const opportunityInsertPayload = {
+          org_id: profile.org_id,
+          lead_id: leadRow.id,
+          customer_id: await customerIdForLead(supabase, profile.org_id, leadRow),
+          owner_user_id: closerUserId || leadRow.owner_user_id || profile.id,
+          setter_user_id: profile.id,
+          status: 'open',
+          address_text: leadRow.address_text || null,
+          lat: leadRow.lat ?? null,
+          lng: leadRow.lng ?? null,
+          notes: leadRow.notes || null,
+        }
+
+        const { data: newOpportunity, error: newOpportunityError } = await insertOpportunityRow(supabase, profile.org_id, opportunityInsertPayload, 'id')
+
+        if (newOpportunityError) {
+          console.error('Failed to create opportunity during inspection scheduling:', newOpportunityError)
+          opportunityId = await findDeal()
+        } else {
+          opportunityId = newOpportunity?.id ?? null
+        }
+      }
+
+      // The visit was booked before the deal was there: link them.
       if (appointmentId && opportunityId) {
         await supabase
           .from('scheduled_appointments')
@@ -1145,7 +1157,6 @@ export async function POST(request: Request) {
             console.error('Failed to recover opportunity after inspection scheduling:', recoveryError)
           } else if (recovered?.id) {
             opportunityId = recovered.id
-            opportunityInsertedThisRequest = true
           }
         }
         if (opportunityId) {
@@ -1431,6 +1442,9 @@ export async function POST(request: Request) {
       setter_calendar_synced: setterCalendarSynced,
       setter_calendar_error: setterCalendarError,
       google_event_id: googleEventId,
+      ...(keptNewer.length > 0 ? { kept_newer: keptNewer } : {}),
+      // For the phone's next waiting change on this pin: our own save must not look like someone else's newer one.
+      ...(queuedEdit ? { own_save: { at: leadRow.updated_at ?? null, before: savedBefore } } : {}),
     }
     
     console.log('Canvass lead API result:', result)
