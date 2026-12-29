@@ -120,8 +120,27 @@ it('a change to a pin with something waiting goes behind it, also with signal', 
   await act(async () => { await map.onPinClick({ id: PIN, d: 'not_home' }) })
   expect(modal.pin).toMatchObject({ id: PIN, disposition: 'go_back', synced: false })
   await save(form({ disposition: 'hot_lead' }))
+  expect(queued().map((q) => q.edit.changed)).toEqual([{ disposition: 'hot_lead' }, { disposition: 'go_back' }])
+})
+
+it('no storage left on the phone: said plainly, and the sheet stays open with what was typed', async () => {
+  const view = await openSavedPin()
+  await setOnline(false)
+  const disk = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  await save(form({ disposition: 'hot_lead' }))
+  expect(alerts).toEqual([expect.stringMatching(/^Not saved\./)])
+  expect(view.queryByTestId('modal')).not.toBeNull()
+  disk.mockRestore()
+  await save(form({ disposition: 'hot_lead' }))
+  expect(view.queryByTestId('modal')).toBeNull()
+  // A new door the same way.
+  const again = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  await act(async () => { map.onMapClick(35.5, -80.5) })
+  await save(form())
+  expect(alerts).toHaveLength(2)
+  expect(view.queryByTestId('modal')).not.toBeNull()
+  again.mockRestore()
   expect(queued()).toHaveLength(1)
-  expect(queued()[0].edit.changed).toEqual({ disposition: 'hot_lead' })
 })
 
 it('an unsent new door changed with no signal keeps the change', async () => {

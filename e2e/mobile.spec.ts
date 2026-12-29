@@ -737,6 +737,42 @@ const SCREENS: Screen[] = [
     states: [{ name: 'edit', run: async (p) => { await p.getByRole('button', { name: 'Edit' }).click(); await p.waitForSelector('text=Edit announcement') } }] },
   { name: 'job-payments-undo', path: '/dev-harness/job-payments', ready: 'text=Undo payment',
     states: [{ name: 'undo-sheet', run: async (p) => { await p.getByRole('button', { name: 'Undo payment' }).first().click(); await p.waitForSelector('#undo-reason') } }] },
+  { name: 'add-payment-pick-invoice', path: '/dev-harness/job-payments', ready: 'text=+ Add Payment',
+    mock: async (p) => {
+      const inv = (id: string, what: string, openCents: number, payer: string, stepType: string | null = null) => ({ stepType, id, number: `INV-26-26-0051-00${id}`, kind: 'standard', what, dueAt: `2026-12-1${id}`, openCents, payer })
+      await p.route('**/api/ops/jobs/*/payments', (route) => route.fulfill(json({
+        payments: [], collected_cents: 0, collected_dollars: 0, sale_amount_cents: 51200000, sale_amount_dollars: 512000, remaining_cents: 51200000, remaining_dollars: 512000, payment_count: 0, invoice_due: { cents: 8550000, kind: 'standard' },
+        payment_options: { profileId: 'roofing', types: ['deposit', 'insurance_acv', 'final', 'other'], payers: ['homeowner', 'insurance', 'financing', 'other'], defaultType: 'deposit' },
+        open_invoices: [inv('1', 'Insurance ACV payment - claim 4471920-CAT-2026', 8550000, 'insurance', 'insurance_acv'), inv('2', 'Change order 1: upgraded shingles on the garage and back porch', 1200000, 'homeowner'), inv('3', 'Insurance deductible', 250000, 'homeowner', 'deductible')], default_payer: null,
+      })))
+    },
+    states: [
+      { name: 'form-open', run: async (p) => { await p.getByRole('button', { name: '+ Add Payment' }).click(); await p.waitForSelector('text=Which invoice is this for? Pick one or more.') } },
+      { name: 'two-picked', run: async (p) => {
+        await p.getByRole('button', { name: '+ Add Payment' }).click()
+        await p.getByRole('checkbox', { name: /Change order 1/ }).check()
+        await p.getByRole('checkbox', { name: /deductible/ }).check()
+        await p.getByPlaceholder('0.00').fill('15000')
+        await p.waitForSelector('text=$500.00 stays on the job')
+      } },
+    ] },
+  { name: 'invoice-payment-who-paid', path: '/dev-harness/invoice-payment', ready: 'text=Who paid',
+    mock: async (p) => { await p.route('**/api/invoices/inv-1/payments', (route) => route.fulfill(json({
+      balance: { total_cents: 8550000, applied_cents: 0, balance_cents: 8550000, is_paid: false }, applications: [],
+      available_payments: [{ id: 'p1', paid_at: '2026-12-20', amount_cents: 250000, payment_type: 'other', method: 'check', remaining_cents: 250000 }],
+      payment_options: { profileId: 'roofing', types: ['deposit'], payers: ['homeowner', 'insurance', 'financing', 'other'], defaultType: 'deposit' }, payer: 'insurance',
+    }))) } },
+  { name: 'invoice-void-keeps-money', path: '/dev-harness/invoice-void', ready: 'text=INV-26-26-0051-002',
+    mock: async (p) => {
+      await p.route('**/api/ops/jobs/*/invoices', (route) => route.fulfill(json({ invoices: [{ id: 'inv-2', invoice_number: 'INV-26-26-0051-002', status: 'partially_paid', invoice_kind: 'standard', total_cents: 1200000, created_at: '2026-12-12T15:00:00Z', sent_at: '2026-12-12T15:00:00Z', sent_to_email: 'pat@example.test' }, { id: 'inv-3', invoice_number: 'INV-26-26-0051-003', status: 'paid', invoice_kind: 'standard', total_cents: 250000, created_at: '2026-12-13T15:00:00Z', sent_at: '2026-12-13T15:00:00Z', sent_to_email: 'pat@example.test' }], owed: { 'inv-2': 700000, 'inv-3': 0 }, canVoidPaid: true })))
+      await p.route('**/api/invoices/inv-2', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: '$5,000.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 500000 }) }))
+    },
+    states: [{ name: 'asks', run: async (p) => {
+      p.on('dialog', (d) => void d.accept('Wrong invoice'))
+      await expect(p.getByRole('button', { name: 'Void' })).toHaveCount(2) // the fully paid one too (fixed-price job)
+      await p.getByRole('button', { name: 'Void' }).first().click()
+      await p.waitForSelector('text=ready to go on another invoice')
+    } }] },
   { name: 'materials-cost-entry', path: '/dev-harness/materials-costs', ready: 'text=Total job costs',
     states: [{ name: 'add-cost-open', run: async (p) => { await p.getByRole('button', { name: /Add a cost/i }).first().click(); await p.waitForTimeout(300) } }] },
   { name: 'customer-button-settings', path: '/dev-harness/customer-button-settings', ready: 'text=Customer button color' },

@@ -1,11 +1,11 @@
 'use client'
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import type { CanvassPin } from '../page'
 import { DOOR_QUEUE_KEY } from '@/lib/canvass-device'
 import { DOOR_OWNER_MISMATCH, doorTagFields, EDIT_QUEUED_BY, ownerOfDoor, sameDoorOwner, splitDoors, type DoorOwner } from '@/lib/canvass-door-owner'
-import { changedFields, editBody, mergeEdit, newEdit, SAME_VISIT_MS, type EditField } from '@/lib/canvass-queued-edit'
+import { changedFields, editBody, newEdit, readOwnSave, type EditField } from '@/lib/canvass-queued-edit'
 import { isPermanentKnockFailure } from '@/lib/host-handoff'
 
 const SYNC_LOCK_TTL_MS = 5 * 60 * 1000
@@ -61,6 +61,29 @@ export function waitingPins(items: CanvassPin[]): CanvassPin[] {
   return Array.from(pins.values())
 }
 
+/** False after a save the phone had no room for. */
+let onDisk = true
+/**
+ * localStorage, except that a full phone does not throw: a throw in the middle of sending would stop the queue for good, and sending is
+ * what makes room. New items check `onDisk` (see `keep`).
+ */
+const phoneStorage = createJSONStorage(() => {
+  const disk = window.localStorage
+  return {
+    getItem: (k) => disk.getItem(k),
+    removeItem: (k) => disk.removeItem(k),
+    setItem: (k, v) => {
+      try {
+        disk.setItem(k, v)
+        onDisk = true
+      } catch (e) {
+        onDisk = false
+        console.error('The phone could not save the waiting doors:', e)
+      }
+    },
+  }
+})
+
 interface OfflineState {
   /** Everything waiting on this phone, newest first: new doors, and changes to saved pins (`edit`, lib/canvass-queued-edit.ts). */
   pendingLeads: CanvassPin[]
@@ -83,9 +106,10 @@ interface OfflineState {
   claimUnclaimed: () => void
   /** Clear cache: throws away this person's own waiting doors only. */
   discardMine: () => void
-  addLead: (lead: CanvassPin) => void
-  /** A change to a pin already on the map, saved with no signal. `pin` = as the sheet was opened; `at` = when the rep tapped Save; `geo` = where they stood. */
-  addEdit: (pin: CanvassPin, form: Partial<Record<EditField, string | null>>, at: string, geo?: Partial<CanvassPin>) => void
+  /** False = the phone has no room and nothing was kept: the rep must be told, with the sheet still open. */
+  addLead: (lead: CanvassPin) => boolean
+  /** A change to a pin already on the map, saved with no signal. False as in addLead. `pin` = as the sheet was opened; `at` = when the rep tapped Save; `geo` = where they stood. */
+  addEdit: (pin: CanvassPin, form: Partial<Record<EditField, string | null>>, at: string, geo?: Partial<CanvassPin>) => boolean
   dismissKeptNewer: (id: string) => void
   removeLead: (id: string) => void
   updateLead: (id: string, data: Partial<CanvassPin>) => void
@@ -95,7 +119,16 @@ interface OfflineState {
 
 export const useOfflineStore = create<OfflineState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      /** Add to the queue, or (no room on the phone) leave it exactly as it was and say so. */
+      const keep = (add: (state: OfflineState) => Partial<OfflineState>): boolean => {
+        const before = get().pendingLeads
+        set(add)
+        if (onDisk) return true
+        set({ pendingLeads: before })
+        return false
+      }
+      return {
       pendingLeads: [],
       sentIds: {},
       keptNewer: [],
@@ -126,33 +159,27 @@ export const useOfflineStore = create<OfflineState>()(
         })
       },
 
-      addLead: (lead) => {
-        set((state) => ({
+      addLead: (lead) =>
+        keep((state) => ({
           pendingLeads: [{ ...lead, queued_by: lead.queued_by ?? state.viewer }, ...state.pendingLeads],
-        }))
-      },
+        })),
 
-      addEdit: (pin, form, at, geo = {}) => {
-        set((state) => {
+      addEdit: (pin, form, at, geo = {}) =>
+        keep((state) => {
           // The door was sent while its sheet was open: the change belongs to the lead it became.
           const of = state.sentIds[pin.id] ?? pin.id
-          const by = state.viewer
-          const door = state.pendingLeads.find((l) => !l.edit && l.id === of)
-          if (door?.sync_error && !state.isSyncing) {
-            // The server refused this new door, so nothing of it is saved: correct the door itself.
-            const fixed = { ...door, ...changedFields(pin, form), sync_error: null }
-            return { pendingLeads: state.pendingLeads.map((l) => (l === door ? fixed : l)) }
+          const earlier = state.pendingLeads.flatMap((l) => (l.edit?.of === of ? [l.edit] : []))
+          const item: CanvassPin = {
+            ...pin, ...geo,
+            id: `edit_${crypto.randomUUID()}`, client_lead_id: undefined, synced: false, sync_error: null,
+            queued_by: EDIT_QUEUED_BY, edit: newEdit({ earlier, of, by: state.viewer, pin, form, at }),
           }
-          const next = newEdit({ of, by, pin, form, at })
-          const last = state.pendingLeads.find((l) => l.edit?.of === of && (l.edit.by && by ? sameDoorOwner(l.edit.by, by) : l.edit.by === by))
-          if (last?.edit && Math.abs(Date.parse(at) - Date.parse(last.edit.knocked_at)) <= SAME_VISIT_MS) {
-            const merged = { ...last, edit: mergeEdit(last.edit, next), sync_error: null }
-            return { pendingLeads: state.pendingLeads.map((l) => (l === last ? merged : l)) }
-          }
-          const item: CanvassPin = { ...pin, ...geo, id: `edit_${crypto.randomUUID()}`, client_lead_id: undefined, synced: false, sync_error: null, queued_by: EDIT_QUEUED_BY, edit: next }
-          return { pendingLeads: [item, ...state.pendingLeads] }
-        })
-      },
+          // The server refused this new door, so nothing of it is saved: its details are corrected in the door itself too, or it
+          // would hold this change forever. Its result stays what the rep found on that knock.
+          const { disposition: _ownResult, ...details } = changedFields(pin, form)
+          const doors = state.pendingLeads.map((l) => (!l.edit && l.id === of && l.sync_error ? { ...l, ...details, sync_error: null } : l))
+          return { pendingLeads: [item, ...doors] }
+        }),
 
       dismissKeptNewer: (id) => set((state) => ({ keptNewer: state.keptNewer.filter((k) => k.id !== id) })),
 
@@ -201,10 +228,12 @@ export const useOfflineStore = create<OfflineState>()(
           })
         }
 
-        /** A change is saved. One made again while it was under way stays and goes next. */
+        /** A change is saved. */
         const sentEdit = (sent: CanvassPin, answer: Record<string, unknown>) => {
-          if (get().pendingLeads.find((l) => l.id === sent.id)?.edit?.rev !== sent.edit?.rev) return
-          removeLead(sent.id)
+          const own = readOwnSave(answer.own_save)
+          set((state) => ({
+            pendingLeads: state.pendingLeads.filter((l) => l.id !== sent.id).map((l) => (own && l.edit && l.edit.of === sent.edit?.of ? { ...l, edit: { ...l.edit, own } } : l)),
+          }))
           const fields = Array.isArray(answer.kept_newer) ? answer.kept_newer.filter((f): f is string => typeof f === 'string') : []
           if (fields.length === 0) return
           const note: KeptNewer = { id: sent.id, by: viewer, where: sent.address_text?.split(',')[0]?.trim() || 'a pin', fields }
@@ -291,8 +320,6 @@ export const useOfflineStore = create<OfflineState>()(
                 console.error('Failed to sync lead:', res.status, text)
                 const refused = isPermanentKnockFailure(res.status)
                 if (edit && !refused) held.add(edit.of)
-                // Changed again while it was being refused: the new version gets its own try.
-                if (edit && get().pendingLeads.find((l) => l.id === id)?.edit?.rev !== edit.rev) continue
                 // Kept on the phone either way; a refusal retrying will not fix is marked so it reads as
                 // "needs attention" instead of pending forever. A later success removes the lead as usual.
                 updateLead(lead.id, {
@@ -321,9 +348,11 @@ export const useOfflineStore = create<OfflineState>()(
       setOnline: (online) => {
         set({ isOnline: online })
       },
-    }),
+      }
+    },
     {
       name: PERSIST_KEY,
+      storage: phoneStorage,
       partialize: (state) => ({
         pendingLeads: state.pendingLeads,
         sentIds: state.sentIds,

@@ -92,6 +92,41 @@ it('transferred to someone else meanwhile: a setter’s blank never erases what 
   expect(db.tables.canvass_knocks[0]).toMatchObject({ user_id: 'ann' })
 })
 
+it('a door at 10:00 changed at 10:10 and 10:35 is two knocks, as online', async () => {
+  const from = Date.now() - 120 * 60_000
+  const when = (min: number) => new Date(from + min * 60_000).toISOString()
+  const run = async (queued: boolean) => {
+    db.tables.canvass_knocks.length = 0
+    for (const [min, d] of [[0, 'not_home'], [10, 'go_back'], [35, 'hot_lead']] as const)
+      await send({ canvass_disposition: d, knocked_at: when(min), ...(queued && min ? { queued_edit: { age_ms: Date.now() - from - min * 60_000, seen: {}, knock_disposition: d } } : {}) })
+    return db.tables.canvass_knocks.map((k) => [k.created_at, k.disposition])
+  }
+  const online = await run(false)
+  expect(online).toEqual([[when(0), 'not_home'], [when(35), 'hot_lead']])
+  Object.assign(lead(), { updated_at: ago(9999) })
+  expect(await run(true)).toEqual(online)
+})
+
+describe('Ann, Bob, Ann: the newest wins, and Ann’s first waiting change does not beat her second', () => {
+  const annThenAnn = async (first: number, second: number, between: () => void = () => undefined) => {
+    const one = await send({ canvass_disposition: 'go_back', ...waited(first, { canvass_disposition: ['not_home'] }) })
+    between()
+    const two = await send({ canvass_disposition: 'hot_lead', knocked_at: ago(second), queued_edit: { age_ms: second * 60_000, seen: { canvass_disposition: ['not_home', 'go_back'] }, knock_disposition: 'hot_lead', own_save: one.body.own_save } })
+    return [one.body.kept_newer, two.body.kept_newer, lead().canvass_disposition]
+  }
+  it('Bob in between: his beats her first, her second beats his', async () => {
+    Object.assign(lead(), { canvass_disposition: 'renter', updated_at: ago(60) })
+    expect(await annThenAnn(90, 30)).toEqual([['canvass_disposition'], undefined, 'hot_lead'])
+  })
+  it('Bob after both: his stays', async () => {
+    Object.assign(lead(), { canvass_disposition: 'renter', updated_at: ago(10) })
+    expect(await annThenAnn(90, 30)).toEqual([['canvass_disposition'], ['canvass_disposition'], 'renter'])
+  })
+  it('Bob saves while Ann’s are being sent: his stays', async () => {
+    expect(await annThenAnn(90, 30, () => Object.assign(lead(), { canvass_disposition: 'renter', updated_at: new Date(Date.now() + 5).toISOString() }))).toEqual([undefined, ['canvass_disposition'], 'renter'])
+  })
+})
+
 it('the 14-day take-over rule counts from the knock, not from when the signal came back', async () => {
   const day = 24 * 60
   Object.assign(lead(), { owner_user_id: 'bob', updated_at: ago(15 * day) })

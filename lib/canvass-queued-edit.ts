@@ -8,6 +8,9 @@
  *  - someone else's value, saved AFTER the rep's change: theirs stays, and the rep is told;
  *  - someone else's value, saved BEFORE the rep's change: the rep's is the newer one and is written;
  *  - notes are never dropped or replaced: what the rep wrote is added under theirs.
+ *
+ * Every save is its own item, with its own time and result, exactly as online: the database alone decides which knocks are repeats
+ * (log_canvass_knock). Two items on one pin are never joined.
  */
 import type { DoorOwner } from '@/lib/canvass-door-owner'
 
@@ -31,27 +34,24 @@ export function fieldWords(columns: string[]): string {
   return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
 }
 
-/** The same visit, by the server's own rule (SAME_VISIT_WINDOW in log_canvass_knock): one knock, so one waiting change. */
-export const SAME_VISIT_MS = 30 * 60 * 1000
-
 /** What an edit adds to a waiting pin (CanvassPin.edit in the queue). */
 export type QueuedEdit = {
   /** The pin it changes: a lead id, or the phone's own id of a door that is still waiting itself. */
   of: string
   by: DoorOwner | null
-  /** Only what the rep changed; the newest value of each field. */
+  /** Only what the rep changed. */
   changed: EditValues
   /** Per changed field, every value this phone knew the pin to have. */
   seen: Partial<Record<EditField, string[]>>
-  /** When the rep first saved it: the knock's time, as if it had been sent then. */
+  /** When the rep saved it: the knock's time, as if it had been sent then. */
   knocked_at: string
-  /** The result on that first save: what the knock is logged with. */
+  /** The result on the sheet: what the knock is logged with. */
   knock_disposition: string
-  /** When the newest change was made. */
-  at: string
-  /** Counts the changes, so a send that was under way never removes a newer one. */
-  rev: number
+  /** This phone's own last save of the pin (an earlier waiting change), and when the pin was saved before that. */
+  own?: OwnSave
 }
+/** `at` = the row's save time that our write left; `before` = its save time without our writes. */
+export type OwnSave = { at: string; before: string | null }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '').trim()
 
@@ -74,22 +74,15 @@ export function changedFields(pin: EditValues, form: Partial<Record<EditField, s
   return out
 }
 
-export function newEdit(input: { of: string; by: DoorOwner | null; pin: EditValues; form: Partial<Record<EditField, string | null>>; at: string }): QueuedEdit {
+/** `earlier` = the changes of this pin still waiting: their values may be on the server by the time this one arrives. */
+export function newEdit(input: { earlier?: QueuedEdit[]; of: string; by: DoorOwner | null; pin: EditValues; form: Partial<Record<EditField, string | null>>; at: string }): QueuedEdit {
   const changed = changedFields(input.pin, input.form)
   const seen: QueuedEdit['seen'] = {}
-  for (const f of Object.keys(changed) as EditField[]) seen[f] = [input.pin[f] ?? '']
-  return { of: input.of, by: input.by, changed, seen, knocked_at: input.at, knock_disposition: input.form.disposition ?? input.pin.disposition ?? '', at: input.at, rev: 1 }
-}
-
-/** A later change of the same visit joins the one waiting: newest value per field, the first knock kept. */
-export function mergeEdit(waiting: QueuedEdit, next: QueuedEdit): QueuedEdit {
-  const seen: QueuedEdit['seen'] = { ...waiting.seen }
-  for (const f of Object.keys(next.changed) as EditField[]) {
-    // The value already waiting may have reached the server (its answer got lost), so this phone knows that one too.
-    const known = [...(waiting.seen[f] ?? []), ...(waiting.changed[f] !== undefined ? [waiting.changed[f] as string] : []), ...(next.seen[f] ?? [])]
-    seen[f] = Array.from(new Set(known))
+  for (const f of Object.keys(changed) as EditField[]) {
+    const known = (input.earlier ?? []).flatMap((e) => [...(e.seen[f] ?? []), ...(e.changed[f] !== undefined ? [e.changed[f] as string] : [])])
+    seen[f] = Array.from(new Set([...known, input.pin[f] ?? '']))
   }
-  return { ...waiting, changed: { ...waiting.changed, ...next.changed }, seen, at: next.at, rev: waiting.rev + 1 }
+  return { of: input.of, by: input.by, changed, seen, knocked_at: input.at, knock_disposition: input.form.disposition ?? input.pin.disposition ?? '' }
 }
 
 /** The request body of a waiting change. `now` = the phone's clock at sending: only the AGE travels, so a wrong clock does no harm. */
@@ -100,7 +93,7 @@ export function editBody(edit: QueuedEdit, now: number): Record<string, unknown>
     body[EDIT_FIELDS[f]] = edit.changed[f]
     seen[EDIT_FIELDS[f]] = edit.seen[f] ?? []
   }
-  return { ...body, knocked_at: edit.knocked_at, queued_edit: { age_ms: Math.max(0, now - Date.parse(edit.at)) || 0, seen, knock_disposition: edit.knock_disposition } }
+  return { ...body, knocked_at: edit.knocked_at, queued_edit: { age_ms: Math.max(0, now - Date.parse(edit.knocked_at)) || 0, seen, knock_disposition: edit.knock_disposition, ...(edit.own ? { own_save: edit.own } : {}) } }
 }
 
 // ─── Server ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -108,7 +101,13 @@ export function editBody(edit: QueuedEdit, now: number): Record<string, unknown>
 /** The refusal's code when the pin is not there any more. */
 export const PIN_GONE = 'PIN_GONE'
 
-export type QueuedEditBody = { ageMs: number; seen: Record<string, string[]>; knockDisposition: string | null }
+export type QueuedEditBody = { ageMs: number; seen: Record<string, string[]>; knockDisposition: string | null; own: OwnSave | null }
+
+/** `own_save` as it travels, in a request or an answer. */
+export function readOwnSave(raw: unknown): OwnSave | null {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return typeof o.at === 'string' ? { at: o.at, before: typeof o.before === 'string' ? o.before : null } : null
+}
 
 /** `queued_edit` as it arrived, or null when this is not a change that waited (an online save, the iPhone app). */
 export function readQueuedEdit(raw: unknown): QueuedEditBody | null {
@@ -119,7 +118,7 @@ export function readQueuedEdit(raw: unknown): QueuedEditBody | null {
     for (const [k, v] of Object.entries(r.seen)) if (Array.isArray(v)) seen[k] = v.filter((x): x is string => typeof x === 'string')
   }
   const age = Number(r.age_ms)
-  return { ageMs: Number.isFinite(age) && age > 0 ? age : 0, seen, knockDisposition: text(r.knock_disposition) || null }
+  return { ageMs: Number.isFinite(age) && age > 0 ? age : 0, seen, knockDisposition: text(r.knock_disposition) || null, own: readOwnSave(r.own_save) }
 }
 
 /** Their notes, then what the rep added (without repeating what both already have). */
@@ -131,13 +130,15 @@ function joinNotes(theirs: string, ours: string, seen: string[]): string {
 
 /**
  * Which of the rep's values to write over the lead as it is now. `patch` holds column → value (only the changed fields are looked
- * at); the fields where someone else's newer value stays come back in `kept`.
+ * at); the fields where someone else's newer value stays come back in `kept`. `rowSaved` = when someone else last saved the row.
  */
-export function resolveQueuedEdit(patch: Record<string, unknown>, row: Record<string, unknown>, edit: QueuedEditBody, now = Date.now()): { patch: Record<string, unknown>; kept: string[] } {
+export function resolveQueuedEdit(patch: Record<string, unknown>, row: Record<string, unknown>, edit: QueuedEditBody, now = Date.now()): { patch: Record<string, unknown>; kept: string[]; rowSaved: string | null } {
   const out = { ...patch }
   const kept: string[] = []
-  const rowSaved = Date.parse(String(row.updated_at ?? row.created_at ?? ''))
-  const theirsIsNewer = Number.isFinite(rowSaved) && rowSaved > now - edit.ageMs
+  const stamp = String(row.updated_at ?? row.created_at ?? '') || null
+  // Nobody has saved the row since this phone's own earlier change: judge by what was there before it.
+  const rowSaved = edit.own && Date.parse(edit.own.at) === Date.parse(stamp ?? '') ? edit.own.before : stamp
+  const theirsIsNewer = rowSaved != null && Date.parse(rowSaved) > now - edit.ageMs
   for (const col of Object.values(EDIT_FIELDS)) {
     if (!(col in patch)) continue
     // The sheet shows the lead's own notes when the pin has none.
@@ -155,5 +156,5 @@ export function resolveQueuedEdit(patch: Record<string, unknown>, row: Record<st
       kept.push(col)
     }
   }
-  return { patch: out, kept }
+  return { patch: out, kept, rowSaved }
 }

@@ -525,6 +525,12 @@ export default function CanvassPage() {
         }
       : { rep_lat: null, rep_lng: null, rep_geo_accuracy: null, rep_geo_captured_at: null }
 
+    /** Nothing was kept: say so and leave the sheet open with what was typed. */
+    const phoneFull = () => {
+      alert('Not saved. This phone is out of storage space. Keep this open and tap Save again when you have signal, or free up some space first.')
+      return true
+    }
+
     if (selectedPin) {
       // Update existing pin via API
       let apiSuccess = false
@@ -548,7 +554,10 @@ export default function CanvassPage() {
 
       /** No signal, or an earlier change to this pin is still waiting: this one waits behind it (canvass/lib/offlineStore.ts). */
       const keepOnPhone = () => {
-        addEdit(selectedPin, leadData, knockedAt, repGeoSnapshot)
+        if (!addEdit(selectedPin, leadData, knockedAt, repGeoSnapshot)) {
+          phoneFull()
+          return
+        }
         apiSuccess = true
         if (isOnline) void syncLeads()
       }
@@ -718,7 +727,7 @@ export default function CanvassPage() {
             if (someoneElse) noteSignedInAsOther()
             if (someoneElse && !leadData.schedule_inspection) {
               // Another login took over this browser: the door is this page's person's, so it waits here for them.
-              addLead(newPin)
+              if (!addLead(newPin)) createFailed = phoneFull()
             } else {
               const msg =
                 typeof (errorData as { error?: string }).error === 'string'
@@ -739,12 +748,12 @@ export default function CanvassPage() {
             createFailed = true
           } else {
             // Network error — queue basic lead for sync (no schedule payload in offline queue)
-            addLead(newPin)
+            if (!addLead(newPin)) createFailed = phoneFull()
           }
         }
       } else {
         // Offline: non-scheduled pins only (scheduling blocked above)
-        addLead(newPin)
+        if (!addLead(newPin)) createFailed = phoneFull()
       }
 
       if (createFailed) {

@@ -253,6 +253,7 @@ export async function payPart(
     amountCents: part.cents,
     paidAt: c.day,
     method: c.method,
+    payer: 'homeowner', // money collected at the door, or a master invoice: the customer pays both
     note: c.note,
     createdBy: c.userId,
     idempotencyKey: c.key,

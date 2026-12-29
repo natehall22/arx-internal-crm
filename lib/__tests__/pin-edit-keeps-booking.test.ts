@@ -12,7 +12,9 @@ jest.mock('@/lib/auth', () => ({ CompanyLookupUnavailableError: class extends Er
 jest.mock('@/lib/supabase/active-session', () => ({ sessionUserRefusal: async () => null, getActiveSessionUser: async () => ({ data: { user: { id: 'boss' } }, error: null }) }))
 jest.mock('@/lib/supabase-api-request-auth', () => ({ ...jest.requireActual('@/lib/supabase-api-request-auth'), resolveApiRequestAuthUser: async () => ({ user: { id: 'boss' }, accessToken: 't' }), getAccessTokenFromApiRequest: () => 't' }))
 jest.mock('@/lib/mfa-server', () => ({ ...jest.requireActual('@/lib/mfa-server'), getUserMfaChecked: async () => ({ data: { user: { id: 'boss' } } }) }))
-jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => null }))
+let mockCalendar: unknown = null
+let mockClock: unknown = true
+jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => mockCalendar }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: () => undefined }))
 
@@ -31,13 +33,15 @@ const booking = { closer_user_id: 'closer', inspection_scheduled_for: WHEN }
 
 beforeEach(() => {
   for (const m of ['log', 'error', 'warn'] as const) jest.spyOn(console, m).mockImplementation(() => undefined)
+  mockCalendar = null
+  mockClock = true
   mockDb = createFakeDb({
     orgs: [{ id: 'o', name: 'Roofer', timezone: 'America/New_York', settings: { profile: 'roofing' } }],
     users: [mockBoss, { id: 'closer', org_id: 'o', role: 'closer', active: true, full_name: 'Closer' }],
     teams: [], canvass_knocks: [], appointment_types: [], opportunities: [], close_appointments: [], pending_status_prompts: [], activities: [], customers: [],
     leads: [{ id: 'l', org_id: 'o', source: 'canvass', status: 'inspection', lat: 35, lng: -80, address_text: '9 Birch Ln', homeowner_name: 'Dana', phone: '7045550142', owner_user_id: 'setter', canvass_disposition: 'hot_lead', created_at: WHEN, updated_at: WHEN, ...booking }],
     scheduled_appointments: [{ id: 'v', org_id: 'o', lead_id: 'l', closer_user_id: 'closer', canvasser_user_id: 'setter', status: 'scheduled', appointment_type: 'inspection', scheduled_for: WHEN, duration_minutes: 60 }],
-  })
+  }, { unique: { scheduled_appointments: [['lead_id', 'scheduled_for']] }, rpc: { lead_visit_time_keeps_clock: () => mockClock } })
 })
 afterEach(() => jest.restoreAllMocks())
 
@@ -74,11 +78,47 @@ describe('a plain edit', () => {
   })
 })
 
-it('a booking still writes both', async () => {
-  Object.assign(lead(), { closer_user_id: null, inspection_scheduled_for: null })
-  mockDb.tables.scheduled_appointments.length = 0
-  await save({ lead_id: 'l', schedule_inspection: true, inspection_scheduled_for: '2027-01-05T10:00', use_round_robin: false })
-  expect(lead().inspection_scheduled_for).toBe(WHEN)
+describe('booking', () => {
+  const book = async (body: Row = {}) => {
+    const res = await saveLead(req('POST', { lead_id: 'l', schedule_inspection: true, closer_user_id: 'closer', inspection_scheduled_for: '2027-01-06T13:00', ...body }))
+    return { status: res.status, code: ((await res.json()) as { code?: string }).code }
+  }
+  const booked = () => { const l = lead(); return { closer: l.closer_user_id, at: l.inspection_scheduled_for, status: l.status, stamped: l.inspection_scheduled_at } }
+  const visits = () => mockDb.tables.scheduled_appointments
+  beforeEach(() => { mockCalendar = { getFreeBusy: async () => [], createEvent: async () => ({ id: 'ev' }) } })
+  const unbook = () => {
+    Object.assign(lead(), { closer_user_id: null, inspection_scheduled_for: null, status: 'new', inspection_scheduled_at: null })
+    visits().length = 0
+  }
+
+  it('that goes through puts the closer, time and status on the lead', async () => {
+    unbook()
+    expect((await book()).status).toBe(200)
+    expect(booked()).toMatchObject({ closer: 'closer', at: LATER, status: 'inspection', stamped: expect.any(String) })
+    expect(visits()).toMatchObject([{ closer_user_id: 'closer', scheduled_for: LATER }])
+    expect(mockDb.tables.opportunities).toMatchObject([{ owner_user_id: 'closer' }])
+  })
+
+  // Each of the ways the route can refuse once the lead has been read.
+  const refusals: Array<[string, number, () => Row | void]> = [
+    ['MAP_PIN_FAILED', 400, () => { Object.assign(lead(), { lat: null, lng: null, address_text: null }) }],
+    ['NO_CLOSER_ASSIGNED', 409, () => ({ closer_user_id: null })],
+    ['SCHEDULING_CONFLICT', 409, () => { visits().push({ id: 'busy', org_id: 'o', lead_id: 'other', closer_user_id: 'closer', status: 'scheduled', scheduled_for: LATER, duration_minutes: 60 }) }],
+    // The same slot on this lead was cancelled before: the database's unique (lead, time) refuses the insert.
+    ['APPOINTMENT_INSERT_FAILED', 400, () => { visits().push({ id: 'old', org_id: 'o', lead_id: 'l', closer_user_id: 'closer', status: 'cancelled', scheduled_for: LATER }) }],
+  ]
+  describe.each([['with no visit', false], ['with a live visit', true]])('refused, on a lead %s', (_n, hasVisit) => {
+    it.each(refusals)('%s leaves the lead, its visit and its deals as they were', async (code, status, arrange) => {
+      if (hasVisit) lead().inspection_scheduled_at = '2026-12-01T00:00:00Z'
+      else unbook()
+      // Someone else than the one asked for now: a refused booking must not hand the lead over.
+      if (hasVisit) { lead().closer_user_id = 'first'; visits()[0].closer_user_id = 'first' }
+      const body = arrange() ?? {}
+      const before = JSON.stringify([booked(), visits(), mockDb.tables.opportunities])
+      expect(await book(body)).toEqual({ status, code })
+      expect(JSON.stringify([booked(), visits(), mockDb.tables.opportunities])).toBe(before)
+    })
+  })
 })
 
 describe('the lead follows its visit', () => {
@@ -93,6 +133,13 @@ describe('the lead follows its visit', () => {
   it('cancelled: no time is shown any more, the rep keeps the lead', async () => {
     expect(await visit({ status: 'cancelled' })).toBe(200)
     expect(lead()).toMatchObject({ inspection_scheduled_for: null, closer_user_id: 'closer' })
+  })
+  it.each([['the migration is not in', null], ['the old trigger is back', false]])('%s: the lead is not written at all (its save time decides who owns the pin)', async (_n, answer) => {
+    mockClock = answer
+    await visit({ scheduled_for: LATER })
+    await visit({ status: 'cancelled' })
+    expect(lead()).toMatchObject({ inspection_scheduled_for: WHEN, updated_at: WHEN })
+    expect(mockDb.writes.filter((w) => w.table === 'leads')).toEqual([])
   })
   it('a lead that shows another visit, and a close visit, are left alone', async () => {
     lead().inspection_scheduled_for = LATER

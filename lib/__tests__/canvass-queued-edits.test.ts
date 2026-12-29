@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /** Changes to saved pins waiting on a phone (2026-12-28): what is kept, in what order it goes, and what the server writes. */
 import { ownerOfDoor, splitDoors } from '@/lib/canvass-door-owner'
-import { editBody, fieldWords, mergeEdit, newEdit, readQueuedEdit, resolveQueuedEdit } from '@/lib/canvass-queued-edit'
+import { editBody, fieldWords, newEdit, readQueuedEdit, resolveQueuedEdit } from '@/lib/canvass-queued-edit'
 import { useOfflineStore, waitingPins } from '@/app/(canvass-app)/canvass/lib/offlineStore'
 import type { CanvassPin } from '@/app/(canvass-app)/canvass/page'
 
@@ -37,23 +37,27 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 describe('on the phone', () => {
-  it('several changes of one visit: one item, newest value per field, the first knock kept', async () => {
+  it('every save goes on its own, in order, with its own time and result (the server drops the repeats)', async () => {
     store().addEdit(pin(), { disposition: 'go_back', phone: '7045550001' }, at(0))
     store().addEdit(shown()[0], { disposition: 'hot_lead', phone: '7045550001', notes: 'After 5' }, at(20))
-    expect(store().pendingLeads).toHaveLength(1)
+    expect(store().pendingLeads).toHaveLength(2)
     expect(shown()).toMatchObject([{ id: 'L1', disposition: 'hot_lead', phone: '7045550001', notes: 'After 5', synced: false }])
     await store().syncLeads()
-    expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({ lead_id: 'L1', canvass_disposition: 'hot_lead', phone: '7045550001', canvass_notes: 'After 5', knocked_at: at(0), queued_edit: { knock_disposition: 'go_back' } })
-    expect(sent[0]).not.toHaveProperty('homeowner_name')
+    expect(sent).toMatchObject([
+      { lead_id: 'L1', canvass_disposition: 'go_back', phone: '7045550001', knocked_at: at(0), queued_edit: { knock_disposition: 'go_back' } },
+      { lead_id: 'L1', canvass_disposition: 'hot_lead', canvass_notes: 'After 5', knocked_at: at(20), queued_edit: { knock_disposition: 'hot_lead', seen: { canvass_disposition: ['not_home', 'go_back'] } } },
+    ])
+    expect(sent[1]).not.toHaveProperty('phone')
     expect(store().pendingLeads).toEqual([])
   })
 
-  it('back at the door hours later is a second visit: sent on its own, in order', async () => {
+  it('the answer’s save time goes with the next change of that pin only', async () => {
     store().addEdit(pin(), { disposition: 'go_back' }, at(0))
-    store().addEdit(shown()[0], { disposition: 'hot_lead' }, at(180))
+    store().addEdit(pin({ id: 'L2' }), { disposition: 'renter' }, at(1))
+    store().addEdit(shown().find((p) => p.id === 'L1')!, { disposition: 'hot_lead' }, at(2))
+    reply = (b) => ({ status: 200, body: { lead_id: b.lead_id, own_save: { at: 'S', before: 'B' } } })
     await store().syncLeads()
-    expect(sent.map((b) => [b.canvass_disposition, b.knocked_at])).toEqual([['go_back', at(0)], ['hot_lead', at(180)]])
+    expect(sent.map((b) => [b.lead_id, b.queued_edit.own_save])).toEqual([['L1', undefined], ['L2', undefined], ['L1', { at: 'S', before: 'B' }]])
   })
 
   it('the same result again (still not home) still goes: it is a knock', async () => {
@@ -79,22 +83,23 @@ describe('on the phone', () => {
     await run
     store().addEdit({ ...door }, { disposition: 'not_home', phone: '7045550001' }, at(4))
     await store().syncLeads()
-    expect(sent.map((b) => b.lead_id)).toEqual([undefined, 'LEAD9', 'LEAD9'])
-    expect(sent[1]).toMatchObject({ canvass_disposition: 'hot_lead', canvass_notes: 'typed while the door was going' })
-    expect(sent[2]).toMatchObject({ phone: '7045550001' })
+    expect(sent.map((b) => b.lead_id)).toEqual([undefined, 'LEAD9', 'LEAD9', 'LEAD9'])
+    expect(sent[1]).toMatchObject({ canvass_disposition: 'hot_lead' })
+    expect(sent[2]).toMatchObject({ canvass_notes: 'typed while the door was going' })
+    expect(sent[3]).toMatchObject({ phone: '7045550001' })
     expect(store().pendingLeads).toEqual([])
   })
 
-  it('changed again while it is being sent: the newer change is never lost', async () => {
+  it('changed again while it is being sent: the newer change goes next', async () => {
     store().addEdit(pin(), { disposition: 'go_back' }, at(0))
     reply = () => {
       if (sent.length === 1) store().addEdit(shown()[0], { disposition: 'hot_lead' }, at(1))
-      return { status: 200, body: { lead_id: 'L1' } }
+      return { status: 200, body: { lead_id: 'L1', own_save: { at: 'S', before: 'B' } } }
     }
     await store().syncLeads()
     expect(store().pendingLeads).toHaveLength(1)
     await store().syncLeads()
-    expect(sent[1]).toMatchObject({ canvass_disposition: 'hot_lead', queued_edit: { seen: { canvass_disposition: ['not_home', 'go_back'] } } })
+    expect(sent[1]).toMatchObject({ canvass_disposition: 'hot_lead', queued_edit: { seen: { canvass_disposition: ['not_home', 'go_back'] }, own_save: { at: 'S', before: 'B' } } })
     expect(store().pendingLeads).toEqual([])
   })
 
@@ -109,22 +114,23 @@ describe('on the phone', () => {
     expect(store().pendingLeads.some((l) => l.sync_error)).toBe(false)
   })
 
-  it('refused for good: kept, marked, said in plain words; a new change tries again', async () => {
+  it('refused for good: kept, marked, said in plain words; a new change is tried on its own', async () => {
     store().addEdit(pin(), { phone: 'x' }, at(0))
     reply = () => ({ status: 404, body: { error: 'This pin was deleted.', code: 'PIN_GONE' } })
     await store().syncLeads()
     expect(store().pendingLeads[0].sync_error).toMatchObject({ status: 404, code: 'PIN_GONE', message: 'This pin was deleted.' })
     expect(shown()[0].sync_error).toBeTruthy()
     store().addEdit(shown()[0], { phone: '7045550001' }, at(1))
-    expect(store().pendingLeads).toHaveLength(1)
-    expect(store().pendingLeads[0].sync_error).toBeNull()
+    reply = () => ({ status: 200 })
+    await store().syncLeads()
+    expect(sent.slice(1).map((b) => b.phone)).toEqual(['x', '7045550001'])
   })
 
-  it('a new door the server refused: the correction goes into the door', async () => {
+  it('a new door the server refused: the details are corrected in the door, its own result stays, and the visit goes too', async () => {
     store().addLead(pin({ id: 'offline_1', client_lead_id: 'c1', phone: 'bad', synced: false, sync_error: { status: 400, message: 'phone', at: '' } }))
-    store().addEdit(shown()[0], { phone: '7045550001' }, at(1))
-    expect(store().pendingLeads).toMatchObject([{ id: 'offline_1', phone: '7045550001', sync_error: null }])
-    expect(store().pendingLeads[0].edit).toBeUndefined()
+    store().addEdit(shown()[0], { phone: '7045550001', disposition: 'hot_lead' }, at(1))
+    await store().syncLeads()
+    expect(sent).toMatchObject([{ phone: '7045550001', canvass_disposition: 'not_home' }, { lead_id: 'L1', canvass_disposition: 'hot_lead', knocked_at: at(1) }])
   })
 
   it('its door was thrown away: the change is marked, never sent to a made-up id', async () => {
@@ -182,15 +188,15 @@ describe('on the server', () => {
 
   it('nobody else touched the field: written, also when the row was saved since for another reason', () => {
     const { patch, q } = edit({ disposition: 'hot_lead' })
-    expect(resolveQueuedEdit(patch, row({}), q, now)).toEqual({ patch: { canvass_disposition: 'hot_lead' }, kept: [] })
+    expect(resolveQueuedEdit(patch, row({}), q, now)).toMatchObject({ patch: { canvass_disposition: 'hot_lead' }, kept: [] })
   })
   it('someone changed it AFTER the rep: theirs stays, field by field', () => {
     const { patch, q } = edit({ disposition: 'hot_lead', phone: '7045550001' })
-    expect(resolveQueuedEdit(patch, row({ canvass_disposition: 'not_interested' }), q, now)).toEqual({ patch: { phone: '7045550001' }, kept: ['canvass_disposition'] })
+    expect(resolveQueuedEdit(patch, row({ canvass_disposition: 'not_interested' }), q, now)).toEqual({ patch: { phone: '7045550001' }, kept: ['canvass_disposition'], rowSaved: at(30) })
   })
   it('someone changed it BEFORE the rep: the rep’s is newer', () => {
     const { patch, q } = edit({ disposition: 'hot_lead' })
-    expect(resolveQueuedEdit(patch, row({ canvass_disposition: 'renter', updated_at: at(-5) }), q, now)).toEqual({ patch: { canvass_disposition: 'hot_lead' }, kept: [] })
+    expect(resolveQueuedEdit(patch, row({ canvass_disposition: 'renter', updated_at: at(-5) }), q, now)).toMatchObject({ patch: { canvass_disposition: 'hot_lead' }, kept: [] })
   })
   it('the first try got through and its answer was lost: the second changes nothing and blames nobody', () => {
     const { patch, q } = edit({ disposition: 'hot_lead', phone: '7045550001', notes: 'After 5' })
@@ -208,7 +214,7 @@ describe('on the server', () => {
     const { patch, q } = edit({ notes: 'Gate code 12. Wants a quote' }, { notes: 'Gate code 12' })
     const theirs = 'Gate code 12, dog in yard'
     const one = resolveQueuedEdit(patch, row({ canvass_notes: theirs }), q, now)
-    expect(one).toEqual({ patch: { canvass_notes: `${theirs}\nWants a quote` }, kept: [] })
+    expect(one).toMatchObject({ patch: { canvass_notes: `${theirs}\nWants a quote` }, kept: [] })
     expect(resolveQueuedEdit(patch, row({ canvass_notes: one.patch.canvass_notes }), q, now).patch).toEqual(one.patch)
   })
   it('notes the sheet showed from the lead itself count as known', () => {
@@ -217,13 +223,31 @@ describe('on the server', () => {
   })
   it('rubbish or nothing in queued_edit: an ordinary save', () => {
     for (const raw of [undefined, null, 'x', []]) expect(readQueuedEdit(raw)).toBeNull()
-    expect(readQueuedEdit({ age_ms: 'x', seen: { phone: 'no' } })).toEqual({ ageMs: 0, seen: {}, knockDisposition: null })
+    expect(readQueuedEdit({ age_ms: 'x', seen: { phone: 'no' } })).toEqual({ ageMs: 0, seen: {}, knockDisposition: null, own: null })
   })
 })
 
-it('a merged change knows the value it replaced; words for the rep', () => {
-  const a = newEdit({ of: 'L1', by: ANN, pin: pin(), form: { phone: '1111111' }, at: at(0) })
-  const b = newEdit({ of: 'L1', by: ANN, pin: pin({ phone: '1111111' }), form: { phone: '2222222' }, at: at(1) })
-  expect(mergeEdit(a, b)).toMatchObject({ changed: { phone: '2222222' }, seen: { phone: ['', '1111111'] }, rev: 2, knocked_at: at(0), at: at(1) })
+it('words for the rep', () => {
   expect(fieldWords(['phone', 'canvass_disposition', 'email'])).toBe('phone, result and email')
+})
+
+describe('the phone is out of storage', () => {
+  const full = () => jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  it('a new door or change is not kept, and says so', () => {
+    store().addEdit(pin(), { disposition: 'go_back' }, at(0))
+    const before = store().pendingLeads
+    const disk = full()
+    expect(store().addEdit(pin(), { disposition: 'hot_lead' }, at(1))).toBe(false)
+    expect(store().addLead(pin({ id: 'offline_1' }))).toBe(false)
+    expect(store().pendingLeads).toEqual(before)
+    disk.mockRestore()
+    expect(store().addEdit(pin(), { disposition: 'hot_lead' }, at(2))).toBe(true)
+  })
+  it('what already waits still goes', async () => {
+    store().addEdit(pin(), { disposition: 'go_back' }, at(0))
+    full()
+    await store().syncLeads()
+    expect(sent).toHaveLength(1)
+    expect(store()).toMatchObject({ pendingLeads: [], isSyncing: false })
+  })
 })
