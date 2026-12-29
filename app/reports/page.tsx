@@ -211,8 +211,9 @@ function ReportsPageInner() {
         </div>
 
         {error && <p style={{ color: 'rgb(var(--p-hex-text-a32d2d, 163 45 45))' }}>{error}</p>}
-        {!meta && !error && <p>Loading…</p>}
-        {meta?.forecast && activeTab === 'forecast' && <ForecastTab period={forecastPeriod} onSheet={setForecastSheet} />}
+        {!meta && !error && requestedTab !== 'forecast' && <p>Loading…</p>}
+        {/* Asked for beside the page's own setup, not after it; the server decides who gets it, and it goes away if this person has no Forecast. */}
+        {requestedTab === 'forecast' && !error && (!meta || meta.forecast) && <ForecastTab period={forecastPeriod} onSheet={setForecastSheet} />}
         {meta && activeTab === 'overview' && (
           <>
             <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
