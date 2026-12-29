@@ -96,19 +96,13 @@ export const ORG_FEATURE_DEFS = {
   },
   fundingPlan: {
     label: 'Funding plan (bank draws and held money)',
-    description: 'For home builders: who pays for each house (buyer, bank, investor), the draws, what the bank holds back, and which invoice each piece became. Also adds “added days” and “who pays” to change orders. Needs Project tools.',
+    description: 'Who pays for each job (buyer, bank, investor), the draws, what the bank holds back, and which invoice each piece became. Also adds “added days” and “who pays” to change orders. Needs Project tools.',
     defaultOn: false,
     requires: 'projectTools',
   },
   tradePapers: {
     label: 'Trade partner papers',
     description: 'Insurance, workers’ comp, license and W-9 for each crew and subcontractor, with a copy of each paper. You get a warning when you schedule a crew on a job or a work order and a date has run out. An owner can choose to stop it instead.',
-  },
-  tradeBills: {
-    label: 'Trade bills (due, OK to pay, paid)',
-    description: 'For home builders: on each house, when a vendor bill is due, whether it is OK to pay, what was paid and with which check, what is held back, and the waiver. The budget shows ordered, billed, paid and left. It keeps a record only: no money moves. Needs Project tools and Job costs.',
-    defaultOn: false,
-    requires: 'projectTools',
   },
   masterInvoices: {
     label: 'Master invoices (bill finished jobs together)',
@@ -208,6 +202,12 @@ export const ORG_FEATURE_DEFS = {
     label: 'Job costs, profit & purchase orders',
     description: 'What each job costs and makes, the Job profit page, purchase orders, vendor bills and supplier orders. Off hides them; costs already recorded are kept.',
     hadBefore: true,
+  },
+  tradeBills: {
+    label: 'Trade bills (due, OK to pay, paid)',
+    description: 'On each job: when a supplier or sub bill is due, whether it is OK to pay, what was paid and with which check, what is held back, and the lien waiver. Bills due show on Today. It keeps a record only: no money moves. With Project tools on, the budget also shows ordered, billed, paid and left.',
+    defaultOn: false,
+    requires: 'jobCosts',
   },
   fullReports: {
     label: 'Full reports & goals',

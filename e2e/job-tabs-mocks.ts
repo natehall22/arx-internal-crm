@@ -2,11 +2,11 @@ import type { Page } from '@playwright/test'
 
 import { clientOrgProfile, resolveOrgProfile } from '../lib/org-profile'
 import { harnessFunding } from './funding-fixtures'
-import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from './bills-fixtures'
+import { HARNESS_BID, HARNESS_HOUSE, harnessBills, harnessRooferBills } from './bills-fixtures'
 import { HARNESS_BUDGET, HARNESS_PAYMENTS_0037, HARNESS_TRADES_0037, SUPPLIER_VIEW_0037 } from './fixtures'
 
 /** Every read the tabbed job page makes, for one job state of /dev-harness/job-tabs. */
-export async function mockJobTabs(page: Page, state: string, funding: Parameters<typeof harnessFunding>[0] = 'full') {
+export async function mockJobTabs(page: Page, state: string, funding: Parameters<typeof harnessFunding>[0] = 'full', /** A roofer with trade bills on and no Project tools (the page's ?bills=1). */ bills = false) {
   const collected = state === 'paid' ? 1632500 : state === 'sold' ? 0 : 163250
   const sale = state === 'build' ? 145000000 : 1632500
   const got = state === 'build' ? 64500000 : collected
@@ -22,7 +22,7 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
   await page.route('**/api/**', (r) => {
     const u = new URL(r.request().url()).pathname
     const json = (body: unknown) => r.fulfill({ json: body as never })
-    if (u === '/api/me/effective-permissions') return json({ role: 'owner', fullAccess: true, permissions: [], org: { name: 'Summit Roofing', logoHref: null, logoDarkHref: null }, flags: { profile: clientOrgProfile(org), features: state === 'build' ? { ...org.features, projectTools: true } : org.features } })
+    if (u === '/api/me/effective-permissions') return json({ role: 'owner', fullAccess: true, permissions: [], org: { name: 'Summit Roofing', logoHref: null, logoDarkHref: null }, flags: { profile: clientOrgProfile(org), features: state === 'build' ? { ...org.features, projectTools: true } : bills ? { ...org.features, tradeBills: true } : org.features } })
     if (u.endsWith('/trades')) return json({ ...HARNESS_TRADES_0037, canEdit: true, trades })
     if (u.endsWith('/payments')) return json(payments)
     if (u.endsWith('/supplier-orders')) return json(SUPPLIER_VIEW_0037)
@@ -43,7 +43,7 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
     if (u.endsWith('/funding')) return json(harnessFunding(funding))
     if (u === '/api/change-orders/choices') return json(state === 'build' ? { addedDays: true, payers: [{ id: 'buyer', name: 'Daniel and Christine Hartwell' }, { id: 'bank', name: 'First Community Bank' }] } : { addedDays: false, payers: [] })
     if (u.endsWith('/schedule')) return json({ ready: true, canEdit: true, templates: [], stages })
-    if (u.endsWith('/bills')) return json(state === 'build' ? harnessBills() : { ready: false })
+    if (u.endsWith('/bills')) return json(state === 'build' ? harnessBills() : bills ? harnessRooferBills() : { ready: false })
     if (u.endsWith('/budget/bid')) return json(HARNESS_BID)
     if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], house: HARNESS_HOUSE, view: { ...HARNESS_BUDGET.view, totalBudget: 1700000, totalActual: 1450000, totalVariance: 250000 } }) : json({})
     if (u.endsWith('/lot-work')) return json({ lines: [], workToBillCents: 0, po: 'PO-7781', canEdit: true, mayChangePrice: false, catalog: [] })

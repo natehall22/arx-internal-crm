@@ -1,5 +1,5 @@
 /**
- * Trade bills for a home builder: the pure rules (client-safe, no I/O). Server: lib/trade-bills-db.ts. Switch `tradeBills`.
+ * Trade bills: the pure rules (client-safe, no I/O). Server: lib/trade-bills-db.ts. Switch `tradeBills`.
  *
  * The CRM RECORDS that a bill was paid. It moves no money and keeps no books. A bill's cost counts once, when the bill is recorded
  * (lib/job-cost-ledger.ts); nothing here adds, changes or removes a cost. OK to pay, waiting on a draw and paid are three separate facts.

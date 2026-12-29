@@ -23,6 +23,13 @@ export const harnessBills = (canEdit = true): Extract<BillsView, { ready: true }
   ],
 })
 
+/** The same for a roofer: no cost codes (Project tools off) and nothing waits on a draw (no funding plan). */
+export const harnessRooferBills = (): ReturnType<typeof harnessBills> => {
+  const v = harnessBills()
+  const names: Record<string, string> = { b1: 'ABC Supply', b2: 'Queen City Gutters and Siding', b3: 'Lake Norman Tear-Off', b4: 'ABC Supply', b5: 'Dumpster Bros' }
+  return { ...v, codes: [], draws: [], bills: v.bills.map((b) => ({ ...b, vendorName: names[b.id], costCode: null, waitsOn: null, papers: b.papers?.replaceAll('Carolina Drywall', names.b3) ?? null })) }
+}
+
 export const HARNESS_HOUSE: Record<string, HouseCode> = {
   materials: { orderedCents: 3600000, billedCents: 3100000, paidCents: 2400000, toComeCents: 500000 },
   sub: { orderedCents: 3350000, billedCents: 3350000, paidCents: 3100000, toComeCents: 0 },

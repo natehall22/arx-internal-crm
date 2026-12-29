@@ -20,7 +20,11 @@ const LOCKED_TABLES = [
   'customers', 'pricebooks', 'pricebook_items',
   'regions', 'teams', 'dashboard_settings', 'appointment_types', 'adder_categories', 'custom_reports', 'inspection_status_updates',
   'referrals', 'notifications', 'lead_sources',
+  // Migration 202612290500: job and customer files.
+  'documents', 'photos', 'cost_attachments',
 ]
+/** Not even read with the user token (their SELECT policy goes too, 202612290500). */
+const READ_LOCKED_TABLES = ['documents']
 
 /** file -> "table op" writes that are allowed through the user token, each with its reason. Keep this list short. */
 const ALLOWED: Record<string, { writes: string[]; why: string }> = {
@@ -79,7 +83,7 @@ function userTokenWrites(src: string): string[] {
     const rest = src.slice(re.lastIndex)
     const stop = rest.search(/\.from\(|;\s*\n/)
     const chain = stop === -1 ? rest : rest.slice(0, stop)
-    const op = chain.match(/\.(insert|update|upsert|delete)\(/)
+    const op = chain.match(/\.(insert|update|upsert|delete)\(/) ?? (READ_LOCKED_TABLES.includes(m[1]) ? chain.match(/\.(select)\(/) : null)
     if (op) out.push(`${m[1]} ${op[1]}`)
   }
   return out
@@ -96,7 +100,8 @@ describe('S3: locked tables are never written through a user-token client', () =
     expect(userTokenWrites(`import { createClient } from '@supabase/supabase-js'\nconst k = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY\nconst { client: authClient } = getAuthClient(req)\nawait authClient.from('leads').delete().eq('id', 1)\n`)).toEqual(['leads delete'])
     // the service client is fine
     expect(userTokenWrites(`import { createServiceClient } from '@/lib/supabase/service'\nconst admin = createServiceClient()\nawait admin.from('leads').update({}).eq('id', 1)\n`)).toEqual([])
-    // a read through the user token is fine
+    expect(userTokenWrites(`import { createClient } from '@/lib/supabase/server'\nconst supabase = createClient()\nawait supabase.from('documents').select('id')\n`)).toEqual(['documents select'])
+    // a read of any other table through the user token is fine
     expect(userTokenWrites(`import { createClient } from '@/lib/supabase/server'\nconst supabase = createClient()\nawait supabase.from('customers').select('id')\n`)).toEqual([])
   })
 
@@ -110,6 +115,28 @@ describe('S3: locked tables are never written through a user-token client', () =
       for (const w of writes) if (!allowed.includes(w)) found.push(`${rel}: ${w}`)
     }
     expect(found).toEqual([])
+  })
+
+  test('no file that builds a user-token client names the file tables at all (a client handed on under another name included)', () => {
+    // The job page builds both clients; its one read of `documents` is on the service client (`admin`). Any other shape is looked at again.
+    const SERVICE_READ = "orgDb(admin, profile.org_id).from('documents')"
+    const named = files.filter((f) => {
+      let src = fs.readFileSync(f, 'utf8')
+      if (path.relative(ROOT, f) === 'app/ops/jobs/[id]/JobView.tsx') {
+        expect(src).toContain('const admin = createServiceClient()')
+        src = src.split(SERVICE_READ).join('')
+      }
+      return userClientNames(src).size > 0 && /\.from\(\s*['"`](documents|photos|cost_attachments)['"`]/.test(src)
+    })
+    expect(named.map((f) => path.relative(ROOT, f))).toEqual([])
+  })
+
+  test('the iPhone app reads no file table directly', () => {
+    const swift: string[] = []
+    const look = (dir: string) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) look(p); else if (p.endsWith('.swift')) swift.push(p) } }
+    look(path.join(ROOT, 'ARX Sales'))
+    expect(swift.length).toBeGreaterThan(10)
+    expect(swift.filter((f) => /\.from\(\s*"(documents|photos|cost_attachments)"/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f))).toEqual([])
   })
 
   test('every allowance is still needed (delete it once the write is gone)', () => {

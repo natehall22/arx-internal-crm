@@ -1026,8 +1026,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="mx-auto max-w-3xl p-4">
           <SupportPlans
             companies={[
-              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false, aiTraining: true },
-              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true, aiTraining: false },
+              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, switches: {}, unrestricted: false, aiTraining: true },
+              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, switches: {}, unrestricted: true, aiTraining: false },
             ]}
           />
         </div>
@@ -1472,9 +1472,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'default-plans':
       return <div className="p-3"><DefaultPlansCard /></div>
     case 'project-tools-money':
-      return <div className="mx-auto max-w-xl p-3"><JobProjectTools part="money" jobId="job-1" canEdit isOwner /></div>
+      return <div className="mx-auto max-w-xl p-3"><JobProjectTools part="money" features={{ projectTools: true, tradeBills: false }} jobId="job-1" canEdit isOwner /></div>
     case 'project-tools-crews':
-      return <div className="mx-auto max-w-xl p-3"><JobProjectTools part="crews" jobId="job-1" canEdit isOwner={false} /></div>
+      return <div className="mx-auto max-w-xl p-3"><JobProjectTools part="crews" features={{ projectTools: true, tradeBills: false }} jobId="job-1" canEdit isOwner={false} /></div>
     case 'selection-customer':
       return <SelectionClient token="abcdefghijklmnopqrstuvwx" view={HARNESS_PUBLIC_SELECTION as never} />
     case 'crew-daily-log':

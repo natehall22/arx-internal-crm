@@ -2265,7 +2265,7 @@ export default function JobDetailClient({
 
               {orgFeatures.projectTools && (
                 <JobRow tab="crews" id="job-schedule" title="Schedule & daily log" summary={stages.length ? `${stages.filter((x) => x.doneAt).length} of ${stages.length} phases done` : undefined}>
-                  <JobProjectTools part="crews" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
+                  <JobProjectTools part="crews" features={orgFeatures} jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
                 </JobRow>
               )}
             </>
@@ -2330,7 +2330,7 @@ export default function JobDetailClient({
                 ...(canViewJobBilling && orgFeatures.fundingPlan ? [{ label: 'Funding', anchor: 'funding-section' }] : []),
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 ...(orgFeatures.jobCosts ? [{ label: 'Job costs', anchor: 'job-costs-ledger' }] : []),
-                ...(orgFeatures.tradeBills && orgFeatures.jobCosts && canViewJobBilling ? [{ label: 'Bills', anchor: 'job-bills' }] : []),
+                ...(orgFeatures.tradeBills && canViewJobBilling ? [{ label: 'Bills', anchor: 'job-bills' }] : []),
                 ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
                 ...(orgFeatures.projectTools && canViewProfitability ? [{ label: 'Budget', anchor: 'job-budget' }] : []),
                 ...(canViewProfitability && canViewReportFinancials ? [{ label: 'Financials', anchor: 'job-financials' }] : []),
@@ -2426,9 +2426,9 @@ export default function JobDetailClient({
               />
               </div>
             )}
-            {orgFeatures.projectTools && (
-              <div data-job-tab="money" id="job-budget" className="scroll-mt-32 lg:scroll-mt-20">
-                <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} ledgerVersion={ledgerVersion} onLedgerMutated={bumpLedgerVersion} />
+            {(orgFeatures.projectTools || orgFeatures.tradeBills) && (
+              <div data-job-tab="money" id="job-budget" className={`scroll-mt-32 lg:scroll-mt-20 ${orgFeatures.projectTools ? '' : '[&:not(:has(section))]:hidden'}`}>
+                <JobProjectTools part="money" features={orgFeatures} jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} ledgerVersion={ledgerVersion} onLedgerMutated={bumpLedgerVersion} />
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (

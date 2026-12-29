@@ -27,7 +27,7 @@ function facts(b: TradeBill): string {
 }
 
 /**
- * Bills: every vendor bill on the house, one line each, with its next step (home builders, switch `tradeBills`). It is a record: the
+ * Bills: every supplier and sub bill on the job, one line each, with its next step (switch `tradeBills`, any contractor). It is a record: the
  * CRM pays nobody. A bill is added on its purchase order; its cost counted once, then. Hidden while off or before the database update.
  */
 export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobId: string; /** A payment, a hold or a code changed: the budget reads again. */ onChanged?: () => void; refreshKey?: number }) {

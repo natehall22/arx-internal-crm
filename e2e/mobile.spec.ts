@@ -770,10 +770,18 @@ const SCREENS: Screen[] = [
       await p.route('**/api/invoices/inv-2', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: '$5,000.00 is on this invoice. It stays on the job, ready to go on another invoice.', confirm_release_cents: 500000 }) }))
     },
     states: [{ name: 'asks', run: async (p) => {
-      p.on('dialog', (d) => void d.accept('Wrong invoice'))
       await expect(p.getByRole('button', { name: 'Void' })).toHaveCount(2) // the fully paid one too (fixed-price job)
       await p.getByRole('button', { name: 'Void' }).first().click()
+      await p.getByLabel('Why are you voiding it?').fill('Wrong invoice')
+      await p.getByRole('button', { name: 'Void it' }).click()
       await p.waitForSelector('text=ready to go on another invoice')
+      await expect(p.getByRole('dialog')).toHaveCount(1)
+      await p.getByRole('button', { name: 'Void it, keep the money' }).waitFor()
+      // At 320 the × beside Close keeps its size.
+      const size = p.viewportSize()!
+      await p.setViewportSize({ width: 320, height: size.height })
+      expect((await p.getByRole('button', { name: 'Close' }).locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(19)
+      await p.setViewportSize(size)
     } }] },
   { name: 'materials-cost-entry', path: '/dev-harness/materials-costs', ready: 'text=Total job costs',
     states: [{ name: 'add-cost-open', run: async (p) => { await p.getByRole('button', { name: /Add a cost/i }).first().click(); await p.waitForTimeout(300) } }] },

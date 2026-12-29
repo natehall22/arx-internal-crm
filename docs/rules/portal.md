@@ -38,6 +38,7 @@ system — a portal session is a row (`portal_sessions`) tied to ONE customer of
   (`lib/portal/sharing.ts`, `PATCH /api/portal-sharing`); "Show to customer" is on Customer documents and on each job Files row (owner / job
   board only). **Photos have no switch:** ONE rule, `lib/customer-visit-photos.ts` — a customer sees pictures from their OWN service visits
   (`customerVisitIds`); the `/m/<token>` "done" page (`messagePhotos`) and the portal both call it. Job photos are never shown.
+- **Never a supplier cost file (Nathan, 2026-12-29):** a receipt or bill on a job cost can't be shared, and the portal leaves it out even when an old row is marked shared. Rule and readers: `access-and-permissions.md`, Supplier cost files.
 - **A new version of a shared document stays shared (2026-12-22, Nathan; Drawings).** Replace Version copies `shared_with_customer`
   to the new row (`createReplacementDocumentVersion` in `lib/files/documents.ts`, read by `loadReplaceSource` in both replace routes;
   the column is named on the insert only when true, so it works before the portal migration). The old version is `superseded` and the

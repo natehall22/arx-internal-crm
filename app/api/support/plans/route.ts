@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 
 /**
  * PATCH { orgId, feature, entitled } — one module for one company. Platform staff only; logged in the same transaction.
- * PATCH { orgId, plan: 'essentials' | 'growth', doorToDoor, preview: { add, remove } } — a whole plan at once (lib/plan-presets.ts), as previewed.
+ * PATCH { orgId, plan: 'essentials' | 'growth', doorToDoor, preview: { add, remove, keptOff } } — a whole plan at once (lib/plan-presets.ts), as previewed.
  * PATCH { orgId, aiTraining } — may the platform use this company's AI activity to improve The Gopher (lib/ai/training.ts).
  */
 export async function PATCH(request: Request) {
@@ -36,8 +36,8 @@ export async function PATCH(request: Request) {
   }
   if ('plan' in body) {
     const p = await applyPlanPreset(createServiceClient(), { orgId: body.orgId, staffUserId: staff.ctx.authUser.id, plan: body.plan, doorToDoor: body.doorToDoor, preview: body.preview })
-    if (!p.ok) return NextResponse.json({ error: p.error, entitlements: p.entitlements }, { status: p.status })
-    return NextResponse.json({ ok: true, entitlements: p.entitlements })
+    if (!p.ok) return NextResponse.json({ error: p.error, entitlements: p.entitlements, switches: p.switches }, { status: p.status })
+    return NextResponse.json({ ok: true, entitlements: p.entitlements, switches: p.switches })
   }
   const result = await setPlanEntitlement(createServiceClient(), { orgId: body.orgId, staffUserId: staff.ctx.authUser.id, feature: body.feature, entitled: body.entitled })
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })

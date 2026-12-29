@@ -59,7 +59,7 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
       initialTab={q.tab ?? null}
       initialJob={job as never}
       orgProfile={clientOrgProfile(org)}
-      orgFeatures={builder ? { ...org.features, projectTools: true } : org.features}
+      orgFeatures={builder ? { ...org.features, projectTools: true } : q.bills === '1' ? { ...org.features, tradeBills: true } : org.features}
       lotJob={s === 'lot' ? { community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: 'PO-7781', poRequired: true, stage: null, stageIndex: null, lotLine: null } : null}
       lotLabel={s === 'lot' ? 'Lot 18' : null}
       paymentMethod="cash"

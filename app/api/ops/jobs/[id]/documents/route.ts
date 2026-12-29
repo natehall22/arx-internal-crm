@@ -5,7 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { settleFailedSave } from '@/lib/files/finalize-once'
 import { DocumentRole, LinkedRecordType, newDocumentInsert } from '@/lib/files/documents'
-import { COST_FILE_CATEGORY, withoutCostFiles } from '@/lib/files/cost-files'
+import { COST_FILE_CATEGORY, isCostFile, withoutCostFiles } from '@/lib/files/cost-files'
 import { costFileRefusal, maySeeCostFiles } from '@/lib/cost-file-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -48,7 +48,7 @@ export async function GET(
       return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     }
 
-    const baseCols = 'id, title, filename, category, document_role, version, status, is_protected, created_at, updated_at, parent_document_id, version_note'
+    const baseCols = 'id, title, filename, category, storage_path, document_role, version, status, is_protected, created_at, updated_at, parent_document_id, version_note'
     // The 50-row cap counts CURRENT files only; older versions (shown under History) are read separately, so they can never
     // push a current file off the list.
     // Supplier receipts and bills are left out for people who may not see job costs.
@@ -73,7 +73,9 @@ export async function GET(
     const viewer = portalOn ? await resolveThreadViewer(supabase, profile) : null
     const canShare = !!viewer && seesCompanyJobBoard(viewer)
 
-    return NextResponse.json({ documents: documents || [], portal: { on: portalOn, canShare } })
+    // `cost_file`: a supplier's receipt or bill has no "Show to customer". The path itself stays on the server.
+    const rows = ((documents ?? []) as unknown as Array<{ storage_path: string; category: string }>).map(({ storage_path, ...d }) => ({ ...d, ...(isCostFile({ category: d.category, storage_path }) ? { cost_file: true } : {}) }))
+    return NextResponse.json({ documents: rows, portal: { on: portalOn, canShare } })
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to load documents' },

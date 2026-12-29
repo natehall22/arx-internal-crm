@@ -4,44 +4,11 @@ import { useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Field, Input, Select } from '@/components/ui/field'
+import { Sheet } from '@/components/ui/form-sheet'
 import { LINE_KIND_LABELS, PAYER_KIND_LABELS, splitEvenly, type FundingLine, type FundingPayer, type FundingView, type LineKind, type PayerKind } from '@/lib/funding/plan'
 import { paymentPayerLabel } from '@/lib/payment-options'
 import { dollarsText, newKey, pct, typedCents, usd, type Act, type ReadyState } from './shared'
-
-/** One sheet with one Save. A double tap saves once; an error stays on the sheet with what was typed. */
-export function Sheet({ title, save, saveLabel = 'Save', onClose, extra, children }: { title: string; /** null = saved; text = why not. */ save: () => Promise<string | null>; saveLabel?: string; onClose: () => void; extra?: ReactNode; children: ReactNode }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const going = useRef(false)
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (going.current) return
-    going.current = true
-    setBusy(true)
-    setError(null)
-    const problem = await save()
-    going.current = false
-    setBusy(false)
-    if (problem === null) onClose()
-    else setError(problem)
-  }
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent title={title} showClose>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-          {children}
-          {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
-          <DialogFooter>
-            {extra}
-            <Button type="submit" loading={busy}>{saveLabel}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 export function MoneyField({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
   return <Field label={label} hint={hint}>{(f) => <Input {...f} inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} onChange={(e) => onChange(e.target.value)} className="tabular-nums" />}</Field>
