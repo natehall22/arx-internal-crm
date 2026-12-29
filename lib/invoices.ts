@@ -1471,6 +1471,14 @@ export async function duplicateInvoiceAsDraft(
     })
   }
 
+  // The copy of a voided invoice takes its place on the job's funding plan. When the line was billed again meanwhile, that invoice
+  // keeps it (one live invoice per line) and the copy stays off the plan.
+  if (original.status === 'void' && original.funding_line_id) {
+    // org-scope-ok: the copy was just made from an invoice the caller verified in its own company
+    const { error: planError } = await supabase.from('job_invoices').update({ funding_line_id: original.funding_line_id }).eq('id', newInvoice.id)
+    if (planError && planError.code !== '23505') console.error('[funding plan] copy not linked', newInvoice.id, planError.message)
+  }
+
   const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
 
   // Refresh to get updated totals

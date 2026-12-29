@@ -17,6 +17,7 @@ import { loadBatchNumbers } from '@/lib/service-billing-db'
 import { loadInvoiceOwed } from '@/lib/invoice-balance'
 import type { JobInvoice } from '@/lib/types/invoices'
 import { LotPoRequiredError } from '@/lib/lot-jobs'
+import { BILL_FROM_PLAN, jobsWithFundingPlan } from '@/lib/funding/plan-db'
 import { checkLeftoverPick, invoiceLotWork, type LeftoverPick } from '@/lib/lot-work-db'
 
 // GET - List all invoices for a job
@@ -107,6 +108,11 @@ export async function POST(
     const hourly = await isTimeAndMaterialsJob(adminClient, profile.org_id, params.id)
     if (hourly && invoice_kind !== 'custom') {
       return NextResponse.json({ error: 'This job is billed by the hour — bill hours from Hours to bill; use a custom amount for extras' }, { status: 409 })
+    }
+
+    // A job with a funding plan is billed line by line from it: "Final" would bill the money the bank still holds.
+    if (['deposit', 'final', 'standard'].includes(invoice_kind) && (await jobsWithFundingPlan(adminClient, profile.org_id, [params.id])).size > 0) {
+      return NextResponse.json({ error: BILL_FROM_PLAN, code: 'funding_plan' }, { status: 409 })
     }
 
     // A builder's lot: bill every un-invoiced work line as ONE invoice (needs the builder's PO # first).

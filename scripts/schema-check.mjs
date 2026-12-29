@@ -21,6 +21,9 @@ const ts = createRequire(import.meta.url)('typescript')
 const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json'), 'utf8'))
 /** 'table' or 'table.column' → why it is allowed to be missing from the snapshot. */
 const PENDING = {
+  job_funding_payers: 'migration 202612290100 (funding plan) is waiting for the owner; lib/funding/plan-db.ts answers not ready without it',
+  job_funding_lines: 'migration 202612290100 is waiting for the owner; only read once job_funding_payers exists',
+  'job_change_orders.funding_payer_id': 'migration 202612290110 is waiting for the owner; lib/funding/plan-db.ts reads without it',
   user_mfa_backup_codes: 'migration 202612220600 (two-step) is waiting for the owner; lib/mfa-server.ts handles the missing table',
   time_tap_holds: 'migration 202612220400 is waiting for the owner; lib/time-tracking-db.ts falls back without it',
   sisu_prize_costs: 'migration 202612230100 (prize store) is waiting for the owner; lib/sisu-store-db.ts hides dollars without it',

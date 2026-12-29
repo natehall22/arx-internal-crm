@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { tryOrgAppUrl } from '@/lib/company-links'
 import { lotPoRefusal } from '@/lib/lot-jobs'
+import { jobsWithFundingPlan } from '@/lib/funding/plan-db'
 import { computeInvoiceBalance, createCustomAmountInvoice, finalizeAndSendInvoice, issueDatesFor, updateInvoiceItem, voidInvoice, type CustomerPaymentMethod, CUSTOMER_PAYMENT_METHODS } from '@/lib/invoices'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -90,6 +91,8 @@ export async function loadBillableJobs(admin: SupabaseClient, orgId: string, cus
   const { data: lotLines, error: lotErr } = await db.from('lot_work_lines').select('job_id').in('job_id', ids).not('invoice_id', 'is', null).is('removed_at', null)
   if (lotErr && !isMissingTable(lotErr)) throw new Error(`master invoice: read lot work: ${lotErr.message}`)
   for (const l of lotErr ? [] : asRows<{ job_id: string }>(lotLines)) blocked.add(l.job_id)
+  // A house with a funding plan is billed from its plan: "what is left of the contract" includes money the bank still holds.
+  for (const id of Array.from(await jobsWithFundingPlan(admin, orgId, ids))) blocked.add(id)
   const draftOf = new Map<string, { id: string; cents: number }>()
   for (const i of live) {
     if (i.status === 'draft' && !i.batch_id && !draftOf.has(i.job_id)) draftOf.set(i.job_id, { id: i.id, cents: i.subtotal_cents ?? 0 })

@@ -94,6 +94,12 @@ export const ORG_FEATURE_DEFS = {
     description: 'Budget vs actual by cost code on each job, customer selections with allowances (overages become signed change orders), a stage schedule you can start from a template, and a one-tap daily log with photos.',
     defaultOn: false,
   },
+  fundingPlan: {
+    label: 'Funding plan (bank draws and held money)',
+    description: 'For home builders: who pays for each house (buyer, bank, investor), the draws, what the bank holds back, and which invoice each piece became. Also adds “added days” and “who pays” to change orders. Needs Project tools.',
+    defaultOn: false,
+    requires: 'projectTools',
+  },
   masterInvoices: {
     label: 'Master invoices (bill finished jobs together)',
     description: 'For builders: one invoice for several finished houses, with each house\'s job number, lot and PO on its own line, one email, and one payment divided over the houses. Each house keeps its own invoice underneath.',
