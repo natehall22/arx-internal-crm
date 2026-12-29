@@ -7,6 +7,7 @@
 import { admin, cents, exec, makeCompany, makeUser, must, sql, type Company } from './world'
 import { seedSignedRoofingJob, signChangeOrder, type RoofingDeal } from './roofing'
 import { signInAs } from './auth-mock'
+import { addedDaysOf, afterChangeOrderSigned, changeOrderChoices, changeOrderExtraColumns } from '@/lib/funding/change-orders'
 import { doFundingAction, jobsWithFundingPlan, loadFundingPlan, placeSignedChangeOrder } from '@/lib/funding/plan-db'
 import { heldFor, type FundingLine, type FundingView } from '@/lib/funding/plan'
 import { duplicateInvoiceAsDraft, finalizeAndSendInvoice, updateInvoiceItem, voidInvoice } from '@/lib/invoices'
@@ -371,7 +372,8 @@ it('D16 a job already billed gets its first plan: its invoices become lines, wro
   let v = await plan(d.jobId)
   expect(v.lines.map((l) => [l.label, l.state, l.amountCents, l.heldCents])).toEqual([['Deposit', 'paid', 2000000, 0], ['Draw 1', 'invoice_draft', 2000000, 200000]])
   expect(v).toMatchObject({ notPlacedCents: 6000000, heldCents: 200000, inCents: 2000000 })
-  for (const [i, b] of [first, second].entries()) expect({ ...inv(b), funding_line_id: null, updated_at: null }).toEqual({ ...before[i], funding_line_id: null, updated_at: null })
+  const plain = (row: object) => ({ ...row, funding_line_id: null, updated_at: null })
+  expect([inv(first), inv(second)].map(plain)).toEqual(before.map(plain))
   await ok(d.jobId, 'remove_line', { line_id: v.lines[1].id })
   v = await plan(d.jobId)
   expect(v.otherInvoices.map((i) => i.id)).toEqual([second])
@@ -433,7 +435,6 @@ it('D20 never past the contract: the one invoice writer still refuses', async ()
 })
 
 it('D21 a change order signed with a payer picked goes on the plan once, and never over a person who took it off', async () => {
-  exec('alter table job_change_orders add column if not exists funding_payer_id uuid')
   const { job, d, buyer } = await planned(200000, { draws: [20000000] })
   const id = await signChangeOrder(co, d, { coNumber: 'CO-001', original: 200000, updated: 205000 })
   await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
@@ -512,4 +513,41 @@ it('D24 signed-in database users cannot read or write the plan, nor call its fun
   expect(can).toEqual([{ r: true, p: 0 }, { r: true, p: 0 }])
   const src = require('fs').readFileSync(`${process.cwd()}/supabase/migrations/202612290100_funding_plan.sql`, 'utf8') as string
   expect(src).toContain("revoke all on function %s from public, anon, authenticated")
+})
+
+describe('change orders: added days and who pays', () => {
+  const stageDates = (job: string) => Object.fromEntries(sql<any>(`select stage_key, start_date::text d from job_stages where job_id='${job}'`).map((r) => [r.stage_key, r.d]))
+  async function withStages(job: string) {
+    const row = (stage_key: string, start_date: string, done_at: string | null, sort_order: number) => ({ org_id: co.id, job_id: job, stage_key, name: stage_key, start_date, workdays: 5, done_at, sort_order })
+    await must(admin().from('job_stages').insert([row('done', '2027-03-01', '2027-03-05T12:00:00Z', 0), row('started', '2020-01-06', null, 1), row('next', '2027-03-04', null, 2), row('last', '2027-03-12', null, 3)]).select('id'), 'stages')
+  }
+  it('D25 signed days move the steps not started, over weekends, once, however many times it runs', async () => {
+    const { job, d, buyer } = await planned(200000, { draws: [20000000] })
+    await withStages(job)
+    const picked = await changeOrderExtraColumns(admin(), co.id, job, { addedDays: 3, fundingPayerId: buyer })
+    expect(picked).toEqual({ ok: true, columns: { added_days: 3, funding_payer_id: buyer } })
+    const id = await signChangeOrder(co, d, { coNumber: 'CO-001', original: 200000, updated: 205000 })
+    await must(admin().from('job_change_orders').update({ status: 'pending_customer', token_expires_at: '2030-01-01T00:00:00Z', ...(picked.ok ? picked.columns : {}) }).eq('id', id).select('id').single(), 'change order')
+    await afterChangeOrderSigned(admin(), co.id, id) // not signed yet: nothing
+    expect(stageDates(job).next).toBe('2027-03-04')
+    expect((await plan(job)).lines).toHaveLength(1)
+    await admin().from('job_change_orders').update({ status: 'completed' }).eq('id', id)
+    await syncJobSaleAndCommissionBase(admin(), { orgId: co.id, jobId: job })
+    await Promise.all([1, 2, 3].map(() => afterChangeOrderSigned(admin(), co.id, id)))
+    // Thu Mar 4 + 3 work days = Tue Mar 9; Fri Mar 12 + 3 = Wed Mar 17.
+    expect(stageDates(job)).toEqual({ done: '2027-03-01', started: '2020-01-06', next: '2027-03-09', last: '2027-03-17' })
+    expect(await plan(job)).toMatchObject({ notPlacedCents: 0, lines: [{}, { amountCents: 500000, payerId: buyer }] })
+    expect(await addedDaysOf(admin(), co.id, id)).toBe(3)
+    expect(sql<any>(`select count(*)::int c from production_job_changes where job_id='${job}' and source='schedule'`)[0].c).toBe(1)
+  })
+  it('D26 bad picks are refused; a company without the plan is asked nothing and stores nothing', async () => {
+    const { job, buyer } = await planned(200000)
+    const other = await planned(200000)
+    for (const bad of [-1, 1.5, 366, 'x']) expect((await changeOrderExtraColumns(admin(), co.id, job, { addedDays: bad })).ok).toBe(false)
+    expect((await changeOrderExtraColumns(admin(), co.id, job, { fundingPayerId: other.buyer })).ok).toBe(false)
+    expect((await changeOrderChoices(admin(), co.id, job)).payers.map((p) => p.id)).toContain(buyer)
+    const roofer = await makeCompany('Another Roofing')
+    expect(await changeOrderChoices(admin(), roofer.id, null)).toEqual({ addedDays: false, payers: [] })
+    expect(await changeOrderExtraColumns(admin(), roofer.id, null, { addedDays: 4 })).toEqual({ ok: true, columns: {} })
+  })
 })
