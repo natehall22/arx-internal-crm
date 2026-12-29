@@ -133,7 +133,7 @@ export default function InvoicePaper({ view: v, logoHref, color, fixKey, tools, 
   const tel = telHref(v.company.phone)
   const phone = tel ? <a href={tel}>{v.company.phone}</a> : v.company.phone
   const email = v.company.email ? <a href={`mailto:${v.company.email}`}>{v.company.email}</a> : null
-  const last = v.columns.length - 1
+  const last = v.amounts ? v.columns.length - 1 : -1
   return (
     <div className="inv" data-light-only data-testid="invoice-paper" style={vars}>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
@@ -187,10 +187,10 @@ export default function InvoicePaper({ view: v, logoHref, color, fixKey, tools, 
                 <td>
                   <div className="inv-item">{r.title}</div>
                   {r.sub ? <div className="inv-lines">{r.sub}</div> : null}
-                  <div className="inv-small">{r.small}</div>
+                  {r.small ? <div className="inv-small">{r.small}</div> : null}
                 </td>
                 {r.cells.map((c, i) => <td key={i} className={`inv-r inv-c${/[A-Za-z-]/.test(c) ? '' : ' inv-n'}`}>{c}</td>)}
-                <td className="inv-r inv-n inv-amt">{r.amount}</td>
+                {v.amounts ? <td className="inv-r inv-n inv-amt">{r.amount}</td> : null}
               </tr>
             ))}
           </tbody>

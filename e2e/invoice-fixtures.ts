@@ -1,6 +1,7 @@
 /** Made-up invoices for the invoice paper (dev harness, phone + print checks, unit tests). No real customer, bank or company. */
 import { paperColorOf } from '../lib/company-look'
 import type { BatchDocument } from '../lib/invoice-batch'
+import { hidesLinePrices, withoutLinePrices } from '../lib/invoice-line-prices'
 import type { InvoiceDocument } from '../lib/invoice-document'
 import { computeSalesTax, invoiceTaxRows } from '../lib/sales-tax'
 import type { JobInvoice, JobInvoiceItem } from '../lib/types/invoices'
@@ -67,13 +68,19 @@ const CLAIM: Line[] = ['Remove laminated shingles', 'Laminated shingles, no felt
   ...(i % 2 ? [] : [[`${d}: detached garage, where the slope meets the back wall and the old skylight opening was closed in`, 4 + i, 1875 + i * 640] as Line]),
 ])
 
-/** Every state the paper has. `f` = whose paper. */
-export const INVOICES: Record<string, { f: keyof typeof FACES; doc: InvoiceDocument }> = {
+/** Every state the paper has, as billed: with each line's price. `f` = whose paper. The insurance carrier's copy looks like this. */
+export const BILLED: Record<string, { f: keyof typeof FACES; doc: InvoiceDocument }> = {
   open: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', po: '4471', applied: 500000, tax: 7, note: TERMS }) },
   paid: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', status: 'paid', applied: 'all', paidOn: '2027-01-08', tax: 7, note: TERMS }) },
   long: { f: 'roofing', doc: make(FACES.roofing, CLAIM, { number: 'INV-26-0158', applied: 1250000, note: TERMS }) },
   draw: { f: 'roofing', doc: make(FACES.roofing, [['Draw 3 Dry-in ($95,000.00 less $9,500.00 held)', 1, 8550000]], { number: 'INV-26-0163', issued: '2026-12-29', due: '2026-12-29', billTo: BANK }) },
   draft: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0171', issued: '', due: null, status: 'draft', tax: 7, note: TERMS }) },
+  // Billed by the hour: every price shows.
+  hourly: { f: 'roofing', doc: make(FACES.roofing, [
+    ['Repair crew, storm damage on the rear slope', 14.5, 8500, { unit: 'hour', service_date: '2026-12-08' }], ['Repair crew, ridge and flashing', 9, 8500, { unit: 'hour', service_date: '2026-12-09' }],
+    ['Shingles, underlayment and flashing', 1, 64200, TAXED], ['Dump trailer', 1, 18000],
+  ], { number: 'INV-26-0149', tax: 7 }) },
+  discount: { f: 'roofing', doc: make(FACES.roofing, [...ROOF, ['Neighbor discount', 1, -50000]], { number: 'INV-26-0150' }) },
   void: { f: 'plain', doc: make(FACES.plain, ROOF, { number: 'INV-26-0120', status: 'void' }) },
   'lawn-open': { f: 'lawn', doc: make(FACES.lawn, [
     ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-02' }], ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-09' }], ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-16' }],
@@ -83,6 +90,9 @@ export const INVOICES: Record<string, { f: keyof typeof FACES; doc: InvoiceDocum
   nologo: { f: 'plain', doc: make(FACES.plain, ROOF, { number: 'INV-26-0121', due: null }) },
   darklogo: { f: 'dark', doc: make(FACES.dark, [['Framing package, Lot 12', 1, 145000000]], { number: 'INV-26-0201', po: 'PO-2026-LOT12-FRAMING-REV-3', issued: '2026-12-15' }) },
 }
+
+/** The same as a customer gets them from a company with no settings of its own: the real rule decides. The lawn invoices have no job. */
+export const INVOICES: typeof BILLED = Object.fromEntries(Object.entries(BILLED).map(([k, s]) => [k, { ...s, doc: hidesLinePrices({ settings: {}, jobId: s.f === 'lawn' ? null : 'job', items: s.doc.items }) ? withoutLinePrices(s.doc) : s.doc }]))
 
 /** A master invoice: seven houses of one development. */
 export const MASTER: BatchDocument = {

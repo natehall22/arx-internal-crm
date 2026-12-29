@@ -12,7 +12,7 @@ import { PAID_COLORS, paperColors } from '@/lib/invoice-paper-colors'
 import { buildInvoicePdfBuffer } from '@/lib/insurance-claims/package'
 import { formatCurrency } from '@/lib/job-payments'
 import { ymdInZone } from '@/lib/timezone'
-import { FACES, INVOICES, MASTER } from '../../e2e/invoice-fixtures'
+import { BILLED, FACES, INVOICES, MASTER } from '../../e2e/invoice-fixtures'
 
 // jsdom picks the browser build, which jest cannot read; the server uses this one.
 jest.mock('jspdf', () => {
@@ -31,8 +31,8 @@ const paper = (k: string) => {
   return container
 }
 const words = (el: Element) => (el.textContent ?? '').replace(/\u00a0/g, ' ')
-/** Every amount the invoice holds, as people read it. */
-const figures = (d: InvoiceDocument) => [d.invoice.subtotal_cents, d.invoice.total_cents, ...d.taxRows.map((t) => t.amountCents), ...(d.appliedCents ? [d.appliedCents] : []), ...d.items.flatMap((i) => [i.unit_price_cents, i.line_total_cents])].map(formatCurrency)
+/** Every amount the reader of this document should find, as people read it (a hidden line price is not in it at all). */
+const figures = (d: InvoiceDocument) => [d.invoice.total_cents, ...(d.linePricesHidden && !d.taxRows.length ? [] : [d.invoice.subtotal_cents]), ...d.taxRows.map((t) => t.amountCents), ...(d.appliedCents ? [d.appliedCents] : []), ...d.items.flatMap((i) => [i.unit_price_cents, i.line_total_cents])].filter((c): c is number => c !== null).map(formatCurrency)
 
 describe('same content and numbers', () => {
   it.each(Object.keys(INVOICES))('%s: every line, figure and name of the invoice is on the paper', (k) => {
@@ -47,7 +47,7 @@ describe('same content and numbers', () => {
     const v = invoicePaper(INVOICES.open.doc)
     expect(v.headline).toEqual({ label: 'Balance due', value: '$14,668.52' })
     expect(v.facts).toEqual([{ label: 'Due date', value: 'January 14, 2027' }, { label: 'Invoice date', value: 'December 15, 2026' }, { label: 'Terms', value: 'Net 30' }, { label: 'PO #', value: '4471' }])
-    expect(v.totals.map((t) => [t.label, t.value])).toEqual([['Subtotal', '$19,456.00'], ['Sales tax (7% of $3,036.00)', '$212.52'], ['Total', '$19,668.52'], ['Payments applied', '−$5,000.00']])
+    expect(v.totals.map((t) => [t.label, t.value])).toEqual([['Subtotal', '$19,456.00'], ['Sales tax (7%)', '$212.52'], ['Total', '$19,668.52'], ['Payments applied', '−$5,000.00']])
     expect(v.pay).toEqual({ methods: 'Check, credit card or ACH bank transfer', by: 'Please pay by January 14, 2027.', contact: '(704) 555-0148' })
   })
 
@@ -67,14 +67,14 @@ describe('same content and numbers', () => {
     expect([v.title, v.headline, v.balance.value, v.pay]).toEqual(['Draft invoice', { label: 'Draft, not sent yet', value: '$19,668.52' }, '$19,668.52', null])
     expect(words(paper('draft'))).toMatch(/Draft invoice/)
     expect(words(paper('draft'))).not.toContain('How to pay')
-    expect(buildInvoicePdfBuffer(INVOICES.draft.doc).toString('latin1')).toContain('Draft invoice')
+    expect(buildInvoicePdfBuffer(BILLED.draft.doc).toString('latin1')).toContain('Draft invoice')
     const batch = batchPaper({ ...MASTER, issued: false }, '2026-12-15')
     expect([batch.title, batch.pay]).toEqual(['Draft invoice', null])
   })
 
   it('a claim PDF line with no words still gets its own row', () => {
     const at = (description: string) => {
-      const { doc } = INVOICES.open
+      const { doc } = BILLED.open
       const items = doc.items.map((i, n) => (n === 1 ? { ...i, description } : i))
       const pdf = buildInvoicePdfBuffer({ ...doc, items }).toString('latin1')
       const y = (amount: string) => Number(new RegExp(`([\\d.]+) Td\\n\\(\\\\?\\${amount}\\)`).exec(pdf)![1])
@@ -118,7 +118,7 @@ describe('same content and numbers', () => {
   })
 
   it.each(['open', 'long', 'draw', 'lawn-open'])('%s: the claim-package PDF carries the same figures, never the customer phone or email', (k) => {
-    const { doc } = INVOICES[k]
+    const { doc } = BILLED[k]
     const pdf = buildInvoicePdfBuffer(doc, '#b08d3c').toString('latin1')
     for (const f of [...figures(doc), formatCurrency(doc.balanceCents)]) expect(pdf).toContain(f)
     expect(pdf).not.toContain(doc.billTo.email)

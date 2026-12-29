@@ -47,8 +47,8 @@ export function invoiceEmailHtml(v: InvoicePaperView, o: EmailFace & { due: stri
   ${v.billTo.lines.map((l) => `<div style="${text}">${lines(l)}</div>`).join('')}
   ${po ? `<div style="${text}font-weight:700;">PO # ${escapeHtml(po.value)}</div>` : ''}
   <table ${table}margin:24px 0 10px;">
-    <tr><th style="text-align:left;padding:0 0 8px;font-size:14px;color:${INK};border-bottom:2px solid ${rule};">${escapeHtml(v.columns[0])}</th><th style="text-align:right;padding:0 0 8px;font-size:14px;color:${INK};border-bottom:2px solid ${rule};">${escapeHtml(v.columns[v.columns.length - 1])}</th></tr>
-    ${v.rows.map((r) => `<tr><td style="${td}"><div style="font-weight:600;">${escapeHtml(r.title)}</div>${r.sub ? `<div>${lines(r.sub)}</div>` : ''}${r.small ? `<div>${escapeHtml(r.small)}</div>` : ''}</td><td style="${td}padding-left:16px;text-align:right;white-space:nowrap;font-weight:600;">${escapeHtml(r.amount)}</td></tr>`).join('')}
+    <tr><th style="text-align:left;padding:0 0 8px;font-size:14px;color:${INK};border-bottom:2px solid ${rule};">${escapeHtml(v.columns[0])}</th>${v.amounts ? `<th style="text-align:right;padding:0 0 8px;font-size:14px;color:${INK};border-bottom:2px solid ${rule};">${escapeHtml(v.columns[v.columns.length - 1])}</th>` : ''}</tr>
+    ${v.rows.map((r) => `<tr><td style="${td}"><div style="font-weight:600;">${escapeHtml(r.title)}</div>${r.sub ? `<div>${lines(r.sub)}</div>` : ''}${r.small ? `<div>${escapeHtml(r.small)}</div>` : ''}</td>${v.amounts ? `<td style="${td}padding-left:16px;text-align:right;white-space:nowrap;font-weight:600;">${escapeHtml(r.amount)}</td>` : ''}</tr>`).join('')}
   </table>
   <table ${table}">${v.totals.map((t) => row(t.label, t.value, t.strong ? 'font-weight:700;' : '')).join('')}${row(v.balance.label, v.balance.value, last)}</table>
   ${v.note ? `<div style="margin-top:22px;${text}">${lines(v.note.text)}</div>` : ''}

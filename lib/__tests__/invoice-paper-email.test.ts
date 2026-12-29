@@ -9,7 +9,7 @@ import { INVOICES, MASTER } from '../../e2e/invoice-fixtures'
 it.each(['open', 'paid', 'long', 'draw', 'lawn-open'])('%s: every line and figure; never the customer phone or email', (k) => {
   const { doc } = INVOICES[k]
   const { html } = renderInvoiceEmail(doc)
-  const cents = [doc.invoice.subtotal_cents, doc.invoice.total_cents, ...doc.taxRows.map((t) => t.amountCents), ...doc.items.flatMap((i) => [i.unit_price_cents, i.line_total_cents])]
+  const cents = [doc.invoice.total_cents, ...doc.taxRows.map((t) => t.amountCents), ...doc.items.flatMap((i) => [i.unit_price_cents, i.line_total_cents])].filter((c): c is number => c !== null)
   for (const c of cents) expect(html).toContain(formatCurrency(c))
   for (const i of doc.items) for (const l of i.description.split('\n')) expect(html).toContain(l)
   expect(html).toContain(doc.isPaid ? 'Paid in full' : formatCurrency(doc.balanceCents))

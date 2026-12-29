@@ -12,7 +12,8 @@ import { formatCurrency } from '@/lib/job-payments'
 import { lotPoRefusal } from '@/lib/lot-jobs'
 import { finalizeAndSendInvoice, issueDatesFor } from '@/lib/invoices'
 import { loadEmailLogo } from '@/lib/email-logo'
-import { invoicePaper } from '@/lib/invoice-paper'
+import { quantityNote, type InvoiceDocItem } from '@/lib/invoice-line-prices'
+import { invoicePaper, showsSubtotal } from '@/lib/invoice-paper'
 import { invoiceEmailHtml, type EmailFace } from '@/lib/invoice-paper-email'
 import { paperColorOf, settingsOfRow } from '@/lib/company-look'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
@@ -38,6 +39,14 @@ function dateLabel(ymd: string | null | undefined): string {
   return invoiceItemDateLabel(ymd ?? null)
 }
 
+/** One line of the plain text: with its price, or the work alone (its quantity when not 1, its amount when it is a credit). */
+function lineText(it: InvoiceDocItem, hidden: boolean): string {
+  const words = `${it.description}${it.service_date ? ` (${dateLabel(it.service_date)})` : ''}`
+  if (!hidden) return `${words}: ${invoiceItemQtyLabel(it)} × ${invoiceItemPriceLabel({ unit: it.unit, unit_price_cents: it.unit_price_cents ?? 0 })} = ${money(it.line_total_cents ?? 0)}`
+  const qty = quantityNote(it.qty)
+  return `${words}${qty ? ` (${qty})` : ''}${it.line_total_cents === null ? '' : `: ${money(it.line_total_cents)}`}`
+}
+
 /** Pure: subject + HTML + plain text for one invoice. `payUrl` is the hook for online payment (null today). */
 export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string | null } & EmailFace = {}): { subject: string; html: string; text: string } {
   const { invoice, company, billTo } = doc
@@ -59,9 +68,9 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
     ...(billTo.reference ?? []),
     ...(invoice.customer_po ? [`PO # ${invoice.customer_po}`] : []),
     '',
-    ...doc.items.map((it) => `${it.description}${it.service_date ? ` (${dateLabel(it.service_date)})` : ''}: ${invoiceItemQtyLabel(it)} × ${invoiceItemPriceLabel(it)} = ${money(it.line_total_cents)}`),
+    ...doc.items.map((it) => lineText(it, !!doc.linePricesHidden)),
     '',
-    `Subtotal ${money(invoice.subtotal_cents)}`,
+    ...(showsSubtotal(doc) ? [`Subtotal ${money(invoice.subtotal_cents)}`] : []),
     ...doc.taxRows.map((r) => `${r.label} ${money(r.amountCents)}`),
     `Total ${money(invoice.total_cents)}`,
     `Balance due ${doc.isPaid ? 'Paid — thank you' : money(doc.balanceCents)}`,

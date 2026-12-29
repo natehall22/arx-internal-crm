@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · The owner's "no price per line" rule was on the quote and not on the invoice made from it. When a rule says what a customer may see, list every document they get for the same job, and strip the value where the document is loaded, not where it is drawn.
 - 2026-12-29 · "Undo payment" is a second, negative row dated the day of the undo. Anything that adds payments up BY DAY must drop the pair first (`undoKey`), or the wrong day comes back; test wrong day / undo / right day.
 - 2026-12-29 · An email picture sized with max-width / max-height shows full size in classic Outlook, and SVG or WebP shows nothing in Gmail. Write real width and height from the file itself, and test a huge one, a wrong type and one that never loads.
 - 2026-12-29 · A default look ("nothing chosen = Pearl & Sage") leaked its gold onto customer paper. Test every color reader with settings `{}` as well as with a chosen color.

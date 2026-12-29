@@ -325,7 +325,7 @@ export async function sendPackage(
       const inv = await findOrgInvoice(admin, c.finalInv.id, orgId)
       if (inv) {
         const { data: full } = await admin.from('job_invoices').select('*').eq('id', c.finalInv.id).eq('job_id', jobId).maybeSingle()
-        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true }), (await loadCompanyFace(admin, orgId)).paperColor), contentType: 'application/pdf' })
+        if (full) add({ filename: `invoice-${c.finalInv.number}.pdf`, content: buildInvoicePdfBuffer(await loadInvoiceDocument(admin, orgId, full as never, { office: true, linePrices: true }), (await loadCompanyFace(admin, orgId)).paperColor), contentType: 'application/pdf' })
       }
     }
     let skipped = 0
