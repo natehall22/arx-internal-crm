@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 
 import type { ChangeOrderLite, PoLite, StageLite } from '@/lib/job-overview'
+import type { JobPermit, PermitStage } from '@/lib/job-permits'
 
 /** undefined = still reading, null = not this person's to see, 'failed' = could not read. */
 export type Read<T> = T | null | 'failed' | undefined
@@ -31,19 +32,25 @@ export type OverviewInvoices = { invoices: Array<{ id: string; status: string; d
 export type OverviewCosts = { lines: number; total: number | null }
 export type OverviewBudget = { totalBudget: number; totalActual: number }
 
+/** The permit list with the company's own day; no permits before the database update is in. */
+export type OverviewPermits = { permits: JobPermit[]; todayYmd: string; stages: PermitStage[] }
+
 export type JobOverviewData = {
   orders: Read<PoLite[]>
   invoices: Read<OverviewInvoices>
   documents: Read<number>
+  /** The papers filed on the customer (the file's Files shows them too); null = not asked, or not this person's. */
+  customerDocs: Read<{ count: number; ids: string[] }>
   photos: Read<number>
   costs: Read<OverviewCosts>
   stages: Read<StageLite[]>
   budget: Read<OverviewBudget>
+  permits: Read<OverviewPermits>
   history: Read<ActivityLine[]>
   thread: Read<ActivityLine[]>
 }
 
-const EMPTY: JobOverviewData = { orders: undefined, invoices: undefined, documents: undefined, photos: undefined, costs: undefined, stages: undefined, budget: undefined, history: undefined, thread: undefined }
+const EMPTY: JobOverviewData = { orders: undefined, invoices: undefined, documents: undefined, customerDocs: undefined, photos: undefined, costs: undefined, stages: undefined, budget: undefined, permits: undefined, history: undefined, thread: undefined }
 
 export function useJobOverview(a: {
   jobId: string
@@ -56,11 +63,13 @@ export function useJobOverview(a: {
   /** The plan's job costs: purchase orders and the cost ledger. Off = neither is read. */
   jobCosts: boolean
   projectTools: boolean
+  /** Inside the customer file: its customer's own papers count as documents too. */
+  customerId: string | null
   /** The Customer File's conversation for this deal; null = the job's own notes (the page already holds them). */
   threadDealId: string | null
 }): JobOverviewData {
   const [data, setData] = useState<JobOverviewData>(EMPTY)
-  const { jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId } = a
+  const { jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId, customerId } = a
   useEffect(() => {
     if (!active) return
     let live = true
@@ -71,6 +80,10 @@ export function useJobOverview(a: {
     put('orders', jobCosts ? read(`/api/ops/purchase-orders?jobId=${jobId}`, (d) => list<PoLite>(d.orders)) : null)
     put('invoices', billing ? read(`${job}/invoices`, (d) => (Array.isArray(d.invoices) ? { invoices: d.invoices as OverviewInvoices['invoices'], owed: (d.owed ?? {}) as Record<string, number> } : null)) : null)
     put('documents', read(`${job}/documents`, (d) => list<{ status?: string }>(d.documents)?.filter((x) => x.status !== 'superseded').length))
+    put('customerDocs', customerId ? read(`/api/customers/${customerId}/documents`, (d) => {
+      const rows = list<{ id: string }>(d.documents)
+      return rows ? { count: rows.length, ids: rows.map((x) => x.id) } : null
+    }) : null)
     put('photos', read(`${job}/photos`, (d) => list(d.photos)?.length))
     put('costs', costs && jobCosts ? read(`${job}/cost-lines`, (d) => {
       const s = d.summary as { total?: number; lineCount?: number } | null | undefined
@@ -81,10 +94,11 @@ export function useJobOverview(a: {
       const v = d.view as { totalBudget?: number; totalActual?: number } | undefined
       return v && typeof v.totalBudget === 'number' && typeof v.totalActual === 'number' ? { totalBudget: v.totalBudget, totalActual: v.totalActual } : null
     }) : null)
+    put('permits', read(`${job}/permits`, (d) => (d.ready === true && Array.isArray(d.permits) ? { permits: d.permits as JobPermit[], todayYmd: String(d.todayYmd), stages: (d.stages ?? []) as PermitStage[] } : { permits: [], todayYmd: '', stages: [] })))
     put('history', read(`${job}/history?page=0`, (d) => list<{ id: string; at: string; by: string | null; lines: string[]; note: string | null }>(d.entries)?.slice(0, 3).map((h) => ({ id: `h-${h.id}`, at: h.at, who: h.by ?? 'Automatic', text: [...h.lines, h.note].filter(Boolean).join('; ') }))))
     put('thread', threadDealId ? read(`/api/threads/${threadDealId}/messages?scope=deal&surface=job&humanOnly=1`, (d) => list<{ id: string; created_at: string; author_name: string | null; body: string; deleted_at?: string | null }>(d.messages)?.filter((m) => !m.deleted_at && m.body).slice(0, 3).map((m) => ({ id: `m-${m.id}`, at: m.created_at, who: m.author_name ?? 'Someone', text: m.body }))) : null)
     return () => { live = false }
-  }, [jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId])
+  }, [jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId, customerId])
   return data
 }
 

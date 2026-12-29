@@ -42,7 +42,7 @@ export async function mockJobTabs(page: Page, state: string, funding: Parameters
     if (u.endsWith('/funding')) return json(harnessFunding(funding))
     if (u === '/api/change-orders/choices') return json(state === 'build' ? { addedDays: true, payers: [{ id: 'buyer', name: 'Daniel and Christine Hartwell' }, { id: 'bank', name: 'First Community Bank' }] } : { addedDays: false, payers: [] })
     if (u.endsWith('/schedule')) return json({ ready: true, canEdit: true, templates: [], stages })
-    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], view: { ...HARNESS_BUDGET.view, totalBudget: 1100000, totalActual: 512000, totalVariance: 588000 } }) : json({})
+    if (u.endsWith('/budget')) return state === 'build' ? json({ ...HARNESS_BUDGET, history: [], view: { ...HARNESS_BUDGET.view, totalBudget: 1700000, totalActual: 1450000, totalVariance: 250000 } }) : json({})
     if (u.endsWith('/lot-work')) return json({ lines: [], workToBillCents: 0, po: 'PO-7781', canEdit: true, mayChangePrice: false, catalog: [] })
     return json({})
   })

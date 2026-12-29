@@ -13,6 +13,7 @@ import { assignInstallTrade } from '@/lib/install-schedule-assign'
 import { SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { applyVisitAction } from '@/lib/service-plans-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { papersStop } from '@/lib/trade-papers-stop'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import { autoRollTargetDay, autoRollTradeTargetDay, canAutoRollTrade, canRollTrade, rollTargetDay, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
 
@@ -62,6 +63,9 @@ export async function rollWorkOrder(
     if (!res.ok) return { ok: false, status: res.status === 503 ? 500 : res.status, error: res.error }
   } else {
     if (!wo.assigned_sub_id) return { ok: false, status: 409, error: 'Only scheduled work can be rolled' }
+    // The office's roll follows the owner's papers setting like any other booking; a crew's own roll and the nightly one never stop on it.
+    const stopped = !o.auto && o.by.userId ? await papersStop(admin, orgId, { workOrderId: wo.id, subId: wo.assigned_sub_id, scheduledDate: to }, now) : null
+    if (stopped) return { ok: false, status: stopped.status === 409 ? 409 : 500, error: stopped.error }
     const res = await assignInstallTrade(admin, { orgId, schedulingUserId: o.schedulingUserId, by: o.by, now }, { workOrderId: wo.id, subId: wo.assigned_sub_id, scheduledDate: to, reason: o.reason, kind: moveKind, expect: { scheduledDate: from } })
     if (res.status !== 200) return { ok: false, status: res.status === 404 ? 404 : res.status === 400 ? 400 : res.status === 409 ? 409 : 500, error: String(res.body.error ?? 'Could not roll') }
   }

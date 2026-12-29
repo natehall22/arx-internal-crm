@@ -158,7 +158,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       ...(ctx.tabs.includes('overview') ? [{ href: `${base}/overview`, label: 'Customer details', detail: summaryFor(ctx, 'overview') }] : []),
     ]
     return (
-      <div id="sec-job" className="mx-auto max-w-5xl">
+      <div id="sec-job">
         <Suspense fallback={<Skeleton className="h-40 w-full" />}>
           <TabBody
             customerId={customerId}
@@ -166,13 +166,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
             tab="job"
             jobTab={part}
             jobView={{
-              // Log call, Add note, Remind and Send a form: on the tab the file opens on.
-              overviewSlot: (
-                <>
-                  {needsDoing}
-                  <QuickActionBox remindTarget={{ jobId: ctx.job.id, customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
-                </>
-              ),
+              // Log call, Add note, Remind and Send a form: on every tab.
+              quickSlot: <QuickActionBox remindTarget={{ jobId: ctx.job.id, customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />,
+              overviewSlot: needsDoing,
               overviewEndSlot: (
                 <div className="flex flex-col gap-3" data-testid="rest-of-file">
                   <nav aria-label="The rest of this file" className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card empty:hidden">

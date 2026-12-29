@@ -3,8 +3,9 @@
  * the boards): the screens' own APIs, which apply the viewer's permission and work categories. No loader of its own.
  */
 import type { DayVisitRow, QueueTradeRow, ScheduledTradeRow } from '@/lib/dispatch'
+import type { CrewPapers } from '@/lib/trade-papers'
 
-export type ScheduleCrew = { id: string; name: string; services: string[]; phone: string | null; schedulingEmail: string | null; /** Send schedule can email them (`crewSendEmail`). */ canEmail?: boolean }
+export type ScheduleCrew = { id: string; name: string; services: string[]; phone: string | null; schedulingEmail: string | null; /** Send schedule can email them (`crewSendEmail`). */ canEmail?: boolean; /** Paper dates (switch `tradePapers`). */ papers?: CrewPapers }
 export type ScheduledRow = ScheduledTradeRow & { roll_count?: number; can_roll?: boolean; job_status?: string }
 export type QueueRow = QueueTradeRow & { sold_at?: string | null }
 export type ScheduleData = {
@@ -47,13 +48,13 @@ export async function loadSchedule(start: string, end: string, visitsOn: boolean
     return { visits: out, more, failed: false }
   }
   const [board, visits] = await Promise.all([
-    getJson<{ subs: Array<{ id: string; company_name: string | null; services?: string[] | null; phone?: string | null; scheduling_email?: string | null; can_email?: boolean }>; scheduled: ScheduledRow[]; unscheduled: QueueRow[]; orgTrades: ScheduleData['trades']; rollEnabled?: boolean; holidays?: Record<string, string> }>(`/api/ops/install-schedule?start=${start}&end=${end}${ro}`),
+    getJson<{ subs: Array<{ id: string; company_name: string | null; services?: string[] | null; phone?: string | null; scheduling_email?: string | null; can_email?: boolean; papers?: CrewPapers }>; scheduled: ScheduledRow[]; unscheduled: QueueRow[]; orgTrades: ScheduleData['trades']; rollEnabled?: boolean; holidays?: Record<string, string> }>(`/api/ops/install-schedule?start=${start}&end=${end}${ro}`),
     visitsOn ? visitsRead().catch(() => ({ visits: [] as DayVisitRow[], more: false, failed: true })) : Promise.resolve({ visits: [] as DayVisitRow[], more: false, failed: false }),
   ])
   return {
     start,
     end,
-    crews: (board.subs ?? []).map((s) => ({ id: s.id, name: s.company_name ?? 'Crew', services: Array.isArray(s.services) ? s.services : [], phone: s.phone ?? null, schedulingEmail: s.scheduling_email ?? null, canEmail: s.can_email })),
+    crews: (board.subs ?? []).map((s) => ({ id: s.id, name: s.company_name ?? 'Crew', services: Array.isArray(s.services) ? s.services : [], phone: s.phone ?? null, schedulingEmail: s.scheduling_email ?? null, canEmail: s.can_email, ...(s.papers ? { papers: s.papers } : {}) })),
     scheduled: board.scheduled ?? [],
     queue: board.unscheduled ?? [],
     visits: visits.visits,
