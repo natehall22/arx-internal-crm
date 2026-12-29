@@ -586,7 +586,7 @@ function guardVars(base: ThemeVars, wanted: Partial<ThemeVars>): ThemeVars {
 // themselves. Plain sets no tint variables, so nothing draws; customer, crew and print pages are never tinted.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** [start, end, border] at the middle strength, light and dark. 135deg, the start nearly the card's own white. */
+/** [start, end, border], light and dark (the owner picked this strength, 2026-12-29). 135deg, the start nearly the card's own white. */
 export const TINTS = {
   sage: { light: ['#fbfdf9', '#edf5eb', '#dce8d8'], dark: ['#202923', '#29372c', '#3b4d3f'] },
   blue: { light: ['#fafcfe', '#eaf2f8', '#d8e5ed'], dark: ['#202933', '#263747', '#394b5d'] },
@@ -596,27 +596,26 @@ export const TINTS = {
   stone: { light: ['#fcfcfa', '#f2f0eb', '#e5e1d9'], dark: ['#292927', '#32312d', '#43423d'] },
 } as const
 export type TintName = keyof typeof TINTS
-/** How far from white (light) or the dark panel: 1 = the table above; under 1 fainter, over 1 stronger. */
-export const TINT_STRENGTH = 1
-/** Where a box has no meaning of its own, neighbors take these in turn. */
-export const TINT_ORDER: readonly TintName[] = ['blue', 'sage', 'rose', 'gold']
+/** Where a box has no meaning of its own, neighbors take these in turn. Never rose or green: those two mean something. */
+export const TINT_ORDER: readonly TintName[] = ['blue', 'stone']
 
 /** A color's steady meaning, read from a box's name. null = none (the box takes its turn in `TINT_ORDER`). */
 export function tintFor(label: string): TintName | null {
-  if (/not (yet )?billed|unbilled|to bill|to schedule|to collect|left to collect|waiting|pending|on hold(?! or)|not assigned|no date/i.test(label)) return 'gold'
-  if (/overdue|unpaid|late\b|stuck|needs you|missed|skipped|failed|cancel|at risk|past due|lost/i.test(label)) return 'rose'
-  if (/collected|\bpaid\b|sold|sales|revenue|profit|margin|price|\bpay\b|money|owed|commission|bonus/i.test(label)) return 'sage'
+  if (/overdue|late\b|stuck|needs you|missed|skipped|failed|at risk|past due/i.test(label)) return 'rose'
+  if (/not (yet )?billed|unbilled|unpaid|balance|\bowed?\b|to bill|to schedule|to collect|waiting|pending|not contacted|on hold(?! or)|not assigned|no date/i.test(label)) return 'gold'
+  if (/in progress|production progress/i.test(label)) return 'eucalyptus'
+  if (/collected|\bpaid\b|sold|sales|revenue|profit|margin|price|\bwon\b/i.test(label)) return 'sage'
   if (/schedul|booked|billed|visit|appointment|jobs?\b|projects?\b|crew|week|today|active|installation/i.test(label)) return 'blue'
   return null
 }
 
 /** `--tint-<name>-a|b|line` and their `-dark` twins. Every surface is held to 4.5:1 against the look's small gray text. */
-export function tintVars(muted: string, strength = TINT_STRENGTH): Record<string, string> {
+export function tintVars(muted: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [name, { light, dark }] of Object.entries(TINTS)) {
     ;(['a', 'b', 'line'] as const).forEach((part, i) => {
-      let l = mix(WHITE, light[i], strength)
-      let d = mix(DARK_PANEL, dark[i], strength)
+      let l: string = light[i]
+      let d: string = dark[i]
       if (part !== 'line') {
         for (let n = 0; n < 40 && contrast(muted, l) < MIN_CHIP_CONTRAST; n++) l = mix(l, WHITE, 0.1)
         for (let n = 0; n < 40 && contrast(DARK_MUTED, d) < MIN_CHIP_CONTRAST; n++) d = mix(d, DARK_PANEL, 0.1)
@@ -637,7 +636,7 @@ export function tintRules(): Record<string, unknown> {
   const root = ':root[data-look="themed"]:not(:has([data-light-only], .crew-skin))'
   const shape = ':is(div, section, article, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl, .rounded-ui, .rounded-card).border:is(.border-gray-100, .border-surface-line)'
   const skip = [
-    '[data-tint]', '[data-tint] *', '[data-look="plain"] *', '.look-plain:not(.home-card)', '.home-band', '.look-stat-accent', '.look-card .look-card',
+    '[data-tint]', '[data-tint] *', 'details', '[role="tablist"]', '[data-look="plain"] *', '.look-plain:not(.home-card)', '.home-band', '.look-stat-accent', '.look-card .look-card',
     '.animate-pulse', '.border-dashed', '.fixed', '.sticky', '.absolute', '.shadow-lg', '[role="menu"]', '[role="listbox"]', '[role="dialog"]',
     '[role="dialog"] *', '.side-panel *', 'ul *', 'ol *', 'table *', 'form *', '[class*="bg-red-"]', '[class*="bg-amber-"]', '[class*="bg-green-"]', '[class*="bg-blue-"]',
   ].join(', ')

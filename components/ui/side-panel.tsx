@@ -307,12 +307,14 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
   )
 }
 
-/** A fact's box color, the same on every record: when and who does it blue, money sage, the person stone (gold while nobody has it). The address stays white. */
+/** A fact's box color, the same on every record: when and who does it blue, money in green, money still owed gold (rose once late), the person stone (gold while nobody has it). The address stays white. */
 function factTint(label: string, empty?: boolean): string {
   if (/address/i.test(label)) return 'none'
   if (empty && /owner|closer|crew|scheduled|date/i.test(label)) return 'gold'
   if (/crew|schedul|date|appointment|visit|next/i.test(label)) return 'blue'
-  if (/price|value|sale|paid|balance|total|amount/i.test(label)) return 'sage'
+  if (/late|overdue/i.test(label)) return 'rose'
+  if (/balance|owed|\bdue\b/i.test(label)) return 'gold'
+  if (/price|sale|paid|collected/i.test(label)) return 'sage'
   return 'stone'
 }
 
@@ -320,9 +322,9 @@ function factTint(label: string, empty?: boolean): string {
  * One fact in a panel's Overview. `empty` = nothing there yet: dashed and quiet. `action` = the way to fill it: the whole tile is
  * the link. Pass `action` only to someone who may do it.
  */
-export function PanelFact({ label, children, empty, action, onSelect, href }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void; /** The whole tile is a link to the page or section that holds this fact. */ href?: string }) {
+export function PanelFact({ label, children, empty, action, onSelect, href, tint: forced }: { label: string; children?: React.ReactNode; empty?: boolean; /** Only when the label cannot say it (nothing is owed). */ tint?: string; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void; /** The whole tile is a link to the page or section that holds this fact. */ href?: string }) {
   const box = 'look-plain panel-tile min-w-0 text-ink'
-  const tint = factTint(label, empty)
+  const tint = forced ?? factTint(label, empty)
   const body = (
     <>
       <div className="text-ui-sm text-ink-muted">{label}</div>

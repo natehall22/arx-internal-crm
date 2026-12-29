@@ -1926,7 +1926,7 @@ export default function JobDetailClient({
               <PanelFact label="Collected" onSelect={openPayments}>
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.collected_cents) : '—'}</span>
               </PanelFact>
-              <PanelFact label={balanceCovers?.due ? `Balance · ${balanceCovers.due}` : 'Balance'} onSelect={balanceCovers?.open ?? openPayments}>
+              <PanelFact label={balanceCovers?.due ? `Balance · ${balanceCovers.due}` : 'Balance'} onSelect={balanceCovers?.open ?? openPayments} tint={paymentSummary && unpaidContractCents <= 0 ? 'stone' : undefined}>
                 <span className="tabular-nums">{inFile && isCancelled ? 'Not owed' : paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
             </div>

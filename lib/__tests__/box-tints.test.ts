@@ -1,13 +1,13 @@
 /** Box tints (lib/company-look.ts): small gray text stays readable on every one, Plain draws none, and each box says its dates. */
-import { PEARL_SAGE, TINTS, contrast, lookStyle, plainLookStyle, tintFor, tintRules, tintVars } from '@/lib/company-look'
+import { PEARL_SAGE, TINTS, TINT_ORDER, contrast, lookStyle, plainLookStyle, tintFor, tintRules, tintVars } from '@/lib/company-look'
 import { DASHBOARD_CARDS } from '@/lib/dashboard-cards'
 import { sayDates } from '@/lib/dashboard-filters'
 
 const NAMES = Object.keys(TINTS)
 
-it.each([0.6, 1, 1.55, 3])('every surface reads at 4.5:1 for small gray text at strength %s', (strength) => {
+it('every surface reads at 4.5:1 for small gray text', () => {
   for (const muted of [PEARL_SAGE.muted, '#6b7280']) {
-    const vars = tintVars(muted, strength)
+    const vars = tintVars(muted)
     for (const name of NAMES) {
       for (const part of ['a', 'b']) {
         expect(contrast(muted, vars[`--tint-${name}-${part}`])).toBeGreaterThanOrEqual(4.5)
@@ -30,7 +30,15 @@ it('a color keeps its meaning', () => {
   expect(tintFor('Left to collect')).toBe('gold')
   expect(tintFor('Scheduled')).toBe('blue')
   expect(tintFor('Billed this week')).toBe('blue')
+  expect(tintFor('In progress')).toBe('eucalyptus')
+  expect(tintFor('Unpaid')).toBe('gold')
+  expect(tintFor('Balance')).toBe('gold')
+  expect(tintFor('Pay plans')).toBeNull()
   expect(tintFor('Win rate')).toBeNull()
+})
+
+it('a box with no meaning is never pink or green', () => {
+  expect(TINT_ORDER).toEqual(['blue', 'stone'])
 })
 
 it('customer, crew and print pages are never tinted', () => {

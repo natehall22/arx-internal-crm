@@ -44,7 +44,7 @@ export default function RecordsCard({ rows, zone, empty, onOpenInvoice, actions 
     )
   }
   return (
-    <Card role="region" aria-label="Records" data-testid="file-records" className="overflow-hidden [container-type:inline-size]">
+    <Card role="region" aria-label="Records" data-testid="file-records" data-tint="none" className="overflow-hidden [container-type:inline-size]">
       <div className="flex min-h-tap items-center justify-between gap-3 px-4 py-2">
         <CardTitle>Records{rows.length ? ` (${rows.length})` : ''}</CardTitle>
       </div>
