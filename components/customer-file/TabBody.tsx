@@ -33,7 +33,7 @@ import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 /** One tab's content. Each tab is its own route, so only the active one runs its queries. */
-export default async function TabBody({ customerId, dealId, tab, jobTab = null, jobView }: { customerId: string; dealId: string; tab: string; jobTab?: string | null; /** What the file adds to the job's own tabs (tab="job"). */ jobView?: { overviewSlot: React.ReactNode; overviewEndSlot: React.ReactNode; notesSlot: React.ReactNode; money: React.ReactNode } }) {
+export default async function TabBody({ customerId, dealId, tab, jobTab = null, jobView }: { customerId: string; dealId: string; tab: string; jobTab?: string | null; /** What the file adds to the job's own tabs (tab="job"). */ jobView?: { quickSlot?: React.ReactNode; overviewSlot: React.ReactNode; overviewEndSlot: React.ReactNode; notesSlot: React.ReactNode; money: React.ReactNode } }) {
   if (!isFileTab(tab)) notFound()
   const ctx = await loadFile(customerId, dealId)
   if (!ctx.tabs.includes(tab)) notFound()
@@ -54,15 +54,16 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null, 
       // The file's Records list already has this deal's quotes (for whoever may quote) and agreements (whoever has Files).
       return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} listed={{ quotes: mayQuote(ctx.tabs, ctx.viewer), agreements: ctx.tabs.includes('files') }} />
     case 'job': {
-      // The header's next step as it shows it (components/customer-file/FileHeader.tsx): the job demotes its own buttons to match.
-      const later = jobView ? (ctx.nextLater ? await ctx.nextLater : ctx.next) : null
-      const headerNext = later && ctx.tabs.includes(later.tab) && !later.waiting ? later : null
+      // The header's next step as it shows it (components/customer-file/FileHeader.tsx): the job demotes its own buttons to
+      // match. Not awaited here: the job's own reads start beside it.
+      const headerNext = jobView ? Promise.resolve(ctx.nextLater ?? ctx.next).then((n) => (n && ctx.tabs.includes(n.tab) && !n.waiting ? n : null)) : undefined
       return ctx.job ? (
         <JobView
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
-          fileHeader={jobView ? { next: headerNext } : undefined}
+          headerNext={headerNext}
+          quickSlot={jobView?.quickSlot}
           overviewSlot={jobView?.overviewSlot}
           overviewEndSlot={jobView?.overviewEndSlot}
           notesSlot={jobView?.notesSlot}

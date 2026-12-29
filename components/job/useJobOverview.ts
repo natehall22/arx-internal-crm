@@ -36,7 +36,7 @@ export type JobOverviewData = {
   invoices: Read<OverviewInvoices>
   documents: Read<number>
   /** The papers filed on the customer (the file's Files shows them too); null = not asked, or not this person's. */
-  customerDocs: Read<{ count: number; contracts: number }>
+  customerDocs: Read<{ count: number; ids: string[] }>
   photos: Read<number>
   costs: Read<OverviewCosts>
   stages: Read<StageLite[]>
@@ -76,8 +76,8 @@ export function useJobOverview(a: {
     put('invoices', billing ? read(`${job}/invoices`, (d) => (Array.isArray(d.invoices) ? { invoices: d.invoices as OverviewInvoices['invoices'], owed: (d.owed ?? {}) as Record<string, number> } : null)) : null)
     put('documents', read(`${job}/documents`, (d) => list<{ status?: string }>(d.documents)?.filter((x) => x.status !== 'superseded').length))
     put('customerDocs', customerId ? read(`/api/customers/${customerId}/documents`, (d) => {
-      const rows = list<{ category?: string }>(d.documents)
-      return rows ? { count: rows.length, contracts: rows.filter((x) => x.category === 'contract').length } : null
+      const rows = list<{ id: string }>(d.documents)
+      return rows ? { count: rows.length, ids: rows.map((x) => x.id) } : null
     }) : null)
     put('photos', read(`${job}/photos`, (d) => list(d.photos)?.length))
     put('costs', costs && jobCosts ? read(`${job}/cost-lines`, (d) => {
