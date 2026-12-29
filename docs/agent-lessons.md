@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · `useEffect(() => el.scrollIntoView())` crashed the whole page ("destroy is not a function"): newer Chromium answers with a promise and React runs it as the cleanup. Put braces on an effect that calls the browser; jsdom has no `scrollIntoView`, so only a real browser shows it.
+- 2026-12-29 · Turning one field into a list: keep the old fields filled by one database trigger that locks the parent row, and test two people saving two rows at the same instant (each saw only its own and the parent was left behind).
+- 2026-12-29 · "Never twice" across two tables without a new column on the money table: claim the new row's id on the source first, then insert with that id. Test the lost answer between the two steps, and a line somebody deleted since.
+- 2026-12-29 · A panel keyed on a record that gets its id half-way (an old value becoming a row) loses what was typed. Key it on "opened number n", and keep showing the last record until the list is read again.
 - 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.
 - 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
 - 2026-12-28 · A width read in `useEffect` can land after the async flags: a phone mounted the computer's button, then swapped it, and read the data twice. Read the width in `useLayoutEffect` when a child with its own load depends on it.

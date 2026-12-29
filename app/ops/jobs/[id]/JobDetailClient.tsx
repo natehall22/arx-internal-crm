@@ -77,6 +77,8 @@ import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overri
 import JobFileWorkspaceCard from '@/components/ops/JobFileWorkspaceCard'
 import OperationsSnapshotCard from '@/components/ops/OperationsSnapshotCard'
 import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
+import JobPermitsCard from '@/components/ops/JobPermitsCard'
+import { permitNeeds } from '@/lib/job-permits'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
@@ -1318,26 +1320,6 @@ export default function JobDetailClient({
     setSaving(false)
   }
 
-  const updatePermit = async (action: 'not_needed' | 'applied' | 'approved', permitNumber?: string) => {
-    setSaving(true)
-    try {
-      const response = await fetch(`/api/ops/jobs/${job.id}/permit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, permit_number: permitNumber }),
-      })
-      if (!response.ok) {
-        const error = await response.json().catch(() => null)
-        toast.error(error?.error || 'Could not save. Try again.')
-      }
-    } catch (error) {
-      console.error('Error saving permit:', error)
-      toast.error('Could not save. Try again.')
-    }
-    await reloadJob()
-    setSaving(false)
-  }
-
   /** The sold-scope card's "Link a proposal": open the Financials source picker (the one writer of linked_proposal_id). */
   const openFinancialSourcePicker = () => {
     setFinancialSourceDraft({
@@ -1690,6 +1672,7 @@ export default function JobDetailClient({
     changeOrders,
     invoicesOverdue,
     permit: !job.permit_required || job.permit_status === 'approved' || job.status === 'complete' || job.status === 'collected' ? null : job.permit_status === 'denied' ? 'denied' : 'waiting',
+    permitNeeds: ok(overview.permits) && overview.permits.permits.length > 0 ? permitNeeds(overview.permits.permits, overview.permits.todayYmd, job.status, overview.permits.stages) : [],
     materialsLabel: materialsState.label,
     closed: job.status === 'collected',
     latePhases: job.status === 'complete' || job.status === 'collected' ? 0 : stages.filter((x) => phaseState(x, todayYmd) === 'late').length,
@@ -2122,58 +2105,7 @@ export default function JobDetailClient({
               <JobRow tab="crews" title="Work orders" summary={rowNotes.workOrders}>
                 <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} onSummary={(x) => noteRow('workOrders', x)} />
               </JobRow>
-            {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
-                Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" id="job-permit" className="flex scroll-mt-32 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white p-4 shadow-sm lg:scroll-mt-20" data-fix="permit_pending">
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">Permit</h2>
-              <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">
-                {!job.permit_required
-                  ? 'No permit on file.'
-                  : job.permit_status === 'approved'
-                    ? `Permit approved${job.permit_number ? ` · #${job.permit_number}` : ''}`
-                    : job.permit_status === 'denied'
-                      ? 'Permit denied'
-                      : `Permit applied for${job.permit_number ? ` · #${job.permit_number}` : ''} — waiting on approval`}
-              </p>
-              {job.status !== 'cancelled' && (
-                <div className="flex flex-wrap gap-2 max-sm:justify-end">
-                  {!job.permit_required && (
-                    <button
-                      type="button"
-                      onClick={() => void updatePermit('applied')}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                    >
-                      We applied for a permit
-                    </button>
-                  )}
-                  {job.permit_required && job.permit_status !== 'approved' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const number = window.prompt('Permit number (optional)', job.permit_number || '')
-                        if (number === null) return
-                        void updatePermit('approved', number)
-                      }}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 border border-gray-300 text-[#2c2c2a] rounded-lg text-sm font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                    >
-                      Permit approved
-                    </button>
-                  )}
-                  {job.permit_required && (
-                    <button
-                      type="button"
-                      onClick={() => void updatePermit('not_needed')}
-                      disabled={saving}
-                      className="min-h-[44px] px-4 py-2 max-sm:px-0 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
-                    >
-                      {saving ? 'Saving…' : 'No permit needed'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+              <JobPermitsCard jobId={job.id} jobStatus={job.status} old={job} builder={orgFeatures.projectTools} onChanged={reloadJob} />
               <JobRow tab="crews" title="Final photos" summary={rowNotes.photos}>
                 <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} onSummary={(x) => noteRow('photos', x)} />
               </JobRow>

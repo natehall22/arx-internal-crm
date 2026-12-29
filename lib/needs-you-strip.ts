@@ -171,7 +171,7 @@ const CUSTOMER_QUEUES = new Set(['contracts-to-finish', 'jobs-to-schedule', 'uns
 
 const STRIP_ACTION: Record<NeedsYouStripKey, string> = { 'overdue-invoices': 'Open billing', 'margin-under-target': 'Review', 'pay-approvals': 'Approve', 'quote-approvals': 'Review', 'ai-drafts': 'Review', 'service-due': 'Open', 'rig-check': 'Open', 'low-stock': 'Restock' }
 
-const HEALTH_RANK: Partial<Record<FixKey, NeedsYouRank>> = { collected_but_short: 0, crew_past_due: 1, materials_not_ordered: 1, permit_pending: 1 }
+const HEALTH_RANK: Partial<Record<FixKey, NeedsYouRank>> = { collected_but_short: 0, crew_past_due: 1, materials_not_ordered: 1, permit_pending: 1, permit_reinspect: 1 }
 
 /** "$50.00 owed · 3 days overdue" → "$50.00 · 3 days late": the row's sentence already says it is owed. */
 const shortMoneyLine = (s: string) => s.replace(' owed ·', ' ·').replace(/ overdue$/, ' late')
@@ -221,7 +221,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   }
 
   for (const j of input.health?.jobs ?? []) {
-    for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber)
+    for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber, p.code === 'permit_reinspect' || p.code === 'permit_expiring' ? p.message : undefined)
   }
 
   // A queue drawn under the schedule is not here: not as rows, not in "+ N more", not in the headline.
