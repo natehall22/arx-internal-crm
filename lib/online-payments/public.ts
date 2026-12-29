@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { clientViewOf } from '@/lib/funding/invoice-payer'
 import { readCustomerButton } from '@/lib/company-look'
 import { fenceAllowsOrg } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
@@ -95,11 +96,13 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
 
   if (!link.invoice_id) return null
   const invoice = await findOrgInvoice(admin, link.invoice_id, orgId)
-  if (!invoice) return null
+  const seen = invoice ? (await clientViewOf(admin, orgId, [invoice.id])).get(invoice.id) : undefined
+  if (!invoice || seen?.outside) return null
   // org-scope-ok: invoice found in orgId by findOrgInvoice above
   const { data: inv } = await admin.from('job_invoices').select('invoice_number, total_cents, due_at').eq('id', invoice.id).maybeSingle()
   const i = (inv ?? {}) as { invoice_number?: string; total_cents?: number; due_at?: string | null }
-  const what = await invoiceWhat(admin, invoice.id)
+  const rest = seen && !seen.outside ? seen.rest : null
+  const what = rest ? rest.label : await invoiceWhat(admin, invoice.id)
   const pay = await payableCents(admin, orgId, invoice.id)
   const customerId = await invoiceCustomerId(admin, orgId, invoice)
   const { data: c } = customerId ? await orgDb(admin, orgId).from('customers').select('name').eq('id', customerId).maybeSingle() : { data: null }
@@ -118,7 +121,7 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
     kind: 'invoice',
     state,
     customerName: (c as { name?: string | null } | null)?.name || '',
-    invoice: { number: i.invoice_number ?? '', totalCents: Number(i.total_cents) || 0, balanceCents: Math.max(0, pay.balanceCents), payableCents: pay.payableCents, processingCents: pay.processingCents, what, dueAt: i.due_at ?? null },
+    invoice: { number: i.invoice_number ?? '', totalCents: rest ? rest.totalCents : Number(i.total_cents) || 0, balanceCents: Math.max(0, pay.balanceCents), payableCents: pay.payableCents, processingCents: pay.processingCents, what, dueAt: i.due_at ?? null },
     canSaveCard: online.settings.autopay && !invoice.job_id && !!customerId,
     cardOnFile: null,
   }

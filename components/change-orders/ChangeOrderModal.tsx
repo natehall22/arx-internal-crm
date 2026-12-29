@@ -1,6 +1,6 @@
 'use client'
 
-import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { useState, useEffect } from 'react'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import ConsentBlock from '@/components/signing/ConsentBlock'
@@ -8,6 +8,7 @@ import type { ConsentDisclosure } from '@/lib/signing/consent'
 import { ESIGN_CONSENT_VERSION } from '@/lib/signing/consent'
 import { filesObjectHref } from '@/lib/files/files-object'
 import { formatMoney } from '@/lib/format'
+import { Field, Input, Select } from '@/components/ui/field'
 import { parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 
 interface ChangeOrderModalProps {
@@ -85,6 +86,25 @@ export default function ChangeOrderModal({
     return () => { live = false }
   }, [signingMode])
 
+  // Home builders: work days the change adds, and who pays (from the job's funding plan). Not asked anywhere else.
+  const planOn = useOrgFeatures().fundingPlan
+  const [choices, setChoices] = useState<{ addedDays: boolean; payers: Array<{ id: string; name: string }> } | null>(null)
+  const [choicesFailed, setChoicesFailed] = useState(false)
+  const [addedDays, setAddedDays] = useState('')
+  const [fundingPayerId, setFundingPayerId] = useState('')
+  useEffect(() => {
+    if (!isOpen || !planOn) return
+    let live = true
+    setAddedDays('')
+    setFundingPayerId('')
+    setChoicesFailed(false)
+    fetch(`/api/change-orders/choices${jobId ? `?jobId=${encodeURIComponent(jobId)}` : ''}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('not loaded'))))
+      .then((d) => { if (live) setChoices(d) })
+      .catch(() => { if (live) setChoicesFailed(true) })
+    return () => { live = false }
+  }, [isOpen, planOn, jobId])
+
   const today = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
@@ -154,7 +174,7 @@ export default function ChangeOrderModal({
   const remainingFailed = askServer && remaining?.forTotal === updatedTotalNum && remaining.amount === null
 
   // Everything the customer reads before signing. If any of it changes, the signature was given for something else.
-  const terms = JSON.stringify([nextCoNumber, originalContractAmount, updatedTotalNum, printedRemaining, description])
+  const terms = JSON.stringify([nextCoNumber, originalContractAmount, updatedTotalNum, printedRemaining, description, ...(addedDays ? [addedDays] : [])])
   const customerSignature = signedAs?.under === terms ? signedAs.image : null
   useEffect(() => {
     if (checkingPaid || !signedAs || signedAs.under === terms) return
@@ -177,6 +197,10 @@ export default function ChangeOrderModal({
     const updatedRemainingValue = isInsurance ? parseDraftFloat(updatedRemaining) : collected === null ? null : updatedTotalValue - collected
     if (isInsurance && updatedRemainingValue === null) {
       setError('Updated remaining balance is required for insurance jobs')
+      return
+    }
+    if (addedDays.trim() && !(Number.isInteger(Number(addedDays)) && Number(addedDays) >= 0 && Number(addedDays) <= 365)) {
+      setError('Added days is a whole number, up to 365')
       return
     }
     if (mode === 'in_person' && printedRemaining === null) {
@@ -234,6 +258,8 @@ export default function ChangeOrderModal({
           customerName,
           customerEmail: finalCustomerEmail,
           projectAddress,
+          ...(addedDays.trim() ? { addedDays: Number(addedDays) } : {}),
+          ...(fundingPayerId ? { fundingPayerId } : {}),
           signingMode: mode,
           ...(mode === 'in_person' && consent ? { consent: { accepted: consentAccepted, version: consent.version ?? ESIGN_CONSENT_VERSION } } : {}),
         }),
@@ -464,6 +490,25 @@ export default function ChangeOrderModal({
                     </div>
                   )}
                 </div>
+
+                {choicesFailed ? <p role="alert" className="text-base text-ink">Added days and who pays could not be loaded. Close this and open it again to fill them in.</p> : null}
+                {choices?.addedDays ? (
+                  <div data-testid="change-order-plan" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="Work days added" hint="Printed on the change order. Once it is signed, you confirm the new finish date on the schedule.">
+                      {(f) => <Input {...f} type="number" inputMode="numeric" min={0} max={365} step={1} value={addedDays} onChange={(e) => setAddedDays(e.target.value)} placeholder="0" />}
+                    </Field>
+                    {choices.payers.length > 0 && updatedTotalNum > originalContractAmount ? (
+                      <Field label="Who pays" hint="For the office. Goes on the funding plan once it is signed.">
+                        {(f) => (
+                          <Select {...f} value={fundingPayerId} onChange={(e) => setFundingPayerId(e.target.value)}>
+                            <option value="">Decide later</option>
+                            {choices.payers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {/* Divider */}
                 <div className="border-t border-gray-200 pt-5">

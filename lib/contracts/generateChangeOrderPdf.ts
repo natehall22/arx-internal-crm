@@ -19,6 +19,8 @@ export interface ChangeOrderData {
   originalContractDate: string | null
   /** What the change order modifies (lib/contracts/change-order-wording.ts; the company's agreement name); left out = the default name. */
   documentName?: string
+  /** Work days the change adds; left out or 0 = no line (the document is exactly as before). */
+  addedDays?: number | null
 }
 
 function formatCurrency(amount?: number): string {
@@ -154,6 +156,13 @@ export async function generateChangeOrderPdf(data: ChangeOrderData, brand: Docum
   doc.text('Updated Remaining Balance:', margin, y)
   doc.setFont('helvetica', 'bold')
   doc.text(formatCurrency(data.updatedRemaining), margin + 180, y)
+  if (data.addedDays) {
+    y += 18
+    doc.setFont('helvetica', 'normal')
+    doc.text('Work Days Added:', margin, y)
+    doc.setFont('helvetica', 'bold')
+    doc.text(String(data.addedDays), margin + 180, y)
+  }
   y += 30
 
   // Description Section

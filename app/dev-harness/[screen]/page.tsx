@@ -237,6 +237,8 @@ import PortalShell from '@/components/portal/PortalShell'
 import { HARNESS_BATCH_DOC } from '@/e2e/fixtures'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import PayClient from '@/components/pay/PayClient'
+import DrawRequestView from '@/components/funding/DrawRequest'
+import { harnessDraw } from '@/e2e/funding-fixtures'
 import PortalHomeView from '@/components/portal/PortalHomeView'
 import PortalSignIn from '@/components/portal/PortalSignIn'
 import OnlinePaymentsCard from '@/components/admin/OnlinePaymentsCard'
@@ -1000,7 +1002,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, tradePapers: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, fundingPlan: false, tradePapers: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
         </div>
       )
     case 'org-features-plan': {
@@ -1072,6 +1074,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           />
         </div>
       )
+    case 'draw-request':
+      return <DrawRequestView draw={harnessDraw(searchParams?.big === '1')} jobId="job-0037" today="2026-12-28" company={{ name: 'Summit Homes', address: '100 Main Street, Concord NC 28025', phone: '(704) 555-0100', email: 'office@summit.test', read: true }} />
     case 'job-tabs':
       return <>{harnessLook(searchParams)}<JobTabsSample q={searchParams ?? {}} /></>
     case 'job-page':

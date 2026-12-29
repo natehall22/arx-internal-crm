@@ -67,6 +67,7 @@ export function paymentTypeLabel(profileId: string | null | undefined, type: str
 /** The word for a payer: the stored value 'homeowner' reads "Customer" outside roofing. */
 export function paymentPayerLabel(profileId: string | null | undefined, payer: string): string {
   if (!isRoofing(profileId) && payer === 'homeowner') return 'Customer'
+  if (profileId === 'home_builder' && payer === 'financing') return 'Bank'
   return PAYMENT_PAYER_LABELS[payer as PaymentPayer] ?? payer
 }
 

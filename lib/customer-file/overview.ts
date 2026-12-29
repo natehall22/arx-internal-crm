@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { jobsPaidByOthers, outsidePayers } from '@/lib/funding/invoice-payer'
 import { chunks } from '@/lib/id-chunks'
 import { computeInvoiceOwed, isOpenInvoiceStatus, loadAppliedCents } from '@/lib/invoice-balance'
 import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -65,6 +66,19 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
     // What each open invoice owes, by the one rule Billing uses: $0 after payments on its job is never "late".
     const owed = computeInvoiceOwed([...service, ...open], applied, collections)
     for (const r of open) r.owed_cents = owed.get(r.id)?.balanceCents
+    // A house a bank or an investor pays part of: this customer owes only their own open invoices, never the bank's draws.
+    const byOthers = await jobsPaidByOthers(admin, ctx.viewer.orgId, ids)
+    if (byOthers.size > 0) {
+      const banks = await outsidePayers(admin, ctx.viewer.orgId, open.map((r) => r.id))
+      for (const r of open) if (banks.has(r.id)) r.billed_to = banks.get(r.id)!.name
+      for (const j of jobs) {
+        const c = collections.get(j.id)
+        if (!byOthers.has(j.id) || !money.owingJobIds.includes(j.id) || !c) continue
+        const theirs = open.filter((r) => r.job_id === j.id && !r.billed_to).reduce((t, r) => t + (r.owed_cents ?? 0), 0)
+        money.owedCents += theirs - c.remainingCents
+        if (theirs <= 0) money.owingJobIds = money.owingJobIds.filter((id) => id !== j.id)
+      }
+    }
     for (const r of service) {
       const balance = isOpenInvoiceStatus(r.status) ? owed.get(r.id)?.balanceCents ?? 0 : 0
       if (isOpenInvoiceStatus(r.status)) r.owed_cents = balance

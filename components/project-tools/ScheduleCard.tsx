@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { toast } from '@/components/ui/toast'
 import { ymdLabel } from '@/lib/ymd-label'
-import { addWorkdays, moveStage, nextWorkdayOnOrAfter, scheduleSpan } from '@/lib/job-schedule'
+import type { WaitingDays } from '@/lib/funding/change-orders'
+import { addDaysToSchedule, addWorkdays, moveStage, nextWorkdayOnOrAfter, scheduleSpan } from '@/lib/job-schedule'
 import type { StageView } from '@/lib/project-tools/stages-db'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { api, btnGhost, btnPrimary, Card, inputCls, Pill } from './ui'
 
-type Payload = { stages: StageView[]; templates: Array<{ id: string; label: string; stageCount: number }>; ready: boolean; canEdit: boolean }
+type Payload = { stages: StageView[]; templates: Array<{ id: string; label: string; stageCount: number }>; ready: boolean; canEdit: boolean; addedDays?: WaitingDays[]; today?: string }
 
 const DAY_PX = 14
 const DAY_MS = 86400000
@@ -103,6 +104,8 @@ export default function ScheduleCard({ jobId }: { jobId: string }) {
   return (
     <Card testId="schedule-card" title="Schedule" subtitle={span ? `${fmtDay(span.start)} to ${fmtDay(span.end)}` : 'Start from a template, then adjust.'}>
       {!p.ready ? <p className="text-base text-[#2c2c2a]">The schedule needs a database update first. Ask your admin to apply it.</p> : null}
+
+      {p.canEdit && stages.length > 0 ? (p.addedDays ?? []).map((c) => <AddedDays key={c.id} co={c} stages={stages} today={p.today ?? todayYmd()} busy={busy} onSave={(days) => void patch({ action: 'added_days', changeOrderId: c.id, days })} />) : null}
 
       {p.ready && stages.length === 0 ? (
         <div className="space-y-2" data-testid="schedule-start">
@@ -209,5 +212,27 @@ export default function ScheduleCard({ jobId }: { jobId: string }) {
       ) : null}
       {stages.length > 0 ? <p className="mt-2 text-sm text-[#2c2c2a]">Drag a bar to move it; stages that wait on it move too.</p> : null}
     </Card>
+  )
+}
+
+/** A signed change order adds days. The number is a suggestion: delays overlap, so a person confirms the new finish date. */
+function AddedDays({ co, stages, today, busy, onSave }: { co: WaitingDays; stages: StageView[]; today: string; busy: boolean; onSave: (days: number) => void }) {
+  const [text, setText] = useState(String(co.days))
+  const days = /^\d{1,3}$/.test(text.trim()) && Number(text) <= 365 ? Number(text) : null
+  const now = scheduleSpan(stages)
+  const next = days === null ? null : scheduleSpan(addDaysToSchedule(stages, days, today))
+  return (
+    <div data-testid="added-days" className="mb-3 rounded-box border border-amber-300 bg-amber-50 p-3 text-base text-gray-900">
+      <p><strong>{co.number} adds {co.days} work {co.days === 1 ? 'day' : 'days'}.</strong> Change the number if it overlaps another delay.</p>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <label className="text-sm font-semibold">Work days to add
+          <input className={`${inputCls} mt-1 block !w-28`} inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <button type="button" className={btnPrimary} disabled={busy || days === null} onClick={() => days !== null && onSave(days)}>
+          {days === 0 ? 'Leave the schedule' : 'Move the schedule'}
+        </button>
+      </div>
+      {now && next ? <p className="mt-2" data-testid="added-days-finish">{next.end === now.end ? `Finish stays ${fmtDay(now.end)}.` : `Finish moves from ${fmtDay(now.end)} to ${fmtDay(next.end)}.`}</p> : null}
+    </div>
   )
 }

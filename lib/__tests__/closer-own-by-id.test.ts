@@ -197,7 +197,7 @@ describe('no route tests for `rep` alone', () => {
 /** Every route that takes a sales record's id asks a shared gate. A new one without it fails here until it does (or says why not). */
 describe('sales routes by id ask a shared gate', () => {
   const DIRS = ['opportunities', 'leads', 'proposals', 'measurements', 'inspections', 'appointments', 'close-appointments', 'customers', 'inspection-reports', 'projects', 'change-orders', 'contracts', 'signing/[kind]', 'signing-link', 'referrals', 'jobs', 'ops/jobs', 'invoices']
-  const GATE = /\b((deal|project|job|proposal|customer|record)HiddenFrom|(salesDoc|appointment|lead)HiddenFromCloser|mayReadLead|dealInViewerScope|assertRepCanAccessReport|billingRouteAuth|projectToolsAuth|lotWorkGate|laborGate|recordScopeOf|loadCustomerForCaller|resolveCustomerAccess)\(/
+  const GATE = /\b((deal|project|job|proposal|customer|record)HiddenFrom|(salesDoc|appointment|lead)HiddenFromCloser|mayReadLead|dealInViewerScope|assertRepCanAccessReport|billingRouteAuth|projectToolsAuth|fundingAccess|lotWorkGate|laborGate|recordScopeOf|loadCustomerForCaller|resolveCustomerAccess)\(/
   /** Not by a sales record's id, or closed to closers altogether. */
   const EXEMPT: Record<string, string> = {
     'proposals/[id]/line-items/[itemId]': 'admins only',

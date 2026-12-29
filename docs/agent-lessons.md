@@ -32,6 +32,11 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · Joining queued items "because the server would drop the repeat" must copy the server's rule exactly, or not be done: 0 / 10 / 35 minutes is two knocks online and was one after joining. Send each as it happened and let the one rule decide.
 - 2026-12-28 · A save payload that starts with `{ column: valueOrNull }` erases that column on every request that does not mention it. Start payloads empty, write a column only when the request names it, and test each caller's real body (the iPhone's too) against a row that already has the value.
 - 2026-12-28 · "Offline: update the screen and call it saved" lost every change to a saved canvass pin on reload. For each save button on an offline screen, test it with no signal, reload, then with signal, and check what the server received; a branch that sets success without a write is the bug.
+- 2026-12-29 · An "already saved" key built from what is on screen (id + number of lines) comes back to the same value after a removal, so putting the thing back answers ok and does nothing. Use a new key per tap and let the server refuse the second one by the thing itself.
+- 2026-12-29 · "Table not there yet" is a different error once the read has a join in it (no relationship found). Ask for the bare table first, and test every reader with the tables really gone.
+- 2026-12-29 · "Owed back" is money billed past what is due, not everything on the plan past it: list held and only-asked money apart before calling anything owed.
+- 2026-12-28 · `on delete restrict` between two tables that both cascade from the same job blocks deleting the job: restrict is checked at once, before the second cascade runs. Leave it out (no action is checked at the end) and test deleting the parent.
+- 2026-12-28 · In a database test check the result of every setup write: an update refused by a constraint left the row as it was and the test failed two steps later, looking like a bug in the code.
 - 2026-12-29 · The cost list hid its amounts while the receipts behind them opened for anyone who could open the job. When a figure is gated, find every FILE that shows it (list, download, replace, share, and where it lands when its job is deleted) and gate those by the same rule.
 - 2026-12-29 · "No sideways page scroll" misses content cut off inside a card: a `basis-full` list in a wrapping flex row grew past its card (no `min-w-0`) and the badge was clipped. Check that each badge's right edge sits inside the card, with long text and with the side panel open.
 - 2026-12-29 · A new way to write a job cost must call the page's `bumpLedgerVersion` like the others, or an open Money tab stays old and the cost is typed twice.
@@ -520,6 +525,14 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
 - 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
 - 2026-12-28 · A function passed into a call higher up can use a `const` declared lower down (type check and source-text tests both pass, the page crashes): run the page function in a test.
+- 2026-12-29 · An invoice someone other than the client pays: list every place a client can meet an invoice (portal, old pay link, reminder, receipt, statement, door list, the email box's default address), not only the printed page.
+- 2026-12-29 · "Take $X off" is safe to tap twice only if it also says what the person saw before it; a limit check alone lets the second tap through.
+- 2026-12-29 · A test that renames tables runs last and waits on the same joined read the app uses, not on a plain one.
+- 2026-12-29 · The whole-repo guards are in `__tests__/` AND `lib/__tests__/` (phone-grid, org-brand): run both by path before a push.
 - 2026-12-28 · The tabbed job was approved from pictures of the standalone page, but every job opens inside the customer file, where it showed a second header card, two gold buttons and the balance twice: take the pictures and run the tests on the page where people really open it.
 - 2026-12-29 · A button that moved to a new place lost what the old path did first (read the payments fresh, ignore a second tap, carry the "Fix it" marker). List what the old button's handler and markup did and keep each one.
 - 2026-12-29 · "Says so when it fails" needs the route to fail: a loader that swallows a read error answers an empty list with 200, and the screen shows "none".
+- 2026-12-29 · A small extra step for one kind of company, put in the middle of a void or an undo, can stop it for every company when its read fails. Put it last, catch and log it, and test each money step with that read failing for a company that does not use the feature.
+- 2026-12-29 · A stand-in picture on a sample screen (/icon.png) hides a link to the wrong bucket. Build the link from a real stored path in a test and open it through its route.
+- 2026-12-29 · The "iPhone SE" test phone is 375 wide. For the smallest screens set 320 by hand, with seven-digit amounts.
+- 2026-12-29 · A file's NAME is not proof of what it holds ("BLANK lien waiver template.pdf"): say "check that it is signed", never count it as signed.

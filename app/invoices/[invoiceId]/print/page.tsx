@@ -33,7 +33,7 @@ export default async function PrintInvoicePage({
   }
 
   // THE invoice model, shared with the customer email (lib/invoice-email.ts).
-  const doc = await loadInvoiceDocument(adminClient, profile.org_id, found)
+  const doc = await loadInvoiceDocument(adminClient, profile.org_id, found, { office: true })
   const invoice = doc.invoice
   const items = doc.items
   const appliedCents = doc.appliedCents
@@ -152,6 +152,7 @@ export default async function PrintInvoicePage({
             <div className="bill-to-label">Bill To</div>
             <div className="bill-to-name">{resolvedCustomer.name}</div>
             <div className="bill-to-address">
+              {resolvedCustomer.reference?.map((l) => <div key={l}>{l}</div>)}
               {resolvedCustomer.address}
               {resolvedCustomer.phone && `\n${formatPhone(resolvedCustomer.phone)}`}
               {resolvedCustomer.email && `\n${resolvedCustomer.email}`}
@@ -239,7 +240,7 @@ export default async function PrintInvoicePage({
               <div className="payment-title">Payment Instructions</div>
               <div className="payment-text">
                 Please make payment by the due date shown above.<br />
-                Accepted payment methods: Check, Credit Card, ACH Bank Transfer<br /><br />
+                Accepted payment methods: {resolvedCustomer.reference ? 'Check, ACH Bank Transfer' : 'Check, Credit Card, ACH Bank Transfer'}<br /><br />
                 For questions about this invoice, please contact us at:<br />
                 {companyContact.phone || companyContact.email || 'our office'}
               </div>
