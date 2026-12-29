@@ -29,6 +29,9 @@ import { addDaysYmd, isYmd, SERVICE_VISIT_TYPE, visitHorizon, ymdInZone } from '
 import { applyVisitAction, createOneOffVisit, loadVisitsPage } from '@/lib/service-plans-db'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
+import { lastWorkDay, papersNote } from '@/lib/trade-papers'
+import { crewPapers } from '@/lib/trade-papers-db'
+import { papersStop } from '@/lib/trade-papers-stop'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { emergencyReady } from '@/lib/visit-window-db'
 import { cleanVisitTime, visitTimeHistoryText, EMERGENCY_NOT_READY } from '@/lib/visit-window'
@@ -315,6 +318,11 @@ export const scheduleJobCrew = writeTool({
       if (g.crewChanged && g.oldCrew) warnings.push(`${g.oldCrew} is taken off this work and its calendar invite (no email goes out), and their crew photo link stops working.`)
       if (g.crewChanged || !g.trade.crew_link_token) warnings.push(`A new crew photo link is made for ${g.crew.name}.`)
       warnings.push('The job\'s install date and status follow its crew schedule (a sold job moves to Scheduled).')
+      // The owner's papers setting would refuse it at Approve: say so now instead.
+      const stopped = await papersStop(ctx.admin, ctx.orgId, { workOrderId: a.work_order_id, subId: g.crew.id, scheduledDate: g.day, installDays: g.length })
+      if (stopped) throw new ToolError('bad_input', stopped.error, 'papers_out_of_date')
+      const papers = papersNote(g.crew.name, await crewPapers(ctx.admin, ctx.orgId, g.crew.id), lastWorkDay(g.day, g.length))
+      if (papers) warnings.unshift(`${papers}.`)
       if (g.dayChanged && g.trade.scheduled_date) warnings.push('The move is kept in the job\'s change history.')
       warnings.push(`${NO_CUSTOMER_MESSAGE} If the customer uses the customer portal, it shows the new date.`)
       return {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { isMissingColumnError } from '@/lib/missing-column'
+import { clearPapersForDelete } from '@/lib/trade-papers-db'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadInstallAccountState } from '@/lib/install-account-db'
@@ -302,6 +303,11 @@ export async function DELETE(request: NextRequest) {
     if (owedRows && owedRows.length > 0) {
       return NextResponse.json({ error: 'This sub has soft wash pay on record. Deactivate the sub instead.' }, { status: 400 })
     }
+
+    // A crew's papers are kept (FK RESTRICT, migration 202612290300). Before that migration the table is missing: nothing to protect yet.
+    const papers = await clearPapersForDelete(supabase, profile.org_id, id)
+    if (papers === 'unread') return NextResponse.json({ error: 'Could not check this sub. Try again.' }, { status: 503 })
+    if (papers === 'papers') return NextResponse.json({ error: 'This crew has papers on file. Deactivate it instead.' }, { status: 400 })
 
     const { error } = await supabase
       .from('sub_contractors')

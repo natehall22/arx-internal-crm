@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { withCrewPapers } from '@/lib/trade-papers-db'
 
 /**
  * Latest active subs for schedule/reassign modals (job board & job detail).
@@ -34,7 +35,8 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      subs: subsRes.data ?? [],
+      // Paper dates, for the “out of date on that day” warning (switch `tradePapers`).
+      subs: await withCrewPapers(supabase, profile.org_id, subsRes.data ?? []),
     })
   } catch (e) {
     console.error('[scheduling-assignees]', e)
