@@ -13,7 +13,7 @@ import { recordJobInvoicePayment } from '@/lib/job-invoice-payment'
 
 const admin = (kind = 'final') => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { invoice_kind: kind } }) }) }) }) }) as never
 const inv = { id: 'inv-1', job_id: 'job-1', status: 'sent' }
-const pay = { amountCents: 500000, paidAt: '2026-11-10', method: 'check' as const, createdBy: 'u1' }
+const pay = { amountCents: 500000, paidAt: '2026-11-10', method: 'check' as const, payer: 'homeowner' as const, createdBy: 'u1' }
 
 beforeEach(() => {
   jest.clearAllMocks()
