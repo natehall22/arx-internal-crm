@@ -80,6 +80,8 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
             <StatusPill domain="opportunity" value={deal.status} />
           ) : null}
           {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
+          {/* The job page's own chips (paid, method, trade): lib/customer-file/job-header.ts. */}
+          {job ? <span className="contents" data-file-slot="chips" /> : null}
         </>
       }
       // One row: where (opens the map), then on a computer the number and email themselves (a phone has the buttons below).
@@ -101,6 +103,8 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
                 <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
               </Button>
             ) : null}
+            {/* Log call, Add note, + Task from the job's Overview, on a computer. */}
+            {job ? <span className="contents" data-file-slot="quick" /> : null}
           </div>
           {/* The sales action, apart from the ways to reach them; the one gold button stays the next step. */}
           {quoteHref && !leads && !quoteIsNext && (!ctx.newWork || ctx.newWork.mayStart) ? (
@@ -149,8 +153,10 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         {/* One group from lg, so what is owed and the next step never split onto two lines. */}
         <div className="contents lg:flex lg:shrink-0 lg:items-center lg:gap-3">
           {money ? <OwedButton money={money} href={owedHref} /> : null}
+          {/* The job's other buttons, plain, beside the one gold next step. */}
+          {job ? <div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-file-slot="actions" data-fix="crews_done_job_open paid_not_marked_collected" /> : null}
           {bar.show && (
-            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
+            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 max-lg:z-[35] lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
               {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
               {ctx.nextLater && !leads ? (
                 // Still being worked out (materials, trades or payments): the rest of the header does not wait for it.
@@ -168,6 +174,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           )}
         </div>
       </div>
+
+      {/* The rest of the job's header: money strip, lot steps, cancelled. */}
+      {job ? <div className="flex flex-col gap-3 empty:hidden" data-file-slot="job" /> : null}
 
       {pinned.length > 0 && (
         <ul aria-label="Pinned alerts" className="space-y-2">

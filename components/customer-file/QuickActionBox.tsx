@@ -1,8 +1,11 @@
 'use client'
 
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+
 import RemindButton from '@/components/reminders/RemindButton'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { useHeaderSlot } from '@/lib/customer-file/job-header'
 import { logFileEvent } from '@/lib/customer-file/events'
 import { fireQuickAction } from '@/lib/customer-file/quick-events'
 
@@ -12,14 +15,24 @@ import { fireQuickAction } from '@/lib/customer-file/quick-events'
  * which ones this person may do (`canSendForm` is false when not).
  */
 export default function QuickActionBox({ remindTarget, canSendForm, canNote }: { remindTarget: { jobId?: string; customerId: string }; canSendForm: boolean; canNote: boolean }) {
-  return (
-    <Card role="region" aria-label="Quick actions" data-testid="quick-actions" className="p-3">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => fireQuickAction('log_contact')}>Log call</Button>
-        {canNote ? <Button variant="secondary" onClick={() => fireQuickAction('open_notes')}>Add note</Button> : null}
-        <span onClickCapture={() => logFileEvent('quick_action', 'remind')} className="contents"><RemindButton target={remindTarget} /></span>
-        {canSendForm ? <Button variant="secondary" onClick={() => fireQuickAction('send_form')}>Send a form</Button> : null}
-      </div>
-    </Card>
+  // A computer: in the file header's own row. Narrower: a plain row under what needs you. Never a card of its own.
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const q = window.matchMedia?.('(min-width: 1024px)')
+    if (!q) return
+    const sync = () => setWide(q.matches)
+    sync()
+    q.addEventListener('change', sync)
+    return () => q.removeEventListener('change', sync)
+  }, [])
+  const slot = useHeaderSlot('quick', wide)
+  const buttons = (
+    <div role="region" aria-label="Quick actions" data-testid="quick-actions" className="flex flex-wrap gap-2">
+      <Button variant="secondary" size={slot ? 'sm' : undefined} onClick={() => fireQuickAction('log_contact')}>Log call</Button>
+      {canNote ? <Button variant="secondary" size={slot ? 'sm' : undefined} onClick={() => fireQuickAction('open_notes')}>Add note</Button> : null}
+      <span onClickCapture={() => logFileEvent('quick_action', 'remind')} className="contents"><RemindButton target={remindTarget} /></span>
+      {canSendForm ? <Button variant="secondary" size={slot ? 'sm' : undefined} onClick={() => fireQuickAction('send_form')}>Send a form</Button> : null}
+    </div>
   )
+  return slot ? createPortal(buttons, slot) : buttons
 }
