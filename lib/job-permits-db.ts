@@ -8,6 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isCostFile } from '@/lib/files/cost-files'
 import { recordJobChanges } from '@/lib/job-changes'
 import { addJobCostLine } from '@/lib/job-cost-ledger'
 import { parsePermitInspection, parsePermitPatch, permitChanges, permitInspectionChanges, permitInspectionName, permitName, toJobPermit, type JobPermit, type PermitFile } from '@/lib/job-permits'
@@ -16,7 +17,7 @@ import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isMissingFunctionNamed, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
-export type PermitCtx = { orgId: string; userId: string; jobId: string; canSeeMoney: boolean }
+export type PermitCtx = { orgId: string; userId: string; jobId: string; canSeeMoney: boolean; /** Supplier cost files (lib/cost-file-access.ts). Absent = not shown, not attachable. */ seesCostFiles?: boolean }
 export type PermitFail = { error: string; status: number }
 type Row = Record<string, unknown>
 type DbError = { code?: string; message?: string }
@@ -46,7 +47,7 @@ const PERMIT_COLUMNS = 'id, job_id, permit_type, permit_number, status, pulled_b
 const INSPECTION_COLUMNS = 'id, permit_id, inspection_type, inspection_date, result, note, reinspection_fee, stage_id, reinspection_of, cost_line_id, removed_at, created_at'
 
 /** The job's permits, oldest first. null = the database update is not in yet. A failed read throws: never "no permits". */
-export async function loadJobPermits(admin: SupabaseClient, ctx: Pick<PermitCtx, 'orgId' | 'jobId' | 'canSeeMoney'>): Promise<JobPermit[] | null> {
+export async function loadJobPermits(admin: SupabaseClient, ctx: Pick<PermitCtx, 'orgId' | 'jobId' | 'canSeeMoney' | 'seesCostFiles'>): Promise<JobPermit[] | null> {
   const db = orgDb(admin, ctx.orgId)
   const [rowsRes, inspectionsRes, jobRes] = await Promise.all([
     db.from('job_permits').select(PERMIT_COLUMNS).eq('job_id', ctx.jobId).order('created_at', { ascending: true }).order('id'),
@@ -67,10 +68,10 @@ export async function loadJobPermits(admin: SupabaseClient, ctx: Pick<PermitCtx,
   const documentIds = Array.from(new Set(rows.flatMap((r) => (Array.isArray(r.document_ids) ? r.document_ids.map(String) : []))))
   const costIds = [...rows, ...((inspectionsRes.data ?? []) as Row[])].flatMap((r) => (typeof r.cost_line_id === 'string' ? [r.cost_line_id] : []))
   const [documents, costs] = await Promise.all([
-    selectIn<{ id: string; title: string | null; filename: string | null; status: string | null }>(documentIds, (chunk) => db.from('documents').select('id, title, filename, status').eq('job_id', ctx.jobId).is('deleted_at', null).in('id', chunk)),
+    selectIn<{ id: string; title: string | null; filename: string | null; status: string | null; category: string | null; storage_path: string | null }>(documentIds, (chunk) => db.from('documents').select('id, title, filename, status, category, storage_path').eq('job_id', ctx.jobId).is('deleted_at', null).in('id', chunk)),
     selectIn<{ id: string; amount: number | string }>(costIds, (chunk) => db.from('job_cost_lines').select('id, amount').eq('status', 'active').is('deleted_at', null).in('id', chunk)),
   ])
-  const files = new Map<string, PermitFile>(documents.map((d) => [d.id, { id: d.id, name: d.title || d.filename || 'File', replaced: d.status === 'superseded' }]))
+  const files = new Map<string, PermitFile>(documents.filter((d) => ctx.seesCostFiles || !isCostFile(d)).map((d) => [d.id, { id: d.id, name: d.title || d.filename || 'File', replaced: d.status === 'superseded' }]))
   const costOf = new Map(costs.map((c) => [c.id, Number(c.amount)]))
   return rows.map((r) => toJobPermit(r, (inspectionsRes.data ?? []) as Row[], files, ctx.canSeeMoney, costOf))
 }
@@ -122,9 +123,9 @@ export async function saveJobPermit(admin: SupabaseClient, ctx: PermitCtx, input
   for (const key of ['add_document', 'remove_document'] as const) {
     if (isNew || typeof body[key] !== 'string') continue
     if (key === 'add_document') {
-      const { data: doc, error } = await orgDb(admin, ctx.orgId).from('documents').select('id').eq('id', body[key]).eq('job_id', ctx.jobId).is('deleted_at', null).maybeSingle()
+      const { data: doc, error } = await orgDb(admin, ctx.orgId).from('documents').select('id, category, storage_path').eq('id', body[key]).eq('job_id', ctx.jobId).is('deleted_at', null).maybeSingle()
       if (error) return refusal(error, 'file', ctx.jobId)
-      if (!doc) return { error: 'That file is not on this job', status: 404 }
+      if (!doc || (isCostFile(doc) && !ctx.seesCostFiles)) return { error: 'That file is not on this job', status: 404 }
     }
     patch[key] = body[key]
   }
