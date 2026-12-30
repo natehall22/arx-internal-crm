@@ -45,7 +45,7 @@ export default function DoorDropClient() {
   }
 
   return (
-    <div className="door-drop-page min-h-screen bg-surface-subtle text-slate-950">
+    <div data-light-only className="door-drop-page min-h-screen bg-surface-subtle text-slate-950">
       <div className="no-print">
         <Nav />
         <div className="mx-auto max-w-5xl px-4 py-6">

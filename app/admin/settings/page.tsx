@@ -1114,8 +1114,8 @@ export default function AdminSettingsPage() {
 
               {/* Dispositions List */}
               <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
-                <table className="w-full">
-                  <thead className="border-b border-surface-line">
+                <table className="w-full max-sm:block">
+                  <thead className="border-b border-surface-line max-sm:hidden">
                     <tr>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Color</th>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
@@ -1125,42 +1125,43 @@ export default function AdminSettingsPage() {
                       <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-surface-line max-sm:block">
                     {dispositions.sort((a, b) => a.sort_order - b.sort_order).map((dispo) => (
-                      <tr key={dispo.id} className={!dispo.active ? 'bg-gray-50 opacity-60' : ''}>
-                        <td className="px-4 py-3">
+                      <tr key={dispo.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:p-3 ${dispo.active ? '' : 'bg-surface-subtle'}`}>
+                        <td className="px-4 py-3 max-sm:p-0">
                           <div
                             className="w-8 h-8 rounded-full border-2 border-white shadow"
                             style={{ backgroundColor: dispo.color }}
                           />
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:min-w-0 max-sm:flex-1 max-sm:break-words">
                           <span className="font-medium text-ink">{dispo.label}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0">
                           <span className="text-sm text-ink">{dispo.category}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0">
+                          <span className="mr-1 text-ui-sm text-ink sm:hidden">Contact</span>
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                             dispo.counts_as_contact ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.counts_as_contact ? 'Yes' : 'No'}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                             dispo.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right max-sm:p-0 max-sm:flex max-sm:w-full max-sm:justify-end max-sm:gap-2">
                           <button
                             onClick={() => {
                               setEditingDisposition(dispo)
                               setShowAddDisposition(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1170,7 +1171,7 @@ export default function AdminSettingsPage() {
                                 d.id === dispo.id ? { ...d, active: !d.active } : d
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm"
+                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
                           >
                             {dispo.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1393,8 +1394,8 @@ export default function AdminSettingsPage() {
 
               {/* Outcomes List */}
               <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
-                <table className="w-full">
-                  <thead className="border-b border-surface-line">
+                <table className="w-full max-sm:block">
+                  <thead className="border-b border-surface-line max-sm:hidden">
                     <tr>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Icon</th>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
@@ -1405,10 +1406,10 @@ export default function AdminSettingsPage() {
                       <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-surface-line max-sm:block">
                     {inspectionOutcomes.sort((a, b) => a.sort_order - b.sort_order).map((outcome) => (
-                      <tr key={outcome.id} className={!outcome.active ? 'bg-gray-50 opacity-60' : ''}>
-                        <td className="px-4 py-3">
+                      <tr key={outcome.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:p-3 ${outcome.active ? '' : 'bg-surface-subtle'}`}>
+                        <td className="px-4 py-3 max-sm:p-0">
                           <div
                             className="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg font-bold"
                             style={{ backgroundColor: outcome.color }}
@@ -1416,20 +1417,21 @@ export default function AdminSettingsPage() {
                             {outcome.icon}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:min-w-0 max-sm:flex-1 max-sm:break-words">
                           <span className="font-medium text-ink">{outcome.label}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:w-full">
                           <span className="text-sm text-ink">{outcome.description}</span>
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3 text-center max-sm:p-0">
+                          <span className="mr-2 text-ui-sm text-ink sm:hidden">Creates opportunity</span>
                           <button
                             onClick={() => {
                               setInspectionOutcomes(prev => prev.map(o => 
                                 o.id === outcome.id ? { ...o, converts_to_opportunity: !o.converts_to_opportunity } : o
                               ))
                             }}
-                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm ${
                               outcome.converts_to_opportunity 
                                 ? 'bg-green-100 text-green-700 hover:bg-green-200' 
                                 : 'bg-gray-100 text-ink hover:bg-gray-200'
@@ -1439,7 +1441,8 @@ export default function AdminSettingsPage() {
                           </button>
                         </td>
                         {canvassingOn && (
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3 text-center max-sm:p-0">
+                          <span className="mr-2 text-ui-sm text-ink sm:hidden">Counts as sit</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -1449,7 +1452,7 @@ export default function AdminSettingsPage() {
                                 )
                               )
                             }}
-                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm ${
                               outcome.counts_as_sit
                                 ? 'bg-cyan-100 text-cyan-800 hover:bg-cyan-200'
                                 : 'bg-gray-100 text-ink hover:bg-gray-200'
@@ -1459,20 +1462,20 @@ export default function AdminSettingsPage() {
                           </button>
                         </td>
                         )}
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                             outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right max-sm:p-0 max-sm:flex max-sm:w-full max-sm:justify-end max-sm:gap-2">
                           <button
                             onClick={() => {
                               setEditingInspectionOutcome(outcome)
                               setShowAddInspectionOutcome(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1482,7 +1485,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm"
+                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1823,8 +1826,8 @@ export default function AdminSettingsPage() {
               </div>
 
               <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
-                <table className="w-full">
-                  <thead className="border-b border-surface-line">
+                <table className="w-full max-sm:block">
+                  <thead className="border-b border-surface-line max-sm:hidden">
                     <tr>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Icon</th>
                       <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
@@ -1834,10 +1837,10 @@ export default function AdminSettingsPage() {
                       <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-surface-line max-sm:block">
                     {closeOutcomes.sort((a, b) => a.sort_order - b.sort_order).map((outcome) => (
-                      <tr key={outcome.id} className={!outcome.active ? 'bg-gray-50 opacity-60' : ''}>
-                        <td className="px-4 py-3">
+                      <tr key={outcome.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:p-3 ${outcome.active ? '' : 'bg-surface-subtle'}`}>
+                        <td className="px-4 py-3 max-sm:p-0">
                           <div
                             className="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg font-bold"
                             style={{ backgroundColor: outcome.color }}
@@ -1845,13 +1848,13 @@ export default function AdminSettingsPage() {
                             {outcome.icon}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:min-w-0 max-sm:flex-1 max-sm:break-words">
                           <span className="font-medium text-ink">{outcome.label}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:w-full">
                           <span className="text-sm text-ink">{outcome.description}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:w-full">
                           <div className="text-sm text-ink">
                             {outcome.close_action === 'won'
                               ? 'Mark won'
@@ -1862,21 +1865,21 @@ export default function AdminSettingsPage() {
                                   : 'No status change'}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 max-sm:p-0">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                             outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right max-sm:p-0 max-sm:flex max-sm:w-full max-sm:justify-end max-sm:gap-2">
                           <button
                             type="button"
                             onClick={() => {
                               setEditingCloseOutcome(outcome)
                               setShowAddCloseOutcome(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1887,7 +1890,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm"
+                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>

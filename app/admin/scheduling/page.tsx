@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useEffect, useState } from 'react'
 import { PHONE_FIELDS } from '@/components/ui/phone-cards'
@@ -37,6 +38,7 @@ export default function SchedulingPage() {
   const [teams, setTeams] = useState<Team[]>([])
   const [appointmentTypes, setAppointmentTypes] = useState<AppointmentType[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [showTypeModal, setShowTypeModal] = useState(false)
   const [editingType, setEditingType] = useState<AppointmentType | null>(null)
@@ -81,8 +83,9 @@ export default function SchedulingPage() {
       const schedulingData = await schedulingRes.json()
       const typesData = await typesRes.json()
       
-      if (!schedulingRes.ok) {
-        console.error('Failed to load scheduling data:', schedulingData.error)
+      setLoadFailed(!schedulingRes.ok || !typesRes.ok)
+      if (!schedulingRes.ok || !typesRes.ok) {
+        console.error('Failed to load scheduling data:', schedulingData.error ?? typesData.error)
         setLoading(false)
         return
       }
@@ -91,6 +94,7 @@ export default function SchedulingPage() {
       setAppointmentTypes(typesData.appointmentTypes || [])
     } catch (error) {
       console.error('Failed to load scheduling data:', error)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -187,9 +191,9 @@ export default function SchedulingPage() {
       ) : (
         <ul className="mt-1 divide-y divide-surface-line">
           {types.map((type) => (
-            <li key={type.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2">
-              <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: type.color }} />
-              <div className="min-w-0 flex-1 basis-40 break-words">
+            <li key={type.id} className="flex items-center gap-3 py-1.5">
+              <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 rounded-full ${type.active ? '' : 'bg-gray-400'}`} style={type.active ? { backgroundColor: type.color } : undefined} />
+              <div className="min-w-0 flex-1 break-words">
                 <p className="font-semibold text-ink">{type.name} {!type.active && <Badge>Inactive</Badge>}</p>
                 <p className="text-ui-sm text-ink">
                   {type.duration_minutes} min
@@ -197,7 +201,7 @@ export default function SchedulingPage() {
                   {type.description && ` · ${type.description}`}
                 </p>
               </div>
-              <div className="ml-auto flex shrink-0 gap-2">
+              <div className="flex shrink-0 gap-1">
                 <Button variant="secondary" size="sm" aria-label={`Edit ${type.name}`} onClick={() => openEditModal(type)}>Edit</Button>
                 <Button variant="ghost" size="sm" aria-label={`Delete ${type.name}`} onClick={() => handleDeleteType(type.id)}>Delete</Button>
               </div>
@@ -210,7 +214,8 @@ export default function SchedulingPage() {
   const ofKind = (category: AppointmentType['category']) => appointmentTypes.filter((t) => t.category === category)
 
   return (
-    <SettingsShell title="Scheduling Settings" subtitle="Your calendar, appointment types and who gets the next booking.">
+    <SettingsShell title="Scheduling settings" subtitle="Your calendar, appointment types and who gets the next booking.">
+      {loadFailed ? <LoadFailed what="scheduling settings" onRetry={() => { setLoading(true); void loadData() }} /> : <>
       <div className={`flex flex-col gap-6 ${PHONE_FIELDS}`}>
         {message && (
           <div className={`rounded-ui p-4 ${message.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
@@ -228,17 +233,17 @@ export default function SchedulingPage() {
             </SettingsSection>
 
             <SettingsSection
-              title="Appointment Types"
+              title="Appointment types"
               description="How long each kind of appointment takes, and the time kept free after it."
-              action={<Button onClick={openCreateModal}>Add Type</Button>}
+              action={<Button onClick={openCreateModal}>Add appointment type</Button>}
             >
-              {typeGroup(`${visit} Types (Setter schedules)`, ofKind('inspection'), `No ${visitLc} types yet.`)}
-              {typeGroup('Close Types (Closer schedules from flow cards)', ofKind('close'), 'No close types yet.')}
-              {ofKind('other').length > 0 ? typeGroup('Other Types', ofKind('other'), '') : null}
+              {typeGroup(`${visit} appointments`, ofKind('inspection'), `No ${visitLc} types yet.`)}
+              {typeGroup('Close appointments', ofKind('close'), 'No close appointment types yet.')}
+              {ofKind('other').length > 0 ? typeGroup('Other appointments', ofKind('other'), '') : null}
             </SettingsSection>
 
             <SettingsSection
-              title="Round-Robin Queues"
+              title="Round-robin queues"
               description={`Each team has a list of closers. A new ${roofingOr(orgProfile, 'inspection', visitLc)} goes to the next one who is free.`}
             >
               {teams.length === 0 ? (
@@ -275,7 +280,7 @@ export default function SchedulingPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto bg-black/50">
             <div className="bg-white rounded-xl shadow-xl max-w-md w-full max-h-[min(90vh,calc(100dvh-2rem))] flex flex-col overflow-hidden">
               <h3 className="text-lg font-semibold text-gray-900 px-6 pt-6 pb-2 flex-shrink-0">
-                {editingType ? 'Edit Appointment Type' : 'New Appointment Type'}
+                {editingType ? 'Edit appointment type' : 'New appointment type'}
               </h3>
 
               <div className="space-y-4 px-6 overflow-y-auto min-h-0 flex-1 py-2">
@@ -298,12 +303,12 @@ export default function SchedulingPage() {
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900"
                   >
                     <option value="inspection">{`${visit} (Setter schedules)`}</option>
-                    <option value="close">Close (Closer schedules from flow cards)</option>
+                    <option value="close">Close appointment (the closer books it)</option>
                     <option value="other">Other</option>
                   </select>
                   <p className="text-xs text-gray-700 mt-1">
                     {typeForm.category === 'inspection' && roofingOr(orgProfile, 'Used when setters schedule appointments from the canvass app', 'Used when setters schedule appointments')}
-                    {typeForm.category === 'close' && 'Used when closers schedule follow-up or close appointments from flow cards'}
+                    {typeForm.category === 'close' && 'Used when closers book a follow-up or close appointment'}
                     {typeForm.category === 'other' && 'General purpose appointment type'}
                   </p>
                 </div>
@@ -417,6 +422,7 @@ export default function SchedulingPage() {
           </div>
         )}
       </div>
+    </>}
     </SettingsShell>
   )
 }

@@ -10,7 +10,7 @@ import { DASHBOARD_ROLE_LABELS, GOAL_TYPES, GOAL_TYPE_LABELS, repGoalGap, type D
 export type GoalCheck = { month: string; company: { dollars: number | null; sales: number | null }; reps: { dollars: number | null; sales: number | null; people: number } }
 
 /**
- * Settings → Dashboard settings → "Role dashboards": the owner's switch (each role starts on its standard preset and each person
+ * Settings → Dashboard settings → "Dashboard by role": the owner's switch (each role starts on its standard preset and each person
  * can arrange their own), the goal type per role (dollars, number of sales, or both), and the month's company goal checked against
  * the reps' goals. The goal itself is typed in Goals (org_monthly_goals); reps' goals in Sisu. Saves through PATCH
  * /api/admin/dashboard-cards (switch: owner; goal types: owners and admins).
@@ -43,8 +43,8 @@ export default function RoleDashboardSettings({ roles, canSwitch, canEditGoals, 
     )
   }
   return (
-    <Card className="p-4 sm:p-6" aria-label="Role dashboards" data-role-settings role="region">
-      <h2 className="look-card-title text-xl font-semibold text-ink mb-1">Role dashboards</h2>
+    <Card className="p-4 sm:p-6" aria-label="Dashboard by role" data-role-settings role="region">
+      <h2 className="look-card-title text-xl font-semibold text-ink mb-1">Dashboard by role</h2>
       <p className="text-sm text-ink mb-4">Owners and admins, operations and sales reps each start on a standard dashboard made for their job. Each person can then arrange their own and reset it to standard. Everyone else (crews, field staff, bookkeepers) keeps the dashboard they have.</p>
       {message ? <p role="status" className={`mb-4 rounded-ui border p-3 text-sm ${message.kind === 'ok' ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{message.text}</p> : null}
       <label className="flex min-h-[44px] items-center gap-3 text-base font-medium text-ink">

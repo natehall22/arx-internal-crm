@@ -7,11 +7,12 @@ import Link from 'next/link'
 import { offeredPresets, presetDescription, roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
 import { getRoleDisplayName, isOrgSuperuserRoleSlug, permissionCategories } from '@/lib/permissions'
 import type { User, Team, Region, UserRole, CustomRole } from '@/lib/types/database'
+import { wrappingEmail } from '@/components/ui/address-lines'
 import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgreementPanel'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Input, Select } from '@/components/ui/field'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
@@ -80,6 +81,7 @@ export default function UsersPage() {
   const [allPermissions, setAllPermissions] = useState<Permission[]>([])
   const [permissionPresets, setPermissionPresets] = useState<PermissionPreset[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [editingUser, setEditingUser] = useState<UserWithDetails | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [userPermissions, setUserPermissions] = useState<UserPermission[]>([])
@@ -133,11 +135,13 @@ export default function UsersPage() {
       if (!response.ok) {
         const err = await response.json()
         setError(err.error || 'Failed to load data')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
       
       const data = await response.json()
+      setLoadFailed(false)
       setUsers(data.users || [])
       setTeams(data.teams || [])
       setRegions(data.regions || [])
@@ -150,6 +154,7 @@ export default function UsersPage() {
       setAssignable(Array.isArray(data.assignableRoles) ? data.assignableRoles : [])
     } catch (err) {
       setError('Failed to load data')
+      setLoadFailed(true)
     }
     setLoading(false)
   }
@@ -613,7 +618,7 @@ export default function UsersPage() {
               <Segmented
                 label="View"
                 value={shownView}
-                items={[{ value: 'list', label: 'List' }, { value: 'hierarchy', label: 'Org' }]}
+                items={[{ value: 'list', label: 'List' }, { value: 'hierarchy', label: 'Org chart' }]}
                 onChange={(v) => {
                   if (v === 'hierarchy') setSearch('')
                   setViewMode(v)
@@ -631,6 +636,8 @@ export default function UsersPage() {
 
         {loading ? (
           <p className="text-ui-base text-ink">Loading users...</p>
+        ) : loadFailed ? (
+          <LoadFailed what="users" onRetry={() => { setError(null); setLoading(true); void loadData() }} />
         ) : filteredUsers.length === 0 && filtered ? (
           <EmptyState
             className="[&_p]:[text-wrap:balance]"
@@ -748,10 +755,10 @@ export default function UsersPage() {
                   value={statusBadge(user.active)}
                   actions={personActions(user)}
                 >
-                  <span className="break-all">{user.email}</span>
+                  <span className="break-words">{wrappingEmail(user.email ?? '')}</span>
                   {user.crm_login === false && noLogin}
                   <span>{getUserRoleDisplay(user)} · Team {user.team?.name || '-'}</span>
-                  <span>Region {user.region?.name || '-'} · {dashboardOf(user)} dashboard</span>
+                  <span>{user.region?.name ? `Region ${user.region.name} · ` : ''}{dashboardOf(user)} dashboard</span>
                   {user.manager && <span>Reports to {user.manager.full_name || user.manager.email}</span>}
                 </ListRow>
               ))}
@@ -777,12 +784,12 @@ export default function UsersPage() {
                     <tr key={user.id} className="h-14">
                       <td className="px-3 xl:px-5 py-2.5">
                         <div className="min-w-0">
-                          <p className="font-semibold">{user.full_name || 'Unknown'}</p>
-                          <p className="text-ui-sm break-all" title={user.email ?? undefined}>{user.email}</p>
+                          <p className="text-ui-lg font-semibold">{user.full_name || 'Unknown'}</p>
+                          <p className="text-ui-sm break-words text-ink-muted" title={user.email ?? undefined}>{wrappingEmail(user.email ?? '')}</p>
                           {user.crm_login === false && noLogin}
                           <p className="2xl:hidden text-ui-sm">
                             {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
-                            <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{dashboardOf(user)} dashboard</span>
+                            {user.region?.name && <><span className="whitespace-nowrap">Region {user.region.name}</span> · </>}<span className="whitespace-nowrap">{dashboardOf(user)} dashboard</span>
                           </p>
                         </div>
                       </td>

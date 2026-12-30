@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeaveForm } from '@/components/ui/confirm-dialog'
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useSubWords } from '@/hooks/useSubWords'
 import { useCallback, useEffect, useState } from 'react'
@@ -10,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Input, Select, Textarea } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -56,6 +57,7 @@ export default function SuppliersClient() {
   const rw = useRoofingWord()
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [unlinkedSubs, setUnlinkedSubs] = useState<UnlinkedSub[]>([])
   const [linksOn, setLinksOn] = useState(false)
   const w = useSubWords()
@@ -73,12 +75,10 @@ export default function SuppliersClient() {
   const [saving, setSaving] = useState(false)
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/admin/suppliers')
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      setMessage(json.error || 'Could not load suppliers')
-      return setLoaded(true)
-    }
+    const res = await fetch('/api/admin/suppliers').catch(() => null)
+    const json = res ? await res.json().catch(() => null) : null
+    setFailed(!res?.ok || !json)
+    if (!res?.ok || !json) return setLoaded(true)
     setSuppliers(json.suppliers)
     setUnlinkedSubs(json.unlinkedSubs ?? [])
     setCrewNames(json.crewNames ?? {})
@@ -115,6 +115,7 @@ export default function SuppliersClient() {
     return null
   }
 
+  const form = useLeaveForm(draft !== null, saving, () => setDraft(null))
   const save = async () => {
     if (!draft) return
     const problem = validate(draft)
@@ -149,6 +150,8 @@ export default function SuppliersClient() {
       {message && <Card role="status" className="p-4 text-ui-sm">{message}</Card>}
       {!loaded ? (
         <p className="text-ui-base text-ink">Loading…</p>
+      ) : failed ? (
+        <LoadFailed what="vendors" onRetry={() => { setLoaded(false); void load() }} />
       ) : suppliers.length === 0 ? (
         <EmptyState title="No vendors yet" body="Add the first supplier or subcontractor you order from." action={add} />
       ) : (
@@ -172,9 +175,10 @@ export default function SuppliersClient() {
                   value={s.active ? undefined : <Badge>Inactive</Badge>}
                   actions={<Button variant="secondary" size="sm" aria-label={`Edit ${s.name}`} onClick={() => openEditor(s)}>Edit</Button>}
                 >
-                  <span className="break-words">{s.order_email ? s.order_email : <Badge tone="warning">No order email</Badge>}</span>
+                  <span className="break-words">{s.order_email ? s.order_email : <Badge tone="warning">Missing order email</Badge>}</span>
                   <span className="break-words">
-                    Default for {(s.default_for_trades ?? []).join(', ') || 'no trades'} · Sent by {s.connection_type === 'api' ? 'supplier API' : 'email'} ·{' '}
+                    Default for {(s.default_for_trades ?? []).join(', ') || 'no trades'} ·{' '}
+                    {s.connection_type === 'api' ? 'Sent by supplier API · ' : s.order_email ? 'Sent by email · ' : ''}
                     {s.last_order ? <>Last order {when(s.last_order.at)} ({s.last_order.po}){s.last_order.to && s.last_order.to !== s.order_email ? ` to ${s.last_order.to}` : ''}</> : 'No order sent yet'}
                   </span>
                   {linksOn && (s.sub_contractor_id || (s.vendor_type ?? 'supplier') !== 'supplier') ? (
@@ -222,9 +226,8 @@ export default function SuppliersClient() {
       )}
 
       {draft && (
-        <Dialog open onOpenChange={(o) => { if (!o) setDraft(null) }}>
-          {/* A tap outside keeps what was typed: only Cancel, Close or Escape leaves. */}
-          <DialogContent title={draft.id ? 'Edit vendor' : 'Add vendor'} showClose className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
+        <Dialog open onOpenChange={(o) => { if (!o) void form.leave() }}>
+          <DialogContent title={draft.id ? 'Edit vendor' : 'Add vendor'} showClose className="sm:max-w-2xl" onChange={form.touch} onInteractOutside={(e) => e.preventDefault()}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className={fieldLabel}>Name
                 <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoComplete="off" />
@@ -276,7 +279,7 @@ export default function SuppliersClient() {
             </div>
             {formError && <p role="alert" className="text-ui-base font-semibold text-danger">{formError}</p>}
             <DialogFooter>
-              <Button variant="secondary" onClick={() => setDraft(null)}>Cancel</Button>
+              <Button variant="secondary" disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
               <Button disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
             </DialogFooter>
           </DialogContent>

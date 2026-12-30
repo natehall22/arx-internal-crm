@@ -32,7 +32,7 @@ export default async function OpsReviewsPage() {
     redirect('/dashboard')
   }
 
-  const [{ data: jobs }, { data: allRequests }] = await Promise.all([
+  const [{ data: jobs, error: jobsError }, { data: allRequests, error: requestsError }] = await Promise.all([
     admin
       .from('production_jobs')
       .select(
@@ -72,5 +72,5 @@ export default async function OpsReviewsPage() {
 
   const sentCount = (allRequests || []).filter((r: any) => r.sent_at).length
   const clickedCount = (allRequests || []).filter((r: any) => r.clicked_at).length
-  return <ReviewsView rows={rows} sentCount={sentCount} clickedCount={clickedCount} />
+  return <ReviewsView failed={!!(jobsError || requestsError)} rows={rows} sentCount={sentCount} clickedCount={clickedCount} />
 }

@@ -26,6 +26,8 @@ type StatTileBase = {
   /** Filter tiles, computer only: a small graph beside the number (MiniBars); the tile gets twice the width. */
   extra?: ReactNode
   hint?: string
+  /** Plain tiles: drawn in place of `hint` when part of it needs its own style. */
+  hintNode?: ReactNode
   /** Filter tiles: the hint is a number people need, so a phone shows it too. */
   keepHint?: boolean
   /** The hint in fewer words for a phone (home tiles). */
@@ -182,7 +184,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
         const extras = (
           <>
             {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden">{t.shortHint}</span><span className="hidden sm:inline">{t.hint}</span></> : t.hint}</p> : null}
+            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden">{t.shortHint}</span><span className="hidden sm:inline">{t.hint}</span></> : t.hintNode ?? t.hint}</p> : null}
           </>
         )
         const body = home ? (

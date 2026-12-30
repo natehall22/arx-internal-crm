@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLanguageContext'
 import { toast } from '@/components/ui/toast'
+import { clockWords } from '@/lib/payroll-week-schedule'
 import PhoneLink from '@/components/PhoneLink'
 import { filesObjectHref } from '@/lib/files/files-object'
 import type { CrewDrawing } from '@/lib/files/drawings'
@@ -71,7 +72,7 @@ interface SubJobDetailClientProps {
 }
 
 export default function SubJobDetailClient({ job, companyName, runSheet = null, drawings = [] }: SubJobDetailClientProps) {
-  const { t, getStatusLabel } = useSubPortalLanguage()
+  const { t, getStatusLabel, lang } = useSubPortalLanguage()
   const router = useRouter()
   const [updating, setUpdating] = useState(false)
   const [completionNotes, setCompletionNotes] = useState('')
@@ -182,7 +183,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
             <button
               onClick={() => setShowCompleteModal(true)}
               disabled={updating}
-              className="w-full bg-green-600 text-white py-2 rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 min-h-[44px]"
+              className="w-full bg-green-700 text-white py-2 rounded-lg font-medium hover:bg-green-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 min-h-[44px]"
             >
               {t('markComplete')}
             </button>
@@ -219,16 +220,15 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
               <div>
                 <p className="text-sm text-ink">{t('scheduled')}</p>
                 <p className="text-ink">
-                  {new Date(job.scheduled_date + 'T12:00:00').toLocaleDateString('en-US', {
-                    weekday: 'long',
-                    month: 'long',
+                  {new Date(job.scheduled_date + 'T12:00:00').toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', {
+                    weekday: 'short',
+                    month: 'short',
                     day: 'numeric',
-                    year: 'numeric'
                   })}
-                  {job.scheduled_time_start && ` at ${job.scheduled_time_start}`}
+                  {job.scheduled_time_start && ` · ${clockWords(job.scheduled_time_start)}`}
                 </p>
                 {job.estimated_duration_hours && (
-                  <p className="text-sm text-ink">{job.estimated_duration_hours}h</p>
+                  <p className="text-sm text-ink">{t('estHours').replace('{hours}', String(job.estimated_duration_hours))}</p>
                 )}
               </div>
             )}
@@ -241,7 +241,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
                   <span className={`ml-2 text-xs px-2 py-0.5 rounded-full ${
                     statusPillClass('permit', job.permit_status)
                   }`}>
-                    {job.permit_status}
+                    {job.permit_status === 'approved' ? t('permitApproved') : job.permit_status === 'pending' ? t('permitPending') : job.permit_status === 'denied' ? t('permitDenied') : job.permit_status}
                   </span>
                 </p>
               </div>
@@ -273,8 +273,8 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
         {runSheet ? <CrewRunSheetBox sheet={runSheet} scopeLabel="Scope" /> : null}
         {job.special_instructions && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-            <h2 className="font-semibold text-yellow-800 mb-2">{t('specialInstructions')}</h2>
-            <p className="text-sm text-yellow-700 whitespace-pre-wrap">{job.special_instructions}</p>
+            <h2 className="font-semibold text-ink mb-2">{t('specialInstructions')}</h2>
+            <p className="text-sm text-ink whitespace-pre-wrap">{job.special_instructions}</p>
           </div>
         )}
 
@@ -442,7 +442,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
               <button
                 onClick={handleCompleteJob}
                 disabled={updating}
-                className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 min-h-[44px]"
+                className="flex-1 px-4 py-2 bg-green-700 text-white rounded-lg font-medium hover:bg-green-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 min-h-[44px]"
               >
                 {updating ? t('completing') : t('markComplete')}
               </button>

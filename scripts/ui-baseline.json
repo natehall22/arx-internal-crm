@@ -1,10 +1,7 @@
 {
   "app/admin/bonuses/BonusApprovalClient.tsx": {
-    "card": 4,
-    "h1": 1,
-    "pill": 3,
-    "radius": 15,
-    "solid": 1
+    "pill": 1,
+    "radius": 5
   },
   "app/admin/bonuses/page.tsx": {
     "back": 1
@@ -46,7 +43,7 @@
   },
   "app/admin/inspection-feedback/page.tsx": {
     "h1": 1,
-    "radius": 6,
+    "radius": 5,
     "solid": 1
   },
   "app/admin/payroll/InspectionCommissionRateCard.tsx": {
@@ -169,7 +166,7 @@
   "app/admin/teams/page.tsx": {
     "h1": 1,
     "pill": 1,
-    "radius": 13,
+    "radius": 10,
     "shadow": 1
   },
   "app/admin/users/page.tsx": {
@@ -192,12 +189,6 @@
   },
   "app/c/[customerId]/page.tsx": {
     "h1": 1
-  },
-  "app/commissions/statement/[periodId]/page.tsx": {
-    "back": 1,
-    "card": 1,
-    "h1": 1,
-    "radius": 2
   },
   "app/commissions/team/page.tsx": {
     "back": 1,
@@ -255,7 +246,7 @@
     "back": 1,
     "h1": 1,
     "pill": 3,
-    "radius": 5,
+    "radius": 4,
     "shadow": 2
   },
   "app/oauth/authorize/AuthorizeConsent.tsx": {
@@ -899,8 +890,7 @@
     "radius": 4
   },
   "components/payroll/PayrollStatementView.tsx": {
-    "card": 3,
-    "radius": 12
+    "radius": 2
   },
   "components/po/PoConfirmClient.tsx": {
     "h1": 2,

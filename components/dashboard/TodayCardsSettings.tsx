@@ -64,7 +64,7 @@ export default function TodayCardsSettings({ today, offered, canEdit, onSaved }:
               </ol>
               {canEdit && list.length < MAX_TODAY_CARDS && addable.length > 0 ? (
                 <label className="mt-3 block">
-                  <span className="block text-sm font-semibold text-ink">Add a card</span>
+                  <span className="block text-sm font-semibold text-ink">Available cards</span>
                   <select className="mt-1 block min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base text-ink disabled:bg-gray-100 disabled:text-ink disabled:opacity-100" value="" disabled={busy} onChange={(e) => add(role, e.target.value)}>
                     <option value="">Choose…</option>
                     {addable.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}

@@ -559,3 +559,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · The "iPhone SE" test phone is 375 wide. For the smallest screens set 320 by hand, with seven-digit amounts.
 - 2026-12-29 · A file's NAME is not proof of what it holds ("BLANK lien waiver template.pdf"): say "check that it is signed", never count it as signed.
 - 2026-12-29 · A word check without word edges matches inside other words ("client" holds "lien"). Give it edges, count an underscore as one, and test a name that only contains the letters.
+- 2026-12-29 · A failed read is not an empty list: a restyled list keeps a load-failed flag and shows LoadFailed with Try again, never the "No ... yet" box.

@@ -1,11 +1,11 @@
 'use client'
 
-import { Fragment, useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsShell from '@/components/admin/SettingsShell'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { useOrgBrandNames, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { BASE_TERMS } from '@/lib/industry-profiles'
@@ -13,7 +13,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Button } from '@/components/ui/button'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { toast } from '@/components/ui/toast'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, useLeaveForm } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
@@ -24,6 +24,7 @@ import CrewDayCard from '@/components/subs/CrewDayCard'
 import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { Badge } from '@/components/ui/badge'
+import { wrappingEmail } from '@/components/ui/address-lines'
 import TradePapersDialog, { PAPER_PILL } from '@/components/subs/TradePapersDialog'
 import TradePapersBlockCard from '@/components/subs/TradePapersBlockCard'
 import { papersSummary, type PapersView } from '@/lib/trade-papers'
@@ -49,9 +50,6 @@ interface SubContractor {
   license_number?: string | null
   internal_notes?: string | null
 }
-
-/** An email may wrap before "@" or a dot, never in the middle of a word. */
-const wrappingEmail = (email: string) => email.split(/(?=[@.])/).map((part, i) => <Fragment key={i}>{i ? <wbr /> : null}{part}</Fragment>)
 
 const subColumns: ColumnDef<SubContractor, any>[] = [
   { id: 'company', header: 'Company', accessorFn: (x) => x.company_name, meta: { mobile: 'title' } },
@@ -104,6 +102,7 @@ export default function SubContractorsPage() {
   const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider, installSchedulingProblem)
   const calendarShareInstructions = shareInstructions.ready ? shareInstructions.text : ''
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [editingSub, setEditingSub] = useState<SubContractor | null>(null)
   const orgFeatures = useOrgFeatures()
@@ -209,6 +208,7 @@ export default function SubContractorsPage() {
       if (!response.ok) {
         const data = await response.json()
         setError(data.error || 'Failed to load data')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -222,14 +222,17 @@ export default function SubContractorsPage() {
       setInstallSchedulingProvider(data.installSchedulingProvider === 'microsoft' ? 'microsoft' : data.installSchedulingProvider === 'google' ? 'google' : null)
       setInstallSchedulingProblem(data.installSchedulingProblem ?? null)
       setOrgId(data.orgId)
+      setLoadFailed(false)
       setLoading(false)
     } catch (err) {
       console.error('Subs page error:', err)
+      setLoadFailed(true)
       setError('Failed to load data')
       setLoading(false)
     }
   }
 
+  const form = useLeaveForm(showModal, saving, () => setShowModal(false))
   const openModal = (sub?: SubContractor) => {
     if (sub) {
       setEditingSub(sub)
@@ -430,7 +433,9 @@ export default function SubContractorsPage() {
         {papers.on && openPapers ? <TradePapersDialog key={openPapers.id} row={openPapers} today={papers.today} onClose={() => setPapersFor(null)} onChanged={() => Promise.all([loadPapers(), loadSubs()])} /> : null}
 
         {/* Subs List */}
-        {subs.length === 0 ? (
+        {loadFailed ? (
+          <LoadFailed what={manyLower} onRetry={() => { setLoading(true); void loadSubs() }} />
+        ) : subs.length === 0 ? (
           <EmptyState title={`No ${manyLower} yet`} body={`Add your first ${oneLower} to get started.`} action={add} />
         ) : (
           <DataTable
@@ -465,9 +470,8 @@ export default function SubContractorsPage() {
 
         {/* Modal */}
         {showModal && (
-          <Dialog open onOpenChange={(o) => { if (!o) setShowModal(false) }}>
-            {/* A tap outside keeps what was typed: only Cancel, Close or Escape leaves. */}
-            <DialogContent title={editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`} showClose className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
+          <Dialog open onOpenChange={(o) => { if (!o) void form.leave() }}>
+              <DialogContent title={editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`} showClose className="sm:max-w-2xl" onChange={form.touch} onInteractOutside={(e) => e.preventDefault()}>
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -660,7 +664,7 @@ export default function SubContractorsPage() {
 
               </div>
               <DialogFooter>
-                <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
+                <Button variant="secondary" disabled={saving} onClick={() => setShowModal(false)}>Cancel</Button>
                 <Button onClick={saveSub} disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
               </DialogFooter>
             </DialogContent>

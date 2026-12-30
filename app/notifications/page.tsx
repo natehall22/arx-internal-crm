@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useState, useEffect } from 'react'
 import Nav from '@/components/Nav'
 import GopherSuggestion from '@/components/gopher/GopherSuggestion'
@@ -10,6 +11,7 @@ import { refreshNotifications } from '@/hooks/useRealtimeUpdates'
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
 
   const fetchNotifications = async () => {
@@ -20,12 +22,14 @@ export default function NotificationsPage() {
       }
       
       const res = await fetch(`/api/notifications?${params}`)
+      setLoadFailed(!res.ok)
       if (res.ok) {
         const data = await res.json()
         setNotifications(data.notifications)
       }
     } catch (error) {
       console.error('Failed to fetch notifications:', error)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -162,6 +166,8 @@ export default function NotificationsPage() {
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700 mx-auto"></div>
               <p className="text-ink mt-2">Loading notifications...</p>
             </div>
+          ) : loadFailed ? (
+            <LoadFailed what="notifications" onRetry={() => { setLoading(true); void fetchNotifications() }} />
           ) : notifications.length === 0 ? (
             <div className="p-12 text-center">
               <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -189,8 +195,8 @@ export default function NotificationsPage() {
                         window.location.assign(notification.link_url)
                       }
                     }}
-                    className={`p-4 hover:bg-gray-50 transition cursor-pointer ${
-                      !notification.read_at ? 'bg-brand-50/30' : ''
+                    className={`p-4 transition cursor-pointer ${
+                      !notification.read_at ? 'bg-blue-50 font-semibold' : 'hover:bg-inset'
                     }`}
                   >
                     <div className="flex gap-4">
@@ -201,7 +207,7 @@ export default function NotificationsPage() {
                             {notification.title}
                           </p>
                           <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className="text-xs text-ink">
+                            <span className="text-sm font-normal text-ink">
                               {formatTime(notification.created_at)}
                             </span>
                             {!notification.read_at && (
@@ -210,8 +216,9 @@ export default function NotificationsPage() {
                           </div>
                         </div>
                         {notification.type.startsWith('gopher_') ? <GopherSuggestion n={notification} /> : notification.body && (
-                          <div className="mt-2 text-sm text-ink whitespace-pre-line bg-gray-50 p-3 rounded-lg">
-                            {notification.body}
+                          <div className="mt-1 break-words text-sm text-ink whitespace-pre-line">
+                            {/* Who, what and where each on a line. */}
+                            {notification.body.split(/ · | - /).join('\n')}
                           </div>
                         )}
                         
@@ -220,7 +227,7 @@ export default function NotificationsPage() {
                           <div className="mt-3 flex flex-wrap gap-2">
                             <Link
                               href={`/leads/${data.lead_id}`}
-                              className="text-xs px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
+                              className="text-sm px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
                               onClick={(e) => e.stopPropagation()}
                             >
                               View Lead
@@ -228,7 +235,7 @@ export default function NotificationsPage() {
                             {data?.opportunity_id && (
                               <Link
                                 href={`/opportunities/${data.opportunity_id}`}
-                                className="text-xs px-3 py-1.5 bg-gray-100 text-ink rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
+                                className="text-sm px-3 py-1.5 bg-gray-100 text-ink rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 View Opportunity

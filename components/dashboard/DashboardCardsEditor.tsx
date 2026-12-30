@@ -8,7 +8,7 @@ import type { DashboardMode } from '@/lib/dashboard-cards'
 import type { DashboardRoleSettings } from '@/lib/dashboard-roles'
 
 /**
- * Settings → Dashboard settings → "Dashboard cards": the owner adds, removes and reorders the dashboard's cards, sets a goal on
+ * Settings → Dashboard settings → "Cards shown": the owner adds, removes and reorders the dashboard's cards, sets a goal on
  * the cards that take one, and resets to the industry profile's starting set. Everything saves through
  * `/api/admin/dashboard-cards` (one writer, server-side validation against the catalog). Reorder is by buttons (works on a phone).
  */
@@ -98,8 +98,8 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
     {data.today && data.todayOffered ? (
       <TodayCardsSettings today={data.today} offered={data.todayOffered} canEdit={!!data.canEditToday} onSaved={() => void load(editingMode)} />
     ) : null}
-    <section className="look-card rounded-card border border-surface-line bg-surface p-4 text-ink shadow-card sm:p-6" aria-label="Dashboard cards">
-      <h2 className="look-card-title text-xl font-semibold text-ink mb-1">Dashboard cards</h2>
+    <section className="look-card rounded-card border border-surface-line bg-surface p-4 text-ink shadow-card sm:p-6" aria-label="Cards shown">
+      <h2 className="look-card-title text-xl font-semibold text-ink mb-1">Cards shown</h2>
       <p className="text-sm text-ink mb-4">
         {reorderable
           ? 'Choose the cards on your dashboard and their order. One list for everyone: each person sees only the cards built for their role (shown under each card). Money cards need the money permission.'
@@ -154,7 +154,7 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
 
       {data.canEdit && addable.length > 0 ? (
         <div className="mb-4">
-          <h3 className="text-sm font-semibold text-ink mb-2">Add a card</h3>
+          <h3 className="text-sm font-semibold text-ink mb-2">Available cards</h3>
           {groups.map((g) => (
             <div key={g} className="mb-3">
               {groups.length > 1 ? <p className="text-sm font-semibold text-ink mb-1">{g}</p> : null}

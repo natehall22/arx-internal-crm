@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -27,16 +28,18 @@ export default function DefaultPlansCard({ onOpenAssignments }: { /** Opens the 
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
+  const [failed, setFailed] = useState(false)
   const load = useCallback(async () => {
+    setFailed(false)
     try {
       const res = await fetch('/api/admin/comp-plans/defaults')
-      if (!res.ok) return
+      if (!res.ok) return setFailed(true)
       const json = await res.json()
       setRows(json.defaults ?? [])
       setPlans(json.plans ?? [])
       setGaps(json.gaps ?? [])
     } catch {
-      /* card stays empty */
+      setFailed(true)
     }
   }, [])
   useEffect(() => {
@@ -46,6 +49,8 @@ export default function DefaultPlansCard({ onOpenAssignments }: { /** Opens the 
   // The current default per role is the most recent row that has started.
   const current = new Map<string, Row>()
   for (const r of [...rows].sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))) if (!current.has(r.role)) current.set(r.role, r)
+
+  if (failed) return <LoadFailed what="default pay plans" onRetry={() => void load()} />
 
   async function save() {
     if (!role || !planId) return

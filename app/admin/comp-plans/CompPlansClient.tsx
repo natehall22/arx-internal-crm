@@ -1,5 +1,6 @@
 'use client'
 
+import { PercentBox } from '@/components/ui/field'
 import { useState, useEffect } from 'react'
 import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { useRouter } from 'next/navigation'
@@ -8,7 +9,7 @@ import SettingsShell from '@/components/admin/SettingsShell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Link from 'next/link'
 import CompanyCommissionRatesCard from '@/components/admin/CompanyCommissionRatesCard'
@@ -251,6 +252,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
   const offeredRoles = new Set<string>(roleOptions.map((o) => o.role))
   const router = useRouter()
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [compPlans, setCompPlans] = useState<CompPlan[]>([])
   const [userAssignments, setUserAssignments] = useState<UserCompPlan[]>([])
   const [managementOverlayAssignments, setManagementOverlayAssignments] = useState<ManagementOverlayAssignment[]>([])
@@ -346,6 +348,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
   }, [])
 
   const loadData = async () => {
+    setLoadFailed(false)
     try {
       const response = await fetch('/api/admin/data?resource=comp_plans')
       
@@ -361,6 +364,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       
       if (!response.ok) {
         console.error('Failed to load comp plans')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -375,6 +379,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       setUsers(data.users || [])
     } catch (error) {
       console.error('Error loading comp plans:', error)
+      setLoadFailed(true)
     }
     setLoading(false)
   }
@@ -1048,9 +1053,17 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     )
   }
 
+  if (loadFailed) {
+    return (
+      <SettingsShell title="Pay plans">
+        <LoadFailed what="pay plans" onRetry={() => { setLoading(true); void loadData() }} />
+      </SettingsShell>
+    )
+  }
+
   return (
     <SettingsShell
-      title="Compensation Plans"
+      title="Pay plans"
       subtitle="Commission structures and who is on which plan"
       primary={
         compPlans.length === 0 && activeTab === 'plans' ? undefined : <Button
@@ -1064,12 +1077,6 @@ export default function CompPlansPage({ original = false }: { original?: boolean
         </Button>
       }
     >
-        <p className="text-ui-sm text-ink">
-          {setterLane
-            ? 'The inspection and self-generated commission lines are company wide, not per plan: set them in the card below. The manager override is per manager and per lane: set it under Manager override on the User Assignments tab.'
-            : 'Pay comes from the plan assigned to each person on the User Assignments tab. The manager override is per manager. Set it under Manager override.'}
-        </p>
-
         <DefaultPlansCard onOpenAssignments={() => setActiveTab('assignments')} />
         {setterLane && <CompanyCommissionRatesCard />}
 
@@ -1173,14 +1180,14 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   {plan.plan_type === 'flat_rate' && plan.flat_amount && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-700">Amount</span>
-                      <span className="font-medium text-green-600">${plan.flat_amount}</span>
+                      <span className="font-medium text-green-800">${plan.flat_amount}</span>
                     </div>
                   )}
                   
                   {plan.plan_type === 'percentage' && plan.base_percentage && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-700">Rate</span>
-                      <span className="font-medium text-green-600">{plan.base_percentage}%</span>
+                      <span className="font-medium text-green-800">{plan.base_percentage}%</span>
                     </div>
                   )}
                   
@@ -1190,7 +1197,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       <div className="mt-1 space-y-1">
                         {plan.tiers.map((tier, i) => (
                           <div key={i} className="text-xs bg-gray-50 px-2 py-1 rounded">
-                            ${tier.min.toLocaleString()} - {tier.max ? `$${tier.max.toLocaleString()}` : '∞'}: <span className="font-medium text-green-600">{tier.rate}%</span>
+                            ${tier.min.toLocaleString()} - {tier.max ? `$${tier.max.toLocaleString()}` : '∞'}: <span className="font-medium text-green-800">{tier.rate}%</span>
                           </div>
                         ))}
                       </div>
@@ -1287,6 +1294,11 @@ export default function CompPlansPage({ original = false }: { original?: boolean
         {/* Assignments Tab */}
         {activeTab === 'assignments' && (
           <div>
+            <p className="mb-3 text-ui-sm text-ink">
+              {setterLane
+                ? 'Each person is paid by the plan given to them here; a manager also gets an override for each lane.'
+                : 'Each person is paid by the plan given to them here; a manager also gets an override.'}
+            </p>
             <ManagerOverrideCard
               setterLane={setterLane}
               original={original}
@@ -1318,8 +1330,8 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             </div>
 
             <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm" style={{ color: INK }}>
-              Primary Sales Plan controls the user&apos;s own production. To change it, assign the next plan
-              . It starts tomorrow and does not rewrite today&apos;s pay. End plan only if they should have
+              Primary Sales Plan controls the user&apos;s own production. To change it, assign the next plan.
+              It starts tomorrow and does not rewrite today&apos;s pay. End plan only if they should have
               no plan after today; you do not need to end first to assign a replacement. Management Overlay
               is separate, payroll-backed manager compensation.
             </div>
@@ -1579,16 +1591,16 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 {planForm.plan_purpose === 'management_overlay' && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Fixed Override Rate (%)</label>
-                    <input
+                    <PercentBox><input
                       type="number"
                       min="0"
                       max="100"
                       step="0.01"
                       value={planForm.base_percentage}
                       onChange={(e) => setPlanForm((previous) => ({ ...previous, base_percentage: e.target.value }))}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                      className="pr-14 w-full px-4 py-2 border border-gray-300 rounded-lg"
                       placeholder="1.00"
-                    />
+                    /></PercentBox>
                     <p className="mt-1 text-xs text-gray-600">Plan-owned fixed rate; no bonus tiers. Create a new future plan to change it after assignment.</p>
                   </div>
                 )}
@@ -1799,13 +1811,13 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                                  comp.type === 'percentage' ? '% Rate' : 
                                  comp.type === 'flat_per_job' ? '$/Job' : '$/Unit'}
                               </label>
-                              <input
+                              <PercentBox show={comp.type === 'percentage'}><input
                                 type="number"
                                 value={comp.rate}
                                 onChange={(e) => updateHybridComponent(index, 'rate', e.target.value)}
-                                className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                                className="pr-14 w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                                 step={comp.type === 'percentage' ? '0.1' : '0.01'}
-                              />
+                              /></PercentBox>
                             </div>
                             <div>
                               <label className="text-xs text-gray-600">
@@ -1874,14 +1886,14 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 {planForm.plan_type === 'percentage' && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Commission Rate (%)</label>
-                    <input
+                    <PercentBox><input
                       type="number"
                       step="0.1"
                       value={planForm.base_percentage}
                       onChange={(e) => setPlanForm(prev => ({ ...prev, base_percentage: e.target.value }))}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                      className="pr-14 w-full px-4 py-2 border border-gray-300 rounded-lg"
                       placeholder="5"
-                    />
+                    /></PercentBox>
                   </div>
                 )}
 
@@ -1912,13 +1924,13 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                           </div>
                           <div className="w-20">
                             <label className="text-xs text-gray-700">Rate (%)</label>
-                            <input
+                            <PercentBox><input
                               type="number"
                               step="0.1"
                               value={tier.rate}
                               onChange={(e) => updateTier(index, 'rate', e.target.value)}
-                              className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
-                            />
+                              className="pr-14 w-full px-2 py-1 border border-gray-300 rounded text-sm"
+                            /></PercentBox>
                           </div>
                           <button
                             onClick={() => removeTier(index)}
@@ -2146,13 +2158,13 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                             <label className="text-xs text-gray-600">
                               {vb.bonus_type === 'percentage' ? 'Add %' : 'Bonus $'}
                             </label>
-                            <input
+                            <PercentBox show={vb.bonus_type === 'percentage'}><input
                               type="number"
                               step={vb.bonus_type === 'percentage' ? '0.1' : '1'}
                               value={vb.bonus_value}
                               onChange={(e) => updateVolumeBonus(index, 'bonus_value', e.target.value)}
-                              className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
-                            />
+                              className="pr-14 w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                            /></PercentBox>
                           </div>
                           <button
                             type="button"
@@ -2197,7 +2209,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                             {planForm.volume_bonuses[0]?.bonus_type === 'percentage' ? (
                               <>
                                 Example: {planForm.base_percentage}% + {planForm.volume_bonuses[0]?.bonus_value}% ={' '}
-                                <span className="font-medium text-green-600">
+                                <span className="font-medium text-green-800">
                                   {(parseFloat(planForm.base_percentage) + (parseDraftFloat(planForm.volume_bonuses[0]?.bonus_value || '0', { required: true }) ?? 0)).toFixed(1)}%
                                 </span>{' '}
                                 on commissionable amount; flat $ tiers add that amount per qualifying sale.
@@ -2205,7 +2217,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                             ) : (
                               <>
                                 Example: {planForm.base_percentage}% of sale +{' '}
-                                <span className="font-medium text-green-600">
+                                <span className="font-medium text-green-800">
                                   ${planForm.volume_bonuses[0]?.bonus_value} bonus
                                 </span>{' '}
                                 once for the period when the tier applies.
@@ -2402,14 +2414,14 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Personal Plan Rate Override (%) <span className="text-gray-600 font-normal">- Optional</span>
                   </label>
-                  <input
+                  <PercentBox><input
                     type="number"
                     step="0.1"
                     value={assignForm.override_percentage}
                     onChange={(e) => setAssignForm(prev => ({ ...prev, override_percentage: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="pr-14 w-full px-4 py-2 border border-gray-300 rounded-lg"
                     placeholder="Leave blank to use plan default"
-                  />
+                  /></PercentBox>
                 </div>
                 )}
 
@@ -2528,7 +2540,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       : null
                     return (
                       <>
-                        <input
+                        <PercentBox><input
                           type="number"
                           inputMode="decimal"
                           min={0}
@@ -2539,9 +2551,9 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                             setOverlayForm((previous) => ({ ...previous, override_percent: e.target.value }))
                           }
                           placeholder={currentRate === null ? 'e.g. 1.00' : currentRate.toFixed(2)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg tabular-nums"
+                          className="pr-14 w-full px-4 py-2 border border-gray-300 rounded-lg tabular-nums"
                           style={{ color: INK }}
-                        />
+                        /></PercentBox>
                         <p className="mt-1 text-xs" style={{ color: INK }}>
                           {!selectedPlan
                             ? 'Select an overlay plan first.'

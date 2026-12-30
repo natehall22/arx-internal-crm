@@ -236,7 +236,7 @@ export default function NewWorkOrderClient({
   }
 
   return (
-    <SettingsShell title="New Work Order" subtitle="Create a go-back, repair, or service work order" width="form" back={{ href: '/work-orders', label: 'Work Orders' }}>
+    <SettingsShell title="New Work Order" subtitle="Create a return visit, repair or service work order" width="form" back={{ href: '/work-orders', label: 'Work Orders' }}>
         <Card>
           <form onSubmit={handleSubmit} className="p-6 space-y-6 max-sm:[&_input:not([type=radio]):not([type=checkbox])]:min-h-tap max-sm:[&_input]:text-base max-sm:[&_select]:min-h-tap max-sm:[&_select]:text-base">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -247,7 +247,7 @@ export default function NewWorkOrderClient({
                   onChange={(e) => setFormData(prev => ({ ...prev, work_order_type: e.target.value }))}
                   className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 >
-                  <option value="go_back">Go Back</option>
+                  <option value="go_back">Return visit</option>
                   <option value="repair">Repair</option>
                   <option value="warranty">Warranty</option>
                   <option value="punch_list">Punch List</option>
@@ -433,7 +433,7 @@ export default function NewWorkOrderClient({
               <h3 className="look-card-title mb-4 text-xl font-semibold text-ink">Details</h3>
               <div className="space-y-4">
                 <div>
-                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Description</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">What&apos;s wrong?</label>
                   <textarea
                     value={formData.description}
                     onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
@@ -443,7 +443,7 @@ export default function NewWorkOrderClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Scope of Work</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Work to do</label>
                   <textarea
                     value={formData.scope_of_work}
                     onChange={(e) => setFormData(prev => ({ ...prev, scope_of_work: e.target.value }))}

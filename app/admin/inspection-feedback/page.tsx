@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -190,7 +191,6 @@ export default function InspectionFeedbackAdmin() {
       <Nav />
       
       <div className="max-w-5xl mx-auto px-4 py-6">
-        {loadFailed && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-ink">Could not load inspection feedback. Refresh to try again.</p>}
         {/* Header */}
         <div className="mb-6">
           <SettingsBackLink />
@@ -237,6 +237,8 @@ export default function InspectionFeedbackAdmin() {
 
         {loading ? (
           <div className="text-center py-8 text-ink">Loading...</div>
+        ) : loadFailed ? (
+          <LoadFailed what="inspection feedback" onRetry={() => { setLoading(true); void loadFeedback() }} />
         ) : activeTab === 'pending' ? (
           /* Pending Feedback */
           sortedPending.length === 0 ? (
@@ -303,7 +305,7 @@ export default function InspectionFeedbackAdmin() {
                       <div
                         key={item.id}
                         className={`look-card rounded-card border border-surface-line bg-surface shadow-card p-4 flex items-center gap-4 ${
-                          overdue ? 'border-red-200' : ''
+                          overdue ? 'look-plain !border-red-600' : ''
                         }`}
                       >
                         <div className="flex-1 min-w-0">

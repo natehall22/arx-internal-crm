@@ -44,6 +44,23 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
   })
 }
 
+/**
+ * A form dialog's way out (Escape, Close, a tap on the dimmed page): never while saving, and it asks before typed text is thrown away.
+ * Put `onChange={touch}` on the box around the fields and send every dismiss to `leave`.
+ */
+export function useLeaveForm(isOpen: boolean, saving: boolean, close: () => void) {
+  const typed = React.useRef(false)
+  React.useEffect(() => { if (!isOpen) typed.current = false }, [isOpen])
+  return {
+    touch: () => { typed.current = true },
+    leave: async () => {
+      if (saving) return
+      if (typed.current && !(await confirmDialog({ title: 'Leave without saving?', description: 'What you typed has not been saved.', confirmLabel: 'Leave', cancelLabel: 'Keep editing', destructive: true }))) return
+      close()
+    },
+  }
+}
+
 export function ConfirmHost() {
   const [pending, setPending] = React.useState<Pending | null>(null)
   React.useEffect(() => {
