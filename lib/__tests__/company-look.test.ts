@@ -76,7 +76,7 @@ describe('company look: one setting, Pearl & Sage when none is chosen', () => {
     const custom = lookStyle({ preset: 'custom', primary: '#004d40', accent: '#ff8f00', card: '#fffde7' })
     expect(custom['--theme-card']).toBe('#fffde7')
     expect(custom['--theme-accent']).toBe('#ff8f00')
-    expect(Object.keys(custom).every((k) => k.startsWith('--theme-'))).toBe(true)
+    expect(Object.keys(custom).every((k) => k.startsWith('--theme-') || k.startsWith('--tint-'))).toBe(true)
   })
 
   it('readability guard: text is always dark ink on a light surface, whatever colors the owner picks', () => {

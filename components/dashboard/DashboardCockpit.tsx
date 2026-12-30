@@ -97,7 +97,7 @@ export default function DashboardCockpit({ title, subtitle, filters, divisions, 
               go({ ...filters, dates: v || null, from: null, to: null })
             }}
           >
-            <option value="">Card dates</option>
+            <option value="">Each box’s own dates</option>
             {DATE_RANGES.map((r) => <option key={r} value={r}>{DATE_RANGE_LABELS[r]}</option>)}
           </select>
           {custom ? (
