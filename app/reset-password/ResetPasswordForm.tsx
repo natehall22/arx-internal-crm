@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import AuthShell, {
@@ -97,7 +98,18 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
   }
 
   return (
-    <AuthShell title="Set new password" company={company}>
+    <AuthShell
+      title="Set new password"
+      company={company}
+      footer={
+        // The bare product address: no company is behind it, so an expired link would otherwise be a dead end.
+        company?.product ? (
+          <Link href="/login" className="inline-flex min-h-[44px] items-center px-2 text-[#E2BF73] hover:text-[#EBCD8B]">
+            Go to sign in
+          </Link>
+        ) : undefined
+      }
+    >
       {tokenError ? (
         <div role="alert" className={authNoticeClass.error}>
           This reset link is invalid or has expired. Ask your administrator to send a new one.
