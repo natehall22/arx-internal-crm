@@ -5,7 +5,7 @@ import { deploymentOrgId } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { TurnedAwayReason } from '@/lib/lead-doors'
-import { companiesNamed, findOldLink, recordTurnedAway, websiteOf } from '@/lib/lead-doors-db'
+import { companiesNamed, findOldLink, idBelongsToSomeoneElse, recordTurnedAway, websiteOf } from '@/lib/lead-doors-db'
 import { LEAD_FORM_HONEYPOT_FIELD } from '@/lib/lead-intake'
 import { LeadSavedError, checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
 import { LEAD_FORM_TEXT } from '@/lib/lead-form-snippet'
@@ -267,8 +267,9 @@ export async function POST(request: NextRequest) {
 
     const made = await createInboundLead(adminClient, { orgId: org_id, orgSettings: org.settings, leadSource, body })
     if (!made.ok) {
-      // The same id again is a sender trying again: the lead is already here.
+      // The same id again is a sender trying again, unless the lead with that id is somebody else.
       if (!made.alreadyHere) await turnedAway('save_failed')
+      else if (await idBelongsToSomeoneElse(adminClient, { orgId: org_id, externalId: made.alreadyHere, body, mapping: leadSource?.field_mapping })) await turnedAway('same_id')
       return NextResponse.json({ error: made.error }, { status: 500, headers: cors })
     }
 

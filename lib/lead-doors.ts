@@ -6,7 +6,7 @@
 import { formatDateShortYear } from '@/lib/format'
 import { ymdInZone } from '@/lib/timezone'
 
-export const TURNED_AWAY_REASONS = ['off', 'old_link', 'unknown_link', 'no_trap', 'bad_format', 'missing', 'visitor_limit', 'daily_cap', 'save_failed'] as const
+export const TURNED_AWAY_REASONS = ['off', 'old_link', 'unknown_link', 'no_trap', 'bad_format', 'missing', 'same_id', 'visitor_limit', 'daily_cap', 'save_failed'] as const
 export type TurnedAwayReason = (typeof TURNED_AWAY_REASONS)[number]
 
 type ReasonRule = {
@@ -27,6 +27,7 @@ export const REASON_RULES: Readonly<Record<TurnedAwayReason, ReasonRule>> = Obje
   no_trap: { tellAfter: 3, overWhenLeadArrives: false, why: 'The form on your website is not the form code from here.', fix: 'Copy the form code again under Lead Sources, or make a separate source for the other tool.' },
   bad_format: { tellAfter: 1, overWhenLeadArrives: false, why: 'Your website sends the form in a way we can’t read.', fix: 'Use the form code from Lead Sources, or ask your website person to send JSON.' },
   missing: { tellAfter: 3, overWhenLeadArrives: true, why: 'Requests came without a name, or without a phone or email.', fix: 'Check that your form asks for them.' },
+  same_id: { tellAfter: 1, overWhenLeadArrives: false, why: 'Your website sends the same id for everyone, so only the first person gets through.', fix: 'Ask your website person to leave out the id, or to send a different one each time.' },
   visitor_limit: { tellAfter: null, overWhenLeadArrives: true, why: 'Many requests came from one place in a few minutes.', fix: 'This is usually spam.' },
   daily_cap: { tellAfter: 1, overWhenLeadArrives: true, why: 'The most requests for one day was reached.', fix: 'Look for spam, or raise the limit.' },
   save_failed: { tellAfter: 1, overWhenLeadArrives: true, why: 'Requests came in but could not be saved.', fix: 'Add the people below as leads.' },
@@ -46,6 +47,13 @@ export function samePersonKey(d: HeldDetails): string | null {
   if (looksLikeEmail(d.email)) return `e:${d.email!.trim().toLowerCase()}`
   if (looksLikePhone(d.phone)) return `p:${d.phone!.replace(/\D/g, '').slice(-10)}`
   return null
+}
+
+/** A phone or an email in common: the same person. Two people who share neither are different, also when there is little to go on. */
+export function sharesContact(a: HeldDetails, b: HeldDetails): boolean {
+  const phone = (d: HeldDetails) => (d.phone ?? '').replace(/\D/g, '').slice(-10)
+  const email = (d: HeldDetails) => (d.email ?? '').trim().toLowerCase()
+  return (!!phone(a) && phone(a) === phone(b)) || (!!email(a) && email(a) === email(b))
 }
 
 export type TurnedAwayRow = {

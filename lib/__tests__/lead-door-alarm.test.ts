@@ -158,6 +158,33 @@ describe('written down, for the right company', () => {
     expect([after.status, await after.json()]).toEqual([500, { error: 'Failed to process lead' }])
     expect([db.tables.leads.length, away().length]).toEqual([2, 0])
   })
+  test('a website that sends one id for everyone: the next person is kept and the owner told; a true retry stays silent', async () => {
+    const form = (who: Record<string, unknown>) => send('tok-site', { id: 'contact-form', ...who })
+    expect((await form({ name: 'Pat', phone: '850-555-0199', email: 'pat@x.test' })).status).toBe(200)
+    db.tables.leads[0].phone = '(850) 555-0000' // the office corrected it since
+    db.tables.leads[0].email = null
+    await form({ name: 'Pat', phone: '+1 (850) 555-0199' }) // same phone, as first sent
+    await form({ name: 'Pat', phone: '8505550000', email: 'new@x.test' }) // same phone, as it is now
+    await form({ name: 'Pat', email: 'PAT@x.test', phone: '8505550777' }) // same email
+    await form({ name: 'Nobody to compare' })
+    expect(away()).toEqual([])
+    const other = await form({ name: 'Ana', phone: '8505550222', email: 'ana@x.test' })
+    expect([other.status, await other.json()]).toEqual([500, { error: 'Failed to create lead' }])
+    expect(away()).toEqual([expect.objectContaining({ org_id: ORG, lead_source_id: SITE, reason: 'same_id', details: expect.objectContaining({ name: 'Ana', phone: '8505550222' }) })])
+    expect((await watch()).told).toBe(1)
+    expect(bells()[0].body).toContain('Your website sends the same id for everyone, so only the first person gets through.')
+    expect((await act({ action: 'add', id: (await screen()).people[0].id })).status).toBe(200)
+    expect(db.tables.leads.map((l) => l.homeowner_name)).toEqual(['Pat', 'Ana'])
+  })
+  test('the same id on a lead of ANOTHER company says nothing here, and a lead that can’t be read records nothing', async () => {
+    db.tables.leads = [{ id: 'theirs', org_id: OTHER, external_lead_id: 'contact-form', phone: '1' }]
+    expect((await send('tok-site', { id: 'contact-form', ...PAT })).status).toBe(200)
+    const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const from = client.from
+    client.from = (t) => { const q = from(t); if (t === 'leads') q.maybeSingle = async () => ({ data: null, error: { message: 'timeout' } }); return q }
+    await send('tok-site', { id: 'contact-form', name: 'Ana', phone: '8505550222' })
+    expect(away()).toEqual([])
+  })
   test('a stranger with the company’s id fills only a small part of the list, and a real website still gets in and is told', async () => {
     for (let i = 0; i < 40; i++) await send(null, { ...PAT, org_id: ORG, phone: `85055501${10 + i}` }, { ip: `198.51.100.${i}` })
     expect(away()).toHaveLength(20)
@@ -404,6 +431,29 @@ describe('"Send a test"', () => {
 })
 
 describe('lead sources', () => {
+  test('both tabs say the same last lead and count, from the leads: the stored counter can say 0 and it is not 0', async () => {
+    db.tables.lead_sources[1].total_leads_received = 0
+    db.tables.leads = [
+      ...Array.from({ length: 12 }, (_, i) => ({ id: `e${i}`, org_id: ORG, lead_source_id: ZAP, channel: 'inbound', created_at: ago(2 + i) })),
+      { id: 'h', org_id: ORG, lead_source_id: ZAP, channel: 'inbound', external_lead_id: 'turned-away:9', created_at: ago(0) },
+      { id: 'o', org_id: OTHER, lead_source_id: ZAP, channel: 'inbound', created_at: ago(0) },
+    ]
+    const find = <T extends { id: string }>(list: T[], x: string) => list.find((s) => s.id === x)!
+    const list = (await (await sourcesGet()).json()).leadSources as Array<{ id: string; leads_count: number; last_lead_day: string | null }>
+    expect(find(list, ZAP)).toMatchObject({ leads_count: 12, last_lead_day: 'Dec 28' })
+    expect(find((await screen()).doors as Array<{ id: string; status: { words: string } }>, ZAP).status.words).toBe('Working. Last lead Dec 28')
+    expect(find(list, SITE)).toMatchObject({ leads_count: 0, last_lead_day: null })
+    expect(db.tables.lead_sources[1].total_leads_received).toBe(0)
+  })
+  test('more leads than one answer holds are still all counted; a failed count is not 0', async () => {
+    db.tables.leads = [...Array.from({ length: 1005 }, (_, i) => ({ id: `e${i}`, org_id: ORG, lead_source_id: ZAP, channel: 'inbound', created_at: ago(2) })), { id: 'h', org_id: ORG, lead_source_id: ZAP, channel: 'inbound', external_lead_id: 'turned-away:9', created_at: ago(1) }]
+    const count = async () => ((await (await sourcesGet()).json()).leadSources as Array<{ id: string; leads_count: number | null }>).find((s) => s.id === ZAP)!.leads_count
+    expect(await count()).toBe(1005)
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from
+    client.from = (t) => { if (t === 'leads') throw new Error('down'); return from(t) }
+    expect(await count()).toBeNull()
+  })
   test('Disable sends only the switch and keeps the campaign, the person and the field names', async () => {
     await sources('PUT', { id: SITE, is_active: false })
     expect(db.writes.filter((w) => w.table === 'lead_sources').pop()?.rows[0]).toBeDefined()

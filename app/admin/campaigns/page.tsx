@@ -54,8 +54,10 @@ type LeadSource = {
   /** The source behind the company's request page: set up in Connect your website, no webhook of its own. */
   request_page?: boolean
   is_active: boolean
-  total_leads_received: number
-  last_lead_at: string | null
+  /** Counted from the leads (same as Connect your website); null = could not be read. */
+  leads_count: number | null
+  /** The company's own day, as words. */
+  last_lead_day: string | null
   campaigns: { id: string; name: string } | null
   auto_assign_user: { id: string; full_name: string; email: string } | null
 }
@@ -413,11 +415,6 @@ function CampaignsScreen() {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
   }
 
-  const formatDate = (date: string | null) => {
-    if (!date) return '-'
-    return new Date(date).toLocaleDateString()
-  }
-
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
@@ -635,9 +632,9 @@ function CampaignsScreen() {
                           </span>
                         </div>
                         <div className="mt-2 text-sm text-ink">
-                          {source.total_leads_received} leads received
-                          {source.last_lead_at && (
-                            <span> • Last lead: {formatDate(source.last_lead_at)}</span>
+                          {source.leads_count == null ? 'Could not count its leads' : `${source.leads_count} ${source.leads_count === 1 ? 'lead' : 'leads'} received`}
+                          {source.last_lead_day && (
+                            <span> • Last lead: {source.last_lead_day}</span>
                           )}
                         </div>
                       </div>

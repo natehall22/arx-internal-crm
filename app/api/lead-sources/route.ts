@@ -4,7 +4,10 @@ import { randomBytes } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { canEditLeadIntake, parseServiceOptions } from '@/lib/lead-intake'
-import { rememberOldLink } from '@/lib/lead-doors-db'
+import { dayWords } from '@/lib/lead-doors'
+import { doorLeads, rememberOldLink } from '@/lib/lead-doors-db'
+import { mapLimit } from '@/lib/map-limit'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { requestPageSourceId } from '@/lib/request-page'
 
 /**
@@ -66,8 +69,17 @@ export async function GET() {
 
   const showToken = maySeeWebhookToken(profile)
   const pageSource = await requestPageSource(profile.org_id)
+  // How many and when, from the leads themselves: the same answer as Connect your website. Null = could not be read, never 0.
+  const zone = await loadOrgTimeZone(supabase, profile.org_id)
+  const withLeads = await mapLimit((leadSources ?? []) as Array<Record<string, unknown>>, 4, async (s) => {
+    const leads = await doorLeads(supabase, profile.org_id, String(s.id)).catch((e) => {
+      console.error('lead sources: leads not counted', { orgId: profile.org_id, message: (e as { message?: string })?.message })
+      return null
+    })
+    return { ...s, leads_count: leads?.count ?? null, last_lead_day: leads?.times[0] ? dayWords(leads.times[0], zone) : null }
+  })
   return NextResponse.json({
-    leadSources: (leadSources ?? []).map((s: Record<string, unknown>) => (s.id === pageSource ? { ...s, webhook_token: null, request_page: true } : showToken ? s : { ...s, webhook_token: null })),
+    leadSources: withLeads.map((s: Record<string, unknown>) => (s.id === pageSource ? { ...s, webhook_token: null, request_page: true } : showToken ? s : { ...s, webhook_token: null })),
   })
 }
 

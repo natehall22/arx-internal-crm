@@ -14,7 +14,7 @@ import { takeSharedAttempt } from '@/lib/db-rate-limit'
 import { escapeHtml } from '@/lib/html'
 import {
   KEEP_TURNED_AWAY_DAYS, REASON_RULES, canBeReached, canWatchForQuiet, currentTroubles, dayWords, goneQuiet, isOn, triesWords,
-  type DoorSource, type HeldDetails, type HeldRow, type Trouble, type TurnedAwayReason, type TurnedAwayRow,
+  sharesContact, type DoorSource, type HeldDetails, type HeldRow, type Trouble, type TurnedAwayReason, type TurnedAwayRow,
 } from '@/lib/lead-doors'
 import { LEAD_FORM_HONEYPOT_FIELD } from '@/lib/lead-intake'
 import { HAND_ADDED_ID_PREFIX, removeLeftoverTestLeads } from '@/lib/lead-intake-create'
@@ -136,6 +136,20 @@ export async function recordTurnedAway(
   return { kept: false }
 }
 
+/**
+ * A post was refused because its id is already on a saved lead. Is that lead somebody else? Then the website gives everyone the same
+ * id, and this person would be lost. A phone or email in common, nothing to compare, or a lead we could not read = a sender trying again.
+ * Compared with what the lead was first sent with too, because the office may have corrected its phone since.
+ */
+export async function idBelongsToSomeoneElse(admin: SupabaseClient, input: { orgId: string; externalId: string; body: unknown; mapping?: Record<string, string> | null }): Promise<boolean> {
+  const mine = heldDetails(input.body, input.mapping)
+  if (!mine.phone && !mine.email) return false
+  const { data, error } = await orgDb(admin, input.orgId).from('leads').select('phone, email, raw_payload').eq('external_lead_id', input.externalId).maybeSingle()
+  if (error || !data) return false
+  const saved = data as { phone: string | null; email: string | null; raw_payload: unknown }
+  return ![{ phone: saved.phone ?? undefined, email: saved.email ?? undefined }, heldDetails(saved.raw_payload, input.mapping)].some((d) => sharesContact(mine, d))
+}
+
 /** Remember a link that stops working (replaced, or its source deleted), as a one-way hash. Best effort: never stops the change. */
 export async function rememberOldLink(admin: SupabaseClient, orgId: string, source: { id: string; name: string; webhook_token: string | null }): Promise<void> {
   if (!source.webhook_token) return
@@ -166,13 +180,21 @@ export type Doors = {
 }
 
 /**
- * When leads came in through a door, newest first: read from the leads (the stored counters miss the website estimate and are not
+ * When leads came in through a door, newest first, and how many in all: THE one answer to "last lead" and "how many", for the Connect
+ * your website tab and the Lead Sources tab. Read from the leads (the stored counters miss the website estimate and are not
  * proof). Left out: a lead typed in by hand, and a turned-away person added by hand, neither of which shows the door works.
  */
-async function leadTimes(admin: SupabaseClient, orgId: string, sourceId: string): Promise<string[]> {
-  const { data, error } = await orgDb(admin, orgId).from('leads').select('created_at, external_lead_id').eq('lead_source_id', sourceId).eq('channel', 'inbound').order('created_at', { ascending: false }).limit(1000)
+export async function doorLeads(admin: SupabaseClient, orgId: string, sourceId: string): Promise<{ times: string[]; count: number }> {
+  const { data, count, error } = await orgDb(admin, orgId).from('leads').select('created_at, external_lead_id', { count: 'exact' }).eq('lead_source_id', sourceId).eq('channel', 'inbound').order('created_at', { ascending: false }).limit(1000)
   if (error) throw error
-  return ((data ?? []) as Array<{ created_at: string; external_lead_id: string | null }>).filter((l) => !String(l.external_lead_id ?? '').startsWith(HAND_ADDED_ID_PREFIX)).map((l) => l.created_at)
+  const rows = (data ?? []) as Array<{ created_at: string; external_lead_id: string | null }>
+  const times = rows.filter((l) => !String(l.external_lead_id ?? '').startsWith(HAND_ADDED_ID_PREFIX)).map((l) => l.created_at)
+  const all = count ?? rows.length
+  if (all <= rows.length) return { times, count: times.length }
+  // More than one answer holds: count the hand-added ones apart.
+  const { count: byHand, error: countError } = await orgDb(admin, orgId).from('leads').select('id', { count: 'exact', head: true }).eq('lead_source_id', sourceId).eq('channel', 'inbound').like('external_lead_id', `${HAND_ADDED_ID_PREFIX}%`)
+  if (countError) throw countError
+  return { times, count: all - (byHand ?? 0) }
 }
 
 /** Every way leads come in and how each is doing. Throws on a failed read: never "all fine" by accident. Reads nobody's details. */
@@ -182,7 +204,7 @@ export async function loadDoors(admin: SupabaseClient, orgId: string, settings: 
   if (error) throw error
   const pageId = requestPageSourceId(settings)
   const found = (data ?? []) as Array<Omit<DoorSource, 'last_lead_at' | 'request_page'>>
-  const times = new Map(await mapLimit(found, 4, async (s) => [s.id, await leadTimes(admin, orgId, s.id)] as const))
+  const times = new Map(await mapLimit(found, 4, async (s) => [s.id, (await doorLeads(admin, orgId, s.id)).times] as const))
   const sources: DoorSource[] = found.map((s) => ({ ...s, last_lead_at: times.get(s.id)?.[0] ?? null, ...(s.id === pageId ? { request_page: true } : {}) }))
 
   let rows: TurnedAwayRow[] = []

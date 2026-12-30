@@ -313,7 +313,7 @@ export class LeadSavedError extends Error {
 const isSameLeadAgain = (error: { code?: string; message?: string }) => error.code === '23505' && /external_lead_id/.test(error.message ?? '')
 
 /** Save a lead from outside, hand it to its owner, and tell them (bell and email). */
-export async function createInboundLead(adminClient: SupabaseClient, input: InboundLead, opts: LeadOptions = {}): Promise<{ ok: true; leadId: string } | { ok: false; error: string; /** Refused because a lead with this id is already saved. */ alreadyHere?: boolean }> {
+export async function createInboundLead(adminClient: SupabaseClient, input: InboundLead, opts: LeadOptions = {}): Promise<{ ok: true; leadId: string } | { ok: false; error: string; /** Refused because a lead with this id (the value) is already saved. */ alreadyHere?: string }> {
   const { orgId: org_id, leadSource } = input
   const { fields, leadData, owner } = await prepareLead(adminClient, input, opts)
   const { fullName, phone, email } = fields
@@ -323,7 +323,7 @@ export async function createInboundLead(adminClient: SupabaseClient, input: Inbo
 
   if (leadError) {
     console.error('Lead creation error:', leadError?.code, leadError?.message)
-    return { ok: false, error: 'Failed to create lead', ...(isSameLeadAgain(leadError) ? { alreadyHere: true } : {}) }
+    return { ok: false, error: 'Failed to create lead', ...(isSameLeadAgain(leadError) ? { alreadyHere: String(leadData.external_lead_id) } : {}) }
   }
 
   if (!lead) {
