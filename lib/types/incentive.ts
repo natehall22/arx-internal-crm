@@ -25,8 +25,6 @@ export type HeatRewardType = 'cash' | 'gift_card' | 'recognition' | 'prize'
 
 export type HeatStatus = 'draft' | 'active' | 'completed' | 'cancelled'
 
-export type IncentiveCycleCadence = 'weekly' | 'monthly'
-
 export type BadgeCriteriaType =
   | 'first_inspection_set'
   | 'first_closed_sale'
@@ -76,28 +74,6 @@ export interface HeatAchievement {
   created_at: string
   updated_at: string
   users?: { full_name: string; role: string }
-}
-
-/**
- * IncentiveCycle tracks the administrative period for a Heat payout run.
- * It is separate from payroll_periods and payroll_bonus_lines. The relationship is:
- *   IncentiveCycle → contains HeatAchievements (winners for that cycle window)
- *   HeatAchievement.payroll_period_id → links to payroll_periods
- *   payroll_bonus_lines are written at qualification time (by app/api/sisu/sync/route.ts)
- *     and reference payroll_periods directly — they are NOT automatically created from
- *     IncentiveCycle. Admins use the cycle "Lock & Payout" action to review winners and
- *     export CSV; the actual payroll line creation is a separate admin step.
- */
-export interface IncentiveCycle {
-  id: string
-  org_id: string
-  cadence: IncentiveCycleCadence
-  label: string
-  starts_at: string
-  ends_at: string
-  locked_at: string | null
-  created_at: string
-  updated_at: string
 }
 
 export interface IncentiveBadge {

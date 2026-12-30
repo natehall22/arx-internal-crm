@@ -33,7 +33,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
         <div className="mb-6 max-sm:mb-3">
           <h1 className="look-h1 text-ui-title text-ink">Sisu program</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink-muted max-sm:hidden">
-            Heats, cycles, contests, badges, setter ramp, and field marketer accountability.
+            Heats, prizes to hand out, contests, badges, setter ramp, and field marketer accountability.
           </p>
         </div>
 

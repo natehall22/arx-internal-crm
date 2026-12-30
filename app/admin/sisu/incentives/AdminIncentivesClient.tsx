@@ -1,14 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { heatWinOnPayroll, ON_PAYROLL_LABEL } from '@/lib/sisu-cash'
+import { useState, useEffect, useCallback } from 'react'
 import type {
   Heat,
-  HeatAchievement,
-  IncentiveCycle,
   IncentiveBadge,
   HeatStatus,
-  IncentiveCycleCadence,
   BadgeCriteriaType,
 } from '@/lib/types/incentive'
 import { toast } from '@/components/ui/toast'
@@ -32,17 +28,16 @@ import type { UserRole } from '@/lib/types/database'
 
 import { showSisuCounts } from '../SisuHubNav'
 import { HeatStep1, HeatStep2, HeatStep3, HeatStep4 } from './HeatSteps'
+import PrizesToHandOut from './PrizesToHandOut'
 import {
   BADGE_CRITERIA_LABELS,
   CRITERIA_VALUE_REQUIRED,
   TRIGGER_METRIC_LABELS,
   defaultBadgeForm,
-  defaultCycleForm,
   defaultHeatForm,
   rewardHasNoAmount,
   rewardSummary,
   type BadgeFormState,
-  type CycleFormState,
   type HeatFormState,
   type HeatOptionsState,
   type SimpleUser,
@@ -63,14 +58,6 @@ const STATUS_TONE = { draft: 'neutral', active: 'success', completed: 'info', ca
 
 function statusBadge(status: HeatStatus) {
   return <Badge tone={STATUS_TONE[status]}>{status.charAt(0).toUpperCase() + status.slice(1)}</Badge>
-}
-
-/**
- * The day a cycle starts or ends. A cycle is saved as the day that was picked, which the database keeps as midnight UTC:
- * that IS the day (in the company's zone it would read one day early). Any other instant is read in the company's zone.
- */
-function cycleDay(iso: string, timeZone: string): string {
-  return /^\d{4}-\d{2}-\d{2}([T ]00:00:00(\.0+)?(Z|\+00(:?00)?))?$/.test(iso) ? iso.slice(0, 10) : heatDay(iso, timeZone)
 }
 
 /** A badge's picture, or its own color with the first two letters of its icon key. */
@@ -97,7 +84,7 @@ function BadgeDot({ image, name, color, iconKey }: { image: string | null; name:
 
 interface Props {
   currentUserId: string
-  initialTab?: 'heats' | 'cycles' | 'badges'
+  initialTab?: 'heats' | 'prizes' | 'badges'
 }
 
 export default function AdminIncentivesClient({ currentUserId, initialTab: tab = 'heats' }: Props) {
@@ -109,7 +96,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
   const [heats, setHeats] = useState<Array<Heat & { starts_on?: string | null; ends_on?: string | null }>>([])
   const [canSetMoneyReward, setCanSetMoneyReward] = useState(false)
   const [heatOptions, setHeatOptions] = useState<HeatOptionsState>({ metrics: [], rewardTypes: ['recognition'], prizeItems: [] })
-  const [cycles, setCycles] = useState<IncentiveCycle[]>([])
   const [badges, setBadges] = useState<IncentiveBadge[]>([])
   const [users, setUsers] = useState<SimpleUser[]>([])
 
@@ -122,20 +108,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
   const [editingHeat, setEditingHeat] = useState<Heat | null>(null)
   const [heatForm, setHeatForm] = useState<HeatFormState>(defaultHeatForm(timeZone))
   const [heatSaving, setHeatSaving] = useState(false)
-
-  // cycle modal
-  const [showCycleModal, setShowCycleModal] = useState(false)
-  const [cycleForm, setCycleForm] = useState<CycleFormState>(defaultCycleForm(timeZone))
-  const [cycleSaving, setCycleSaving] = useState(false)
-
-  // lock payout modal
-  const [showPayoutModal, setShowPayoutModal] = useState(false)
-  const [payoutCycle, setPayoutCycle] = useState<IncentiveCycle | null>(null)
-  const [payoutAchievements, setPayoutAchievements] = useState<HeatAchievement[]>([])
-  const [payoutLoading, setPayoutLoading] = useState(false)
-  const [payoutFailed, setPayoutFailed] = useState(false)
-  /** Which payout question is the open one: an answer to any other is thrown away. */
-  const payoutAsk = useRef(0)
 
   // badge modal
   const [showBadgeModal, setShowBadgeModal] = useState(false)
@@ -174,7 +146,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         rewardTypes: Array.isArray(data.heatOptions?.rewardTypes) ? data.heatOptions.rewardTypes : data.heatOptions?.canSetMoneyReward === true ? ['cash', 'gift_card', 'recognition'] : ['recognition'],
         prizeItems: Array.isArray(data.heatOptions?.prizeItems) ? data.heatOptions.prizeItems : [],
       })
-      setCycles(Array.isArray(data.cycles) ? data.cycles : [])
       setBadges(Array.isArray(data.badges) ? data.badges : [])
       setUsers(Array.isArray(data.users) ? data.users : [])
     } catch {
@@ -190,9 +161,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
   // The tab row above (the Sisu layout) shows how many there are.
   useEffect(() => {
     if (loading || error) return
-    showSisuCounts({ heats: heats.length, cycles: cycles.length, badges: badges.length })
+    showSisuCounts({ heats: heats.length, badges: badges.length })
     return () => showSisuCounts(null)
-  }, [loading, error, heats.length, cycles.length, badges.length])
+  }, [loading, error, heats.length, badges.length])
 
   // ── Heat actions ─────────────────────────────────────────────────────────
 
@@ -311,91 +282,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
       loadAll()
     } catch {
       toast.error('Failed to cancel Heat')
-    }
-  }
-
-  // ── Cycle actions ──────────────────────────────────────────────────────────
-
-  const openNewCycle = () => {
-    setCycleForm(defaultCycleForm(timeZone))
-    setShowCycleModal(true)
-  }
-
-  const saveCycle = async () => {
-    if (!cycleForm.label.trim()) {
-      toast.error('Label is required')
-      return
-    }
-    if (!cycleForm.starts_at || !cycleForm.ends_at) {
-      toast.error('Dates are required')
-      return
-    }
-    setCycleSaving(true)
-    try {
-      const res = await fetch('/api/admin/incentives', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resource: 'incentive_cycle', ...cycleForm }),
-      })
-      if (!res.ok) {
-        const d = await res.json()
-        toast.error(d.error || 'Failed to save cycle')
-        setCycleSaving(false)
-        return
-      }
-      setShowCycleModal(false)
-      setCycleForm(defaultCycleForm(timeZone))
-      loadAll()
-    } catch {
-      toast.error('Failed to save cycle')
-    }
-    setCycleSaving(false)
-  }
-
-  const openPayout = async (cycle: IncentiveCycle) => {
-    const ask = ++payoutAsk.current
-    setPayoutCycle(cycle)
-    setPayoutAchievements([]) // never the last cycle's winners under this one's name
-    setPayoutFailed(false)
-    setPayoutLoading(true)
-    setShowPayoutModal(true)
-    let winners: HeatAchievement[] | null = null
-    try {
-      const res = await fetch(
-        `/api/admin/incentives?resource=payout_queue&cycle_id=${cycle.id}`,
-      )
-      if (res.ok) winners = (await res.json()).achievements || []
-    } catch {
-      // said below
-    }
-    if (ask !== payoutAsk.current) return
-    if (winners) setPayoutAchievements(winners)
-    setPayoutFailed(!winners)
-    setPayoutLoading(false)
-  }
-
-  const closePayout = () => {
-    payoutAsk.current++
-    setShowPayoutModal(false)
-  }
-
-  const lockCycle = async (cycle: IncentiveCycle) => {
-    if (!(await confirmDialog({ title: `Lock cycle "${cycle.label}"? This will finalize the payout queue.` }))) return
-    try {
-      const res = await fetch('/api/admin/incentives', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resource: 'incentive_cycle', id: cycle.id, lock: true }),
-      })
-      if (!res.ok) {
-        const d = await res.json()
-        toast.error(d.error || 'Failed to lock cycle')
-        return
-      }
-      loadAll()
-      if (payoutCycle?.id === cycle.id) openPayout({ ...cycle, locked_at: new Date().toISOString() })
-    } catch {
-      toast.error('Failed to lock cycle')
     }
   }
 
@@ -670,50 +556,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         )}
       </div>}
 
-      {/* ═══════════════════════════ TAB: Cycles ════════════════════════════ */}
-      {tab === 'cycles' && <div className="space-y-4">
-        <div className="flex justify-end">
-          <Button onClick={openNewCycle} className="max-sm:w-full">+ New Cycle</Button>
-        </div>
-
-        {cycles.length === 0 ? (
-          <EmptyState title="No cycles created yet" />
-        ) : (
-          <div className={cn(BOX, 'overflow-x-auto')}>
-            <table className={cn('w-full', PHONE_CARDS)}>
-              <thead className="border-b border-surface-line">
-                <tr>
-                  {['Label', 'How often', 'Start', 'End', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
-                  <th className={cn(TH, 'text-right')}>Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-line">
-                {cycles.map((c) => (
-                  <tr key={c.id}>
-                    <td className={cn(TD, 'break-words text-ui-base font-semibold')}>{c.label}</td>
-                    <td data-label="How often" className={TD}><span className="capitalize">{c.cadence}</span></td>
-                    <td data-label="Start" className={TD}>{formatDate(cycleDay(c.starts_at, timeZone))}</td>
-                    <td data-label="End" className={TD}>{formatDate(cycleDay(c.ends_at, timeZone))}</td>
-                    <td data-label="Status" className={TD}>
-                      {c.locked_at ? <Badge tone="neutral">Locked</Badge> : <Badge tone="success">Open</Badge>}
-                    </td>
-                    <td className={cn(TD, 'text-right')}>
-                      <div className="flex flex-wrap items-center justify-end gap-2 max-sm:pt-2">
-                        {!c.locked_at && (
-                          <Button variant="ghost" size="sm" onClick={() => lockCycle(c)}>Lock Cycle</Button>
-                        )}
-                        <Button variant="secondary" size="sm" onClick={() => openPayout(c)}>
-                          {c.locked_at ? 'View Payout' : 'Payout Queue'}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>}
+      {tab === 'prizes' && <PrizesToHandOut />}
 
       {/* ═══════════════════════════ TAB: Badges ════════════════════════════ */}
       {tab === 'badges' && <div className="space-y-4">
@@ -820,91 +663,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
             </div>
           </div>
         </DialogContent>
-      </Dialog>
-
-      {/* ══════════════════════ MODAL: New Cycle ═════════════════════════════ */}
-      <Dialog open={showCycleModal}>
-        <DialogContent {...STAYS_OPEN} title="New Incentive Cycle" className={PHONE_FIELDS}>
-          <Field label="How often">
-            {(f) => (
-              <Select {...f} value={cycleForm.cadence} onChange={(e) => setCycleForm((p) => ({ ...p, cadence: e.target.value as IncentiveCycleCadence }))}>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </Select>
-            )}
-          </Field>
-          <Field label="Label">
-            {(f) => <Input {...f} type="text" value={cycleForm.label} onChange={(e) => setCycleForm((p) => ({ ...p, label: e.target.value }))} placeholder='e.g., "Week of 2026-06-08" or "June 2026"' />}
-          </Field>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Start date">
-              {(f) => <Input {...f} type="date" value={cycleForm.starts_at} onChange={(e) => setCycleForm((p) => ({ ...p, starts_at: e.target.value }))} />}
-            </Field>
-            <Field label="End date">
-              {(f) => <Input {...f} type="date" value={cycleForm.ends_at} onChange={(e) => setCycleForm((p) => ({ ...p, ends_at: e.target.value }))} />}
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="secondary" onClick={() => setShowCycleModal(false)}>Cancel</Button>
-            <Button disabled={cycleSaving} onClick={saveCycle}>{cycleSaving ? 'Saving...' : 'Create Cycle'}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ══════════════════════ MODAL: Payout Queue ══════════════════════════ */}
-      <Dialog open={showPayoutModal && !!payoutCycle}>
-        {payoutCycle && (
-          <DialogContent
-            {...STAYS_OPEN}
-            title={`Payout queue: ${payoutCycle.label}`}
-            description={payoutCycle.locked_at ? `Locked ${formatDate(heatDay(payoutCycle.locked_at, timeZone))}` : 'Not yet locked'}
-            className={cn('sm:max-w-2xl', PHONE_FIELDS)}
-          >
-            {payoutLoading ? (
-              <div role="status" aria-label="Loading winners"><Skeleton className="h-24 w-full" /></div>
-            ) : payoutFailed ? (
-              <div role="alert" className="flex flex-col items-center gap-3 py-8 text-center">
-                <p className="text-ui-base font-semibold text-ink">Could not load</p>
-                <Button variant="secondary" onClick={() => openPayout(payoutCycle)}>Try again</Button>
-              </div>
-            ) : payoutAchievements.filter((a) => a.qualified).length === 0 ? (
-              <p className="py-8 text-center text-ui-base text-ink">No qualified winners for this cycle yet</p>
-            ) : (
-              <table className={cn('w-full', PHONE_CARDS)}>
-                <thead className="border-b border-surface-line">
-                  <tr>
-                    {['User', 'Heat', 'Value'].map((h) => <th key={h} className={cn(TH, 'px-2')}>{h}</th>)}
-                    <th className={cn(TH, 'px-2 text-right')}>Payout</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-line">
-                  {payoutAchievements
-                    .filter((a) => a.qualified)
-                    .map((a) => {
-                      const user = users.find((u) => u.id === a.user_id)
-                      const heat = heats.find((s) => s.id === a.spiff_program_id)
-                      return (
-                        <tr key={a.id}>
-                          <td className={cn(TD, 'break-words px-2 font-semibold')}>{user?.full_name ?? a.user_id}</td>
-                          <td data-label="Heat" className={cn(TD, 'px-2')}>{heat?.name ?? a.spiff_program_id}</td>
-                          <td data-label="Value" className={cn(TD, 'px-2 tabular-nums')}>{a.current_value}</td>
-                          <td data-label="Payout" className={cn(TD, 'px-2 text-right font-semibold tabular-nums')}>
-                            {heatWinOnPayroll(a, heat) ? ON_PAYROLL_LABEL : a.payout_amount != null ? `$${a.payout_amount} — pay by hand` : '—'}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                </tbody>
-              </table>
-            )}
-            <DialogFooter>
-              <Button variant="secondary" onClick={closePayout}>Close</Button>
-              {!payoutCycle.locked_at && (
-                <Button onClick={() => lockCycle(payoutCycle)}>Lock Cycle</Button>
-              )}
-            </DialogFooter>
-          </DialogContent>
-        )}
       </Dialog>
 
       {/* ══════════════════════ MODAL: Badge create/edit ═════════════════════ */}

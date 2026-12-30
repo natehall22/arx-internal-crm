@@ -1,5 +1,5 @@
-/** The words and starting values of Admin → Sisu → Heats / Cycles / Badges. */
-import type { BadgeCriteriaType, HeatRewardType, HeatStatus, HeatTriggerMetric, IncentiveCycleCadence } from '@/lib/types/incentive'
+/** The words and starting values of Admin → Sisu → Heats / Badges. */
+import type { BadgeCriteriaType, HeatRewardType, HeatStatus, HeatTriggerMetric } from '@/lib/types/incentive'
 import { todayYmd } from '@/lib/timezone'
 import { addDaysYmd } from '@/lib/service-plans'
 
@@ -92,13 +92,6 @@ export interface HeatFormState {
   status: HeatStatus
 }
 
-export interface CycleFormState {
-  cadence: IncentiveCycleCadence
-  label: string
-  starts_at: string
-  ends_at: string
-}
-
 export interface BadgeFormState {
   name: string
   description: string
@@ -127,17 +120,6 @@ export function defaultHeatForm(timeZone: string, rewardTypes: readonly HeatRewa
     starts_at: today,
     ends_at: oneWeek,
     status: 'draft',
-  }
-}
-
-export function defaultCycleForm(timeZone: string): CycleFormState {
-  const today = todayYmd(timeZone)
-  const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
-  return {
-    cadence: 'weekly',
-    label: '',
-    starts_at: today,
-    ends_at: oneWeek,
   }
 }
 
