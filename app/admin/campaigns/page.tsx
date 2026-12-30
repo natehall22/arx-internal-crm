@@ -85,6 +85,9 @@ const channelTypes = [
   { value: 'outbound', label: 'Outbound' },
 ]
 
+type ListLoad = 'ok' | 'denied' | 'failed'
+const listLoad = (res: Response): ListLoad => (res.ok ? 'ok' : res.status === 403 ? 'denied' : 'failed')
+
 export default function CampaignsPage() {
   /** Canvass / Door Knock sources only exist for a company that door-knocks (feature switch Canvassing). */
   const canvassing = useOrgFeatures().canvassing
@@ -126,7 +129,9 @@ export default function CampaignsPage() {
   
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState(false)
+  // The two lists load apart: someone may see campaigns and not lead sources (403).
+  const [campaignsLoad, setCampaignsLoad] = useState<ListLoad>('ok')
+  const [sourcesLoad, setSourcesLoad] = useState<ListLoad>('ok')
 
   useEffect(() => {
     loadData()
@@ -140,7 +145,8 @@ export default function CampaignsPage() {
         // Assignment choices: the company's active people (GET /api/users; the browser holds no database session).
         fetch('/api/users').catch(() => null),
       ])
-      setLoadError(!campaignsRes.ok || !sourcesRes.ok)
+      setCampaignsLoad(listLoad(campaignsRes))
+      setSourcesLoad(listLoad(sourcesRes))
 
       const campaignsJson = campaignsRes.ok ? await campaignsRes.json() : { campaigns: [] }
       const sourcesJson = sourcesRes.ok ? await sourcesRes.json() : { leadSources: [] }
@@ -153,7 +159,8 @@ export default function CampaignsPage() {
       setUsers(usersJson.users || [])
     } catch (err) {
       console.error('Error loading campaigns data:', err)
-      setLoadError(true)
+      setCampaignsLoad('failed')
+      setSourcesLoad('failed')
     } finally {
       setLoading(false)
     }
@@ -409,23 +416,23 @@ export default function CampaignsPage() {
           <nav className="-mb-px flex space-x-8">
             <button
               onClick={() => setActiveTab('campaigns')}
-              className={`py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
+              className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'campaigns'
                   ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-ink hover:text-gray-900 hover:border-gray-300'
               }`}
             >
-              Campaigns ({campaigns.length})
+              Campaigns{campaignsLoad === 'ok' ? ` (${campaigns.length})` : ''}
             </button>
             <button
               onClick={() => setActiveTab('sources')}
-              className={`py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
+              className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'sources'
                   ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-ink hover:text-gray-900 hover:border-gray-300'
               }`}
             >
-              Lead Sources ({leadSources.length})
+              Lead Sources{sourcesLoad === 'ok' ? ` (${leadSources.length})` : ''}
             </button>
           </nav>
         </div>
@@ -434,15 +441,19 @@ export default function CampaignsPage() {
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading...
           </div>
-        ) : loadError ? (
-          <LoadFailed what="campaigns" onRetry={() => { setLoading(true); void loadData() }} />
+        ) : (activeTab === 'campaigns' ? campaignsLoad : sourcesLoad) === 'denied' ? (
+          <p className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ui-base text-ink">
+            You do not have access to {activeTab === 'campaigns' ? 'campaigns' : 'lead sources'}.
+          </p>
+        ) : (activeTab === 'campaigns' ? campaignsLoad : sourcesLoad) === 'failed' ? (
+          <LoadFailed what={activeTab === 'campaigns' ? 'campaigns' : 'lead sources'} onRetry={() => { setLoading(true); void loadData() }} />
         ) : activeTab === 'campaigns' ? (
           /* Campaigns Tab */
           <div>
             <div className="flex justify-end mb-4 max-sm:mb-3">
               <button
                 onClick={() => openCampaignModal()}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
+                className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -486,10 +497,10 @@ export default function CampaignsPage() {
                         </td>
                         <td data-label="Source" className="px-6 py-4">
                           <span className="inline-flex flex-wrap gap-2">
-                            <span className="whitespace-nowrap px-2 py-1 bg-gray-100 text-ink text-xs rounded capitalize">
+                            <span className="whitespace-nowrap px-2 py-1 bg-gray-100 text-ink text-sm rounded capitalize">
                               {campaign.source_type.replace('_', ' ')}
                             </span>
-                            <span className={`whitespace-nowrap px-2 py-1 text-xs rounded capitalize ${
+                            <span className={`whitespace-nowrap px-2 py-1 text-sm rounded capitalize ${
                               campaign.channel === 'inbound' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
                             }`}>
                               {campaign.channel}
@@ -515,7 +526,7 @@ export default function CampaignsPage() {
                         <td data-label="Status" className="px-6 py-4">
                           <button
                             onClick={() => toggleCampaignActive(campaign)}
-                            className={`px-2 py-1 text-xs rounded font-medium ${
+                            className={`min-h-tap min-w-tap px-3 py-1 text-sm rounded font-medium ${
                               campaign.is_active
                                 ? 'bg-green-100 text-green-700'
                                 : 'bg-gray-100 text-ink'
@@ -532,7 +543,7 @@ export default function CampaignsPage() {
                             >
                               Edit
                             </button>
-                            <MoreMenu label={`More for ${campaign.name}`} short="More" items={[{ key: 'delete', label: 'Delete', onSelect: () => void deleteCampaign(campaign) }]} />
+                            <MoreMenu icon={<span className="px-2 text-ui-sm font-semibold">More</span>} label={`More for ${campaign.name}`} items={[{ key: 'delete', label: 'Delete', onSelect: () => void deleteCampaign(campaign) }]} />
                           </div>
                         </td>
                       </tr>
@@ -554,7 +565,7 @@ export default function CampaignsPage() {
               </div>
               <button
                 onClick={() => openSourceModal()}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 whitespace-nowrap max-sm:justify-center"
+                className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 whitespace-nowrap max-sm:justify-center"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -581,10 +592,10 @@ export default function CampaignsPage() {
                       <div className="max-sm:min-w-0">
                         <div className="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-2">
                           <h3 className="font-semibold text-ink">{source.name}</h3>
-                          <span className="px-2 py-1 bg-gray-100 text-ink text-xs rounded capitalize">
+                          <span className="px-2 py-1 bg-gray-100 text-ink text-sm rounded capitalize">
                             {source.source_type.replace('_', ' ')}
                           </span>
-                          <span className={`px-2 py-1 text-xs rounded font-medium ${
+                          <span className={`px-2 py-1 text-sm rounded font-medium ${
                             source.is_active
                               ? 'bg-green-100 text-green-700'
                               : 'bg-gray-100 text-ink'
@@ -600,7 +611,7 @@ export default function CampaignsPage() {
                         </div>
                       </div>
                       <div className="sm:hidden">
-                        <MoreMenu short="More" label={`More for ${source.name}`} items={[
+                        <MoreMenu icon={<span className="px-2 text-ui-sm font-semibold">More</span>} label={`More for ${source.name}`} items={[
                           { key: 'toggle', label: source.is_active ? 'Disable' : 'Enable', onSelect: () => void toggleSourceActive(source) },
                           { key: 'edit', label: 'Edit', onSelect: () => openSourceModal(source) },
                           { key: 'delete', label: 'Delete', onSelect: () => void deleteSource(source) },
@@ -609,19 +620,19 @@ export default function CampaignsPage() {
                       <div className="flex items-center gap-2 max-sm:hidden">
                         <button
                           onClick={() => toggleSourceActive(source)}
-                          className="px-3 py-1.5 text-sm text-ink hover:bg-gray-100 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-ink hover:bg-gray-100 rounded"
                         >
                           {source.is_active ? 'Disable' : 'Enable'}
                         </button>
                         <button
                           onClick={() => openSourceModal(source)}
-                          className="px-3 py-1.5 text-sm text-brand-700 hover:bg-brand-50 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-brand-700 hover:bg-brand-50 rounded"
                         >
                           Edit
                         </button>
                         <button
                           onClick={() => deleteSource(source)}
-                          className="px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded"
                         >
                           Delete
                         </button>
@@ -634,7 +645,7 @@ export default function CampaignsPage() {
                       <div className="mt-4 p-3 bg-gray-50 rounded-lg">
                         <div className="flex items-center justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
                           <div className="max-sm:min-w-0">
-                            <p className="text-xs font-medium text-ink uppercase mb-1">Webhook URL</p>
+                            <p className="text-sm font-medium text-ink uppercase mb-1">Webhook URL</p>
                             <code className="text-sm text-ink break-all">
                               {typeof window !== 'undefined' && `${clientLinkBase()}/api/webhooks/leads?token=${source.webhook_token}`}
                             </code>
@@ -642,13 +653,13 @@ export default function CampaignsPage() {
                           <div className="flex items-center gap-2 ml-4 max-sm:ml-0 max-sm:[&>*]:flex-1">
                             <button
                               onClick={() => copyWebhookUrl(source)}
-                              className="px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
+                              className="min-h-tap min-w-tap px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
                             >
                               Copy
                             </button>
                             <button
                               onClick={() => regenerateToken(source)}
-                              className="px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
+                              className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
                             >
                               Regenerate
                             </button>
@@ -784,7 +795,7 @@ export default function CampaignsPage() {
                   <h3 className="text-sm font-medium text-ink mb-3">UTM Parameters</h3>
                   <div className="grid grid-cols-3 gap-4 max-sm:grid-cols-1 max-sm:gap-2">
                     <div>
-                      <label className="block text-xs text-ink mb-1">utm_source</label>
+                      <label className="block text-sm text-ink mb-1">utm_source</label>
                       <input
                         type="text"
                         value={campaignForm.utm_source}
@@ -794,7 +805,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-ink mb-1">utm_medium</label>
+                      <label className="block text-sm text-ink mb-1">utm_medium</label>
                       <input
                         type="text"
                         value={campaignForm.utm_medium}
@@ -804,7 +815,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-ink mb-1">utm_campaign</label>
+                      <label className="block text-sm text-ink mb-1">utm_campaign</label>
                       <input
                         type="text"
                         value={campaignForm.utm_campaign}
@@ -821,7 +832,7 @@ export default function CampaignsPage() {
                   <h3 className="text-sm font-medium text-ink mb-3">External Campaign IDs</h3>
                   <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
                     <div>
-                      <label className="block text-xs text-ink mb-1">Google Ads Campaign ID</label>
+                      <label className="block text-sm text-ink mb-1">Google Ads Campaign ID</label>
                       <input
                         type="text"
                         value={campaignForm.google_campaign_id}
@@ -830,7 +841,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-ink mb-1">Facebook Campaign ID</label>
+                      <label className="block text-sm text-ink mb-1">Facebook Campaign ID</label>
                       <input
                         type="text"
                         value={campaignForm.facebook_campaign_id}
@@ -852,7 +863,7 @@ export default function CampaignsPage() {
                 <button
                   onClick={saveCampaign}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : editingCampaign ? 'Update' : 'Create'}
                 </button>
@@ -967,7 +978,7 @@ export default function CampaignsPage() {
                 <button
                   onClick={saveSource}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : editingSource ? 'Update' : 'Create'}
                 </button>

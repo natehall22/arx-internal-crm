@@ -25,7 +25,7 @@ export default function FinishSetupCard({ items, folded = false }: { items: Fini
   const todo = items.filter((i) => !i.done)
   const rest = [...todo.slice(SHOWN), ...items.filter((i) => i.done)]
   if (folded) return (
-    <Card className="px-4 py-1" data-card="finish-setup">
+    <Card className="px-4 py-1" data-tint="gold" data-card="finish-setup">
       <details>
         <summary className="flex min-h-tap cursor-pointer items-center text-ui-base font-bold text-ink">{todo.length} setup {todo.length === 1 ? 'step' : 'steps'} left</summary>
         <ul className="divide-y divide-surface-line">{todo.map((i) => <Step key={i.id} i={i} />)}</ul>
@@ -33,7 +33,7 @@ export default function FinishSetupCard({ items, folded = false }: { items: Fini
     </Card>
   )
   return (
-    <Card className="p-4" data-card="finish-setup">
+    <Card className="p-4" data-tint="gold" data-card="finish-setup">
       <div className="flex items-center gap-4">
         <GoalRing share={done / items.length} label={`${done} of ${items.length} setup steps done`} />
         <div>

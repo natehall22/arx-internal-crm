@@ -175,6 +175,10 @@ const OWN_DATES: Record<string, string> = {
   'my-quotes-out': 'Right now', 'ar-aging': 'Right now', 'unpaid-overdue': 'Right now', 'unpaid-count': 'Right now', 'deals-by-stage': 'Right now',
   'needs-you': 'Today', 'my-appointments-today': 'Today', 'office-crews-today': 'Today', 'visits-left-today': 'Today', 'office-not-assigned': 'Right now',
   'billed-7d': 'Last 7 days', 'won-vs-lost': 'Last 30 days', 'win-rate': 'This month', 'monthly-goal': 'This month', 'profit-month': 'This month',
+  'production-progress': 'Right now',
+  'revenue-per-crew-hour': 'This week', 'visits-done-week': 'This week', 'visits-skipped-week': 'This week', 'visits-moved-week': 'This week',
+  'quotes-sent-week': 'This week', 'quotes-won-week': 'This week', 'dollars-sold-week': 'This week', 'my-sales-goal': 'This week', salespeople: 'This week', crews: 'This week',
+  'projects-cost-vs-estimate': 'Right now', 'qb-problems': 'Right now', 'renewals-open': 'Right now', 'next-season-plans': 'Right now', 'offseason-unpaid': 'Right now', 'weather-work': 'Next 7 days',
   'unbilled-visits': `Last ${BILLING_LOOKBACK_DAYS} days`, 'appointments-week': 'This week', 'inspections-set-week': 'This week',
   'active-plans': 'Right now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
 }
@@ -186,13 +190,15 @@ export function ownDatesNote(card: Pick<DashboardCard, 'key' | 'label'>): string
   return 'Its own dates'
 }
 
+const DATED_KINDS: ReadonlyArray<CardData['kind']> = ['tile', 'leaderboard', 'chart', 'list', 'goal']
+
 /**
- * Every number says its dates. A tile or ageing bar whose name and note name no period gets its own dates as its small line
+ * Every number says its dates (the menu's first choice is "Each box's own dates"). A box whose name and note name no period gets its own dates as its small line
  * ("Right now"). A card a page filter narrowed, or that already carries a note, is left alone: the bar or the note says it.
  */
 export function sayDates(card: CardData): CardData {
-  if ((card.kind !== 'tile' && card.kind !== 'leaderboard') || card.filterNote || (card.kind === 'tile' && card.filtered)) return card
-  const said = `${card.label} ${card.kind === 'tile' ? card.sub ?? '' : ''}`
+  if (!DATED_KINDS.includes(card.kind) || card.filterNote || (card as { filtered?: boolean }).filtered) return card
+  const said = `${card.label} ${'sub' in card ? card.sub ?? '' : ''}`
   if (/\b(this (week|month)|today|now|(last|next) \d+ (days|months))\b/i.test(said)) return card
   const note = OWN_DATES[card.key]
   return note ? { ...card, filterNote: note } : card

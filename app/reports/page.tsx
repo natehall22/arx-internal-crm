@@ -29,6 +29,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  */
 type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
+
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 type KpiDef = { key: string; label: string; money?: boolean; /** A balance, not a period's figure: asked over all time, whatever period is picked. */ allTime?: boolean; /** The report this number opens. */ report: string; spec: Omit<ReportSpec, 'date'> }
@@ -98,7 +99,7 @@ function Tile({ template, preset, clock, labelled = false }: { template: ReportT
   }))
   return (
     <Link href={exploreHref(template.key, preset)} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-      <Card className="h-full p-4">
+      <Card className="h-full p-4" data-tint="none">
       <strong>{template.title}</strong>
       {result && rows.length > 0 && <div className="mt-1"><ChartLegend series={series} /></div>}
       {result === undefined && <p>Loading…</p>}

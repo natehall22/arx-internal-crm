@@ -290,6 +290,18 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
     )
   }
 
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen bg-surface-subtle">
+        <Nav />
+        <div className="max-w-4xl mx-auto px-4 py-8">
+          <BackLink href="/admin/teams" label="Teams" />
+          <LoadFailed what="queue" onRetry={() => { setLoading(true); void loadData() }} />
+        </div>
+      </div>
+    )
+  }
+
   if (!team) {
     return (
       <div className="min-h-screen bg-surface-subtle">
@@ -344,9 +356,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
           </div>
         )}
 
-        {loadFailed ? (
-          <LoadFailed what="queue" onRetry={() => { setLoading(true); void loadData() }} />
-        ) : closers.length === 0 ? (
+        {closers.length === 0 ? (
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
             <div className="text-ink mb-4">
               <svg className="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">

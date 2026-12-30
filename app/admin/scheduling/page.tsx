@@ -38,7 +38,9 @@ export default function SchedulingPage() {
   const [teams, setTeams] = useState<Team[]>([])
   const [appointmentTypes, setAppointmentTypes] = useState<AppointmentType[]>([])
   const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
+  // Queues and appointment types load apart, so one that fails does not hide the other.
+  const [teamsFailed, setTeamsFailed] = useState(false)
+  const [typesFailed, setTypesFailed] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [showTypeModal, setShowTypeModal] = useState(false)
   const [editingType, setEditingType] = useState<AppointmentType | null>(null)
@@ -75,26 +77,25 @@ export default function SchedulingPage() {
 
   const loadData = async () => {
     try {
-      const [schedulingRes, typesRes] = await Promise.all([
-        fetch('/api/admin/scheduling'),
-        fetch('/api/admin/appointment-types'),
-      ])
-      
-      const schedulingData = await schedulingRes.json()
-      const typesData = await typesRes.json()
-      
-      setLoadFailed(!schedulingRes.ok || !typesRes.ok)
-      if (!schedulingRes.ok || !typesRes.ok) {
-        console.error('Failed to load scheduling data:', schedulingData.error ?? typesData.error)
-        setLoading(false)
-        return
+      const read = async (url: string) => {
+        try {
+          const res = await fetch(url)
+          if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+          return await res.json()
+        } catch (error) {
+          console.error('Failed to load scheduling data:', error)
+          return null
+        }
       }
+      const [schedulingData, typesData] = await Promise.all([
+        read('/api/admin/scheduling'),
+        read('/api/admin/appointment-types'),
+      ])
 
-      setTeams(schedulingData.teams || [])
-      setAppointmentTypes(typesData.appointmentTypes || [])
-    } catch (error) {
-      console.error('Failed to load scheduling data:', error)
-      setLoadFailed(true)
+      setTeamsFailed(!schedulingData)
+      setTypesFailed(!typesData)
+      if (schedulingData) setTeams(schedulingData.teams || [])
+      if (typesData) setAppointmentTypes(typesData.appointmentTypes || [])
     } finally {
       setLoading(false)
     }
@@ -215,7 +216,6 @@ export default function SchedulingPage() {
 
   return (
     <SettingsShell title="Scheduling settings" subtitle="Your calendar, appointment types and who gets the next booking.">
-      {loadFailed ? <LoadFailed what="scheduling settings" onRetry={() => { setLoading(true); void loadData() }} /> : <>
       <div className={`flex flex-col gap-6 ${PHONE_FIELDS}`}>
         {message && (
           <div className={`rounded-ui p-4 ${message.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
@@ -237,16 +237,20 @@ export default function SchedulingPage() {
               description="How long each kind of appointment takes, and the time kept free after it."
               action={<Button onClick={openCreateModal}>Add appointment type</Button>}
             >
-              {typeGroup(`${visit} appointments`, ofKind('inspection'), `No ${visitLc} types yet.`)}
-              {typeGroup('Close appointments', ofKind('close'), 'No close appointment types yet.')}
-              {ofKind('other').length > 0 ? typeGroup('Other appointments', ofKind('other'), '') : null}
+              {typesFailed ? <LoadFailed what="appointment types" onRetry={() => { setLoading(true); void loadData() }} /> : <>
+                {typeGroup(`${visit} appointments`, ofKind('inspection'), `No ${visitLc} types yet.`)}
+                {typeGroup('Close appointments', ofKind('close'), 'No close appointment types yet.')}
+                {ofKind('other').length > 0 ? typeGroup('Other appointments', ofKind('other'), '') : null}
+              </>}
             </SettingsSection>
 
             <SettingsSection
               title="Round-robin queues"
               description={`Each team has a list of closers. A new ${roofingOr(orgProfile, 'inspection', visitLc)} goes to the next one who is free.`}
             >
-              {teams.length === 0 ? (
+              {teamsFailed ? (
+                <LoadFailed what="queues" onRetry={() => { setLoading(true); void loadData() }} />
+              ) : teams.length === 0 ? (
                 <p className="text-ui-base text-ink">No teams created yet.</p>
               ) : (
                 <ul className="divide-y divide-surface-line">
@@ -422,7 +426,6 @@ export default function SchedulingPage() {
           </div>
         )}
       </div>
-    </>}
     </SettingsShell>
   )
 }

@@ -62,6 +62,11 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 - Light only: customer, signing and new-hire pages (`PlainLookScope`), crew pages (`.crew-skin`), the canvass app, sign-in, print pages. A new page of these kinds carries `data-light-only`. `keep-light` keeps one box light inside a dark page.
 - Company look `pearl_sage` (Pearl & Sage: light sage sidebar, gold current page, 19px cards, Inter) is a preset like the others, and the look of a company that has chosen none (2026-12-26).
 
+## Box tints (2026-12-29)
+- Very light tints live in `TINTS` (`lib/company-look.ts`), never a hex in a component; `tintFor` names a box's color from its title, `data-tint` overrides it, `data-tint="none"` keeps it white.
+- Pink ONLY = late, stuck or needs fixing (a partly-late total stays gold, its late words marked: `LateWords`). Green ONLY = money in or done. Gold = waiting on something. Eucalyptus = work in progress. A box with no meaning is blue, stone or white.
+- White: tab bars, notes, explanation strips (`details`), lists of records, tables, forms, menus. Plain, customer, crew and print pages are never tinted.
+
 ## Record side panel (2026-12-22, owner: records open on the far right; the list stays visible and clickable, no dark scrim)
 - `components/ui/side-panel.tsx` (`SidePanel`) is THE drawer: never build another. 520px on the right, full screen under 640px; at 1280px+ the page makes room for it. State is `?open=<id>&tab=` (`useSidePanelUrl`, pure parts in `lib/side-panel.ts`): links are shareable, Back closes. A form inside reports unsaved text with `useSidePanelDirty`, and every way out asks first. Used by the job board, the Pipeline opportunities list and the inside-sales follow-up drawer. A panel reads only data its screen or an existing permission-checked route already serves.
 

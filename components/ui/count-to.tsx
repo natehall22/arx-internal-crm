@@ -117,7 +117,8 @@ export function CountTo({ value, format = 'count', duration, instant: asked }: {
   return (
     <>
       <span className={cn('inline-block tabular-nums', !ready && 'count-pre')} ref={elRef} style={{ minWidth: `${minWidth}ch` }} aria-hidden={counting || undefined}>{formatCount(format, shown, value)}</span>
-      {counting ? <span className="sr-only">{final}</span> : null}
+      {/* left-0: hidden text is placed absolutely, so in the last column of a table that scrolls on its own it would leave the table and make the whole page slide sideways. */}
+      {counting ? <span className="sr-only left-0">{final}</span> : null}
     </>
   )
 }

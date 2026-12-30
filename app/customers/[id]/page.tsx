@@ -419,7 +419,7 @@ export default async function CustomerDetailPage({
             </div>
             <div className="bg-white shadow rounded-lg p-6">
               <p className="text-gray-700 text-sm">
-                Work orders for this customer will appear here. Create a go-back, repair, or service work order using the button above.
+                Work orders for this customer will appear here. Create a return visit, repair or service work order using the button above.
               </p>
             </div>
           </div>

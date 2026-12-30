@@ -132,7 +132,7 @@ export default function NotificationsPage() {
             <div className="flex bg-gray-100 rounded-lg p-1">
               <button
                 onClick={() => setFilter('all')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition min-h-tap min-w-16 ${
                   filter === 'all' ? 'bg-white shadow text-ink' : 'text-ink hover:text-gray-900'
                 }`}
               >
@@ -140,7 +140,7 @@ export default function NotificationsPage() {
               </button>
               <button
                 onClick={() => setFilter('unread')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition min-h-tap min-w-16 ${
                   filter === 'unread' ? 'bg-white shadow text-ink' : 'text-ink hover:text-gray-900'
                 }`}
               >
@@ -151,7 +151,7 @@ export default function NotificationsPage() {
             {unreadCount > 0 && (
               <button
                 onClick={() => markAsRead()}
-                className="px-4 py-2 text-sm font-medium text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-lg transition max-sm:min-h-tap"
+                className="px-4 py-2 text-sm font-medium text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-lg transition min-h-tap"
               >
                 Mark all read
               </button>
@@ -218,7 +218,7 @@ export default function NotificationsPage() {
                         {notification.type.startsWith('gopher_') ? <GopherSuggestion n={notification} /> : notification.body && (
                           <div className="mt-1 break-words text-sm text-ink whitespace-pre-line">
                             {/* Who, what and where each on a line. */}
-                            {notification.body.split(/ · | - /).join('\n')}
+                            {notification.body.split(' · ').join('\n')}
                           </div>
                         )}
                         
@@ -227,7 +227,7 @@ export default function NotificationsPage() {
                           <div className="mt-3 flex flex-wrap gap-2">
                             <Link
                               href={`/leads/${data.lead_id}`}
-                              className="text-sm px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
+                              className="text-sm px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition inline-flex min-h-tap items-center"
                               onClick={(e) => e.stopPropagation()}
                             >
                               View Lead
@@ -235,7 +235,7 @@ export default function NotificationsPage() {
                             {data?.opportunity_id && (
                               <Link
                                 href={`/opportunities/${data.opportunity_id}`}
-                                className="text-sm px-3 py-1.5 bg-gray-100 text-ink rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
+                                className="text-sm px-3 py-1.5 bg-gray-100 text-ink rounded-lg hover:bg-gray-200 transition inline-flex min-h-tap items-center"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 View Opportunity
@@ -254,7 +254,7 @@ export default function NotificationsPage() {
 
         {/* Back to Dashboard */}
         <div className="mt-6 text-center">
-          <Link href="/dashboard" className="text-brand-700 hover:text-brand-800 text-sm font-medium max-sm:inline-flex max-sm:min-h-tap max-sm:items-center">
+          <Link href="/dashboard" className="text-brand-700 hover:text-brand-800 text-sm font-medium inline-flex min-h-tap items-center">
             ← Back to Dashboard
           </Link>
         </div>

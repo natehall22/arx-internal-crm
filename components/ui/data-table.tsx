@@ -650,7 +650,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
           </div>}
 
           {/* Phone: one card of divided rows */}
-          {long && narrow === false ? null : <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
+          {long && narrow === false ? null : <ul data-tint="none" className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
             {phoneList.map((row, at) => {
               const cells = row.getVisibleCells()
               const titleId = titleHeader?.column.id ?? cells[0].column.id

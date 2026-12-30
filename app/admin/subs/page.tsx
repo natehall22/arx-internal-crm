@@ -276,6 +276,7 @@ export default function SubContractorsPage() {
   }
 
   const toggleTradeService = (trade: OrgTradeOption) => {
+    form.touch()
     setFormData(prev => ({
       ...prev,
       services: prev.services.some(v => serviceIsTrade(v, trade))
@@ -285,6 +286,7 @@ export default function SubContractorsPage() {
   }
 
   const removeService = (service: string) => {
+    form.touch()
     setFormData(prev => ({ ...prev, services: prev.services.filter(v => v !== service) }))
   }
 
