@@ -27,6 +27,6 @@ export async function POST(request: NextRequest) {
   } catch (e) {
     if ((e as Error).message === 'Pay period not found') return NextResponse.json({ error: 'Week not found' }, { status: 404 })
     console.error('POST pay-week approve', e)
-    return NextResponse.json({ error: 'Could not approve. Nothing was paid; refresh and try again.' }, { status: 500 })
+    return NextResponse.json({ error: 'Could not approve. Nothing was paid. Try again.' }, { status: 500 })
   }
 }

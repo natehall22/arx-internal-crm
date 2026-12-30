@@ -96,6 +96,8 @@ export function payPreviewBody(input: {
   sheetAttached: boolean
   companyName: string
   canReply: boolean
+  /** The tax line of their attached sheet, when somebody said how they are paid. */
+  taxLine?: string
 }): string {
   const p = input.person
   const first = (p.name || '').trim().split(/\s+/)[0] || 'there'
@@ -124,6 +126,7 @@ export function payPreviewBody(input: {
   lines.push('Pay')
   for (const l of p.lines) lines.push(`${previewLineLabel(l)}: ${formatPayrollMoney(l.amount)}`)
   lines.push(`Total: ${formatPayrollMoney(p.total)}`)
+  if (input.taxLine) lines.push(input.taxLine)
   if (p.raw < 0) lines.push(`(${formatPayrollMoney(p.raw)} carries to next week)`)
   lines.push('')
   if (input.sheetAttached) lines.push('Your pay sheet is attached.')

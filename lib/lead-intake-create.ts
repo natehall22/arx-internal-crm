@@ -237,7 +237,7 @@ function readLeadFields(body: Record<string, any>, fieldMapping: Record<string, 
   return { fullName, phone, email, fullAddress, source, service_type, leadNotes }
 }
 
-type InboundLead = { orgId: string; orgSettings: unknown; leadSource: LeadSourceConfig | null; body: Record<string, any> }
+type InboundLead = { orgId: string; /** The company settings that pick who gets the lead. Server only: never part of an answer. */ routingSettings: unknown; leadSource: LeadSourceConfig | null; body: Record<string, any> }
 type LeadOptions = {
   /** Which link the person came from (request page `?from=`), kept on the lead. */
   utmSource?: string | null
@@ -249,7 +249,7 @@ type LeadOptions = {
 }
 
 /** Everything about the lead before it is saved. `nextTurn` replaces the real turn pointer (a test must not use up anyone's turn). */
-async function prepareLead(adminClient: SupabaseClient, { orgId: org_id, orgSettings, leadSource, body }: InboundLead, opts: LeadOptions, nextTurn?: NextInRotation) {
+async function prepareLead(adminClient: SupabaseClient, { orgId: org_id, routingSettings, leadSource, body }: InboundLead, opts: LeadOptions, nextTurn?: NextInRotation) {
   const fields = readLeadFields(body, leadSource?.field_mapping, leadSource?.name)
   const { fullName, phone, email, fullAddress, source, service_type, leadNotes } = fields
 
@@ -265,7 +265,7 @@ async function prepareLead(adminClient: SupabaseClient, { orgId: org_id, orgSett
   // source's default. Free text never lands in the column. Category routing reads it.
   const categoryList = await loadOrgCategories(adminClient, org_id).catch(() => [])
   const category = matchLeadCategory(categoryList, body.category ?? body.work_category ?? body.workCategory) ?? matchLeadCategory(categoryList, leadSource?.default_category)
-  const owner = await resolveLeadOwner(adminClient, org_id, orgSettings, leadSource, serviceRequested, category, undefined, nextTurn)
+  const owner = await resolveLeadOwner(adminClient, org_id, routingSettings, leadSource, serviceRequested, category, undefined, nextTurn)
   const ownerUserId: string | null = owner?.id ?? null
 
   const campaignId = await resolveCampaignId(

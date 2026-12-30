@@ -206,6 +206,7 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
           { key: 'csv', label: 'Download raw CSV', href: csvHref },
           ...(canEditCodes ? [{ key: 'company', label: provider ? 'Change payroll company' : 'Choose payroll company', onSelect: () => setPick(true) }] : []),
           ...(canEditCodes && !draft ? [{ key: 'tax', label: 'Advance export settings', onSelect: openTax }] : []),
+          { key: 'year', label: 'Pay for the year, W-2 and 1099', href: '/admin/payroll/year' },
           { key: 'help', label: 'How this is calculated', onSelect: onHelp },
         ]}
       />
@@ -268,7 +269,7 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
 }
 
 type SheetRow = import('@/lib/payroll-pay-sheet').PaySheetRow
-type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean; notes?: string[] } }
+type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean; notes?: string[]; taxLine?: string; totalWord?: string } }
 type SheetBundle = { companyName: string; colors: { primary: string; accent: string; text: string; light: string }; generatedOn: string; logoHref: string | null; entries: SheetEntry[] }
 
 /** One person's pay sheet in the page (landscape-style: a header band, a bordered table, a total block). Fed by the same sheet objects the PDF is drawn from. */
@@ -333,10 +334,11 @@ function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: She
         </div>
       ) : null}
       {sheet.carried > 0 ? <p className="px-4 text-ui-sm text-black">{formatMoney(sheet.carried)} is carried to next week (a check cannot go below $0).</p> : null}
+      {sheet.taxLine ? <p className="px-4 pt-1 text-ui-sm text-black">{sheet.taxLine}</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         <Button asChild variant="secondary" size="sm"><a href={pdfHref}>Download PDF</a></Button>
         <div className="flex items-center gap-4 rounded-ui px-4 py-3 text-white" style={{ backgroundColor: colors.primary }}>
-          <span className="text-ui-sm font-bold">TOTAL TO PAY</span>
+          <span className="text-ui-sm font-bold uppercase">{sheet.totalWord ?? 'Total to pay'}</span>
           <span className="text-ui-xl font-bold tabular-nums">{formatMoney(sheet.total)}</span>
         </div>
       </div>

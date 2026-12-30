@@ -152,7 +152,7 @@ export async function testDoor(admin: SupabaseClient, orgId: string, sourceId: s
   if (!(await takeSharedAttempt(admin, { key: `lead-test:${orgId}`, limit: 10, seconds: 600 }, { label: 'lead test' })).ok) return no(429, 'That is a lot of tests. Try again in a few minutes.')
   const address = isPage ? await requestPageUrl(orgId) : await orgAppUrl(orgId).then((base) => `${base}/api/webhooks/leads`, () => null)
   const addressOpens = address ? await opens(address) : false
-  return { ok: true, test: { ...(await runLeadTest(admin, { orgId, orgSettings: settings, leadSource: source }, tester)), addressOpens } }
+  return { ok: true, test: { ...(await runLeadTest(admin, { orgId, routingSettings: settings, leadSource: source }, tester)), addressOpens } }
 }
 
 /** Everything still kept about the person in this row, however many times they tried. */
@@ -187,7 +187,7 @@ export async function addTurnedAwayPerson(admin: SupabaseClient, orgId: string, 
     try {
       const made = await createInboundLead(
         admin,
-        { orgId, orgSettings: await orgSettings(admin, orgId), leadSource: person.sourceId ? await sourceRow(admin, orgId, person.sourceId) : null, body: { ...body, source: person.door, ...(from ? { custom_fields: { 'Came from': fromLabel(from) } } : {}) } },
+        { orgId, routingSettings: await orgSettings(admin, orgId), leadSource: person.sourceId ? await sourceRow(admin, orgId, person.sourceId) : null, body: { ...body, source: person.door, ...(from ? { custom_fields: { 'Came from': fromLabel(from) } } : {}) } },
         { externalLeadId, utmSource: cleanFrom(from), addedByHand: true }
       )
       leadId = made.ok ? made.leadId : made.alreadyHere ? await find() : null

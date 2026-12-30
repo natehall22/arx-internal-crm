@@ -22,6 +22,7 @@
  *  Either can be flipped. Confirm with the accountant before the first live run.
  */
 import { roundMoney } from '@/lib/money'
+import { PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
 import type { PayWeek, PayWeekPerson } from '@/lib/payroll-pay-week'
 
 export type ExportProvider = 'gusto' | 'adp'
@@ -90,7 +91,11 @@ export function buildProviderExport(args: {
   adp?: AdpExportSettings
   /** Per person: the part of this week's advance repayment that belongs to advances paid OUTSIDE payroll (loadOffCheckRepaid). */
   offCheckRepaid?: ReadonlyMap<string, number>
+  /** Per person: W-2 / 1099 / owner. Gusto's file gets it as a last column once anybody is set. ADP's import has a fixed set of columns, so its file never does. */
+  paidAs?: Readonly<Record<string, PaidAs>>
 }): ProviderExport {
+  const paidAs = args.paidAs ?? {}
+  const typed = Object.keys(paidAs).length > 0
   const { week, provider } = args
   if (week.state !== 'approved') throw new Error('Approve the week first')
   const paid = week.people.filter((p) => p.total > 0 || amountsFor(p).advance > 0)
@@ -109,12 +114,12 @@ export function buildProviderExport(args: {
     return x
   }
   if (provider === 'gusto') {
-    lines.push(row(['First name', 'Last name', 'Email', 'Hourly pay', 'Commission', 'Bonus', 'Other pay (fixes, balances)', 'Advance repaid (after-tax deduction)', 'Total pay']))
+    lines.push(row(['First name', 'Last name', 'Email', 'Hourly pay', 'Commission', 'Bonus', 'Other pay (fixes, balances)', 'Advance repaid (after-tax deduction)', 'Total pay', ...(typed ? ['Paid as'] : [])]))
     for (const p of paid) {
       const who = args.people.get(p.userId)
       if (!who || !who.lastName) missing.push({ userId: p.userId, name: p.name, why: 'No name on file' })
       const x = amounts(p)
-      lines.push(row([who?.firstName ?? p.name, who?.lastName ?? '', who?.email ?? '', money(x.hourly), money(x.commission), money(x.bonus), money(x.other), money(x.deduction), money(p.total)]))
+      lines.push(row([who?.firstName ?? p.name, who?.lastName ?? '', who?.email ?? '', money(x.hourly), money(x.commission), money(x.bonus), money(x.other), money(x.deduction), money(p.total), ...(typed ? [paidAs[p.userId] ? PAID_AS_SHORT[paidAs[p.userId]] : ''] : [])]))
     }
   } else {
     if (!settings.coCode.trim()) missing.push({ userId: '', name: 'Company', why: 'ADP company code is not set' })

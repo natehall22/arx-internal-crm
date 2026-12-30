@@ -55,6 +55,8 @@ const PENDING = {
   schedule_calendar_pending: 'migration 202612230200 is waiting for the owner; only used once schedule_notices exists (lib/schedule-calendar-batch.ts)',
   lead_turned_away: 'migration 202612300300 (lead doors) is waiting for the owner; lib/lead-doors-db.ts keeps nothing and says so without it',
   lead_source_old_links: 'migration 202612300300 is waiting for the owner; old links are not named without it (lib/lead-doors-db.ts)',
+  user_paid_as: 'migration 202612300200 (Paid as) is waiting for the owner; lib/paid-as-db.ts loadPaidAs answers not ready without it',
+  user_w9: 'migration 202612300200 is waiting for the owner; only read once user_paid_as is there (lib/pay-year.ts, loadPersonPaidAs)',
   rpt_signed_change_orders: 'migration 202612220700 (Sold includes change orders) is waiting for the owner; lib/job-commission-base.ts falls back to job_change_orders',
   'rpt_sales.is_change_order': 'migration 202612220700 is waiting for the owner; lib/reporting/catalog.ts marks the column pendingMigration and the runner re-reads without it',
 }

@@ -265,7 +265,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const made = await createInboundLead(adminClient, { orgId: org_id, orgSettings: org.settings, leadSource, body })
+    const made = await createInboundLead(adminClient, { orgId: org_id, routingSettings: org.settings, leadSource, body })
     if (!made.ok) {
       // The same id again is a sender trying again, unless the lead with that id is somebody else.
       if (!made.alreadyHere) await turnedAway('save_failed')

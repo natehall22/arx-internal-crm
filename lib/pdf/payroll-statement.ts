@@ -4,10 +4,11 @@ import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
 import { jsPDF } from 'jspdf'
 import type { LogoImage } from '@/lib/pdf/logo-fit'
-import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/pay-band'
+import { BAND_H, dateWords, drawPayBand, drawTotalWord, payColors, type Rgb } from '@/lib/pdf/pay-band'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
 import { formatPayrollMoney } from '@/lib/payroll-format'
+import { hasAdvanceBack, payTaxLine, payTotalWord } from '@/lib/paid-as'
 import { adjustmentPayTypeLabel, adjustmentReasonVisible, DEFAULT_PAY_SHEET, jobLineLabel, payWord, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
 
 /** Alert colors only: everything else (band, borders, ink) is the company's own pay-sheet colors. */
@@ -242,7 +243,7 @@ export function buildPayrollStatementPdfBuffer(
     const adjWord = payWord('commission_adjustments', look.labels).toLowerCase()
     const title = `Deficit — ${adjWord} exceed earnings`
     font(false, 9)
-    const bodyLines = wrapToWidth(doc, `Net payout ${formatPayrollMoney(statement.totals.netPayout)} after ${formatNegativePayrollMoney(statement.totals.chargebacksApplied)} in ${adjWord}.`, contentW - 24)
+    const bodyLines = wrapToWidth(doc, `${payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments))} ${formatPayrollMoney(statement.totals.netPayout)} after ${formatNegativePayrollMoney(statement.totals.chargebacksApplied)} in ${adjWord}.`, contentW - 24)
     const h = 14 + 14 + bodyLines.length * 12 - 2
     fill(ALERT_BG)
     stroke(RED)
@@ -349,6 +350,18 @@ export function buildPayrollStatementPdfBuffer(
     y += h + 12
   }
 
+  const taxLine = payTaxLine(statement.paidAs, hasAdvanceBack(statement.adjustments))
+  if (taxLine) {
+    font(false, 9)
+    if (y + 12 > bottom) {
+      doc.addPage()
+      y = M
+    }
+    ink(c.text)
+    doc.text(taxLine, M, y + 9)
+    y += 24
+  }
+
   // Bottom row: the CRM pointer (left) and the net payout block (right, same block as the pay sheet's total). Each is measured first;
   // the row is as tall as the taller one and moves to a new page whole when it does not fit.
   const netW = 300
@@ -384,8 +397,7 @@ export function buildPayrollStatementPdfBuffer(
   fill(c.primary)
   doc.rect(W - M - netW, y, netW, 46, 'F')
   ink([255, 255, 255])
-  font(true, 11)
-  doc.text('NET PAYOUT', W - M - netW + 14, y + 28)
+  drawTotalWord(doc, payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments)).toUpperCase(), formatPayrollMoney(statement.totals.netPayout), { x: W - M - netW, y, width: netW })
   font(true, 20)
   doc.text(formatPayrollMoney(statement.totals.netPayout), W - M - 14, y + 31, { align: 'right' })
 

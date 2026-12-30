@@ -141,7 +141,7 @@ export async function submitRequest(admin: SupabaseClient, page: RequestPage & {
   }
 
   const make = (externalLeadId: string) =>
-    createInboundLead(admin, { orgId, orgSettings: page.settings, leadSource: source, body }, {
+    createInboundLead(admin, { orgId, routingSettings: page.settings, leadSource: source, body }, {
       utmSource: from ?? null,
       externalLeadId,
       mayEmail: async () => {

@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { loadOffCheckRepaid } from '@/lib/payroll-advances-db'
+import { loadWeekPaidAs } from '@/lib/paid-as-db'
 import { requirePayrollAdminApi } from '@/lib/payroll-admin-api'
 import { isUuid, loadPayWeek } from '@/lib/payroll-pay-week'
 import { buildProviderExport, PAYROLL_EXPORT_SETTINGS_KEY, readAdpSettings, type ExportPerson } from '@/lib/payroll-provider-export'
@@ -36,9 +37,10 @@ export async function GET(request: NextRequest) {
       people.set(u.id as string, { userId: u.id as string, firstName: cut > 0 ? full.slice(0, cut) : full, lastName: cut > 0 ? full.slice(cut + 1) : '', email: (u.email as string | null) ?? null, employeeId: (u.payroll_employee_id as string | null) ?? null })
     }
     const { data: org } = await a.admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    const { types: paidAs } = await loadWeekPaidAs(a.admin, orgId, week)
     let out
     try {
-      out = buildProviderExport({ provider: format, week, people, adp: readAdpSettings(org?.settings), offCheckRepaid: await loadOffCheckRepaid(a.admin, orgId, periodId) })
+      out = buildProviderExport({ provider: format, week, people, adp: readAdpSettings(org?.settings), offCheckRepaid: await loadOffCheckRepaid(a.admin, orgId, periodId), paidAs })
     } catch (e) {
       // The file would not equal the approved pay: refuse rather than hand the provider a different number.
       return NextResponse.json({ error: (e as Error).message, code: 'does_not_tie' }, { status: 409 })

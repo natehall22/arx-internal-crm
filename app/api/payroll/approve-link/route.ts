@@ -89,6 +89,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, total: r.total, people: r.people, emailed })
   } catch (e) {
     console.error('POST approve-link', e)
-    return NextResponse.json({ error: 'Could not approve. Nothing was paid.' }, { status: 500 })
+    return NextResponse.json({ error: 'Could not approve. Nothing was paid. Try again.' }, { status: 500 })
   }
 }
