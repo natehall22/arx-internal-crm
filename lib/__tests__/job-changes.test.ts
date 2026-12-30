@@ -153,6 +153,17 @@ describe('old "(empty) → value" lines that never happened', () => {
 })
 
 describe('times in the company zone', () => {
+  // A date from another year shows its year: hold the day still for these 2026 dates.
+  const real = Date
+  beforeAll(() => {
+    const now = real.parse('2026-12-29T17:00:00Z')
+    global.Date = class extends real {
+      constructor(...a: unknown[]) { super(...((a.length ? a : [now]) as [number])) }
+      static now() { return now }
+    } as DateConstructor
+  })
+  afterAll(() => { global.Date = real })
+
   it('shows an instant as date and time and a trade day as a date, in the given zone', () => {
     // 2026-11-04 23:12 UTC is 5:12 PM in Chicago (CST), still Nov 4; 03:30 UTC Nov 5 is 9:30 PM Nov 4.
     expect(jobChangeLine({ field: 'started_at', label: 'Started', old: null, new: '2026-11-05T03:30:00Z' }, 'America/Chicago')).toBe('Started: (empty) → Nov 4, 9:30 PM')
