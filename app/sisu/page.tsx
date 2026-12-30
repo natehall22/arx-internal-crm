@@ -16,6 +16,9 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
+import EarnPointsBox from '@/components/sisu/EarnPointsBox'
+import { loadEarn, loadPoints, topPlacePoints } from '@/lib/sisu-store-db'
+import { loadEarnInfo } from '@/lib/sisu-work-points-db'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -164,6 +167,14 @@ export default async function IncentivesPage() {
 
   const [contestsOn, orgProfile] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id)])
 
+  // The person's points and how they earn them. The page never fails over this box: an unreadable one is left out.
+  const points = contestsOn
+    ? await Promise.all([loadPoints(admin, profile.org_id, profile.id), loadEarn(admin, profile.org_id, profile.id, new Date()), loadEarnInfo(admin, profile.org_id, profile)]).catch((e) => {
+        console.error('[sisu] points box not read:', e instanceof Error ? e.message : e)
+        return null
+      })
+    : null
+
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
@@ -175,6 +186,7 @@ export default async function IncentivesPage() {
           earnedBadges={earnedBadges}
           isSetterLike={isSetterLikeRole(profile.role)}
           orgProfile={clientOrgProfile(orgProfile)}
+          points={points ? <EarnPointsBox balance={points[0]} earn={points[1]} earnTop={topPlacePoints(points[1])} work={points[2]} timeZone={zone} /> : null}
           // Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
           // (their pages tell them what is waiting); reps and managers see nothing new.
           links={contestsOn || isContestAdmin(profile) ? (

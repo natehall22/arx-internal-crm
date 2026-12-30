@@ -116,9 +116,11 @@ import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
 import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
 import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
-import { HARNESS_INCENTIVES, HARNESS_MY_BADGES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, HARNESS_MY_BADGES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE, HARNESS_EARN_WORK, HARNESS_POINTS_SETTINGS } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
+import EarnPointsBox from '@/components/sisu/EarnPointsBox'
+import PointsSettingsClient from '@/components/sisu/PointsSettingsClient'
 import StoreClient from '@/components/sisu/StoreClient'
 import StoreManageClient from '@/components/sisu/StoreManageClient'
 import InsideSalesPage from '@/app/inside-sales/page'
@@ -915,6 +917,21 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'sisu-badges': // My Sisu with a trophy case: earned, hand-given and still to get
       return <IncentivesClient {...({ ...HARNESS_INCENTIVES, activeSpiffs: [], earnedBadges: HARNESS_MY_BADGES } as unknown as React.ComponentProps<typeof IncentivesClient>)} />
+    case 'sisu-my-points': // My Sisu for an owner with no goal and no heat: the points box, the goal link, what a heat is
+      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} profile={{ ...HARNESS_INCENTIVES.profile, role: 'owner' } as unknown as React.ComponentProps<typeof IncentivesClient>['profile']} goal={null} activeSpiffs={[]}
+        points={<EarnPointsBox balance={{ available: 440, held: 200 }} earn={[]} work={{ ...HARNESS_EARN_WORK, earns: false } as React.ComponentProps<typeof EarnPointsBox>['work']} />} />
+    case 'sisu-store-work':
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...HARNESS_SISU_STORE, work: HARNESS_EARN_WORK } as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div></div>
+    case 'admin-sisu-points': // the frame of app/admin/sisu/layout.tsx
+      return (
+        <>{harnessLook(searchParams)}<div className="min-h-screen bg-surface-subtle text-ink">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3">
+            <SisuHubNav showPoints />
+            <div className="mt-6 max-sm:mt-3"><PointsSettingsClient initial={HARNESS_POINTS_SETTINGS as unknown as React.ComponentProps<typeof PointsSettingsClient>['initial']} /></div>
+          </div>
+        </div></>
+      )
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':

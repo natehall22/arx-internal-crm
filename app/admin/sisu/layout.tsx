@@ -5,6 +5,7 @@ import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { requireAuth } from '@/lib/auth'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
+import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import SisuHubNav from './SisuHubNav'
 import { Card } from '@/components/ui/card'
@@ -33,12 +34,12 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
         <div className="mb-6 max-sm:mb-3">
           <h1 className="look-h1 text-ui-title text-ink">Sisu program</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink-muted max-sm:hidden">
-            Heats, prizes to hand out, contests, badges, setter ramp, and field marketer accountability.
+            Heats, prizes to hand out, contests, points, badges, setter ramp, and field marketer accountability.
           </p>
         </div>
 
         <Suspense fallback={<Card className="h-11" />}>
-          <SisuHubNav showIncentives={incentivesOn} showPay={payrollOn} />
+          <SisuHubNav showIncentives={incentivesOn} showPay={payrollOn} showPoints={isContestAdmin(profile)} />
         </Suspense>
 
         <div className="mt-6 max-sm:mt-3">{children}</div>

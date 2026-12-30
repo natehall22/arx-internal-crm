@@ -48,6 +48,7 @@ const PENDING = {
   user_mfa_backup_codes: 'migration 202612220600 (two-step) is waiting for the owner; lib/mfa-server.ts handles the missing table',
   time_tap_holds: 'migration 202612220400 is waiting for the owner; lib/time-tracking-db.ts falls back without it',
   sisu_prize_costs: 'migration 202612230100 (prize store) is waiting for the owner; lib/sisu-store-db.ts hides dollars without it',
+  'sisu_points_ledger.work_day': 'migration 202612300100 (points for work) is waiting for the owner; lib/sisu-work-points-db.ts workPointsReady reads it as not ready',
   schedule_notices: 'migration 202612230200 is waiting for the owner; lib/schedule-notices.ts answers not ready and writers use the old invite emails',
   schedule_sends: 'migration 202612230200 is waiting for the owner; recordSend logs and carries on without it',
   solar_candidate_answers: 'migration 202612260100 is waiting for the owner; the solar routes fall back to the shared candidate row (isMissingTable)',

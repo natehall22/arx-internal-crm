@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * THE per-key writer for `orgs.settings` (Known Redundancy #25). One SQL function, `merge_org_settings` (migration
  * 202611060010), changes only the given keys at one place in settings — the top level (`path: []`) or one nested
  * object (`path: ['brand']`) — inside a single UPDATE, so a concurrent save of another key is never lost.
- * Users: job catch-up (top level), pricing (`/api/admin/pricing` org_settings, top level), brand (`lib/org-brand.ts` saveBrandSettings, path ['brand']), feature switches (`/api/admin/settings` type 'features', path ['features']), industry profile (lib/org-profile-server.ts + company seed, path ['profile']), sales tax (`lib/sales-tax-server.ts` saveSalesTaxSettings, path ['salesTax']), hourly billing rules (`/api/admin/hourly-billing`, path ['hourlyBilling']), service billing choices (`/api/admin/service-billing`, path ['serviceBilling']), default payment terms (`/api/admin/payment-terms`, path ['paymentTerms']), online payments (`lib/online-payments/accounts.ts` saveOnlinePaymentSettings, path ['onlinePayments']), customer messages (`/api/admin/customer-messages`, path ['customerMessages']), quote approval (`/api/admin/quote-approval`, path ['quoteApproval']), signing (`/api/admin/signing`, path ['signing']), work categories (`lib/categories-db.ts` saveCategoryChange, path ['categories']), proposal PDF wording (`/api/admin/proposal-content`, path ['proposalContent']), dashboard cards (`lib/dashboard-cards-server.ts` saveDashboardCards, path ['dashboardCards']), quote price lock (`/api/admin/quote-pricing`, path ['quotePricing']), quote margin / overhead / sod waste / trip rule (`/api/admin/quote-margin`, path ['quoteMargin']), roof measure Load roof version (`/api/admin/roof-measure`, path ['roofMeasure']), door soft wash setup (`/api/admin/soft-wash`, path ['softWash']), gutter measure price item / downspout spacing (`/api/gutter-measure/settings`, path ['gutterMeasure']), two-step sign-in grace (`/api/admin/two-step` + lib/mfa-server.ts, path ['twoStep']), color coding (`/api/admin/settings` type 'color_coding', path ['colorCoding']), nail box rates (`/api/admin/settings` type 'materials_coverage', path ['materialsOrder']), the company's agreement name (`/api/admin/settings` type 'agreement_name', path ['terms']), (the pay week is NOT written here: SQL payroll_set_pay_week via savePayWeekSchedule, so the setting and the closing of old weeks are one transaction).
+ * Users: job catch-up (top level), pricing (`/api/admin/pricing` org_settings, top level), brand (`lib/org-brand.ts` saveBrandSettings, path ['brand']), feature switches (`/api/admin/settings` type 'features', path ['features']), industry profile (lib/org-profile-server.ts + company seed, path ['profile']), sales tax (`lib/sales-tax-server.ts` saveSalesTaxSettings, path ['salesTax']), hourly billing rules (`/api/admin/hourly-billing`, path ['hourlyBilling']), service billing choices (`/api/admin/service-billing`, path ['serviceBilling']), default payment terms (`/api/admin/payment-terms`, path ['paymentTerms']), online payments (`lib/online-payments/accounts.ts` saveOnlinePaymentSettings, path ['onlinePayments']), customer messages (`/api/admin/customer-messages`, path ['customerMessages']), quote approval (`/api/admin/quote-approval`, path ['quoteApproval']), signing (`/api/admin/signing`, path ['signing']), work categories (`lib/categories-db.ts` saveCategoryChange, path ['categories']), proposal PDF wording (`/api/admin/proposal-content`, path ['proposalContent']), dashboard cards (`lib/dashboard-cards-server.ts` saveDashboardCards, path ['dashboardCards']), quote price lock (`/api/admin/quote-pricing`, path ['quotePricing']), quote margin / overhead / sod waste / trip rule (`/api/admin/quote-margin`, path ['quoteMargin']), roof measure Load roof version (`/api/admin/roof-measure`, path ['roofMeasure']), door soft wash setup (`/api/admin/soft-wash`, path ['softWash']), gutter measure price item / downspout spacing (`/api/gutter-measure/settings`, path ['gutterMeasure']), Sisu points for work and the last day paid (`lib/sisu-work-points-db.ts`, path ['sisu']), two-step sign-in grace (`/api/admin/two-step` + lib/mfa-server.ts, path ['twoStep']), color coding (`/api/admin/settings` type 'color_coding', path ['colorCoding']), nail box rates (`/api/admin/settings` type 'materials_coverage', path ['materialsOrder']), the company's agreement name (`/api/admin/settings` type 'agreement_name', path ['terms']), (the pay week is NOT written here: SQL payroll_set_pay_week via savePayWeekSchedule, so the setting and the closing of old weeks are one transaction).
  * Until the migration is applied, ONLY a missing function (PGRST202 / 42883) falls back to read → merge → write of
  * the same keys; any other error (permission denied, no such org) is returned.
  */
@@ -26,6 +26,21 @@ export function mergeSettingsAt(current: unknown, path: string[], set: Record<st
   for (const k of remove) delete target[k]
   const merged = { ...target, ...set }
   return path.length ? { ...settings, [path[0]]: merged } : merged
+}
+
+/**
+ * Merge keys at one place in settings ONLY if the company row is still the one that was read (`updated_at`, which a database
+ * trigger moves on every update). For a save that builds on what it read: two people at once can't both win.
+ */
+export async function mergeOrgSettingsIfUnchanged(client: SupabaseClient, orgId: string, read: { settings: unknown; updatedAt: string }, path: string[], set: Record<string, unknown>): Promise<'saved' | 'changed' | { error: string }> {
+  const { data, error } = await client
+    .from('orgs')
+    .update({ settings: mergeSettingsAt(read.settings, path, set) })
+    .eq('id', orgId)
+    .eq('updated_at', read.updatedAt)
+    .select('id')
+  if (error) return { error: error.message }
+  return (data?.length ?? 0) > 0 ? 'saved' : 'changed'
 }
 
 export async function mergeOrgSettings(
@@ -117,8 +132,9 @@ export async function mergeOrgSettings(
   // The nail box rates (admins, /api/admin/settings materials_coverage) and the add-on replaces keys `replaces:<item id>` (price book
   // editors, /api/admin/proposals via saveAddOnReplaces) are only ever written at path ['materialsOrder'].
   if (path.length === 0 && ('materialsOrder' in set || remove.includes('materialsOrder'))) return { error: 'materialsOrder is saved at path [materialsOrder]' }
-  // Sisu (the store's auto-approve switch, the door repeat window) is only ever written at path ['sisu'], and only by an
-  // owner's route (review L4: `storeAutoApprove` decides whether prize requests skip the owner). No route writes it yet.
+  // Sisu (the store's auto-approve switch, the door repeat window, points for work) is only ever written at path ['sisu'].
+  // `storeAutoApprove` decides whether prize requests skip the owner (review L4) and no route writes it yet; `points` and
+  // `pointsSettledThrough` are written by lib/sisu-work-points-db.ts (owner / admin, and the hourly job).
   if (path.length === 0 && ('sisu' in set || remove.includes('sisu'))) return { error: 'sisu is saved at path [sisu]' }
   // The door soft wash setup (template, sub, work days, washes a day, standard price, terms) is only ever written at path ['softWash'] (owners, /api/admin/soft-wash).
   if (path.length === 0 && ('softWash' in set || remove.includes('softWash'))) return { error: 'softWash is saved at path [softWash]' }

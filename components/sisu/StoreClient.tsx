@@ -3,12 +3,14 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import EarnPointsBox from '@/components/sisu/EarnPointsBox'
 import { accentFill, card, linkBtn, newRequestKey, plainHeader, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
+import type { EarnInfo } from '@/lib/sisu-work-points-db'
 import type { ActivityRow, CanGet, EarnContest, LedgerRow, NextPrize, Redemption, StoreItem } from '@/lib/sisu-store-db'
 
 export { redemptionCostLabel }
@@ -25,6 +27,7 @@ export type StorePayload =
       activity?: ActivityRow[]
       earn: EarnContest[]
       earnTop?: number
+      work?: EarnInfo
       timeZone?: string
       canRunStore: boolean
       canEditItems: boolean
@@ -156,19 +159,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         {!canGet && !next && prizes.some((i) => i.left !== 0) && <p className="mt-3 text-base font-semibold text-ink">You have enough for any prize here.</p>}
       </section>
 
-      <Link href={earn.length === 1 ? `/sisu/contests/${earn[0].id}` : '/sisu/contests'} aria-label="Earn points" className={`${card} flex min-h-[56px] items-center gap-3 !py-3 text-ink`}>
-        <span className="min-w-0 flex-1">
-          <span className="block text-base font-bold">Earn points</span>
-          <span className="block text-base">
-            {earn.length === 0
-              ? 'No live contest is paying points right now. See all contests.'
-              : earn.length === 1
-                ? `${earn[0].name} · up to ${pts(data.earnTop ?? 0)} pts · ends ${shortDate(earn[0].endsAt, timeZone)}`
-                : `${earn.length} contests paying points · up to ${pts(data.earnTop ?? 0)} pts · next ends ${shortDate(earn[0].endsAt, timeZone)}`}
-          </span>
-        </span>
-        <span aria-hidden="true" className="text-2xl">›</span>
-      </Link>
+      <EarnPointsBox work={data.work} earn={earn} earnTop={data.earnTop} timeZone={timeZone} />
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section aria-label="Prizes">

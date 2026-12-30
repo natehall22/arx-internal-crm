@@ -24,8 +24,8 @@ export type PeriodMetricRows = {
    * a return visit within the company's repeat window folded into the first. `at` = when, on the chosen clock.
    */
   doors: Array<{ user_id: string | null; disposition: string | null; at: string }>
-  /** Inspections set (booked) in the period. */
-  sets: Array<{ setter_user_id: string | null; closer_user_id: string | null; at: string }>
+  /** Inspections set (booked) in the period. `id` = the appointment (left out by callers that build rows by hand). */
+  sets: Array<{ id?: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /** Sits (inspection happened with a sit outcome) in the period, one per opportunity. */
   sits: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /**
@@ -134,7 +134,7 @@ export async function fetchPeriodMetricRows(
 
   return {
     doors: doors.map((d) => ({ user_id: u(d.user_id), disposition: d.disposition, at: d.at })),
-    sets: sets.map((r) => ({ setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.set_at) ?? startIso })),
+    sets: sets.map((r) => ({ id: s(r.appointment_id) ?? undefined, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.set_at) ?? startIso })),
     sits: sitRows,
     sales: saleRows,
     calendar: calendar
@@ -175,6 +175,23 @@ export type PeriodStats = {
 }
 
 /**
+ * The rows behind the five ranked counts for one person or scope: doors, contacts, appointments set, sat, sales.
+ * `summarizePeriodRows` counts exactly these, so whoever needs the things themselves (Sisu points: one ledger row per
+ * appointment or sale) can never disagree with the boards.
+ */
+export function creditedRows(rows: PeriodMetricRows, scope: ReadonlySet<string> | null, opts: { setterLane: boolean; contactDispositionIdSet: Set<string> }) {
+  const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
+  const doors = rows.doors.filter((d) => inScope(d.user_id))
+  return {
+    doors,
+    contacts: doors.filter((d) => isContactDisposition(d.disposition, opts.contactDispositionIdSet)),
+    set: rows.sets.filter((r) => inScope(r.setter_user_id)),
+    sat: rows.sits.filter((r) => inScope(opts.setterLane ? r.setter_user_id : r.closer_user_id)),
+    sales: salesInScope(rows, scope),
+  }
+}
+
+/**
  * @param scope user ids whose numbers to total, or null for everyone. Sits credit the setter for setter-like
  *   viewers and the closer otherwise; a sale credits both its setter and its closer once per opportunity.
  */
@@ -184,16 +201,15 @@ export function summarizePeriodRows(
   opts: { setterLane: boolean; contactDispositionIdSet: Set<string> }
 ): PeriodStats {
   const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
-  const doors = rows.doors.filter((d) => inScope(d.user_id))
-  const scopedSales = salesInScope(rows, scope)
+  const mine = creditedRows(rows, scope, opts)
   return {
-    doors: doors.length,
-    contacts: countContacts(doors, opts.contactDispositionIdSet),
-    inspectionsSet: rows.sets.filter((r) => inScope(r.setter_user_id)).length,
+    doors: mine.doors.length,
+    contacts: mine.contacts.length,
+    inspectionsSet: mine.set.length,
     inspectionsReceived: rows.sets.filter((r) => inScope(r.closer_user_id)).length,
-    sits: rows.sits.filter((r) => inScope(opts.setterLane ? r.setter_user_id : r.closer_user_id)).length,
-    sales: scopedSales.length,
-    softWashSales: scopedSales.filter((r) => r.soft_wash).length,
+    sits: mine.sat.length,
+    sales: mine.sales.length,
+    softWashSales: mine.sales.filter((r) => r.soft_wash).length,
     calendar: rows.calendar.filter((r) => inScope(r.closer_user_id)).length,
   }
 }

@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-30 · Before paying per record, check what a reschedule does: here it cancels the row and makes a new one with a new id, so "once per appointment" paid twice. Key by the deal, and drop what was already paid before counting a daily limit (but what was paid for the SAME day keeps its place, or a second run pays past the limit).
+- 2026-12-30 · A "when it happened" date in a reporting view can move (`rpt_sits.sat_at` is the last time the outcome was saved), so paying by day pays the same deal again. Before paying on a date, read the view, key the payment by the thing, and test: saved again after payment, and saved again when it is older than the program.
 - 2026-12-29 · A screen mark or label chosen by matching the server's words ("Needs a fix", "Advance repaid") breaks when the words change and marks waiting money as a mistake. Send a code or line type from the server and read that; test one job per code.
 - 2026-12-29 · A new way in must be asked about from the OLD way in too: the page asked "already entered?", the order card did not, and one paper counted twice. For every duplicate check, enter it through door A then B, and B then A.
 - 2026-12-29 · "The same key again" was looked up together with the supplier, so changing the supplier made a second bill. Look a form's key up by company and key ONLY, and compare everything the form said.
