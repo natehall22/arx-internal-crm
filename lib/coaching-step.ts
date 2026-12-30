@@ -125,9 +125,18 @@ export type CoachForecast = {
   shape: 'field' | 'quotes'
   /** The company's own words ("Sets", "Sits"; "Estimate visits set", "Visits done"). */
   words: CoachWords
-  month: { label: string; daysLeft: number; counts: CoachingCounts; quotes: number }
+  month: { label: string; daysLeft: number; /** Mon-Fri after today. */ workdays: number; counts: CoachingCounts; quotes: number }
+  next: { label: string; workdays: number }
   /** The last 90 days (or since their first record), as counted. */
-  lately: { days: number; counts: CoachingCounts; quotes: number }
+  lately: { days: number; counts: CoachingCounts; quotes: number; doors: number }
+  /** Their own rates, for working a goal back. `rate` null = too few records. */
+  rates: Partial<Record<LearnedStepKey, { rate: number | null; sample: number }>>
+  /** `soldOutlook` on the count their goal is in: a closer's sales, a setter's sets. */
+  outlook: { likely: number | null; high: number | null; bestStretch: number | null }
+  /** Their best full month of the last year. */
+  best: Partial<Record<'sets' | 'sits' | 'quotes', { count: number; label: string }>>
+  /** This month's sales that no sit of this month explains. */
+  oddSales: { noResult: number; earlier: number }
   /** null = this viewer sees no dollars here. `likely` null = `why` says it. */
   sold: { soFar: number; likely: number | null; low: number | null; high: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
   step: CoachStep | null
@@ -191,17 +200,6 @@ export function fewerLine(f: Pick<CoachForecast, 'fewer' | 'kind' | 'shape' | 'w
 }
 
 export type CoachRow = { value: string; note: string }
-/** The goal and how far it is. Their Sisu goal first; without one, what their income goal works out to. */
-export function goalRow(f: Pick<CoachForecast, 'goal' | 'kind' | 'words' | 'sold' | 'month'>, income: { sales: number; sets: number | null } | null): CoachRow | null {
-  const n = (v: number) => v.toLocaleString('en-US')
-  const row = (value: string, short: number, togo: string, from: string): CoachRow => ({ value, note: `${short <= 0 ? 'Reached' : `${togo} to go`}, from ${from}` })
-  if (f.goal?.dollars && f.sold) { const short = f.goal.dollars - f.sold.soFar; return row(usd(f.goal.dollars), short, usd(short), 'Sisu') }
-  const { counts } = f.month
-  if (f.goal?.sales) return row(plural(f.goal.sales, 'sale'), f.goal.sales - counts.sales, n(f.goal.sales - counts.sales), 'Sisu')
-  if (!income) return null
-  if (f.kind === 'closer') return row(plural(income.sales, 'sale'), income.sales - counts.sales, n(income.sales - counts.sales), 'the income goal below')
-  return income.sets ? row(`${n(income.sets)} ${low(f.words.sets)}`, income.sets - counts.sets, n(income.sets - counts.sets), 'the income goal below') : null
-}
 
 export const paceHint = (n: number, days: number): string => (n >= 5 && days >= MIN_PAST_DAYS ? `About ${one((n / days) * 30)} a month lately` : `${n} in ${plural(days, 'day')}`)
 
@@ -213,8 +211,9 @@ export function monthLine(f: Pick<CoachForecast, 'sold' | 'month' | 'kind'>): st
 }
 
 /** The likely finish when it is earned, else why there is none. */
-export function finishRow(sold: NonNullable<CoachForecast['sold']>): CoachRow {
+export function finishRow(sold: NonNullable<CoachForecast['sold']>, daysLeft: number): CoachRow {
   if (sold.likely !== null) return { value: about(sold.likely), note: `${about(Math.max(sold.soFar, sold.low ?? sold.soFar))} to ${about(sold.high ?? sold.likely)}${sold.tested ? `. Off by about ${about(sold.tested.averageMiss)} on the last ${sold.tested.months} full months` : ''}` }
+  if (sold.why === 'no_better' && daysLeft < 7) return { value: 'Too close to month end to guess', note: '' }
   const why = {
     few_sales: 'It takes at least 5 signed sales to go by',
     short_history: 'It takes about two months of sales to go by',

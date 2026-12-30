@@ -112,10 +112,12 @@ export function stageLine(s: PlanStage, now: number | undefined): { need: string
 
 /** The reach of a goal inside the days left, from what stretches this long have brought before. */
 export type Reach = 'met' | 'likely' | 'possible' | 'long_shot' | 'out_of_reach' | 'unknown'
-export function reach(p: PeriodView, goal: number): Reach {
+/** The same likely finish the sentence at the top shows, so the two can never disagree. */
+export const reach = (p: PeriodView, goal: number): Reach => reachOf({ ...p, finish: shownFinish(p) }, goal)
+/** The rule itself, on dollars or on counts. */
+export function reachOf(p: { soFar: number; finish: number | null; high: number | null; bestStretch: number | null }, goal: number): Reach {
+  const { finish } = p
   if (p.soFar >= goal) return 'met'
-  // The same likely finish the sentence at the top shows, so the two can never disagree.
-  const finish = shownFinish(p)
   if (finish === null || p.high === null) return p.bestStretch !== null && goal - p.soFar > p.bestStretch ? 'out_of_reach' : 'unknown'
   if (finish >= goal) return 'likely'
   if (p.high >= goal) return 'possible'

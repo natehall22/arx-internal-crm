@@ -15,7 +15,7 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
 
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/coaching/forecast/route'
-import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, goalRow, monthLine, noStepLine, stepLine, stepTitle, type CoachForecast } from '@/lib/coaching-step'
+import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, type CoachForecast } from '@/lib/coaching-step'
 import { learnFunnel, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
 import { lookBack, personFinishRefusal } from '@/lib/sold-outlook'
 
@@ -177,13 +177,31 @@ it('their own Sisu goal comes first, its dollars only for a viewer who sees doll
   as('mgr')
   const plain = (await ask('ana')).body
   expect(plain.goal).toEqual({ sales: 5, dollars: null })
-  expect(goalRow(plain, null)).toMatchObject({ value: '5 sales' })
   as('admin')
   const full = (await ask('ana')).body
   expect(full.goal).toEqual({ sales: 5, dollars: 31000 })
-  expect(goalRow(full, null)).toEqual({ value: '$31,000', note: `$${(31000 - full.sold!.soFar).toLocaleString('en-US')} to go, from Sisu` })
-  expect(goalRow({ ...full, goal: null }, { sales: 1, sets: 9 })).toEqual({ value: '1 sale', note: 'Reached, from the income goal below' })
-  expect(goalRow({ ...full, goal: null }, null)).toBeNull()
+})
+
+it('what a goal is worked back with: matched rates, the best full month, working days, and sales no sit of this month explains', async () => {
+  // Ana sat 60 of 100 (12 signed). This month: one sale from an October inspection, one with no result saved anywhere, one change order.
+  const past = work('ana', 'sid', 100, { from: 40, every: 2, sat: (i) => i % 5 < 3, sold: (i) => i % 25 < 3 })
+  const old = past.opportunities.find((o) => o.inspection_outcome === 'said_no')!
+  db = seed([past], {})
+  const sale = (contract_id: string, opportunity_id: string | null, agreement_type = 'installation') => ({ org_id: 'o1', contract_id, opportunity_id, agreement_type, amount: 9000, signed_at: iso(3), closer_user_id: 'ana', setter_user_id: null })
+  db.tables.opportunities.push({ id: 'bare', org_id: 'o1', owner_user_id: 'ana', setter_user_id: null, lead_id: null, status: 'won', created_at: iso(4), updated_at: iso(4), inspection_outcome: null, inspection_outcome_at: null })
+  db.tables.rpt_sales.push(sale('x1', old.id as string), sale('x2', 'bare'), sale('x3', 'bare', 'change_order'), sale('x4', null, 'soft_wash'))
+  as('admin')
+  const { body } = await ask('ana')
+  expect(body.month.counts).toMatchObject({ sits: 0, sales: 3 })
+  expect(body.oddSales).toEqual({ noResult: 1, earlier: 1 })
+  expect([body.month.workdays, body.next]).toEqual([13, { label: 'January 2027', workdays: 21 }])
+  expect(body.rates.setToSit!.rate).toBeCloseTo(0.6, 1)
+  expect(body.rates.sitToSale!.rate).toBeLessThan(0.4)
+  expect(body.best.sits!.count).toBeGreaterThanOrEqual(8)
+  expect(body.outlook.bestStretch).toBeGreaterThan(0)
+  // Never dollars in any of it, and another company's work changes nothing.
+  as('mgr')
+  expect(JSON.stringify((await ask('ana')).body)).not.toMatch(/"dollars":\d|9000|10000/)
 })
 
 describe('small numbers', () => {
@@ -195,7 +213,7 @@ describe('small numbers', () => {
     expect(body.step).toBeNull()
     expect(noStepLine(body)).toMatch(/^Too early to tell\. Only \d sits in the last year are old enough to judge; a rate takes 20\.$/)
     expect(monthLine(body)).toBe('Sold $10,000 so far this month, with 17 days left.')
-    expect(finishRow(body.sold!)).toEqual({ value: 'No guess', note: 'It takes at least 5 signed sales to go by' })
+    expect(finishRow(body.sold!, 17)).toEqual({ value: 'No guess', note: 'It takes at least 5 signed sales to go by' })
   })
   it('nothing at all: the card still answers, and a new person has no "before" to fall behind', async () => {
     as('admin')
@@ -222,11 +240,12 @@ describe('small numbers', () => {
     as('admin')
     const { body } = await ask('ana')
     expect(body.sold!.likely).toBeGreaterThan(body.sold!.soFar)
-    expect(finishRow(body.sold!)).toEqual({ value: expect.stringMatching(/^\$/), note: expect.stringMatching(/Off by about \$[\d,]+ on the last \d+ full months/) })
+    expect(finishRow(body.sold!, body.month.daysLeft)).toEqual({ value: expect.stringMatching(/^\$/), note: expect.stringMatching(/Off by about \$[\d,]+ on the last \d+ full months/) })
     jest.setSystemTime(new Date('2026-12-31T20:00:00Z'))
     const last = (await ask('ana')).body
     expect(last.month.daysLeft).toBe(0)
     expect(last.sold!.likely).toBeNull()
+    expect(finishRow(last.sold!, 0)).toEqual({ value: 'Too close to month end to guess', note: '' })
   })
 })
 

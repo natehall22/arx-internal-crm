@@ -13,7 +13,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { seriesColor } from '@/lib/color-code'
 import { formatDateShort } from '@/lib/format'
-import { levers, workBack, workForward, type LeverKey, type Rates } from '@/lib/forecast-plan'
+import { levers, planNextMonth, workBack, workForward, type LeverKey, type Rates } from '@/lib/forecast-plan'
 import { QUIET_ALL_KEY, QUIET_DAYS, forecastRowHref, forecastRowLabel, type ForecastPeriod } from '@/lib/forecast-row-keys'
 import {
   MOVE_WORD, STAGE_LABEL, NOT_IN_SOLD_LINE, emptySplitLine, notInSoldRows, partHint, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
@@ -75,9 +75,7 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
     for (const s of data.steps) rates[s.key] = typed[s.key] === undefined ? s.rate : share(typed[s.key]!)
     const averageSale = typed.averageSale === undefined ? data.averageSale.value : num(typed.averageSale)
     const state = goal === null ? null : reach(view, goal)
-    // A few working days, or a gap that size of stretch has hardly ever closed: the useful plan is next month's.
-    const late = view.workdays < 5 || state === 'out_of_reach' || state === 'long_shot'
-    const which = planFor ?? (late || state === 'met' ? 'next' : 'period')
+    const which = planFor ?? (planNextMonth(view.workdays, state) || state === 'met' ? 'next' : 'period')
     const target = which === 'next'
       ? { key: 'next', label: data.next.label, goal: nextGoal, soFar: 0, workdays: data.next.workdays, month: data.next.month }
       : { key: period, label: view.label, goal, soFar: view.soFar, workdays: view.workdays, month: period === 'month' ? thisMonth : null }

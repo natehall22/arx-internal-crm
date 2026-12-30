@@ -2,6 +2,7 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
+import type { CoachingGoals } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
@@ -34,16 +35,6 @@ type MemberTrend = CoachingSeries & {
   team_id?: string | null
   region_id?: string | null
   region_name?: string | null
-}
-
-type CoachingGoals = {
-  annual_income_goal: number | null
-  avg_deal_value: number | null
-  working_days_per_week: number
-  working_weeks_per_year: number
-  close_rate_override: number | null
-  stick_rate_override: number | null
-  commission_rate_override: number | null
 }
 
 const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
@@ -141,67 +132,6 @@ function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; 
       <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
     </div>
   )
-}
-
-function calcTargets(goals: CoachingGoals, commissionRate: number | null, liveClose: number, liveStick: number) {
-  const {
-    annual_income_goal,
-    avg_deal_value,
-    working_days_per_week,
-    working_weeks_per_year,
-    close_rate_override,
-    stick_rate_override,
-    commission_rate_override,
-  } = goals
-
-  if (!annual_income_goal || annual_income_goal <= 0) return null
-
-  // Use comp plan rate first, then manual override, then 0
-  const effectiveCommission = commissionRate ?? commission_rate_override ?? 0
-  const effectiveClose = (close_rate_override ?? liveClose) / 100
-  const effectiveStick = (stick_rate_override ?? liveStick) / 100
-
-  const commissionPerSale =
-    avg_deal_value && effectiveCommission > 0
-      ? avg_deal_value * (effectiveCommission / 100)
-      : null
-
-  if (!commissionPerSale || commissionPerSale <= 0) return null
-
-  const salesPerYear = annual_income_goal / commissionPerSale
-  const weeksPerYear = working_weeks_per_year || 50
-  const daysPerWeek = working_days_per_week || 5
-  const salesPerMonth = salesPerYear / 12
-  const salesPerWeek = salesPerYear / weeksPerYear
-
-  const sitsPerMonth = effectiveClose > 0 ? salesPerMonth / effectiveClose : null
-  const sitsPerWeek = effectiveClose > 0 ? salesPerWeek / effectiveClose : null
-
-  const setsPerWeek = sitsPerWeek && effectiveStick > 0 ? sitsPerWeek / effectiveStick : null
-  const setsPerDay = setsPerWeek ? setsPerWeek / daysPerWeek : null
-
-  return {
-    salesPerYear: Math.ceil(salesPerYear),
-    salesPerMonth: Math.ceil(salesPerMonth),
-    salesPerWeek: parseFloat(salesPerWeek.toFixed(1)),
-    sitsPerMonth: sitsPerMonth ? Math.ceil(sitsPerMonth) : null,
-    sitsPerWeek: sitsPerWeek ? parseFloat(sitsPerWeek.toFixed(1)) : null,
-    setsPerWeek: setsPerWeek ? Math.ceil(setsPerWeek) : null,
-    setsPerDay: setsPerDay ? parseFloat(setsPerDay.toFixed(1)) : null,
-    commissionPerSale: Math.round(commissionPerSale),
-  }
-}
-
-function fmt(n: number | null | undefined, decimals = 0) {
-  if (n === null || n === undefined) return '—'
-  return decimals > 0 ? n.toFixed(decimals) : String(n)
-}
-
-function GapBadge({ target, actual }: { target: number | null; actual: number }) {
-  if (target === null) return <span className="text-sm text-ink">—</span>
-  const pct = target > 0 ? Math.round((actual / target) * 100) : 0
-  const color = pct >= 90 ? 'text-green-800' : pct >= 60 ? 'text-amber-900' : 'text-red-800'
-  return <span className={`text-sm font-semibold ${color}`}>{pct}%</span>
 }
 
 /** Synthetic id for manager org-wide drill-down (not a real user) */
@@ -438,23 +368,7 @@ export default function CoachingClient({
     }
   }
 
-  // Derive live rates from trend data for the selected member
   const memberForCalc = selectedMember || (members.find(m => m.id === currentUserId) ?? members[0])
-  const totalBooked = memberForCalc?.totals.booked ?? 0
-  const totalSits = memberForCalc?.totals.sits ?? 0
-  const totalSales = memberForCalc?.totals.sales ?? 0
-  const liveStick = sitRate(totalSits, totalBooked) ?? 0
-  const liveClose = totalSits > 0 ? Math.round((totalSales / totalSits) * 100) : 0
-
-  const targets = calcTargets(goals, commissionRate, liveClose, liveStick)
-
-  // Trailing averages, as a month (4 weeks and 2 months are bucketed by week, the target beside them is monthly)
-  const recentBuckets = memberForCalc?.buckets.slice(-3) ?? []
-  const perMonth = lookback === '4w' || lookback === '2mo' ? 4.33 : 1
-  const monthly = (of: 'sets' | 'sits' | 'sales') => (recentBuckets.length ? (recentBuckets.reduce((s, b) => s + b[of], 0) / recentBuckets.length) * perMonth : 0)
-  const avgSets = monthly('sets')
-  const avgSits = monthly('sits')
-  const avgSales = monthly('sales')
 
   const displayName = selectedMember
     ? selectedMember.id === TEAM_COMBINED_ID
@@ -537,7 +451,7 @@ export default function CoachingClient({
         )
       )}
 
-      {/* One person (or a group): pace against the goal first, then the trend, then the goal's own numbers. */}
+      {/* One person (or a group): this month and what the goal takes first, then the trend, then the goal's own numbers. */}
       {(selectedMember || !isManager) && !(trendError && !loading) && (
         <>
           {!isCoachingAggregateId(selectedMember?.id) ? (
@@ -545,79 +459,10 @@ export default function CoachingClient({
               userId={selectedMember?.id || currentUserId}
               kept={kept.current}
               self={(selectedMember?.id || currentUserId) === currentUserId}
-              goal={targets && goalsFor === (selectedMember?.id || currentUserId) ? { sales: targets.salesPerMonth, sets: targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null } : null}
+              goals={goalsFor === (selectedMember?.id || currentUserId) ? goals : null}
+              commissionRate={commissionRate}
             />
           ) : null}
-          {!isCoachingAggregateId(selectedMember?.id) && (
-            <Card className="p-4 sm:p-6">
-              <h2 className="mb-3 text-ui-base font-semibold text-ink">What it takes</h2>
-              {!goalsLoaded ? (
-                <div className="h-24 animate-pulse rounded-lg bg-inset" />
-              ) : (
-                <div>
-                  {!targets ? (
-                    <p className="text-ui-base text-ink">Add an annual income goal, average deal value and commission rate under Your goal to see your pace.</p>
-                  ) : (
-                    <div className="space-y-1">
-                      {/* Header row */}
-                      <div className="grid grid-cols-4 gap-2 text-ui-sm font-semibold text-ink pb-1 border-b border-surface-line">
-                        <span>Metric</span>
-                        <span className="text-center">/ Month</span>
-                        <span className="text-center">/ Week</span>
-                        <span className="text-center">Pace</span>
-                      </div>
-
-                      {/* Sales */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sales" />Sales</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.salesPerMonth)}</span>
-                        <span className="text-center text-sm">{fmt(targets.salesPerWeek, 1)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.salesPerMonth} actual={avgSales} />
-                        </div>
-                      </div>
-
-                      {/* Sits */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sits" />Sits</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.sitsPerMonth)}</span>
-                        <span className="text-center text-sm">{fmt(targets.sitsPerWeek, 1)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.sitsPerMonth} actual={avgSits} />
-                        </div>
-                      </div>
-
-                      {/* Sets */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null)}</span>
-                        <span className="text-center text-sm">{fmt(targets.setsPerWeek)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null} actual={avgSets} />
-                        </div>
-                      </div>
-
-                      {/* Sets per day */}
-                      {targets.setsPerDay !== null && (
-                        <div className="grid grid-cols-4 gap-2 items-center py-2">
-                          <span className="whitespace-nowrap text-sm font-medium text-ink"><Dot of="Sets" />Per day</span>
-                          <span className="text-center text-sm text-ink">—</span>
-                          <span className="text-center text-sm text-ink">—</span>
-                          <span className="text-center text-sm font-bold text-ink">{fmt(targets.setsPerDay, 1)} sets</span>
-                        </div>
-                      )}
-
-                      {/* Commission per sale callout */}
-                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-sm text-brand-800">
-                        <span className="font-semibold">${targets.commissionPerSale.toLocaleString()}/sale</span> estimated commission
-                        · <span className="font-semibold">{targets.salesPerYear}</span> sales needed/year
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </Card>
-          )}
 
           {/* Line chart */}
           <Card className="p-4 sm:p-6">
@@ -723,23 +568,25 @@ export default function CoachingClient({
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-ui-sm font-medium text-ink mb-1">
-                          Close rate % <span className="text-ink">(live: {liveClose}%)</span>
+                          Close rate %
                         </label>
                         <Input
                           type="number"
                           min={0} max={100}
-                          value={goals.close_rate_override ?? liveClose}
+                          value={goals.close_rate_override ?? ''}
+                          placeholder="Blank = own rate"
                           onChange={e => setGoals(g => ({ ...g, close_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         />
                       </div>
                       <div>
                         <label className="block text-ui-sm font-medium text-ink mb-1">
-                          Sit rate % <span className="text-ink">(live: {liveStick}%)</span>
+                          Sit rate %
                         </label>
                         <Input
                           type="number"
                           min={0} max={100}
-                          value={goals.stick_rate_override ?? liveStick}
+                          value={goals.stick_rate_override ?? ''}
+                          placeholder="Blank = own rate"
                           onChange={e => setGoals(g => ({ ...g, stick_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         />
                       </div>

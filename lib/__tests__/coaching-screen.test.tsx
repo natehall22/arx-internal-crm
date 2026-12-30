@@ -8,8 +8,8 @@ import CoachingClient from '@/app/reports/coaching/CoachingClient'
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
-  sold: null, thin: [], empty: false, goal: null,
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
+  sold: null, thin: [], empty: false,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
 let put: { ok: boolean; body: Record<string, unknown> }
@@ -26,7 +26,7 @@ beforeEach(() => {
     if (url.includes('/trend')) return trendOk ? reply(true, { members: [rep('a', 'Ana'), rep('b', 'Ben')], team: rep('t', 'Team'), regions: {} }) : reply(false, { error: 'The numbers could not be loaded. Try again.' })
     if (url.includes('/forecast')) return reply(!!month, month)
     if (!goalsOk) return reply(false, { error: 'The goals could not be loaded. Try again.' })
-    return reply(true, { goals: url.includes('userId=a') ? { annual_income_goal: 90000, avg_deal_value: 12000 } : null, commissionRate: null })
+    return reply(true, { goals: url.includes('userId=a') ? { annual_income_goal: 90000, avg_deal_value: 12000 } : null, commissionRate: url.includes('userId=a') ? 9 : null })
   }) as never
 })
 afterEach(() => jest.restoreAllMocks())
@@ -102,6 +102,8 @@ describe('one person’s month', () => {
     show()
     await open(/Ana/)
     expect((await screen.findByTestId('coach-month')).textContent).toBe('1 sale so far this month, with 11 days left.')
+    // The goal (7 sales) is far off, and fixing the close rate alone closes half of what is missing: that is the one step.
+    await waitFor(() => expect(screen.getByTestId('coach-step').textContent).toContain('the biggest gap to the goal of 7 sales a month'))
     const step = screen.getByTestId('coach-step').textContent
     expect(step).toContain('Coach this: Close rate')
     expect(step).toContain('20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days).')
