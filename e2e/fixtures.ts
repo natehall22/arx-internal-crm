@@ -1899,8 +1899,9 @@ export const HARNESS_ADMIN_INCENTIVES = {
   ],
   heatOptions: { canSetMoneyReward: true, metrics: ['inspections_set', 'inspections_sat', 'closed_sales', 'closed_revenue', 'doors_knocked', 'close_rate', 'upgrade_attached'], rewardTypes: ['cash', 'gift_card', 'recognition', 'prize'], prizeItems: [{ id: 'i1', name: 'Company hat' }, { id: 'i2', name: 'Cooler' }] },
   cycles: [
-    { id: 'c1', org_id: 'org-1', cadence: 'weekly', label: 'Week of Dec 21', starts_at: '2026-12-21T05:00:00Z', ends_at: '2026-12-27T23:00:00Z', locked_at: null },
-    { id: 'c2', org_id: 'org-1', cadence: 'monthly', label: 'November 2026', starts_at: '2026-11-01T04:00:00Z', ends_at: '2026-11-30T23:00:00Z', locked_at: '2026-12-02T15:00:00Z' },
+    // As this screen saves them: the picked day, kept as midnight UTC.
+    { id: 'c1', org_id: 'org-1', cadence: 'weekly', label: 'Week of Dec 21', starts_at: '2026-12-21T00:00:00+00:00', ends_at: '2026-12-27T00:00:00+00:00', locked_at: null },
+    { id: 'c2', org_id: 'org-1', cadence: 'monthly', label: 'November 2026', starts_at: '2026-11-01T00:00:00+00:00', ends_at: '2026-11-30T00:00:00+00:00', locked_at: '2026-12-02T15:00:00Z' },
   ],
   badges: [
     badge('b1', 'First sale', { description: 'Given once, for the first closed sale.' }),
