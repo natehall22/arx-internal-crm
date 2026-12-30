@@ -64,7 +64,7 @@ it('only the late part of a line is marked, and never "0 overdue"', () => {
 
 // The color a box really ends up with: name, tone and number together.
 const tileColor = (tile: Record<string, unknown>) => renderToStaticMarkup(createElement(StatTiles, { tiles: [tile as never] })).match(/data-tint="([a-z]+)"/)?.[1]
-const factColor = (label: string) => renderToStaticMarkup(createElement(PanelFact, { label, children: 'x' })).match(/data-tint="([a-z]+)"/)?.[1]
+const factColor = (label: string) => renderToStaticMarkup(createElement(PanelFact, { label } as Parameters<typeof PanelFact>[0], 'x')).match(/data-tint="([a-z]+)"/)?.[1]
 it.each([
   ['a negative margin', { label: 'Margin', value: '-4.2%', tone: 'bad' }, 'rose'],
   ['a negative margin with no tone', { label: 'Margin after commission', value: '-4.2%' }, 'rose'],
