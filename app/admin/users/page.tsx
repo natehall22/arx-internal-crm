@@ -12,6 +12,7 @@ import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgr
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { PaidAsEditor } from '@/components/payroll/PaidAsEditor'
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Input, Select } from '@/components/ui/field'
 import { Badge } from '@/components/ui/badge'
@@ -1334,6 +1335,8 @@ export default function UsersPage() {
                 <EmployeeAgreementPanel
                   user={{ id: editingUser.id, full_name: editingUser.full_name, email: editingUser.email }}
                 />
+
+                <PaidAsEditor key={editingUser.id} userId={editingUser.id} />
 
                 {editNoLogin && (
                   <div className="rounded-ui border border-gray-300 p-4">

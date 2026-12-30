@@ -20,17 +20,20 @@ import { cn } from '@/lib/cn'
 import { formatDatesInText, formatDateWeekday, formatMoney, formatPrice } from '@/lib/format'
 import type { PayWeek as PayWeekData, PayWeekLine, PayWeekNeed, PayWeekPerson } from '@/lib/payroll-pay-week'
 
+import { PaidAsAsk, PaidAsDialog, PaidAsTag, PaidAsTotals } from './PaidAsEditor'
 import AccountingPayCard from './AccountingPayCard'
 import PayPreviewCard from './PayPreviewCard'
 import JobSplitSheet from './JobSplitSheet'
 import PayWeekScheduleSheet from './PayWeekScheduleSheet'
 import { AdvancesSection, PayWeekExports, PaySheetButton } from './PayWeekExtras'
+import { HOURLY_1099_NOTE, NOT_SET, PAID_AS_LABEL, type PaidAs } from '@/lib/paid-as'
+import type { WeekPaidAs } from '@/lib/paid-as-db'
 import type { ExportChoice } from '@/lib/payroll-provider-export'
 import { signedFixAmount } from '@/lib/payroll-format'
 import { adjustmentPayTypeLabel, jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
 
 /** What GET pay-week returns: the week plus what this viewer may do (only owners approve or change the pay week). */
-type PayWeek = PayWeekData & { viewer?: { canApprove: boolean; canEditSchedule: boolean; exportProvider?: ExportChoice | null } }
+type PayWeek = PayWeekData & { paidAs?: WeekPaidAs; viewer?: { canApprove: boolean; canEditSchedule: boolean; exportProvider?: ExportChoice | null } }
 
 const API = '/api/admin/payroll/pay-week'
 
@@ -61,6 +64,9 @@ export default function PayWeekClient() {
   const [emailing, setEmailing] = React.useState(false)
   const [emailed, setEmailed] = React.useState<{ sent: number; skipped: number; failed: number } | null>(null)
   const [bonusBusy, setBonusBusy] = React.useState(false)
+
+  const [paidAsFilter, setPaidAsFilter] = React.useState<PaidAs | 'none' | null>(null)
+  const [paidAsPerson, setPaidAsPerson] = React.useState<{ id: string; name: string } | null>(null)
 
   const load = React.useCallback(async () => {
     setError(null)
@@ -156,6 +162,10 @@ export default function PayWeekClient() {
   const missingHours = week.needs.filter((n): n is Extract<PayWeekNeed, { kind: 'hours' }> => n.kind === 'hours')
   const noRateWarnings = week.warnings.filter((w) => w.code === 'clock_no_rate')
   const clockLookWarnings = week.warnings.filter((w) => w.code === 'clock_needs_look')
+  const paidAs = week.paidAs?.ready ? week.paidAs : null
+  // A filter whose type is gone (everyone was set) shows the whole list again.
+  const filter = paidAs?.totals.some((t) => (t.paidAs ?? 'none') === paidAsFilter) ? paidAsFilter : null
+  const shownPeople = filter && paidAs ? week.people.filter((p) => (paidAs.types[p.userId] ?? 'none') === filter) : week.people
   const csvHref = `${API}/csv?period=${week.period.id}`
   const hasNeeds = draft && (openNeeds.length > 0 || week.warnings.length > 0)
   /** Why the Approve button is off, when the server gave no sentence of its own. */
@@ -221,10 +231,12 @@ export default function PayWeekClient() {
           <TabsTrigger value="jobs">By job ({week.jobs.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="people" className="pt-3">
-          {week.people.length !== week.totals.people ? <p className="mb-2 text-ui-base text-ink">{peopleCounted(week.people, week.totals.people, draft)}</p> : null}
+          {paidAs ? <PaidAsAsk ask={paidAs.ask} today={week.period.weekEnding} onSaved={load} /> : null}
+          {paidAs ? <PaidAsTotals week={paidAs} value={filter} onChange={setPaidAsFilter} /> : null}
+          {!filter && week.people.length !== week.totals.people ? <p className="mb-2 text-ui-base text-ink">{peopleCounted(week.people, week.totals.people, draft)}</p> : null}
           {week.people.length === 0 ? <EmptyState title="Nothing to pay this week" body="No job is ready to pay and no hours or bonuses are in." /> : (
             <Card className="overflow-hidden">
-              {week.people.map((p) => <Person key={p.userId} p={p} draft={draft} leftAfter={owedAfter(week.advances ?? [], p.userId)} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
+              {shownPeople.map((p) => <Person key={p.userId} p={p} paidAs={paidAs ? paidAs.types[p.userId] ?? null : undefined} onPaidAs={() => setPaidAsPerson({ id: p.userId, name: p.name })} draft={draft} leftAfter={owedAfter(week.advances ?? [], p.userId)} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
             </Card>
           )}
         </TabsContent>
@@ -381,6 +393,8 @@ export default function PayWeekClient() {
       {draft ? <JobSplitSheet periodId={week.period.id} jobId={splitJob} onClose={() => setSplitJob(null)} onSaved={load} /> : null}
       <PayWeekScheduleSheet open={scheduleOpen} onClose={() => setScheduleOpen(false)} onSaved={load} />
 
+      <PaidAsDialog person={paidAsPerson} onClose={() => setPaidAsPerson(null)} onSaved={load} />
+
       <Dialog open={help} onOpenChange={setHelp}>
         <DialogContent title="How this is calculated">
           <div className="flex flex-col gap-2 text-ui-base text-ink">
@@ -467,14 +481,14 @@ function Waiting({ waiting, onChange }: { waiting: PayWeekData['waiting']; onCha
   )
 }
 
-function Person({ p, draft, leftAfter, open, toggle, onChange, onRemove }: { p: PayWeekPerson; draft: boolean; leftAfter: number; open: boolean; toggle: () => void; onChange?: (p: PayWeekPerson, l: PayWeekLine) => void; onRemove?: (id: string) => void }) {
+function Person({ p, paidAs, onPaidAs, draft, leftAfter, open, toggle, onChange, onRemove }: { p: PayWeekPerson; /** null = not set; undefined = not switched on. */ paidAs?: PaidAs | null; onPaidAs: () => void; draft: boolean; leftAfter: number; open: boolean; toggle: () => void; onChange?: (p: PayWeekPerson, l: PayWeekLine) => void; onRemove?: (id: string) => void }) {
   const advanceBack = -p.lines.reduce((s, l) => s + (l.adjustmentKind === 'advance_recovery' ? l.amount : 0), 0)
   return (
     <div className="border-b border-surface-line last:border-b-0">
       <button type="button" onClick={toggle} aria-expanded={open} className="flex min-h-[3.5rem] w-full items-center gap-3 px-4 py-2 text-left hover:bg-inset">
         <span aria-hidden className={cn('text-ink transition-transform', open && 'rotate-90')}>›</span>
         <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
-          <span className="block break-words font-semibold text-ink sm:min-w-[12rem]">{p.name}</span>
+          <span className="block break-words font-semibold text-ink sm:min-w-[12rem]">{p.name}<PaidAsTag paidAs={paidAs} className="ml-2" /></span>
           <span className="block text-ui-sm text-ink-muted">{p.roleLabel}</span>
           {advanceBack > 0 ? <span className="block text-ui-sm font-semibold text-ink">{draft ? `Advance taken out of this check: ${formatPrice(advanceBack)}${leftAfter > 0 ? ` · ${formatPrice(leftAfter)} still owed after this` : ''}` : `${formatPrice(advanceBack)} advance repaid`}</span> : null}
         </span>
@@ -482,6 +496,13 @@ function Person({ p, draft, leftAfter, open, toggle, onChange, onRemove }: { p: 
       </button>
       {open ? (
         <ul className="bg-inset px-4 py-1 sm:pl-11">
+          {paidAs !== undefined ? (
+            <li className="flex flex-wrap items-center justify-between gap-x-3 text-ui-base text-ink">
+              <span>Paid as: {paidAs ? PAID_AS_LABEL[paidAs] : NOT_SET}</span>
+              <button type="button" onClick={onPaidAs} className="min-h-tap min-w-tap text-ui-sm font-semibold text-brand-700 underline underline-offset-2">{paidAs ? 'Change' : 'Set it'}</button>
+              {paidAs === '1099' && (p.hoursMissing || p.lines.some((l) => l.kind === 'Hourly')) ? <span className="basis-full pb-2 text-ui-sm">{HOURLY_1099_NOTE}</span> : null}
+            </li>
+          ) : null}
           {p.lines.length === 0 ? <li className="py-2 text-ui-base text-ink">Nothing this week yet.</li> : null}
           {p.lines.map((l, i) => (
             <li key={i} className="flex items-start justify-between gap-3 border-t border-surface-line py-2 first:border-t-0">

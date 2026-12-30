@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, WEEK_PAID_AS, PERSON_PAID_AS, PAY_YEAR, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 import { PHONE_API } from './phone-fixtures'
 
@@ -4801,3 +4801,84 @@ test('sisu badges / tap one: what it takes fits the phone, and the box closes ba
   await expect(box).toContainText('Note: Three neighbors called about you.')
 })
 
+
+// "Paid as" (W-2, 1099, owner): Pay this week, the year by person and My pay (components/payroll/PaidAsEditor.tsx, PayYearClient.tsx).
+async function paidAsApi(page: Page) {
+  await mockApi(page)
+  const sent: Array<{ method: string; body: Record<string, unknown> }> = []
+  await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, paidAs: WEEK_PAID_AS })))
+  await page.route('**/api/admin/payroll/pay-year**', (r) => r.fulfill(json(PAY_YEAR)))
+  await page.route('**/api/admin/payroll/paid-as**', (r) => {
+    const m = r.request().method()
+    if (m === 'GET') return r.fulfill(json(PERSON_PAID_AS))
+    sent.push({ method: m, body: r.request().postDataJSON() })
+    return r.fulfill(json({ ok: true, changed: 1 }))
+  })
+  return sent
+}
+
+test('paid as / pay week: totals filter the list, and nobody is ticked for you', async ({ page }) => {
+  const sent = await paidAsApi(page)
+  await page.goto('/dev-harness/pay-week')
+  const totals = page.getByRole('group', { name: 'Show by how people are paid' })
+  await expect(totals).toContainText('$3,404.50')
+  await expectNoSidewaysScroll(page)
+  await totals.getByRole('button', { name: /^W-2/ }).click()
+  await expect(page.getByRole('button', { name: /Casey Park/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Jordan Vale/ })).toHaveCount(0)
+  await totals.getByRole('button', { name: /^W-2/ }).click()
+  await page.getByRole('button', { name: 'Set them' }).click()
+  const box = page.getByRole('dialog')
+  await expect(box.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  expect(await box.getByRole('checkbox', { checked: true }).count()).toBe(0)
+  await box.getByRole('button', { name: 'Set all sales reps to 1099' }).click()
+  await box.getByRole('button', { name: 'Set 1 person to 1099' }).click()
+  await expect(box).toHaveCount(0)
+  expect(sent).toEqual([{ method: 'POST', body: { userIds: ['u-taylor'], paidAs: '1099', startsOn: null } }])
+})
+
+test('paid as / one person: a change has a start day, and hourly with 1099 gets one line', async ({ page }) => {
+  const sent = await paidAsApi(page)
+  await page.goto('/dev-harness/pay-week')
+  await page.getByRole('button', { name: /Mia Cruz/ }).click()
+  await expect(page.getByText('Hourly pay usually means W-2. Check with your accountant.')).toBeVisible()
+  await page.getByText('Paid as: Contractor (1099)').locator('..').getByRole('button', { name: 'Change' }).click()
+  const box = page.getByRole('dialog')
+  await box.getByRole('radio', { name: 'Employee (W-2)' }).click()
+  await expect(box.getByLabel('Date')).toHaveValue('2026-10-25')
+  await expectNoSidewaysScroll(page)
+  expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  for (const b of await box.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await box.getByRole('button', { name: 'Save W-2' }).click()
+  await expect.poll(() => sent).toEqual([{ method: 'POST', body: { userIds: ['u-mia'], paidAs: 'w2', startsOn: '2026-10-25' } }])
+})
+
+test('paid as / before the database update: Pay this week looks as it always did', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, paidAs: { ready: false, types: {}, totals: [], ask: [] } })))
+  await page.goto('/dev-harness/pay-week')
+  await page.getByRole('button', { name: /Jordan Vale/ }).click()
+  await expect(page.getByText(/Paid as|W-2|1099/)).toHaveCount(0)
+})
+
+test('paid as / the year: contractors first, seven figures fit, gifts stand apart', async ({ page }) => {
+  await paidAsApi(page)
+  await page.goto('/dev-harness/pay-year')
+  await expect(page.getByText('$2,000 or more: send a 1099')).toBeVisible()
+  await expect(page.getByText('$2,000 or more if gifts count')).toBeVisible()
+  await expect(page.getByText('2 outside payments ($410.00) are not matched to a person')).toBeVisible()
+  await expect(page.getByText('Casey Park')).toHaveCount(0)
+  await expectNoSidewaysScroll(page)
+  await page.setViewportSize({ width: 320, height: page.viewportSize()!.height })
+  await expectNoSidewaysScroll(page)
+  await page.getByRole('button', { name: /^Not set/ }).click()
+  await expect(page.getByText('Tap the name to set W-2 or 1099.')).toBeVisible()
+})
+
+test('paid as / My pay: a contractor reads how they are paid', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/me/pay', (r) => r.fulfill(json({ ...MY_PAY, paidAs: '1099' })))
+  await page.goto('/dev-harness/my-pay')
+  await expect(page.getByText('You are paid as: Contractor (1099). No taxes were taken out. You are responsible for your own taxes.')).toBeVisible()
+  await expectNoSidewaysScroll(page)
+})

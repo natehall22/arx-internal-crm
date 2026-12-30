@@ -154,6 +154,7 @@ import LaborReportClient from '@/app/reports/labor/LaborReportClient'
 import CoachingClient from '@/app/reports/coaching/CoachingClient'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
+import PayYearClient from '@/components/payroll/PayYearClient'
 import MyPayClient from '@/components/payroll/MyPayClient'
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
 import SupportAccessCard from '@/components/admin/SupportAccessCard'
@@ -2015,6 +2016,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return searchParams?.nav === '1'
         ? <>{harnessLook(searchParams)}<PageShell width="detail"><SettingsBackLink /><PayWeekClient /></PageShell></>
         : <div className="mx-auto max-w-7xl p-4"><PayWeekClient /></div>
+    case 'pay-year':
+      return <PageShell width="detail"><PayYearClient /></PageShell>
     case 'queued-edits':
       return (
         <div className="h-screen bg-gray-100">

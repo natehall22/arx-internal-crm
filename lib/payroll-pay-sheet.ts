@@ -6,6 +6,7 @@
  * pay-type labels are per company, in `orgs.settings.paySheet`; nothing about any one company is in code.
  */
 import type { PayWeek, PayWeekLine, PayWeekPerson } from '@/lib/payroll-pay-week'
+import { payTaxLine, payTotalWord, type PaidAs } from '@/lib/paid-as'
 import { payoutRoleWord } from '@/lib/payroll-role-words'
 
 export const PAY_SHEET_SETTINGS_KEY = 'paySheet'
@@ -147,15 +148,21 @@ export type PaySheet = {
   showMath: boolean
   /** Employee copy (pay preview email): no customer, street, office reason or commission math; job number only. */
   employeeCopy?: boolean
+  /** Set for a contractor or an employee (lib/paid-as.ts): what is true about tax on this sheet. Absent when nobody said how they are paid. */
+  taxLine?: string
+  /** The word beside the total when it is not "Total to pay" (an employee's total is before taxes). */
+  totalWord?: string
   /** One line per fix / withholding with a typed reason ("26-0037 · Withholding: …"). Printed always, whatever show math says (Nathan, 2026-12-03); commission math stays show-math-only. Absent when there are none. */
   notes?: string[]
 }
 
 /** One person's sheet from the week's own lines. Pure. A zero line is left off; the running total follows the line order. */
-export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWeekPerson, settings: Pick<PaySheetSettings, 'labels' | 'showMath'>, opts: { employeeCopy?: boolean } = {}): PaySheet {
+export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWeekPerson, settings: Pick<PaySheetSettings, 'labels' | 'showMath'>, opts: { employeeCopy?: boolean; paidAs?: PaidAs | null } = {}): PaySheet {
   // Employee copy (pay preview emails leave the CRM): same lines and totals, but no customer, street, office reason or math that can
   // carry a job's price (commission base); only an hourly line keeps its own hours × rate when the company shows math.
   const emp = opts.employeeCopy === true
+  const taxLine = payTaxLine(opts.paidAs)
+  const totalWord = payTotalWord(opts.paidAs, '')
   let running = 0
   const rows: PaySheetRow[] = []
   const notes: string[] = []
@@ -176,7 +183,7 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
     if (reason) notes.push(`${[l.jobNumber, payType].filter(Boolean).join(' · ')}: ${reason}`)
     rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), ...(job ? { job } : {}), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }
-  return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath, ...(emp ? { employeeCopy: true } : {}), ...(notes.length ? { notes } : {}) }
+  return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath, ...(emp ? { employeeCopy: true } : {}), ...(taxLine ? { taxLine } : {}), ...(totalWord ? { totalWord } : {}), ...(notes.length ? { notes } : {}) }
 }
 
 /** First_Last_Pay_Sheet_YYYY-MM-DD.pdf (the pay date). */

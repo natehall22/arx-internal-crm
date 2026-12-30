@@ -69,7 +69,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     const mathLines = sheet.showMath && r.math ? (doc.splitTextToSize(r.math, mathW) as string[]) : []
     const rowH = 22 + (Math.max(lead.length, typeLines.length, mathLines.length, 1) - 1) * 12
     // Break on the row's own height, keeping room for the total block under the last row.
-    if (y + rowH > H - M - 80) {
+    if (y + rowH > H - M - 80 - (sheet.taxLine ? 22 : 0)) {
       doc.rect(M, top, W - 2 * M, y - 12 - top)
       doc.addPage()
       mark()
@@ -90,6 +90,11 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   if (sheet.carried > 0) {
     ink(c.text)
     doc.text(`${money(sheet.carried)} is carried to next week (a check cannot go below $0).`, M + 6, y + 6)
+    y += 22
+  }
+  if (sheet.taxLine) {
+    ink(c.text)
+    doc.text(sheet.taxLine, M + 6, y + 6)
     y += 22
   }
   // The total block (right) and, beside it in the empty lower-left, the Notes: the typed reason of every fix / withholding.
@@ -119,7 +124,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   ink([255, 255, 255])
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
-  doc.text('TOTAL TO PAY', W - M - boxW + 14, y + 28)
+  doc.text((sheet.totalWord ?? 'Total to pay').toUpperCase(), W - M - boxW + 14, y + 28)
   doc.setFontSize(20)
   doc.text(money(sheet.total), W - M - 14, y + 31, { align: 'right' })
   let rest = sheet.notes ?? []

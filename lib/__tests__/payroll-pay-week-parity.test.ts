@@ -110,8 +110,8 @@ function snap(full: Awaited<ReturnType<typeof loadPayWeekFull>>) {
   return JSON.parse(JSON.stringify({ week: full.week, plan: full.plan, units: Array.from(full.units.entries()), minimums: full.minimums, recoveries: full.recoveries }))
 }
 
-async function scenario(variant: 'minimum_asks' | 'minimum_pays') {
-  const db = createFakeDb(seed(variant), { relations, rpc: fakePayrollRpcs })
+async function scenario(variant: 'minimum_asks' | 'minimum_pays', paidAs: Array<Record<string, unknown>> = []) {
+  const db = createFakeDb({ ...seed(variant), user_paid_as: paidAs }, { relations, rpc: fakePayrollRpcs })
   const out: Record<string, unknown> = {}
   // Open the week, then put the office's work on it: hours for one hourly person, a pending and an approved bonus, a fix.
   const first = await loadPayWeekFull(db.client, ORG, NOW)
@@ -150,6 +150,19 @@ describe('Pay this week: the faster read gives exactly the old output', () => {
     expect(actual).toEqual(golden)
     // Order matters on screen (people, lines, needs, warnings): compare the exact serialization too.
     expect(JSON.stringify(actual)).toBe(JSON.stringify(golden))
+  })
+
+  // "Paid as" (2026-12-30) is a label: with everybody W-2, everybody 1099, or a switch in the middle of the week, the week, the plan
+  // Approve commits, the approved week and the next one are the same golden bytes.
+  it.each([
+    ['everyone W-2', [['w2', '2000-01-01']]],
+    ['everyone 1099', [['1099', '2000-01-01']]],
+    ['1099 to W-2 in the middle of the week', [['1099', '2000-01-01'], ['w2', '2026-10-19']]],
+  ])('%s: not one number changes', async (_name, lines) => {
+    const rows = (seed('minimum_pays').users as Array<{ id: string }>).flatMap((u) => lines.map(([paid_as, starts_on]) => ({ id: `${u.id}-${starts_on}`, org_id: ORG, user_id: u.id, paid_as, starts_on, created_at: '2026-10-01T00:00:00Z', removed_at: null })))
+    expect(rows.length).toBeGreaterThan(5)
+    const actual = { asks: await scenario('minimum_asks', rows), pays: await scenario('minimum_pays', rows) }
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(JSON.parse(fs.readFileSync(GOLDEN, 'utf8'))))
   })
 
   it('the fixture exercises every per-person path (so the golden is not vacuous)', async () => {
