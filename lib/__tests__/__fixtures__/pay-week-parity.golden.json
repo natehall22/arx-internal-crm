@@ -121,7 +121,7 @@
      },
      {
       "code": "backlog",
-      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+      "text": "2 jobs that finished before 2026-10-15 are included. Nothing has paid them yet."
      },
      {
       "code": "advance_left",
@@ -326,6 +326,7 @@
       "jobNumber": "26-0180",
       "address": "26-0180 Main St",
       "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "code": "no_pay_plan_on_sale_date",
       "who": []
      },
      {
@@ -333,6 +334,7 @@
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
       "reason": "Customer still owes $4,200 of $21,000",
+      "code": "owes",
       "who": [
        {
         "name": "Jordan Vale",
@@ -351,6 +353,7 @@
       "jobNumber": "26-0160",
       "address": "26-0160 Main St",
       "reason": "Install not marked complete",
+      "code": "not_installed",
       "who": [
        {
         "name": "Jordan Vale",
@@ -765,6 +768,7 @@
       },
       "reason": "no_pay_plan_on_sale_date",
       "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "reasonCode": "no_pay_plan_on_sale_date",
       "collectedCents": 0,
       "rows": []
      },
@@ -789,6 +793,7 @@
       },
       "reason": "not_funded",
       "reasonText": "Customer still owes $4,200 of $21,000",
+      "reasonCode": "owes",
       "collectedCents": 1680000,
       "rows": [
        {
@@ -884,6 +889,7 @@
       },
       "reason": "not_installed",
       "reasonText": "Install not marked complete",
+      "reasonCode": "not_installed",
       "collectedCents": 0,
       "rows": [
        {
@@ -1124,7 +1130,7 @@
      },
      {
       "code": "backlog",
-      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+      "text": "2 jobs that finished before 2026-10-15 are included. Nothing has paid them yet."
      },
      {
       "code": "advance_left",
@@ -1351,6 +1357,7 @@
       "jobNumber": "26-0180",
       "address": "26-0180 Main St",
       "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "code": "no_pay_plan_on_sale_date",
       "who": []
      },
      {
@@ -1358,6 +1365,7 @@
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
       "reason": "Customer still owes $4,200 of $21,000",
+      "code": "owes",
       "who": [
        {
         "name": "Jordan Vale",
@@ -1376,6 +1384,7 @@
       "jobNumber": "26-0160",
       "address": "26-0160 Main St",
       "reason": "Install not marked complete",
+      "code": "not_installed",
       "who": [
        {
         "name": "Jordan Vale",
@@ -1790,6 +1799,7 @@
       },
       "reason": "no_pay_plan_on_sale_date",
       "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "reasonCode": "no_pay_plan_on_sale_date",
       "collectedCents": 0,
       "rows": []
      },
@@ -1814,6 +1824,7 @@
       },
       "reason": "not_funded",
       "reasonText": "Customer still owes $4,200 of $21,000",
+      "reasonCode": "owes",
       "collectedCents": 1680000,
       "rows": [
        {
@@ -1909,6 +1920,7 @@
       },
       "reason": "not_installed",
       "reasonText": "Install not marked complete",
+      "reasonCode": "not_installed",
       "collectedCents": 0,
       "rows": [
        {
@@ -2154,7 +2166,7 @@
      },
      {
       "code": "backlog",
-      "text": "2 jobs that finished before 2026-10-15 are included — nothing has paid them yet."
+      "text": "2 jobs that finished before 2026-10-15 are included. Nothing has paid them yet."
      },
      {
       "code": "advance_left",
@@ -2403,6 +2415,7 @@
       "jobNumber": "26-0180",
       "address": "26-0180 Main St",
       "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "code": "no_pay_plan_on_sale_date",
       "who": []
      },
      {
@@ -2410,6 +2423,7 @@
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
       "reason": "Customer still owes $4,200 of $21,000",
+      "code": "owes",
       "who": [
        {
         "name": "Jordan Vale",
@@ -2428,6 +2442,7 @@
       "jobNumber": "26-0160",
       "address": "26-0160 Main St",
       "reason": "Install not marked complete",
+      "code": "not_installed",
       "who": [
        {
         "name": "Jordan Vale",
@@ -2842,6 +2857,7 @@
       },
       "reason": "no_pay_plan_on_sale_date",
       "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "reasonCode": "no_pay_plan_on_sale_date",
       "collectedCents": 0,
       "rows": []
      },
@@ -2866,6 +2882,7 @@
       },
       "reason": "not_funded",
       "reasonText": "Customer still owes $4,200 of $21,000",
+      "reasonCode": "owes",
       "collectedCents": 1680000,
       "rows": [
        {
@@ -2961,6 +2978,7 @@
       },
       "reason": "not_installed",
       "reasonText": "Install not marked complete",
+      "reasonCode": "not_installed",
       "collectedCents": 0,
       "rows": [
        {
@@ -3681,6 +3699,7 @@
       "jobNumber": "26-0180",
       "address": "26-0180 Main St",
       "reason": "Nia Late has no pay plan on Oct 3, 2026",
+      "code": "no_pay_plan_on_sale_date",
       "who": []
      },
      {
@@ -3688,6 +3707,7 @@
       "jobNumber": "26-0150",
       "address": "26-0150 Main St",
       "reason": "Customer still owes $4,200 of $21,000",
+      "code": "owes",
       "who": [
        {
         "name": "Jordan Vale",
@@ -3706,6 +3726,7 @@
       "jobNumber": "26-0160",
       "address": "26-0160 Main St",
       "reason": "Install not marked complete",
+      "code": "not_installed",
       "who": [
        {
         "name": "Jordan Vale",
@@ -3846,6 +3867,7 @@
       },
       "reason": "no_pay_plan_on_sale_date",
       "reasonText": "Nia Late has no pay plan on Oct 3, 2026",
+      "reasonCode": "no_pay_plan_on_sale_date",
       "collectedCents": 0,
       "rows": []
      },
@@ -3870,6 +3892,7 @@
       },
       "reason": "not_funded",
       "reasonText": "Customer still owes $4,200 of $21,000",
+      "reasonCode": "owes",
       "collectedCents": 1680000,
       "rows": [
        {
@@ -3965,6 +3988,7 @@
       },
       "reason": "not_installed",
       "reasonText": "Install not marked complete",
+      "reasonCode": "not_installed",
       "collectedCents": 0,
       "rows": [
        {

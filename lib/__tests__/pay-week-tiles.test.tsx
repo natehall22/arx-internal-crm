@@ -24,7 +24,7 @@ describe('Pay this week: numbers on top, Approve in the one bottom bar', () => {
     render(<PayWeekClient />)
     await screen.findByText('Total to pay')
     expect(screen.getAllByText('$4,200.50').length).toBeGreaterThan(0)
-    expect(screen.getByText('rolls to next week')).toBeTruthy()
+    expect(screen.getByText('not on this check')).toBeTruthy()
     const bar = screen.getByTestId('page-bottom-bar')
     expect(bar.textContent).toContain('Approve $4,200.50')
     // Fixed at every width: never turns static, sits right of the sidebar from md, hidden in print.

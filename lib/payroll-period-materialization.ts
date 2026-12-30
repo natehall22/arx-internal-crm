@@ -218,6 +218,8 @@ export type WaitingJob = {
   reason: string
   /** Plain-English reason shown to office and reps. */
   reasonText: string
+  /** `reason`, with 'not_funded' split by what is missing (waitingReason): screens mark from this, never from the words. */
+  reasonCode: string
   collectedCents: number
   /** Estimated lines, same math as an approved run; empty when the engine could not price the job. */
   rows: PlannedPayoutRow[]
@@ -258,19 +260,27 @@ const WAITING_TEXT: Record<string, string> = {
   [NO_PAY_PLAN_ON_SALE_DATE]: 'Someone on this job has no pay plan on its sale date',
 }
 
-export function waitingReasonText(reason: string, collectedCents: number, saleAmount: number | null, invoiceTaxCents?: number | null, tmInvoicedCents?: number | null, tmPending?: boolean | null): string {
+/** Why a job waits, as a code and in words. */
+export function waitingReason(reason: string, collectedCents: number, saleAmount: number | null, invoiceTaxCents?: number | null, tmInvoicedCents?: number | null, tmPending?: boolean | null): { code: string; text: string } {
   if (reason === 'not_funded') {
     // What the customer owes — the one rule's requiredCents (lib/job-collection.ts): sale + invoice tax, or for a time &
     // materials job what it was invoiced.
     const c = evaluateJobCollection({ saleAmount, invoiceTaxCents, timeAndMaterialsInvoicedCents: tmInvoicedCents ?? null, timeAndMaterialsPending: tmPending ?? null, collectedCents })
-    if (c.waitingOnBilling) return 'Hours or lot work still being billed (a draft invoice, clocked days not billed yet, or lot work not invoiced)'
+    if (c.waitingOnBilling) return { code: 'billing', text: 'Hours or lot work still being billed (a draft invoice, clocked days not billed yet, or lot work not invoiced)' }
     const sale = c.missingSaleAmount ? 0 : c.requiredCents
-    if (tmInvoicedCents != null && sale === 0) return 'Nothing invoiced yet'
+    if (tmInvoicedCents != null && sale === 0) return { code: 'nothing_invoiced', text: 'Nothing invoiced yet' }
     const owed = Math.max(0, sale - collectedCents) / 100
     const fmt = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
-    return sale > 0 ? `Customer still owes ${fmt(owed)} of ${fmt(sale / 100)}` : 'No sale amount on file'
+    return sale > 0 ? { code: 'owes', text: `Customer still owes ${fmt(owed)} of ${fmt(sale / 100)}` } : { code: 'no_sale_amount', text: 'No sale amount on file' }
   }
-  return WAITING_TEXT[reason] ?? 'Not payable yet'
+  return { code: reason, text: WAITING_TEXT[reason] ?? 'Not payable yet' }
+}
+
+export const waitingReasonText = (...args: Parameters<typeof waitingReason>): string => waitingReason(...args).text
+
+function waitingWhy(reason: string, collectedCents: number, job: JobRow) {
+  const why = waitingReason(reason, collectedCents, job.sale_amount, job.invoice_tax_cents, job.tm_invoiced_cents, job.tm_pending)
+  return { reasonText: why.text, reasonCode: why.code }
 }
 
 /**
@@ -772,7 +782,7 @@ export async function planPayrollPeriod(
         waiting.push({
           job,
           reason: priced.skip,
-          reasonText: priced.detail ?? waitingReasonText(priced.skip, sumCollectedCents(paymentsByJob.get(job.id) || []), job.sale_amount, job.invoice_tax_cents, job.tm_invoiced_cents, job.tm_pending),
+          ...(priced.detail ? { reasonText: priced.detail, reasonCode: priced.skip } : waitingWhy(priced.skip, sumCollectedCents(paymentsByJob.get(job.id) || []), job)),
           collectedCents: sumCollectedCents(paymentsByJob.get(job.id) || []),
           rows: [],
         })
@@ -857,7 +867,7 @@ export async function planPayrollPeriod(
     waiting.push({
       job: item.job,
       reason,
-      reasonText: planGap ?? waitingReasonText(reason, collectedCents, item.job.sale_amount, item.job.invoice_tax_cents, item.job.tm_invoiced_cents, item.job.tm_pending),
+      ...(planGap ? { reasonText: planGap, reasonCode: reason } : waitingWhy(reason, collectedCents, item.job)),
       collectedCents,
       rows: 'skip' in priced ? [] : priced.rows,
     })

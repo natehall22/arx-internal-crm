@@ -89,9 +89,9 @@ export default function PayPreviewCard({ periodId, people, refreshKey }: { perio
   ].filter(Boolean).join(' · ')
 
   return (
-    <section aria-labelledby="preview-h" className="rounded-ui border border-surface-line bg-surface p-4 text-ink">
+    <section aria-labelledby="preview-h" className="px-4 py-2 text-ink">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="preview-h" className="text-ui-base font-semibold text-ink">Pay previews</h2>
+        <h2 id="preview-h" className="text-ui-sm font-semibold text-ink">Pay previews</h2>
         <Button variant="secondary" size="sm" loading={sending} disabled={toSend === 0} onClick={() => send()}>
           {toSend === 0 ? 'Previews up to date' : `Send pay previews (${toSend})`}
         </Button>
@@ -106,7 +106,7 @@ export default function PayPreviewCard({ periodId, people, refreshKey }: { perio
         ) : null}
       </p>
       {editing && state.canEditSchedule ? <ScheduleEditor state={state} onSaved={() => { setEditing(false); void load() }} /> : null}
-      <details className="mt-2">
+      <details>
         <summary className="min-h-tap cursor-pointer py-2 text-ui-sm font-semibold text-ink">Who got what ({rows.length})</summary>
         <ul className="divide-y divide-surface-line">
           {rows.map(({ p, status }) => (
@@ -177,7 +177,7 @@ function ScheduleEditor({ state, onSaved }: { state: PayPreviewState; onSaved: (
     }
   }
   return (
-    <div className="mt-2 rounded-ui border border-surface-line p-3 text-ink">
+    <div className="mt-2 rounded-box border border-surface-line bg-inset p-3 text-ink">
       <p className="text-ui-sm text-ink">Previews for the week that just ended go out on (company time):</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <label className="text-ui-sm text-ink">
