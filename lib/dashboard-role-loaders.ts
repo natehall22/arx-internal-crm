@@ -63,6 +63,7 @@ import { addDaysYmd, daysBetweenYmd, isOneOffPlan, planPriceOn, planVisitDates, 
 import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, loadVisitStatusRows, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { applyTodayProfile, loadOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
 import { loadClockState, loadWorkSecondsByJob, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
 import {
@@ -413,14 +414,14 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     rows: [],
   }
   if (ids.length === 0) return lb
-  const [facts, ledger, budgetRes, seconds] = await Promise.all([
+  const [facts, ledger, budgetLines, seconds] = await Promise.all([
     loadJobInvoiceFacts(ctx.admin, ids),
     loadJobCostLedger(ctx.admin, ctx.orgId, ids),
-    db.from('job_budget_lines').select('job_id, amount').in('job_id', ids),
+    selectIn<{ job_id: string; amount: number | string }>(ids, (part, from, to) => db.from('job_budget_lines').select('job_id, amount').in('job_id', part).order('id').range(from, to)).catch(() => []),
     ctx.features?.timeTracking === false ? Promise.resolve(null) : loadWorkSecondsByJob(ctx.admin, ctx.orgId, { fromIso: '2000-01-01T00:00:00.000Z', toIso: new Date(ctx.now.getTime() + 86_400_000).toISOString(), jobIds: ids }).catch(() => null),
   ])
   const budget = new Map<string, number>()
-  for (const b of ((budgetRes.error ? [] : budgetRes.data) ?? []) as Array<{ job_id: string; amount: number | string }>) budget.set(b.job_id, (budget.get(b.job_id) ?? 0) + (num(b.amount) ?? 0))
+  for (const b of budgetLines) budget.set(b.job_id, (budget.get(b.job_id) ?? 0) + (num(b.amount) ?? 0))
   lb.rows = jobs.map((j) => {
     const summary = ledgerSummaryFor(ledger, j.id)
     // No costs entered is "no cost recorded yet", never a $0 cost and a 100% margin (lib/job-cost-state.ts).

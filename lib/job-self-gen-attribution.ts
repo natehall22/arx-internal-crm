@@ -32,6 +32,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import type { DealCommissionRoleParticipant } from '@/lib/payroll-export'
 import { normalizeCommissionRatePercent } from '@/lib/commission-rate'
 
@@ -76,21 +77,21 @@ export async function loadSelfGenByOpportunity(
   const out = new Map<string, SelfGenOpportunityRow>()
   if (opportunityIds.length === 0) return out
 
-  const { data, error } = await supabase
-    .from('opportunities')
-    .select('id, is_self_generated, self_generated_source, owner_user_id, setter_user_id')
-    .eq('org_id', orgId)
-    .in('id', opportunityIds)
-
-  if (error) throw error
-
-  for (const row of (data || []) as Array<{
+  const rows = await selectIn<{
     id: string
     is_self_generated: boolean | null
     self_generated_source: string | null
     owner_user_id: string | null
     setter_user_id: string | null
-  }>) {
+  }>(opportunityIds, (ids) =>
+    supabase
+      .from('opportunities')
+      .select('id, is_self_generated, self_generated_source, owner_user_id, setter_user_id')
+      .eq('org_id', orgId)
+      .in('id', ids)
+  )
+
+  for (const row of rows) {
     out.set(row.id, {
       isSelfGenerated: payableSelfGenFlag(
         row.is_self_generated,

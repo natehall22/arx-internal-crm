@@ -5,6 +5,7 @@ import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } fr
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { roundMoney } from '@/lib/money'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   buildAdditiveParticipantsForJob,
   loadDerivedCommissionContext,
@@ -229,21 +230,26 @@ export async function materializePayrollPeriod(
     throw new Error(`Cannot materialize a ${period.status} payroll period`)
   }
 
-  let jobsQuery = supabase
-    .from('production_jobs')
-    .select(
-      'id, job_number, status, sale_date, sale_amount, commission_comp_base, commission_pre_tax_subtotal, dealer_fee_amount, salesperson_id, project_id, completed_at, allow_close_with_balance, close_balance_by, close_balance_at'
-    )
-    .eq('org_id', orgId)
-    .not('sale_date', 'is', null)
-    .lte('sale_date', period.cutoff_at.slice(0, 10))
-    .in('status', ['complete', 'collected'])
-    // Settled outside the CRM before cutover: the CRM never pays these (and the double-pay checks never see them).
-    .is('payroll_settled_externally_at', null)
-  if (input.onlyJobIds?.length) jobsQuery = jobsQuery.in('id', input.onlyJobIds)
-  const { data: jobData, error: jobError } = await jobsQuery
-  if (jobError) throw jobError
-  const candidateJobs = (jobData || []) as JobRow[]
+  /** `ids` null = every job of the company. */
+  const jobsPage = (ids: string[] | null, from: number, to: number) => {
+    let q = supabase
+      .from('production_jobs')
+      .select(
+        'id, job_number, status, sale_date, sale_amount, commission_comp_base, commission_pre_tax_subtotal, dealer_fee_amount, salesperson_id, project_id, completed_at, allow_close_with_balance, close_balance_by, close_balance_at'
+      )
+      .eq('org_id', orgId)
+      .not('sale_date', 'is', null)
+      .lte('sale_date', period.cutoff_at.slice(0, 10))
+      .in('status', ['complete', 'collected'])
+      // Settled outside the CRM before cutover: the CRM never pays these (and the double-pay checks never see them).
+      .is('payroll_settled_externally_at', null)
+    if (ids) q = q.in('id', ids) // id-list-ok: read through selectIn below
+    // Pages need an order; this is the one the pay-week planner uses.
+    return q.order('sale_date', { ascending: true }).order('id', { ascending: true }).range(from, to)
+  }
+  const candidateJobs = input.onlyJobIds?.length
+    ? await selectIn<JobRow>(Array.from(new Set(input.onlyJobIds)), (ids, from, to) => jobsPage(ids, from, to))
+    : await fetchSupabaseAllPages<JobRow>((from, to) => jobsPage(null, from, to))
   const jobIds = candidateJobs.map((j) => j.id)
   // Invoice sales tax is owed on top of sale_amount (lib/job-invoice-tax.ts); 0 for jobs without it.
   const invoiceTaxByJob = jobIds.length ? await loadJobInvoiceFacts(supabase, jobIds) : new Map<string, JobInvoiceFacts>()
@@ -265,56 +271,50 @@ export async function materializePayrollPeriod(
   }
 
   const [
-    { data: existingSnapshots, error: existingError },
-    { data: stateData, error: stateError },
-    { data: paymentData, error: paymentError },
-    { data: costData, error: costError },
-    { data: periodLineData, error: periodLineError },
+    existingSnapshots,
+    stateData,
+    paymentData,
+    costData,
+    periodLineData,
   ] = await Promise.all([
-    supabase.from('payroll_job_snapshots').select('id, job_id, payroll_period_id').in('job_id', jobIds),
-    supabase
-      .from('job_payroll_state')
-      .select('job_id, install_completed_at, fully_funded_at, costs_ready_at')
-      .eq('org_id', orgId)
-      .in('job_id', jobIds),
-    supabase
-      .from('job_payments')
-      .select('job_id, amount_cents, funding_status, paid_at, created_at')
-      .in('job_id', jobIds),
+    selectIn<{ id: string; job_id: string; payroll_period_id: string }>(jobIds, (ids, from, to) =>
+      supabase.from('payroll_job_snapshots').select('id, job_id, payroll_period_id').eq('org_id', orgId).in('job_id', ids).order('id').range(from, to)),
+    // One row per job (its key is the job).
+    selectIn<JobStateRow>(jobIds, (ids) =>
+      supabase
+        .from('job_payroll_state')
+        .select('job_id, install_completed_at, fully_funded_at, costs_ready_at')
+        .eq('org_id', orgId)
+        .in('job_id', ids)),
+    selectIn<PaymentRow>(jobIds, (ids, from, to) =>
+      // org-scope-ok: the job ids were read for this company just above; older payments have no org_id
+      supabase.from('job_payments').select('job_id, amount_cents, funding_status, paid_at, created_at').in('job_id', ids).order('id').range(from, to)),
     // The one cost ledger reader (lib/job-cost-ledger.ts): live lines only, so an archived
     // duplicate (26-0013's two $918 lending-fee lines) no longer counts or blocks.
-    loadJobCostLedger(supabase, orgId, jobIds).then(
-      (ledger) => ({ data: Array.from(ledger.values()).flatMap((entry) => entry.lines), error: null }),
-      (error) => ({ data: null, error })
-    ),
-    supabase
-      .from('payroll_payout_lines')
-      .select('payroll_job_snapshot_id')
-      .eq('payroll_period_id', periodId)
-      .in('job_id', jobIds),
+    loadJobCostLedger(supabase, orgId, jobIds).then((ledger) => Array.from(ledger.values()).flatMap((entry) => entry.lines)),
+    selectIn<{ payroll_job_snapshot_id: string }>(jobIds, (ids, from, to) =>
+      supabase.from('payroll_payout_lines').select('payroll_job_snapshot_id').eq('org_id', orgId).eq('payroll_period_id', periodId).in('job_id', ids).order('id').range(from, to)),
   ])
-  const loadError = existingError || stateError || paymentError || costError || periodLineError
-  if (loadError) throw loadError
 
   // A job counts as paid if it has a snapshot in ANOTHER period, or one in THIS period
   // that has payout lines. A lineless snapshot in this period is debris from a failed
   // write (nothing was paid), so the job is retried; the same-period upsert below
   // reuses that snapshot row.
   const snapshotIdsWithLinesHere = new Set(
-    (periodLineData || []).map((r) => r.payroll_job_snapshot_id as string)
+    periodLineData.map((r) => r.payroll_job_snapshot_id)
   )
   const alreadySnapshotted = new Set(
-    (existingSnapshots || [])
-      .filter((r) => r.payroll_period_id !== periodId || snapshotIdsWithLinesHere.has(r.id as string))
-      .map((r) => r.job_id as string)
+    existingSnapshots
+      .filter((r) => r.payroll_period_id !== periodId || snapshotIdsWithLinesHere.has(r.id))
+      .map((r) => r.job_id)
   )
-  const stateByJob = new Map((stateData || []).map((r) => [r.job_id as string, r as JobStateRow]))
+  const stateByJob = new Map(stateData.map((r) => [r.job_id, r]))
   const paymentsByJob = new Map<string, PaymentRow[]>()
-  for (const row of (paymentData || []) as PaymentRow[]) {
+  for (const row of paymentData) {
     paymentsByJob.set(row.job_id, [...(paymentsByJob.get(row.job_id) || []), row])
   }
   const costsByJob = new Map<string, CostRow[]>()
-  for (const row of (costData || []) as CostRow[]) {
+  for (const row of costData as CostRow[]) {
     costsByJob.set(row.job_id, [...(costsByJob.get(row.job_id) || []), row])
   }
 
@@ -356,29 +356,17 @@ export async function materializePayrollPeriod(
   const projectIds = Array.from(
     new Set(eligibleJobs.map((j) => j.project_id).filter((v): v is string => Boolean(v)))
   )
-  const { data: projects, error: projectError } = projectIds.length
-    ? await supabase
-        .from('projects')
-        .select('id, opportunity_id')
-        .eq('org_id', orgId)
-        .in('id', projectIds)
-    : { data: [], error: null }
-  if (projectError) throw projectError
+  const projects = await selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (ids) =>
+    supabase.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', ids))
   const opportunityIds = Array.from(
-    new Set((projects || []).map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
+    new Set(projects.map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
   )
-  const { data: opportunities, error: opportunityError } = opportunityIds.length
-    ? await supabase
-        .from('opportunities')
-        .select('id, owner_user_id, setter_user_id')
-        .eq('org_id', orgId)
-        .in('id', opportunityIds)
-    : { data: [], error: null }
-  if (opportunityError) throw opportunityError
-  const oppById = new Map((opportunities || []).map((o) => [o.id as string, o]))
+  const opportunities = await selectIn<{ id: string; owner_user_id: string | null; setter_user_id: string | null }>(opportunityIds, (ids) =>
+    supabase.from('opportunities').select('id, owner_user_id, setter_user_id').eq('org_id', orgId).in('id', ids))
+  const oppById = new Map(opportunities.map((o) => [o.id, o]))
   const oppByProjectId = new Map<string, { owner_user_id?: string | null; setter_user_id?: string | null } | null>()
   const oppIdByProjectId = new Map<string, string>()
-  for (const project of projects || []) {
+  for (const project of projects) {
     oppByProjectId.set(
       project.id as string,
       project.opportunity_id ? oppById.get(project.opportunity_id as string) || null : null
@@ -715,6 +703,7 @@ export async function materializePayrollPeriod(
     snapshotsCreated += 1
     payoutLinesCreated += missingRows.length
 
+    // org-scope-ok: `job` was read for this company above, and the row carries its org_id
     const { error: stateUpdateError } = await supabase.from('job_payroll_state').upsert(
       {
         job_id: job.id,

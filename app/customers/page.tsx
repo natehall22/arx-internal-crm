@@ -24,10 +24,12 @@ import { tickerWindows } from '@/lib/ticker-windows'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { chunks as idChunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
+import { IN_AT_ONCE, IN_CHUNK } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadMySuggestion } from '@/lib/gopher/suggestions'
 
-/** Every row of a "who bought" read (400 customers can have more than 1,000 projects); a failure is reported, not thrown. */
+/** Every row of a "who bought" read (200 customers can have more than 1,000 projects); a failure is reported, not thrown. */
 async function everyRow(read: Parameters<typeof fetchSupabaseAllPages<{ customer_id: string | null }>>[0]) {
   try {
     return { rows: await fetchSupabaseAllPages<{ customer_id: string | null }>(read), failed: false }
@@ -115,8 +117,8 @@ export default async function CustomersPage({
         const dealIds = await loadDealTileIds(scopeAdmin, scope, won, w)
         if (dealIds) {
           const custIds = new Set<string>()
-          for (let i = 0; i < dealIds.length; i += 400) {
-            const { data: opps, error } = await scopeAdmin.from('opportunities').select('customer_id').eq('org_id', profile.org_id).in('id', dealIds.slice(i, i + 400))
+          for (const part of idChunks(dealIds, IN_CHUNK)) {
+            const { data: opps, error } = await scopeAdmin.from('opportunities').select('customer_id').eq('org_id', profile.org_id).in('id', part)
             if (error) listFailed = true
             for (const o of opps ?? []) if (o.customer_id) custIds.add(o.customer_id as string)
           }
@@ -151,10 +153,8 @@ export default async function CustomersPage({
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
     const buyers = new Set<string>()
-    const chunks: string[][] = []
-    for (let i = 0; i < ids.length; i += 400) chunks.push(ids.slice(i, i + 400))
-    // Every chunk at once (the same two reads per chunk as before; a set does not care which answers first).
-    await Promise.all(chunks.map(async (chunk) => {
+    // A few chunks at a time (a set does not care which answers first).
+    await mapLimit(idChunks(ids, IN_CHUNK), IN_AT_ONCE, async (chunk) => {
       const [proj, won] = await Promise.all([
         everyRow((from, to) => supabase.from('projects').select('customer_id').eq('org_id', profile.org_id).in('customer_id', chunk).order('id').range(from, to)),
         everyRow((from, to) => supabase.from('opportunities').select('customer_id').eq('org_id', profile.org_id).eq('status', 'won').in('customer_id', chunk).order('id').range(from, to)),
@@ -162,7 +162,7 @@ export default async function CustomersPage({
       // Unknown who has bought = say the list failed, never show buyers as prospects.
       if (proj.failed || won.failed) listFailed = true
       for (const r of [...proj.rows, ...won.rows]) if (r.customer_id) buyers.add(r.customer_id)
-    }))
+    })
     customers = (data ?? []).map((c) => ({ ...c, bought: buyers.has(c.id as string) }))
   }
 

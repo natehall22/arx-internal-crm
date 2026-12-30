@@ -20,7 +20,7 @@ import {
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { roundMoney } from '@/lib/money'
 import { addEasternDays } from '@/lib/weekly-payroll/cutoff'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 
 export type HybridComponentForUnitPay = {
   type: string
@@ -326,20 +326,18 @@ export async function fetchPeriodUnitPayLinesForUser(
     >()
 
     if (oppIds.length > 0) {
-      const oppRows = await fetchSupabaseAllPages<{
+      const oppRows = await selectIn<{
         id: string
         lead_id: string | null
         address_text: string | null
         leads: { homeowner_name?: string | null } | { homeowner_name?: string | null }[] | null
         customers: { name?: string | null } | { name?: string | null }[] | null
-      }>(async (from, to) =>
+      }>(oppIds, (ids) =>
         supabase
           .from('opportunities')
           .select('id, lead_id, address_text, leads(homeowner_name), customers(name)')
           .eq('org_id', orgId)
-          .in('id', oppIds)
-          .order('id', { ascending: true })
-          .range(from, to)
+          .in('id', ids)
       )
 
       for (const row of oppRows) {

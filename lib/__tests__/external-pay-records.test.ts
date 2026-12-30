@@ -152,7 +152,7 @@ describe('commission actual: pay made outside the CRM', () => {
 function failing(error: { code: string; message: string }) {
   const answer = { data: null, error }
   const b: Record<string, unknown> = {}
-  for (const k of ['select', 'eq', 'in', 'is', 'order', 'limit']) b[k] = () => b
+  for (const k of ['select', 'eq', 'in', 'is', 'order', 'range', 'limit']) b[k] = () => b
   b.maybeSingle = () => Promise.resolve(answer)
   b.single = () => Promise.resolve(answer)
   b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(answer).then(res, rej)
