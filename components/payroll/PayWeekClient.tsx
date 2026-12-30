@@ -187,7 +187,7 @@ export default function PayWeekClient() {
           { key: 'total', label: draft ? 'Total to pay' : 'Total paid', value: formatMoney(week.totals.amount) },
           { key: 'people', label: 'People', value: week.totals.people },
           ...(draft ? [
-            { key: 'waiting', label: 'Waiting', value: week.waiting.length, hint: 'rolls to next week' },
+            { key: 'waiting', label: 'Waiting', value: week.waiting.length, hint: 'not on this check' },
             { key: 'needs', label: 'Needs you', value: openNeeds.length, tone: openNeeds.length > 0 ? 'warn' as const : 'neutral' as const, href: openNeeds.length > 0 ? '#needs-h' : undefined },
           ] : []),
         ]}
@@ -219,13 +219,14 @@ export default function PayWeekClient() {
         <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
       <Tabs defaultValue="people">
         <TabsList>
-          <TabsTrigger value="people">By person ({week.totals.people})</TabsTrigger>
+          <TabsTrigger value="people">By person ({week.people.length})</TabsTrigger>
           <TabsTrigger value="jobs">By job ({week.jobs.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="people" className="pt-3">
+          {week.people.length !== week.totals.people ? <p className="mb-2 text-ui-base text-ink">{peopleCounted(week.people, week.totals.people, draft)}</p> : null}
           {week.people.length === 0 ? <EmptyState title="Nothing to pay this week" body="No job is ready to pay and no hours or bonuses are in." /> : (
             <Card className="overflow-hidden">
-              {week.people.map((p) => <Person key={p.userId} p={p} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
+              {week.people.map((p) => <Person key={p.userId} p={p} draft={draft} leftAfter={owedAfter(week.advances ?? [], p.userId)} open={!!open[p.userId]} toggle={() => setOpen((o) => ({ ...o, [p.userId]: !o[p.userId] }))} onRemove={draft ? removeFix : undefined} onChange={draft ? (_pp, l) => { if (l.jobId) setSplitJob(l.jobId) } : undefined} />)}
             </Card>
           )}
         </TabsContent>
@@ -324,7 +325,7 @@ export default function PayWeekClient() {
       <Dialog open={confirming} onOpenChange={(o) => { if (!busy) setConfirming(o) }}>
         <DialogContent title={`Approve ${formatMoney(week.totals.amount)}?`} description={`This pays ${week.totals.people} ${week.totals.people === 1 ? 'person' : 'people'} on ${formatDateWeekday(week.period.payDate)}. An approved week never reopens: a mistake is fixed on next week's check.`}>
           {week.backlog.jobs > 0 ? (
-            <p className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink"><b>Includes {formatMoney(week.backlog.amount)} for {week.backlog.jobs} job{week.backlog.jobs > 1 ? 's' : ''} that finished before {formatDateWeekday(week.backlog.since)}</b> — nothing has paid {week.backlog.jobs > 1 ? 'them' : 'it'} yet. Make sure that is right.</p>
+            <p className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink"><b>Includes {formatMoney(week.backlog.amount)} for {week.backlog.jobs} job{week.backlog.jobs > 1 ? 's' : ''} that finished before {formatDateWeekday(week.backlog.since)}.</b> Nothing has paid {week.backlog.jobs > 1 ? 'them' : 'it'} yet. Make sure that is right.</p>
           ) : null}
           {missingHours.length ? (
             <p className="rounded-ui border border-danger bg-red-50 p-3 text-ui-base text-ink"><b>No hours entered for {missingHours.map((n) => n.name).join(', ')}.</b> They are paid nothing for hours this week. Hours added later go on next week&apos;s check as a fix.</p>
@@ -399,6 +400,18 @@ export default function PayWeekClient() {
   )
 }
 
+/** Why the list is longer than the People box: "6 to pay, 1 missing hours". */
+function peopleCounted(people: PayWeekPerson[], paid: number, draft: boolean) {
+  const rest = people.filter((p) => p.total <= 0)
+  const missing = rest.filter((p) => p.hoursMissing).length
+  return [`${paid} ${draft ? 'to pay' : 'paid'}`, missing ? `${missing} missing hours` : '', rest.length - missing ? `${rest.length - missing} at $0` : ''].filter(Boolean).join(', ')
+}
+
+/** Open week only: the server's "still owed" includes this check's take-back, so this is what remains after it. */
+function owedAfter(advances: PayWeekData['advances'], userId: string) {
+  return advances.filter((a) => a.userId === userId).reduce((s, a) => s + Math.round((a.outstanding - a.thisWeek) * 100), 0) / 100
+}
+
 /** The first part of the pay week ("Monday to Sunday"); the closing and paying rules open under it. */
 function PayWeekWords({ words }: { words: string }) {
   const [days, ...rest] = words.split(' · ')
@@ -456,7 +469,7 @@ function Waiting({ waiting, onChange }: { waiting: PayWeekData['waiting']; onCha
   )
 }
 
-function Person({ p, open, toggle, onChange, onRemove }: { p: PayWeekPerson; open: boolean; toggle: () => void; onChange?: (p: PayWeekPerson, l: PayWeekLine) => void; onRemove?: (id: string) => void }) {
+function Person({ p, draft, leftAfter, open, toggle, onChange, onRemove }: { p: PayWeekPerson; draft: boolean; leftAfter: number; open: boolean; toggle: () => void; onChange?: (p: PayWeekPerson, l: PayWeekLine) => void; onRemove?: (id: string) => void }) {
   const advanceBack = -p.lines.reduce((s, l) => s + (l.adjustmentKind === 'advance_recovery' ? l.amount : 0), 0)
   return (
     <div className="border-b border-surface-line last:border-b-0">
@@ -465,7 +478,7 @@ function Person({ p, open, toggle, onChange, onRemove }: { p: PayWeekPerson; ope
         <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
           <span className="block break-words font-semibold text-ink sm:min-w-[12rem]">{p.name}</span>
           <span className="block text-ui-sm text-ink-muted">{p.roleLabel}</span>
-          {advanceBack > 0 ? <span className="block text-ui-sm font-semibold text-ink">{formatPrice(advanceBack)} advance taken out</span> : null}
+          {advanceBack > 0 ? <span className="block text-ui-sm font-semibold text-ink">{draft ? `Advance taken out of this check: ${formatPrice(advanceBack)}${leftAfter > 0 ? ` · ${formatPrice(leftAfter)} still owed after this` : ''}` : `${formatPrice(advanceBack)} advance repaid`}</span> : null}
         </span>
         <span className="shrink-0 text-right text-ui-lg font-bold tabular-nums text-ink">{p.hoursMissing ? <><Badge tone="warning" className="mr-2">Hours missing</Badge>{p.total > 0 ? formatMoney(p.total) : null}</> : formatMoney(p.total)}</span>
       </button>
@@ -476,8 +489,8 @@ function Person({ p, open, toggle, onChange, onRemove }: { p: PayWeekPerson; ope
             <li key={i} className="flex items-start justify-between gap-3 border-t border-surface-line py-2 first:border-t-0">
               <span className="min-w-0 break-words">
                 <Badge tone="neutral" className="mr-1.5">{l.kind === 'Adjustment' ? (l.adjustmentKind === 'advance_recovery' ? 'Advance' : l.jobId ? adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) : 'Fix') : l.kind}</Badge>
-                <span className="break-words text-ui-base text-ink">{(l.jobId ? jobLineLabel(l) : '') || formatDatesInText(l.what)}</span>
-                <span className="block text-ui-sm text-ink-muted">{formatDatesInText(l.math)}</span>
+                <span className="break-words text-ui-base text-ink">{(l.jobId ? jobLineLabel(l) : '') || (draft && l.adjustmentKind === 'advance_recovery' ? 'Advance taken out of this check' : formatDatesInText(l.what))}</span>
+                <span className="block text-ui-sm text-ink-muted">{formatDatesInText(draft && l.adjustmentKind === 'advance_recovery' ? l.math.replace(/^Advance repaid: /, '') : l.math)}</span>
               </span>
               <span className="shrink-0 text-right">
                 <span className={cn('block tabular-nums text-ui-base font-semibold text-ink', l.amount < 0 && 'text-danger')}>{formatMoney(l.amount)}</span>
@@ -527,8 +540,8 @@ function Need({ n, onHours, onBonus, onLater, onReply, onDisputeFix, onMinimum }
         <p className="font-semibold text-ink">Did {n.name} meet this week&apos;s requirements?</p>
         <p className="text-ui-base text-ink-muted">Their plan pays the greater of {formatMoney(n.minimum)} or commission. Commission this week: {formatMoney(n.commission)}.</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button onClick={() => onMinimum(n.userId, true)}>Yes — pay {formatMoney(n.minimum)}</Button>
-          <Button variant="secondary" onClick={() => onMinimum(n.userId, false)}>No — commission only</Button>
+          <Button onClick={() => onMinimum(n.userId, true)}>Yes, pay {formatMoney(n.minimum)}</Button>
+          <Button variant="secondary" onClick={() => onMinimum(n.userId, false)}>No, commission only</Button>
         </div>
       </div>
     )

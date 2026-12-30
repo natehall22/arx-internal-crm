@@ -75,18 +75,22 @@ export default function MyPayClient() {
   const row = (j: MyPayJob, periodId?: string) => {
     const note = disputeFor(j, periodId)
     const isOpen = !!open[j.key]
+    // Nothing is repaid until the week is approved.
+    const coming = data.headline.state !== 'approved' && periodId === data.currentPeriodId && j.title === 'Advance repaid'
+    const title = coming ? 'Advance taken out of this check' : j.title
+    const math = coming ? j.math.replace(/^Advance repaid: /, '') : j.math
     return (
       <div key={j.key} className="border-b border-surface-line last:border-b-0">
         <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[3.5rem] w-full items-start gap-3 px-4 py-3 text-left hover:bg-inset">
           <span className="min-w-0 flex-1">
-            <span className="block break-words font-semibold text-ink">{(j.typeWord ?? j.lineKind) !== 'Commission' ? `${j.typeWord ?? j.lineKind} · ` : ''}{j.title}</span>
+            <span className="block break-words font-semibold text-ink">{(j.typeWord ?? j.lineKind) !== 'Commission' ? `${j.typeWord ?? j.lineKind} · ` : ''}{title}</span>
             <span className="block text-ui-sm text-ink-muted">{formatDatesInText(j.why)}</span>
           </span>
           <span className={cn('shrink-0 text-right text-ui-lg font-bold tabular-nums text-ink', j.amount < 0 && 'text-danger')}>{formatMoney(j.amount)}</span>
         </button>
         {isOpen ? (
           <div className="px-4 pb-3">
-            {j.math ? <p className="break-words text-ui-base text-ink">{formatDatesInText(j.math)}</p> : null}
+            {math ? <p className="break-words text-ui-base text-ink">{formatDatesInText(math)}</p> : null}
             {note ? (
               <p className="mt-2 rounded-box bg-inset p-3 text-ui-base text-ink"><b>You asked:</b> {note.message}<br />{STATUS_TEXT[note.status] ?? note.status}{note.reply ? ` — “${note.reply}”` : ''}</p>
             ) : (

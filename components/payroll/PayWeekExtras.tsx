@@ -63,7 +63,7 @@ export function AdvancesSection({ advances, directory, canEdit, draft, onChanged
                 <span className="tabular-nums font-semibold text-ink">{formatMoney(a.outstanding)} still owed</span>
               </div>
               <p className="text-ui-sm text-ink-muted">{formatMoney(a.amount)} given {formatDateShort(a.givenOn)}{a.note ? ` · ${a.note}` : ''} · {a.rule}</p>
-              {a.thisWeek > 0 ? <p className="text-ui-base text-ink">{draft ? 'Comes out of this check' : 'Came out of this check'}: {formatMoney(a.thisWeek)}</p> : null}
+              {a.thisWeek > 0 ? <p className="text-ui-base text-ink">{draft ? 'Comes out of this check' : 'Came out of this check'}: {formatMoney(a.thisWeek)}{draft ? ` · ${formatMoney(Math.max(0, Math.round((a.outstanding - a.thisWeek) * 100) / 100))} left after` : ''}</p> : null}
               {a.limited ? <p className="text-ui-base font-semibold text-ink">Not all of it can come out this week.</p> : null}
               {canEdit ? (
                 <div className="mt-1 flex flex-wrap gap-3">

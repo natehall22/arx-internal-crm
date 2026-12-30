@@ -290,7 +290,7 @@ export function buildWarnings(args: { people: PayWeekPerson[]; firstTimePayees: 
     if (args.firstTimePayees.has(p.userId) && p.total > 0) out.push({ code: 'first_time', text: `${p.name} is being paid for the first time.` })
   }
   if (args.backlogJobs > 0) {
-    out.push({ code: 'backlog', text: `${args.backlogJobs} job${args.backlogJobs === 1 ? '' : 's'} that finished before ${args.weekStart} ${args.backlogJobs === 1 ? 'is' : 'are'} included — nothing has paid ${args.backlogJobs === 1 ? 'it' : 'them'} yet.` })
+    out.push({ code: 'backlog', text: `${args.backlogJobs} job${args.backlogJobs === 1 ? '' : 's'} that finished before ${args.weekStart} ${args.backlogJobs === 1 ? 'is' : 'are'} included. Nothing has paid ${args.backlogJobs === 1 ? 'it' : 'them'} yet.` })
   }
   return out
 }

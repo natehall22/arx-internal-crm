@@ -411,15 +411,15 @@ const PAY_WEEK_SAMPLE = {
   canApprove: true, blockedBy: null, period: { id: '00000000-0000-4000-8000-000000000001', label: 'Week ending 2026-10-25', cutoffAt: '2026-10-26T03:59:59.999Z', payDate: '2026-10-30', status: 'open', weekStart: '2026-10-19', weekEnding: '2026-10-25' },
   schedule: { words: 'Monday–Sunday · closes Sunday 11:59 PM · paid Friday · money in by Wednesday 11:59 PM still pays that week' },
   viewer: { canApprove: true, canEditSchedule: true },
-  advances: [{ id: 'adv1', userId: 'u-riley', name: 'Riley Moss', amount: 500, givenOn: '2026-10-12', note: 'truck repair', outstanding: 400, rule: '$100 a week', thisWeek: 100, belowMinimumOk: false, limited: false }],
+  advances: [{ id: 'adv1', userId: 'u-riley', name: 'Riley Moss', amount: 500, givenOn: '2026-10-12', note: 'truck repair', outstanding: 500, rule: '$100 a week', thisWeek: 100, belowMinimumOk: false, limited: false }],
   state: 'draft',
   needs: [
     { kind: 'hours', userId: 'u-avery', name: 'Avery Lin', rate: 18 },
-    { kind: 'bonus', id: 'b1', userId: 'u-riley', name: 'Riley Moss', amount: 250, what: 'Setter ramp bonus — 4 appointments set in first 30 days' },
+    { kind: 'bonus', id: 'b1', userId: 'u-riley', name: 'Riley Moss', amount: 250, what: 'Setter ramp bonus: 4 appointments set in first 30 days' },
     { kind: 'plans', text: '2 people have no pay plan, so they are paid nothing', names: ['Cam Hill', 'Tim Joyce'], href: '/admin/comp-plans' },
     { kind: 'minimum', userId: 'u-taylor', name: 'Taylor Finch', minimum: 500, commission: 180, topUp: 320 },
   ],
-  warnings: [{ code: 'first_time', text: 'Taylor Finch is being paid for the first time.' }, { code: 'backlog', text: '2 jobs that finished before 2026-10-15 are included — nothing has paid them yet.' }],
+  warnings: [{ code: 'first_time', text: 'Taylor Finch is being paid for the first time.' }, { code: 'backlog', text: '2 jobs that finished before 2026-10-15 are included. Nothing has paid them yet.' }],
   backlog: { jobs: 2, amount: 2170, since: '2026-10-15' },
   people: [
     { userId: 'u-jordan', name: 'Jordan Vale', roleLabel: 'Closer', total: 2394, raw: 2394, hoursMissing: false, lines: [

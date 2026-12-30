@@ -77,6 +77,14 @@ export default function PayrollStatementView({
   // An open week has no final total yet.
   const approved = period.status === 'locked' || period.status === 'paid'
   const totalWord = approved ? 'Net payout' : 'Pay so far'
+  // A column that holds only dashes says nothing: drop it (the office keeps Override, where it types one).
+  const has = {
+    status: deals.some((d) => d.holdStatus),
+    ntp: deals.some((d) => d.ntpDate),
+    install: deals.some((d) => d.installDate),
+    base: deals.some((d) => d.commissionableAmount != null),
+    override: Boolean(adminMode) || deals.some((d) => d.overrideAmount != null),
+  }
   const hasNonCommissionEarnings =
     (periodUnits?.total ?? 0) > 0 || (hourly?.total ?? 0) > 0
 
@@ -211,14 +219,14 @@ export default function PayrollStatementView({
               <thead className="bg-inset text-left text-ink">
                 <tr>
                   <th className="px-3 py-2 font-medium">Customer</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">NTP</th>
-                  <th className="px-3 py-2 font-medium">Install</th>
-                  <th className="px-3 py-2 font-medium text-right">Commissionable</th>
+                  {has.status ? <th className="px-3 py-2 font-medium">Status</th> : null}
+                  {has.ntp ? <th className="px-3 py-2 font-medium">NTP</th> : null}
+                  {has.install ? <th className="px-3 py-2 font-medium">Install</th> : null}
+                  {has.base ? <th className="px-3 py-2 font-medium text-right">Commissionable</th> : null}
                   <th className="px-3 py-2 font-medium">Role</th>
-                  <th className="px-3 py-2 font-medium text-right">Revenue</th>
+                  <th className="px-3 py-2 font-medium text-right">Commission</th>
                   <th className="px-3 py-2 font-medium text-right">Premier</th>
-                  <th className="px-3 py-2 font-medium text-right">Override</th>
+                  {has.override ? <th className="px-3 py-2 font-medium text-right">Override</th> : null}
                   <th className="px-3 py-2 font-medium text-right">Deal total</th>
                 </tr>
               </thead>
@@ -231,28 +239,28 @@ export default function PayrollStatementView({
                         <div className="break-words font-medium">{d.customerName || '—'}</div>
                         <div className="break-words text-sm text-ink">{[d.jobNumber, d.address].filter(Boolean).join(' · ')}</div>
                       </td>
-                      <td data-label="Status" className="px-3 py-2">
+                      {has.status ? (<td data-label="Status" className="px-3 py-2">
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-sm font-medium ${holdStatusClass(d.holdStatus)}`}
                         >
                           {holdStatusLabel(d.holdStatus)}
                         </span>
-                      </td>
-                      <td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate ? formatDateShort(d.ntpDate) : '—'}</td>
-                      <td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate ? formatDateShort(d.installDate) : '—'}</td>
-                      <td data-label="Commissionable" className="px-3 py-2 text-right tabular-nums">
+                      </td>) : null}
+                      {has.ntp ? (<td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate ? formatDateShort(d.ntpDate) : '—'}</td>) : null}
+                      {has.install ? (<td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate ? formatDateShort(d.installDate) : '—'}</td>) : null}
+                      {has.base ? (<td data-label="Commissionable" className="px-3 py-2 text-right tabular-nums">
                         {d.commissionableAmount != null
                           ? formatPayrollMoney(d.commissionableAmount)
                           : '—'}
-                      </td>
+                      </td>) : null}
                       <td data-label="Role" className="px-3 py-2">{formatParticipantRoleLabel(d.role)}</td>
-                      <td data-label="Revenue" className="px-3 py-2 text-right tabular-nums">
+                      <td data-label="Commission" className="px-3 py-2 text-right tabular-nums">
                         {formatPayrollMoney(d.revenueCommission)}
                       </td>
                       <td data-label="Premier" className="px-3 py-2 text-right tabular-nums">
                         {formatPayrollMoney(d.premierPricingCommission)}
                       </td>
-                      <td data-label="Override" className="px-3 py-2 text-right tabular-nums">
+                      {has.override ? (<td data-label="Override" className="px-3 py-2 text-right tabular-nums">
                         {adminMode && onOverrideDraftChange && onSaveOverride ? (
                           <div className="flex items-center justify-end gap-1">
                             <input
@@ -279,7 +287,7 @@ export default function PayrollStatementView({
                         ) : (
                           d.overrideAmount != null ? formatPayrollMoney(d.overrideAmount) : '—'
                         )}
-                      </td>
+                      </td>) : null}
                       <td data-label="Deal total" className="px-3 py-2 text-right tabular-nums font-medium">
                         {formatPayrollMoney(d.dealTotal)}
                       </td>
