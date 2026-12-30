@@ -1,21 +1,21 @@
-import { currentTroubles, doorStatus, goneQuiet, heldPeople, type DoorSource, type TurnedAwayReason, type TurnedAwayRow } from '@/lib/lead-doors'
+import { currentTroubles, doorStatus, goneQuiet, heldPeople, type DoorSource, type HeldRow, type TurnedAwayReason, type TurnedAwayRow } from '@/lib/lead-doors'
 
 const NOW = new Date('2026-12-30T15:00:00Z')
 const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * 86_400_000 - hours * 3_600_000).toISOString()
 const src = (extra: Partial<DoorSource> = {}): DoorSource => ({ id: 's1', name: 'Website', is_active: true, webhook_enabled: true, last_lead_at: null, ...extra })
 let n = 0
-const row = (reason: TurnedAwayReason, created_at: string, extra: Partial<TurnedAwayRow> = {}): TurnedAwayRow => ({ id: `r${++n}`, lead_source_id: 's1', source_name: 'Website', reason, details: { name: 'Pat', phone: '8505550100' }, created_at, told_at: null, cleared_at: null, ...extra })
+const row = (reason: TurnedAwayReason, created_at: string, extra: Partial<TurnedAwayRow> = {}): TurnedAwayRow => ({ id: `r${++n}`, lead_source_id: 's1', source_name: 'Website', reason, created_at, sent_from: null, told_at: null, fixed_at: null, ...extra })
 
 describe('what is going wrong now', () => {
   test('one real person at a door that is off is enough; once it is back on it is over', () => {
-    expect(currentTroubles([row('off', ago(1))], [src({ is_active: false })], NOW)).toEqual([expect.objectContaining({ doorId: 's1', reason: 'off', tell: true })])
+    expect(currentTroubles([row('off', ago(1))], [src({ is_active: false })], NOW)).toEqual([expect.objectContaining({ doorId: 's1', reason: 'off', tell: 'first' })])
     expect(currentTroubles([row('off', ago(1))], [src()], NOW)).toEqual([])
   })
   test('told once: not again for later tries, nor within a week of a lead getting in between', () => {
     const told = row('save_failed', ago(3), { told_at: ago(3) })
-    expect(currentTroubles([told, row('save_failed', ago(1))], [src()], NOW)[0].tell).toBe(false)
-    expect(currentTroubles([told, row('save_failed', ago(1))], [src({ last_lead_at: ago(2) })], NOW)[0].tell).toBe(false)
-    expect(currentTroubles([{ ...told, told_at: ago(9), created_at: ago(9) }, row('save_failed', ago(1))], [src({ last_lead_at: ago(2) })], NOW)[0].tell).toBe(true)
+    expect(currentTroubles([told, row('save_failed', ago(1))], [src()], NOW)[0].tell).toBeNull()
+    expect(currentTroubles([told, row('save_failed', ago(1))], [src({ last_lead_at: ago(2) })], NOW)[0].tell).toBeNull()
+    expect(currentTroubles([{ ...told, told_at: ago(9), created_at: ago(9) }, row('save_failed', ago(1))], [src({ last_lead_at: ago(2) })], NOW)[0].tell).toBe('first')
   })
   test('a lead through the new link does not hide a form still on the old one', () => {
     const rows = [row('old_link', ago(2))]
@@ -29,10 +29,30 @@ describe('what is going wrong now', () => {
     expect(currentTroubles([stray(), stray()], [src()], NOW)).toEqual([expect.objectContaining({ doorId: null, name: 'Your website' })])
     expect(currentTroubles([row('old_link', ago(40))], [src()], NOW)).toEqual([])
   })
-  test('cleared is over; a try after that starts again', () => {
-    expect(currentTroubles([row('old_link', ago(9), { cleared_at: ago(8), told_at: ago(9) })], [src()], NOW)).toEqual([])
-    expect(currentTroubles([row('old_link', ago(9), { cleared_at: ago(8), told_at: ago(9) }), row('old_link', ago(0, 2))], [src()], NOW)[0]).toMatchObject({ tell: true, since: ago(0, 2) })
+  test('fixed is over; one try after that is told again, however soon', () => {
+    expect(currentTroubles([row('old_link', ago(9), { fixed_at: ago(8), told_at: ago(9) })], [src()], NOW)).toEqual([])
+    expect(currentTroubles([row('old_link', ago(9), { fixed_at: ago(8), told_at: ago(9) }), row('old_link', ago(0, 2))], [src()], NOW)[0]).toMatchObject({ tell: 'first', since: ago(0, 2) })
   })
+})
+
+test('fixed an hour ago and it happens again: told, with one try even where three are needed', () => {
+  const before = [1, 2, 3].map((h) => row('no_trap', ago(0, h + 1), { fixed_at: ago(0, 1), told_at: ago(0, 2) }))
+  expect(currentTroubles([...before, row('no_trap', ago(0))], [src()], NOW)).toEqual([expect.objectContaining({ tell: 'first' })])
+})
+
+test('still going on a week after it was told: one reminder a week, and none when nobody was turned away since', () => {
+  const told = row('old_link', ago(20), { told_at: ago(8) })
+  expect(currentTroubles([told], [src()], NOW)[0].tell).toBeNull()
+  expect(currentTroubles([told, row('old_link', ago(1))], [src()], NOW)[0].tell).toBe('reminder')
+  expect(currentTroubles([told, row('old_link', ago(2), { told_at: ago(1) }), row('old_link', ago(0, 1))], [src()], NOW)[0].tell).toBeNull()
+})
+
+test('junk with no known link hides no real website, and cannot ring the bell without end', () => {
+  const from = (site: string | null, extra: Partial<TurnedAwayRow> = {}) => [1, 2].map((h) => row('unknown_link', ago(0, h), { lead_source_id: null, source_name: null, sent_from: site, ...extra }))
+  const t = currentTroubles([...from('junk.test', { told_at: ago(0, 1) }), ...from('www.acme.test')], [], NOW)
+  expect(t.map((x) => [x.name, x.tell])).toEqual(expect.arrayContaining([['junk.test', null], ['www.acme.test', 'first']]))
+  const many = currentTroubles(['a', 'b', 'c', 'd', 'e'].flatMap((x) => from(`${x}.test`)), [], NOW)
+  expect(many.filter((x) => x.tell).length).toBe(3)
 })
 
 describe('gone quiet', () => {
@@ -55,6 +75,11 @@ describe('gone quiet', () => {
   })
 })
 
+test('too few leads to notice a silence is said', () => {
+  expect(doorStatus(src({ last_lead_at: ago(1) }), [], null, 'America/New_York', false).note).toMatch(/Too few leads/)
+  expect(doorStatus(src({ last_lead_at: ago(1) }), [], null, 'America/New_York', true).note).toBeUndefined()
+})
+
 test('the words, on the company’s own day', () => {
   const tz = 'America/New_York'
   expect(doorStatus(src(), [], null, tz).words).toBe('Never used')
@@ -68,9 +93,12 @@ test('the words, on the company’s own day', () => {
 })
 
 test('someone who tried three times is one person with everything they wrote', () => {
-  const at = (d: number, details: TurnedAwayRow['details']) => row('old_link', ago(d), { details })
+  const at = (d: number, details: HeldRow['details']): HeldRow => ({ ...row('old_link', ago(d)), details })
   const people = heldPeople([at(3, { name: 'Pat', email: 'P@x.test', message: 'First' }), at(1, { name: 'Pat Lee', email: 'p@x.test', phone: '850', message: 'Second' }), at(2, { email: 'p@x.test', message: 'First' }), at(1, null), at(1, { name: 'Nobody to call' })], [src()])
   expect(people).toHaveLength(1)
   expect(people[0]).toMatchObject({ tries: 3, door: 'Website', details: { name: 'Pat Lee', message: 'Second\n\nFirst' } })
   expect(people[0].rowIds).toHaveLength(3)
+  // The same email under a post with no known link is a stranger's claim: its own line, last.
+  const claim: HeldRow = { ...at(0, { name: 'Not Pat', email: 'p@x.test' }), reason: 'unknown_link', lead_source_id: null }
+  expect(heldPeople([claim, at(1, { name: 'Pat Lee', email: 'p@x.test' })], [src()]).map((p) => p.details.name)).toEqual(['Pat Lee', 'Not Pat'])
 })

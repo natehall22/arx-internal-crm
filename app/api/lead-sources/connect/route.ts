@@ -25,11 +25,11 @@ async function who() {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const profile = await who()
   if (profile instanceof NextResponse) return profile
   try {
-    return NextResponse.json(await loadConnectWebsite(createServiceClient(), profile.org_id), { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json(await loadConnectWebsite(createServiceClient(), profile.org_id, { people: Math.min(2000, Number(request.nextUrl.searchParams.get('people')) || 0) }), { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     console.error('connect website: load failed', { orgId: profile.org_id, message: (e as { message?: string })?.message })
     return NextResponse.json({ error: 'Could not load. Please try again.' }, { status: 500 })
@@ -39,7 +39,9 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const profile = await who()
   if (profile instanceof NextResponse) return profile
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+  const sent: unknown = await request.json().catch(() => null)
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return NextResponse.json({ error: 'Nothing to do' }, { status: 400 })
+  const body = sent as Record<string, unknown>
   const admin = createServiceClient()
   const org = profile.org_id
   const id = typeof body.id === 'string' && UUID_RE.test(body.id) ? body.id : null
@@ -49,7 +51,7 @@ export async function POST(request: NextRequest) {
       const { error } = await setRequestPage(admin, org, body.on, profile.id)
       done = error ? { ok: false, status: 409, error } : { ok: true }
     } else if (body.action === 'choices') done = await saveRequestPageChoices(admin, org, { services: body.services, dailyCap: body.dailyCap })
-    else if (body.action === 'fixed') done = await markDoorsFixed(admin, org, profile.id)
+    else if (body.action === 'fixed') done = await markDoorsFixed(admin, org, profile.id, body.seenAt)
     else if (body.action === 'test' && id) done = await testDoor(admin, org, id, { id: profile.id, email: typeof profile.email === 'string' && profile.email.includes('@') ? profile.email : null })
     else if (body.action === 'add' && id) done = await addTurnedAwayPerson(admin, org, id, profile.id)
     else if (body.action === 'remove' && id) done = await removeTurnedAwayPerson(admin, org, id, profile.id)

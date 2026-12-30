@@ -242,6 +242,8 @@ type LeadOptions = {
   /** Which link the person came from (request page `?from=`), kept on the lead. */
   utmSource?: string | null
   externalLeadId?: string | null
+  /** A person the office adds from the turned-away list: it says nothing about the door, so the source's own counters stay. */
+  addedByHand?: boolean
   /** Asked just before the email: a flood on a public page sends one summary instead of one email per request. */
   mayEmail?: () => Promise<'each' | 'summary' | 'none'>
 }
@@ -297,8 +299,21 @@ async function prepareLead(adminClient: SupabaseClient, { orgId: org_id, orgSett
   return { fields, leadData, owner }
 }
 
+/** On `leads.external_lead_id` of a turned-away person added by hand. */
+export const HAND_ADDED_ID_PREFIX = 'turned-away:'
+
+/** The lead IS saved, and something after it failed: never "could not be saved", and never a reason to make it again. */
+export class LeadSavedError extends Error {
+  constructor(readonly leadId: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'failed after the lead was saved')
+  }
+}
+
+/** One lead per company and sender's id (idx_leads_org_external_lead_id_unique): this one is already here, usually a sender trying again. */
+const isSameLeadAgain = (error: { code?: string; message?: string }) => error.code === '23505' && /external_lead_id/.test(error.message ?? '')
+
 /** Save a lead from outside, hand it to its owner, and tell them (bell and email). */
-export async function createInboundLead(adminClient: SupabaseClient, input: InboundLead, opts: LeadOptions = {}): Promise<{ ok: true; leadId: string } | { ok: false; error: string }> {
+export async function createInboundLead(adminClient: SupabaseClient, input: InboundLead, opts: LeadOptions = {}): Promise<{ ok: true; leadId: string } | { ok: false; error: string; /** Refused because a lead with this id is already saved. */ alreadyHere?: boolean }> {
   const { orgId: org_id, leadSource } = input
   const { fields, leadData, owner } = await prepareLead(adminClient, input, opts)
   const { fullName, phone, email } = fields
@@ -308,76 +323,80 @@ export async function createInboundLead(adminClient: SupabaseClient, input: Inbo
 
   if (leadError) {
     console.error('Lead creation error:', leadError?.code, leadError?.message)
-    return { ok: false, error: 'Failed to create lead' }
+    return { ok: false, error: 'Failed to create lead', ...(isSameLeadAgain(leadError) ? { alreadyHere: true } : {}) }
   }
 
   if (!lead) {
     return { ok: false, error: 'Failed to create lead: Unknown error' }
   }
 
-  if (leadSource) {
-    try {
-      const { data: sourceStats } = await adminClient
-        .from('lead_sources')
-        .select('total_leads_received')
-        .eq('org_id', org_id)
-        .eq('id', leadSource.id)
-        .single()
-
-      await adminClient
-        .from('lead_sources')
-        .update({
-          total_leads_received: Number(sourceStats?.total_leads_received || 0) + 1,
-          last_lead_at: new Date().toISOString(),
-        })
-        .eq('org_id', org_id)
-        .eq('id', leadSource.id)
-    } catch (sourceUpdateError) {
-      console.log('Could not update lead source stats:', sourceUpdateError)
-    }
-  }
-
-  await syncCampaignLeadTotal(adminClient, org_id, leadData.campaign_id)
-
-  // Create an activity for the new lead (use 'note' type which is valid in the enum)
   try {
-    await adminClient.from('activities').insert({
-      org_id,
-      lead_id: lead.id,
-      user_id: ownerUserId,
-      type: 'note',
-      body: `New web lead received: ${fullName || 'Unknown'}`,
-    })
-  } catch (activityError) {
-    console.log('Could not create activity:', activityError)
-    // Non-critical, continue
-  }
+    if (leadSource && !opts.addedByHand) {
+      try {
+        const { data: sourceStats } = await adminClient
+          .from('lead_sources')
+          .select('total_leads_received')
+          .eq('org_id', org_id)
+          .eq('id', leadSource.id)
+          .single()
 
-  // Bell notification for the assigned user (non-blocking). It used to write
-  // non-existent `user_id`/`read` columns, so it never landed.
-  if (ownerUserId) {
-    const { error: notifyError } = await insertNewLeadBell(adminClient, {
-      orgId: org_id,
-      userId: ownerUserId,
-      leadId: lead.id,
-      title: 'New Web Lead',
-      body: `New lead from website: ${fullName || 'Unknown'} - ${phone || email || 'No contact info'}`,
-    })
-    if (notifyError) {
-      console.error('Web lead notification insert failed:', notifyError)
+        await adminClient
+          .from('lead_sources')
+          .update({
+            total_leads_received: Number(sourceStats?.total_leads_received || 0) + 1,
+            last_lead_at: new Date().toISOString(),
+          })
+          .eq('org_id', org_id)
+          .eq('id', leadSource.id)
+      } catch (sourceUpdateError) {
+        console.log('Could not update lead source stats:', sourceUpdateError)
+      }
     }
-  }
 
-  console.log('Lead created successfully:', lead.id)
+    await syncCampaignLeadTotal(adminClient, org_id, leadData.campaign_id)
 
-  // Email the lead's owner (same company, active). It used to go to one hardcoded ARX inbox for every company.
-  if (owner?.email) try {
-    const how = opts.mayEmail ? await opts.mayEmail() : 'each'
-    if (how === 'each') await sendNewLeadEmail(org_id, owner.email, fields, `/leads/${lead.id}`)
-    if (how === 'summary') await sendManyLeadsEmail(org_id, owner.email, String(fields.source))
-  } catch (emailError) {
-    // Non-blocking: lead intake should still succeed if email fails.
-    console.error('Failed to send inbound lead notification email:', emailError)
+    // Create an activity for the new lead (use 'note' type which is valid in the enum)
+    try {
+      await adminClient.from('activities').insert({
+        org_id,
+        lead_id: lead.id,
+        user_id: ownerUserId,
+        type: 'note',
+        body: `New web lead received: ${fullName || 'Unknown'}`,
+      })
+    } catch (activityError) {
+      console.log('Could not create activity:', activityError)
+      // Non-critical, continue
+    }
+
+    // Bell notification for the assigned user (non-blocking). It used to write
+    // non-existent `user_id`/`read` columns, so it never landed.
+    if (ownerUserId) {
+      const { error: notifyError } = await insertNewLeadBell(adminClient, {
+        orgId: org_id,
+        userId: ownerUserId,
+        leadId: lead.id,
+        title: 'New Web Lead',
+        body: `New lead from website: ${fullName || 'Unknown'} - ${phone || email || 'No contact info'}`,
+      })
+      if (notifyError) {
+        console.error('Web lead notification insert failed:', notifyError)
+      }
+    }
+
+    console.log('Lead created successfully:', lead.id)
+
+    // Email the lead's owner (same company, active). It used to go to one hardcoded ARX inbox for every company.
+    if (owner?.email) try {
+      const how = opts.mayEmail ? await opts.mayEmail() : 'each'
+      if (how === 'each') await sendNewLeadEmail(org_id, owner.email, fields, `/leads/${lead.id}`)
+      if (how === 'summary') await sendManyLeadsEmail(org_id, owner.email, String(fields.source))
+    } catch (emailError) {
+      // Non-blocking: lead intake should still succeed if email fails.
+      console.error('Failed to send inbound lead notification email:', emailError)
+    }
+  } catch (e) {
+    throw new LeadSavedError(lead.id, e)
   }
 
   return { ok: true, leadId: lead.id }
@@ -439,7 +458,7 @@ export type LeadTest = {
 
 /**
  * The same steps as a real lead (fields, service, owner, save, email), with what counts left out: it names no lead source or
- * campaign (their totals are kept by database triggers), moves nobody's turn, rings no bell, writes no history, emails only the
+ * campaign (so it is in none of their numbers), moves nobody's turn, rings no bell, writes no history, emails only the
  * person testing, and the row is deleted at once. `removeLeftoverTestLeads` takes away one whose delete failed.
  */
 export async function runLeadTest(adminClient: SupabaseClient, input: Omit<InboundLead, 'body'>, tester: CompanyRecipient): Promise<LeadTest> {

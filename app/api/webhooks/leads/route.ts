@@ -5,9 +5,9 @@ import { deploymentOrgId } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { TurnedAwayReason } from '@/lib/lead-doors'
-import { findOldLink, recordTurnedAway } from '@/lib/lead-doors-db'
+import { companiesNamed, findOldLink, recordTurnedAway, websiteOf } from '@/lib/lead-doors-db'
 import { LEAD_FORM_HONEYPOT_FIELD } from '@/lib/lead-intake'
-import { checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
+import { LeadSavedError, checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
 import { LEAD_FORM_TEXT } from '@/lib/lead-form-snippet'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 
@@ -84,25 +84,27 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * A post with no link we know. Whose is it? In order: a link that was replaced or deleted, the company address it was sent to, the
  * company it names itself (`org_id`: how a website set up before 2026-11-07 posts, and how one company's forms failed for weeks
- * unseen). None of these lets it in; naming a company here can only add a line to that company's "turned away" list.
+ * unseen). Two answers that disagree, or a lookup that failed, is nobody's: a company must never see another company's customer.
+ * None of these lets the post in.
  */
 async function recordUnknownLink(request: NextRequest, token: string | null, body: any): Promise<void> {
   try {
     const admin = createServiceClient()
     const ip = clientIpFromRequest(request)
+    const fence = await getRequestHostFence()
+    if (fence.kind === 'closed') return
+    const named = companiesNamed(body)
     const old = token ? await findOldLink(admin, token) : null
     if (old) {
-      if (profileAllowedOnThisDeployment(old.orgId)) await recordTurnedAway(admin, { ...old, reason: 'old_link', body, ip })
+      if (profileAllowedOnThisDeployment(old.orgId) && (fence.kind === 'open' || fence.orgId === old.orgId)) await recordTurnedAway(admin, { ...old, reason: 'old_link', body, ip })
       return
     }
-    const fence = await getRequestHostFence()
-    let orgId = fence.kind === 'org' ? fence.orgId : null
-    const named = body?.org_id ?? body?.orgId ?? body?.organization_id
-    if (!orgId && fence.kind === 'open' && typeof named === 'string' && UUID_RE.test(named)) {
-      const { data } = await admin.from('orgs').select('id').eq('id', named).maybeSingle()
-      orgId = (data as { id: string } | null)?.id ?? null
-    }
-    if (orgId) await recordTurnedAway(admin, { orgId, source: null, reason: 'unknown_link', body, ip })
+    const claimed = fence.kind === 'org' ? fence.orgId : named[0]
+    if (!claimed || !UUID_RE.test(claimed) || named.some((c) => c !== claimed.toLowerCase())) return
+    const { data, error } = await admin.from('orgs').select('id').eq('id', claimed).maybeSingle()
+    if (error || !data) return
+    const sentFrom = websiteOf(request.headers.get('origin')) ?? websiteOf(request.headers.get('referer'))
+    await recordTurnedAway(admin, { orgId: (data as { id: string }).id, source: null, reason: 'unknown_link', body, ip, sentFrom })
   } catch (e) {
     console.error('Lead webhook: could not note an unknown link:', e instanceof Error ? e.message : 'unknown')
   }
@@ -265,7 +267,8 @@ export async function POST(request: NextRequest) {
 
     const made = await createInboundLead(adminClient, { orgId: org_id, orgSettings: org.settings, leadSource, body })
     if (!made.ok) {
-      await turnedAway('save_failed')
+      // The same id again is a sender trying again: the lead is already here.
+      if (!made.alreadyHere) await turnedAway('save_failed')
       return NextResponse.json({ error: made.error }, { status: 500, headers: cors })
     }
 
@@ -276,7 +279,7 @@ export async function POST(request: NextRequest) {
     }, { headers: cors })
   } catch (error) {
     console.error('Webhook error:', error)
-    await turnedAway('save_failed')
+    if (!(error instanceof LeadSavedError)) await turnedAway('save_failed')
     return NextResponse.json({ error: 'Failed to process lead' }, { status: 500, headers: cors })
   }
 }

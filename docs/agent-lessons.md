@@ -24,6 +24,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-30 · A made-up `external_lead_id` hit the live unique index, so the same request months later could never save. Before writing a key column, grep the migrations for a unique index on it, put it in the fake database, and test the same input much later.
+- 2026-12-30 · The web address picked the company even when the post named another one, so one company could have seen another's customer. When two signs of "whose is it" disagree, or a lookup fails, store nothing; test each pair that disagrees.
+- 2026-12-30 · One "cleared" mark meant both "this person is handled" and "this door is fixed", so handling a person silenced a live outage. One mark per fact; test each button while the problem goes on.
 - 2026-12-30 · Before paying per record, check what a reschedule does: here it cancels the row and makes a new one with a new id, so "once per appointment" paid twice. Key by the deal, and drop what was already paid before counting a daily limit (but what was paid for the SAME day keeps its place, or a second run pays past the limit).
 - 2026-12-30 · A "when it happened" date in a reporting view can move (`rpt_sits.sat_at` is the last time the outcome was saved), so paying by day pays the same deal again. Before paying on a date, read the view, key the payment by the thing, and test: saved again after payment, and saved again when it is older than the program.
 - 2026-12-30 · Visits filtered by the visit's person were matched against sits filtered by the deal's person, so 40 of 40 that happened read as 50%. When two lists are matched after filtering by person, filter only the first; test a record whose two sides credit different people.

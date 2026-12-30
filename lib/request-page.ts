@@ -42,7 +42,7 @@ export function fromLabel(from: string): string {
   return known ?? words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-export type RequestCompany = { name: string; phone: string; hasLogo: boolean; logoVersion: string | null; color: string; services: string[] }
+export type RequestCompany = { name: string; phone: string; hasLogo: boolean; logoVersion: string | null; color: string; services: string[]; /** The company's own privacy page. */ privacyUrl?: string | null }
 export const REQUEST_FIELDS = ['name', 'phone', 'email', 'address', 'service_requested', 'message'] as const
 export type RequestField = (typeof REQUEST_FIELDS)[number]
 export type RequestValues = Partial<Record<RequestField | 'from', string>>
@@ -65,7 +65,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:16px;mi
 header img{display:block;max-width:200px;max-height:72px;width:auto;height:auto}
 .co{font-size:20px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .call{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;color:#1f1f1d;font-weight:600;text-underline-offset:4px;white-space:nowrap}
-.card .call{padding:0}
+.link{display:inline-flex;align-items:center;min-height:44px;color:#1f1f1d;font-weight:600;text-underline-offset:4px;white-space:nowrap}
 .card{background:#fff;border:1px solid #dedbd2;border-radius:18px;padding:24px 20px;box-shadow:0 1px 2px rgba(31,31,29,.05),0 12px 32px rgba(31,31,29,.06)}
 h1{margin:0;font-size:28px;line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
 p{margin:8px 0 0}
@@ -78,6 +78,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .err{margin:16px 0 0;padding:12px 14px;border-radius:10px;border:1px solid #b3261e;background:#fdf1f0;font-weight:600}
 .two{display:grid;gap:0 14px}
 .hint{margin:6px 0 0;font-size:16px}
+header .call,.btn{white-space:nowrap}
 button,.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;margin-top:24px;padding:12px 20px;border:0;border-radius:12px;font:inherit;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer}
 .note{font-size:16px;margin-top:14px}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
@@ -102,7 +103,7 @@ export function renderRequestPage(company: RequestCompany | null, view: RequestV
   if (view.kind === 'closed') {
     body = `<h1>This page isn’t available</h1><p>${call ? `Please call ${e(name || 'us')} instead.` : 'Please contact the company another way.'}</p>${call ? `<a class="btn" style="${fill}" href="${e(tel!)}">Call ${e(company!.phone)}</a>` : ''}`
   } else if (view.kind === 'thanks') {
-    body = `<span class="ok" style="${fill}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span><h1>Thanks. We got your request.</h1><p>${e(name || 'We')} will contact you about it soon.</p>${call ? `<p>Need to reach us sooner? Call ${call}</p>` : ''}`
+    body = `<span class="ok" style="${fill}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span><h1>Thanks. We got your request.</h1><p>${e(name || 'We')} will contact you about it soon.</p>${call ? `<p>Need to reach us sooner?</p><a class="btn" style="${fill}" href="${e(tel!)}">Call ${e(company!.phone)}</a>` : ''}`
   } else {
     const v = view.values
     const bad = view.problem?.field
@@ -125,7 +126,7 @@ ${services.length ? `<label for="service_requested">What do you need?</label><se
 <div class="trap" aria-hidden="true"><label for="${LEAD_FORM_HONEYPOT_FIELD}">Leave this empty</label><input id="${LEAD_FORM_HONEYPOT_FIELD}" name="${LEAD_FORM_HONEYPOT_FIELD}" type="text" tabindex="-1" autocomplete="off"></div>
 ${v.from ? `<input type="hidden" name="from" value="${e(v.from)}">` : ''}
 <button type="submit" style="${fill}">Send request</button>
-<p class="note">${e(name || 'We')} will contact you about this request.</p>
+<p class="note">${e(name || 'We')} will contact you about this request.${company?.privacyUrl ? ` <a class="link" href="${e(company.privacyUrl)}" rel="noopener noreferrer">Privacy policy</a>` : ''}</p>
 </form>`
   }
   return `<!doctype html>

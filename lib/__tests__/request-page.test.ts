@@ -47,6 +47,8 @@ function stampCreatedAt() {
   }
 }
 
+/** On the live table (migration 202607220002): one lead per company and external id. */
+const LEAD_ID_INDEX = { name: 'idx_leads_org_external_lead_id_unique', cols: ['org_id', 'external_lead_id'] }
 let attempts: Record<string, number> = {}
 const takeAttempt = (a: Record<string, unknown>) => (attempts[String(a.p_key)] = (attempts[String(a.p_key)] ?? 0) + 1) <= (a.p_limit as number)
 const pageSource = (org: string, id: string, extra: Record<string, unknown> = {}) => ({ id, org_id: org, name: 'Request page', source_type: 'website', webhook_token: `${TOKEN}-${id}`, webhook_enabled: false, public_form: true, form_daily_cap: 50, is_active: true, service_options: ['Weekly mowing', 'Mulch & beds'], ...extra })
@@ -78,7 +80,7 @@ beforeEach(() => {
         { id: 'oak-admin', org_id: BUILDER, role: 'admin', active: true, email: 'admin@oak.test', created_at: '2026-01-01' },
       ],
     },
-    { rpc: { portal_take_attempt: takeAttempt }, unique: { lead_sources: [['org_id', 'name']] } }
+    { rpc: { portal_take_attempt: takeAttempt }, unique: { lead_sources: [['org_id', 'name']], leads: [LEAD_ID_INDEX] } }
   )
   stampCreatedAt()
 })
@@ -137,6 +139,15 @@ describe('the page', () => {
   test('open to signed-out people, and only this page', () => {
     expect([isPublicPath('/request'), isPublicPath('/request/x'), isPublicPath('/requests')]).toEqual([true, false, false])
   })
+  test('links the company’s own privacy page, and only when it gave one', async () => {
+    expect(await (await get()).text()).not.toMatch(/privacy/i)
+    db.tables.org_sms = [{ org_id: LAWN, registration: { privacyUrl: 'https://green.test/privacy?a="b', ein: '12-3456789' } }]
+    const html = await (await get()).text()
+    expect(html).toContain('href="https://green.test/privacy?a=%22b"')
+    expect(html).not.toContain('12-3456789')
+    db.tables.org_sms[0].registration = { privacyUrl: 'javascript:alert(1)' }
+    expect(await (await get()).text()).not.toMatch(/privacy|javascript/i)
+  })
   test('what someone typed cannot break out of the page or the button code', () => {
     const evil = '"><script>x</script>\''
     const html = renderRequestPage({ name: evil, phone: evil, hasLogo: false, logoVersion: null, color: '"red', services: [evil] }, { kind: 'form', values: { name: evil, message: evil, from: evil, service_requested: evil }, problem: { text: evil } })
@@ -178,6 +189,39 @@ describe('a request', () => {
     expect(leads()).toHaveLength(1)
     await post({ ...one, message: 'And the hedge' })
     expect(leads()).toHaveLength(2)
+  })
+  test('REVIEW same words again two days later', async () => {
+    const one = { name: 'Pat', phone: '8505550199' }
+    expect((await post(one)).status).toBe(303)
+    db.tables.leads[0].created_at = new Date(Date.now() - 2 * 86_400_000).toISOString()
+    attempts = {}
+    const r = await post(one)
+    expect([r.status, leads().length, away().map((x) => x.reason)]).toEqual([303, 2, []])
+  }, 15_000)
+  test('the id carries the day; two taps around midnight, or with the counter lost, are still one lead', async () => {
+    const one = { name: 'Pat', phone: '8505550199' }
+    const midnight = Date.parse('2027-01-05T00:00:00Z')
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(midnight - 1000)
+    await post(one)
+    leads()[0].created_at = new Date(midnight - 1000).toISOString()
+    clock.mockReturnValue(midnight + 1000)
+    expect((await post(one)).status).toBe(303)
+    expect(leads()).toHaveLength(1)
+    clock.mockReturnValue(midnight - 500)
+    attempts = {} // the shared counter is gone: the database's own rule still holds
+    expect((await post(one)).status).toBe(303)
+    expect([leads().length, away().length]).toEqual([1, 0])
+    clock.mockReturnValue(midnight + 200 * 86_400_000)
+    attempts = {}
+    await post(one)
+    expect(new Set(leads().map((l) => l.external_lead_id)).size).toBe(2)
+  }, 15_000)
+  test('the lead saved and something after it failed: sent, not "could not be saved"', async () => {
+    const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const from = client.from
+    client.from = (t) => { if (t === 'notifications') throw new Error('down'); return from(t) }
+    expect((await post({ name: 'Pat', phone: '8505550199' })).status).toBe(303)
+    expect([leads().length, away().length]).toEqual([1, 0])
   })
   test('a first try that failed never counts as sent', async () => {
     const one = { name: 'Pat', phone: '8505550199' }

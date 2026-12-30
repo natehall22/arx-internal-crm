@@ -275,6 +275,10 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Lead source not found' }, { status: 404 })
   }
 
+  if ((await requestPageSource(profile.org_id)) === sourceId && !canEditLeadIntake(profile)) {
+    return NextResponse.json({ error: 'Only admins and owners can turn the request page on or off' }, { status: 403 })
+  }
+
   await rememberOldLink(supabase, profile.org_id, existing as { id: string; name: string; webhook_token: string | null })
   const { error } = await supabase
     .from('lead_sources')

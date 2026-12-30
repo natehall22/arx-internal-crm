@@ -10,9 +10,10 @@ import { readCustomerButton } from '@/lib/company-look'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
 import { REASON_RULES, dayWords, doorStatus, heldPeople, triesWords, type DoorStatus, type HeldDetails } from '@/lib/lead-doors'
-import { loadDoors } from '@/lib/lead-doors-db'
+import { loadDoors, loadHeldRows } from '@/lib/lead-doors-db'
+import { chunks } from '@/lib/id-chunks'
 import { parseServiceOptions, readServiceOptions } from '@/lib/lead-intake'
-import { createInboundLead, runLeadTest, type LeadSourceConfig, type LeadTest } from '@/lib/lead-intake-create'
+import { HAND_ADDED_ID_PREFIX, LeadSavedError, createInboundLead, runLeadTest, type LeadSourceConfig, type LeadTest } from '@/lib/lead-intake-create'
 import { REQUEST_LINKS, REQUEST_PAGE_DAILY_CAP, cleanFrom, fromLabel, requestPageSourceId, websiteButtonHtml } from '@/lib/request-page'
 import { requestPageUrl } from '@/lib/request-page-server'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -35,12 +36,15 @@ export type ConnectWebsite = {
   /** Something is being turned away now: "It's fixed" clears it. */
   hasTrouble: boolean
   people: Array<{ id: string; details: HeldDetails; day: string; tries: number; door: string; why: string }>
+  /** People on the pages after this one. */
   morePeople: number
+  /** When this was read: "It's fixed" covers what the person saw, never something that came in since. */
+  asOf: string
   /** False until the database update has run: nothing is counted or kept yet. */
   counting: boolean
 }
 
-const PEOPLE_SHOWN = 50
+export const PEOPLE_SHOWN = 50
 
 async function orgSettings(admin: SupabaseClient, orgId: string): Promise<unknown> {
   const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
@@ -54,12 +58,12 @@ async function sourceRow(admin: SupabaseClient, orgId: string, id: string): Prom
   return (data as LeadSourceConfig | null) ?? null
 }
 
-export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, now = new Date()): Promise<ConnectWebsite> {
+export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, opts: { people?: number } = {}, now = new Date()): Promise<ConnectWebsite> {
   const settings = await orgSettings(admin, orgId)
-  const [doors, zone, url] = await Promise.all([loadDoors(admin, orgId, settings, now), loadOrgTimeZone(admin, orgId), requestPageUrl(orgId)])
+  const [doors, held, zone, url] = await Promise.all([loadDoors(admin, orgId, settings, now), loadHeldRows(admin, orgId), loadOrgTimeZone(admin, orgId), requestPageUrl(orgId)])
   const status = (id: string) => {
     const s = doors.sources.find((x) => x.id === id)
-    return s ? doorStatus(s, doors.troubles, doors.quiet.get(id) ?? null, zone) : null
+    return s ? doorStatus(s, doors.troubles, doors.quiet.get(id) ?? null, zone, doors.watched.has(id)) : null
   }
   const pageId = requestPageSourceId(settings)
   const pageRow = pageId ? await sourceRow(admin, orgId, pageId) : null
@@ -75,7 +79,8 @@ export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, n
   }
   const known = REQUEST_LINKS.map((l) => l.from as string)
   const own = Array.from(counts.keys()).filter((f) => !known.includes(f)).slice(0, 12)
-  const people = heldPeople(doors.rows, doors.sources)
+  const people = heldPeople(held, doors.sources)
+  const shown = Math.max(PEOPLE_SHOWN, opts.people ?? 0)
   return {
     page: {
       url,
@@ -90,8 +95,9 @@ export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, n
     doors: doors.sources.filter((s) => s.id !== pageId).map((s) => ({ id: s.id, name: s.name, status: status(s.id)!, canTest: s.is_active && s.webhook_enabled })),
     others: doors.troubles.filter((t) => !t.doorId).map((t) => ({ name: t.name, words: `Turning leads away since ${dayWords(t.since, zone)} (${triesWords(t.rows.length)})`, why: REASON_RULES[t.reason].why, fix: REASON_RULES[t.reason].fix })),
     hasTrouble: doors.troubles.length > 0,
-    people: people.slice(0, PEOPLE_SHOWN).map((p) => ({ id: p.id, details: p.details, day: dayWords(p.at, zone), tries: p.tries, door: p.door, why: REASON_RULES[p.reason].why })),
-    morePeople: Math.max(0, people.length - PEOPLE_SHOWN),
+    people: people.slice(0, shown).map((p) => ({ id: p.id, details: p.details, day: dayWords(p.at, zone), tries: p.tries, door: p.door, why: REASON_RULES[p.reason].why })),
+    morePeople: Math.max(0, people.length - shown),
+    asOf: now.toISOString(),
     counting: doors.counting,
   }
 }
@@ -147,33 +153,47 @@ export async function testDoor(admin: SupabaseClient, orgId: string, sourceId: s
 
 /** Everything still kept about the person in this row, however many times they tried. */
 async function personOf(admin: SupabaseClient, orgId: string, rowId: string) {
-  const doors = await loadDoors(admin, orgId, await orgSettings(admin, orgId), new Date())
-  return heldPeople(doors.rows, doors.sources).find((p) => p.rowIds.includes(rowId)) ?? null
+  const [held, { data, error }] = await Promise.all([loadHeldRows(admin, orgId), orgDb(admin, orgId).from('lead_sources').select('id, name')])
+  if (error) throw error
+  return heldPeople(held, (data ?? []) as Parameters<typeof heldPeople>[1]).find((p) => p.rowIds.includes(rowId)) ?? null
 }
-const forget = (admin: SupabaseClient, orgId: string, rowIds: string[], byUserId: string) =>
-  orgDb(admin, orgId).from('lead_turned_away').update({ details: null, cleared_at: new Date().toISOString(), cleared_by: byUserId }).in('id', rowIds.slice(0, 200))
+/** The person is dealt with: what they typed is deleted. The door they came to is not: it goes on being reported until it works. */
+async function forget(admin: SupabaseClient, orgId: string, rowIds: string[], byUserId: string) {
+  for (const part of chunks(rowIds, 200)) {
+    const { error } = await orgDb(admin, orgId).from('lead_turned_away').update({ details: null, handled_at: new Date().toISOString(), handled_by: byUserId }).in('id', part)
+    if (error) return error as { message: string }
+  }
+  return null
+}
 
 /** Someone who was turned away becomes a lead, through the one intake. Safe to tap twice: the lead is found by the row it came from. */
 export async function addTurnedAwayPerson(admin: SupabaseClient, orgId: string, rowId: string, byUserId: string): Promise<Done<{ leadId: string }>> {
   const person = await personOf(admin, orgId, rowId)
   if (!person) return no(404, 'This person was already added or removed.')
-  const externalLeadId = `turned-away:${person.id}`
-  const db = orgDb(admin, orgId)
-  const already = await db.from('leads').select('id').eq('external_lead_id', externalLeadId).limit(1)
-  if (already.error) return no(500, 'Could not add this person. Please try again.')
-  let leadId = (already.data?.[0]?.id as string | undefined) ?? null
+  const externalLeadId = `${HAND_ADDED_ID_PREFIX}${person.id}`
+  const find = async () => {
+    const { data, error } = await orgDb(admin, orgId).from('leads').select('id').eq('external_lead_id', externalLeadId).limit(1)
+    if (error) throw error
+    return (data?.[0]?.id as string | undefined) ?? null
+  }
+  let leadId = await find()
   if (!leadId) {
     if (!(await takeSharedAttempt(admin, { key: `turned-away-add:${person.id}`, limit: 1, seconds: 15 }, { label: 'add turned-away person' })).ok) return no(409, 'This person is being added. Reload in a moment.')
     const { from, ...body } = person.details
-    const made = await createInboundLead(
-      admin,
-      { orgId, orgSettings: await orgSettings(admin, orgId), leadSource: person.sourceId ? await sourceRow(admin, orgId, person.sourceId) : null, body: { ...body, source: person.door, ...(from ? { custom_fields: { 'Came from': fromLabel(from) } } : {}) } },
-      { externalLeadId, utmSource: cleanFrom(from) }
-    )
-    if (!made.ok) return no(500, 'Could not add this person. Please try again.')
-    leadId = made.leadId
+    try {
+      const made = await createInboundLead(
+        admin,
+        { orgId, orgSettings: await orgSettings(admin, orgId), leadSource: person.sourceId ? await sourceRow(admin, orgId, person.sourceId) : null, body: { ...body, source: person.door, ...(from ? { custom_fields: { 'Came from': fromLabel(from) } } : {}) } },
+        { externalLeadId, utmSource: cleanFrom(from), addedByHand: true }
+      )
+      leadId = made.ok ? made.leadId : made.alreadyHere ? await find() : null
+    } catch (e) {
+      if (!(e instanceof LeadSavedError)) throw e
+      leadId = e.leadId
+    }
+    if (!leadId) return no(500, 'Could not add this person. Please try again.')
   }
-  const { error } = await forget(admin, orgId, person.rowIds, byUserId)
+  const error = await forget(admin, orgId, person.rowIds, byUserId)
   if (error) console.error('turned-away person not cleared', { orgId, message: error.message })
   return { ok: true, leadId }
 }
@@ -181,12 +201,13 @@ export async function addTurnedAwayPerson(admin: SupabaseClient, orgId: string, 
 export async function removeTurnedAwayPerson(admin: SupabaseClient, orgId: string, rowId: string, byUserId: string): Promise<Done> {
   const person = await personOf(admin, orgId, rowId)
   if (!person) return { ok: true } // already gone
-  const { error } = await forget(admin, orgId, person.rowIds, byUserId)
-  return error ? no(500, 'Could not remove this person. Please try again.') : { ok: true }
+  return (await forget(admin, orgId, person.rowIds, byUserId)) ? no(500, 'Could not remove this person. Please try again.') : { ok: true }
 }
 
-/** "It's fixed": stop saying leads are being turned away. The people stay on the list; a new try starts it again. */
-export async function markDoorsFixed(admin: SupabaseClient, orgId: string, byUserId: string): Promise<Done> {
-  const { error } = await orgDb(admin, orgId).from('lead_turned_away').update({ cleared_at: new Date().toISOString(), cleared_by: byUserId }).is('cleared_at', null)
+/** "It's fixed": stop saying leads are being turned away, for what was on the screen. The people stay; the next refusal is told again. */
+export async function markDoorsFixed(admin: SupabaseClient, orgId: string, byUserId: string, seenAt?: unknown): Promise<Done> {
+  const now = new Date()
+  const seen = typeof seenAt === 'string' && Date.parse(seenAt) <= now.getTime() ? new Date(seenAt) : now
+  const { error } = await orgDb(admin, orgId).from('lead_turned_away').update({ fixed_at: now.toISOString(), fixed_by: byUserId }).is('fixed_at', null).lte('created_at', seen.toISOString())
   return error ? no(500, 'Could not save. Please try again.') : { ok: true }
 }

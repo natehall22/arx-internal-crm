@@ -26,16 +26,18 @@ export default function ConnectWebsite({ onChanged }: { onChanged?: () => void }
   const [busy, setBusy] = useState<string | null>(null)
   const [tests, setTests] = useState<Record<string, TestResult>>({})
 
+  const [peopleShown, setPeopleShown] = useState(0)
+
   const read = useCallback(async () => {
     try {
-      const res = await fetch('/api/lead-sources/connect')
+      const res = await fetch(`/api/lead-sources/connect${peopleShown ? `?people=${peopleShown}` : ''}`)
       if (!res.ok) return setLoad(res.status === 403 ? 'denied' : 'failed')
       setData(await res.json())
       setLoad('ok')
     } catch {
       setLoad('failed')
     }
-  }, [])
+  }, [peopleShown])
   useEffect(() => {
     void read()
   }, [read])
@@ -84,7 +86,7 @@ export default function ConnectWebsite({ onChanged }: { onChanged?: () => void }
                 {t.fix ? <p>{t.fix}</p> : null}
               </div>
             ))}
-            <Button variant="secondary" className="self-start max-sm:w-full" disabled={!!busy} onClick={() => void act('fixed', { action: 'fixed' }, 'Cleared. You will hear from us if it happens again.')}>It’s fixed</Button>
+            <Button variant="secondary" className="self-start max-sm:w-full" disabled={!!busy} onClick={() => void act('fixed', { action: 'fixed', seenAt: data.asOf }, 'Cleared. You will hear from us if it happens again.')}>It’s fixed</Button>
           </CardContent>
         </Card>
       )}
@@ -97,7 +99,7 @@ export default function ConnectWebsite({ onChanged }: { onChanged?: () => void }
             <ul className="mt-2 divide-y divide-surface-line">
               {data.people.map((p) => <Person key={p.id} person={p} busy={busy} act={act} />)}
             </ul>
-            {data.morePeople > 0 ? <p className="mt-3">And {data.morePeople} more. Handle these first.</p> : null}
+            {data.morePeople > 0 ? <Button variant="secondary" className="mt-3 max-sm:w-full" disabled={!!busy} onClick={() => setPeopleShown(data.people.length + 50)}>Show more ({data.morePeople} left)</Button> : null}
           </CardContent>
         </Card>
       )}
@@ -137,6 +139,7 @@ export default function ConnectWebsite({ onChanged }: { onChanged?: () => void }
                     <div className="min-w-0 break-words">
                       <p className="flex flex-wrap items-center gap-2 font-semibold">{d.name} <StatusBadge status={d.status} /></p>
                       <p className="mt-1">{d.status.words}</p>
+                      {d.status.note ? <p className="mt-1">{d.status.note}</p> : null}
                       {d.status.state === 'quiet' ? <p className="mt-1">{d.status.why} {d.status.fix}</p> : null}
                     </div>
                     {d.canTest ? <Button variant="secondary" className="shrink-0 max-sm:w-full" loading={busy === `test:${d.id}`} disabled={!!busy} onClick={() => void test(d.id)} aria-label={`Send a test to ${d.name}`}>Send a test</Button> : null}
@@ -172,6 +175,7 @@ function PageOn({ data, busy, act, test, result }: { data: Data; busy: string | 
       <div>
         <p className="break-all text-ui-lg font-semibold">{url}</p>
         <p className="mt-1">{page.status?.state === 'never' ? 'No requests yet.' : page.status?.words}</p>
+        {page.status?.note ? <p className="mt-1">{page.status.note}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2 max-sm:[&>*]:flex-1">
           <Button disabled={!!busy} onClick={() => copy(url, 'Link copied')}>Copy link</Button>
           <Button asChild variant="secondary"><a href={url} target="_blank" rel="noopener noreferrer">Open</a></Button>

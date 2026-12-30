@@ -2,7 +2,7 @@
  * The request page on the server: which company, is it on, and what a sent form does. The company comes from the web address only
  * (the existing fence, `getRequestHostFence`). A lead is made by the ONE intake, `createInboundLead`. Page and rules: lib/request-page.ts.
  */
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -16,7 +16,7 @@ import { canBeReached } from '@/lib/lead-doors'
 import { recordTurnedAway } from '@/lib/lead-doors-db'
 import { LEAD_FORM_TEXT } from '@/lib/lead-form-snippet'
 import { LEAD_FORM_HONEYPOT_FIELD, readServiceOptions } from '@/lib/lead-intake'
-import { checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
+import { LeadSavedError, checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
 import { loadCompanyServiceChoices } from '@/lib/lead-intake-db'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -27,6 +27,20 @@ import {
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type RequestPage = { orgId: string; settings: unknown; company: RequestCompany; source: LeadSourceConfig | null; /** The page is off, or nobody can sign in: its source, to write down a form that was still open. */ offSource: { id: string; name: string } | null }
+
+/**
+ * The company's OWN privacy page, when it gave us one (Settings → Texting asks for it). Only that one field is read: the same row holds
+ * its tax details. None, not https, or not readable = no link; we never point at our own or write one for them.
+ */
+async function companyPrivacyUrl(admin: SupabaseClient, orgId: string): Promise<string | null> {
+  try {
+    const { data } = await orgDb(admin, orgId).from('org_sms').select('privacy_url:registration->>privacyUrl').maybeSingle()
+    const url = new URL(String((data as { privacy_url?: unknown } | null)?.privacy_url ?? ''))
+    return url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
 
 /** The company at this web address and its page's lead source (null = off). Null = no company here. Throws when it can't be read. */
 export async function loadRequestPage(admin: SupabaseClient): Promise<RequestPage | null> {
@@ -57,13 +71,13 @@ export async function loadRequestPage(admin: SupabaseClient): Promise<RequestPag
     else if (data) offSource = { id: data.id as string, name: data.name as string }
   }
   const own = source ? readServiceOptions(source.service_options) : []
-  const services = source ? (own.length ? own : await loadCompanyServiceChoices(admin, orgId)) : []
+  const [services, privacyUrl] = source ? await Promise.all([own.length ? own : loadCompanyServiceChoices(admin, orgId), companyPrivacyUrl(admin, orgId)]) : [[], null]
   return {
     orgId,
     settings: row?.settings,
     source,
     offSource,
-    company: { name: brand.name, phone: brand.phone, hasLogo: !!logo, logoVersion: logo ? new URL(logo, 'http://x').searchParams.get('v') : null, color: readCustomerButton(row?.settings), services },
+    company: { name: brand.name, phone: brand.phone, hasLogo: !!logo, logoVersion: logo ? new URL(logo, 'http://x').searchParams.get('v') : null, color: readCustomerButton(row?.settings), services, privacyUrl },
   }
 }
 
@@ -86,7 +100,7 @@ export function readRequestForm(form: FormData): { values: RequestValues; trap: 
 export type RequestSent = { ok: true } | { ok: false; status: 400 | 429 | 500; problem: { field?: RequestField; text: string } }
 
 const EMAILS_PER_HOUR = 10
-const SAME_REQUEST_SECONDS = 86_400
+const DAY_MS = 86_400_000
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** A sent form. Saved, or honestly refused; a person whose request could not be saved is kept for the owner instead. */
@@ -109,22 +123,25 @@ export async function submitRequest(admin: SupabaseClient, page: RequestPage & {
     return { ok: false, status: 429, problem: { text: page.company.phone ? `Too many requests right now. Please call ${page.company.phone}, or try again in a few minutes.` : LEAD_FORM_TEXT.tooMany } }
   }
 
-  // The very same request again (a double tap, Back and Send): one lead. The first may still be saving, or may have failed:
-  // only a lead that is really there counts as sent.
+  // The very same request again (a double tap, Back and Send): one lead. The first may still be saving, or may have failed: only a lead
+  // that is really there, from the last day, counts as sent. The id carries the day, because a company can hold each id only once and
+  // the same words months later are a new request; yesterday's id is looked for too, for two taps around midnight.
   const same = createHash('sha256').update(JSON.stringify(REQUEST_FIELDS.map((f) => (fields[f] ?? '').toLowerCase()))).digest('hex').slice(0, 40)
-  const externalLeadId = `request:${same}`
-  const first = await takeSharedAttempt(admin, { key: `request-same:${source.id}:${same}`, limit: 1, seconds: SAME_REQUEST_SECONDS }, { label: 'same request' })
+  const dayId = (msAgo: number) => `request:${Math.floor((Date.now() - msAgo) / DAY_MS)}:${same}`
+  const sentLately = async (): Promise<boolean> => {
+    const { data } = await orgDb(admin, orgId).from('leads').select('id').eq('lead_source_id', source.id).in('external_lead_id', [dayId(0), dayId(DAY_MS)]).gte('created_at', new Date(Date.now() - DAY_MS).toISOString()).limit(1)
+    return !!data?.length
+  }
+  const first = await takeSharedAttempt(admin, { key: `request-same:${source.id}:${same}`, limit: 1, seconds: DAY_MS / 1000 }, { label: 'same request' })
   if (!first.ok) {
     for (let i = 0; i < 5; i++) {
-      const { data } = await orgDb(admin, orgId).from('leads').select('id').eq('lead_source_id', source.id).eq('external_lead_id', externalLeadId).gte('created_at', new Date(Date.now() - SAME_REQUEST_SECONDS * 1000).toISOString()).limit(1)
-      if (data?.length) return { ok: true }
+      if (await sentLately()) return { ok: true }
       if (i < 4) await wait(400)
     }
   }
 
-  let saved = false
-  try {
-    const made = await createInboundLead(admin, { orgId, orgSettings: page.settings, leadSource: source, body }, {
+  const make = (externalLeadId: string) =>
+    createInboundLead(admin, { orgId, orgSettings: page.settings, leadSource: source, body }, {
       utmSource: from ?? null,
       externalLeadId,
       mayEmail: async () => {
@@ -132,9 +149,17 @@ export async function submitRequest(admin: SupabaseClient, page: RequestPage & {
         return (await takeSharedAttempt(admin, { key: `request-mail-more:${source.id}`, limit: 1, seconds: 3600 }, { label: 'request emails' })).ok ? 'summary' : 'none'
       },
     })
+  let saved = false
+  try {
+    let made = await make(dayId(0))
+    if (!made.ok && made.alreadyHere) {
+      if (await sentLately()) return { ok: true }
+      made = await make(`${dayId(0)}:${randomUUID().slice(0, 8)}`)
+    }
     saved = made.ok
   } catch (e) {
     console.error('request page: lead not saved', { orgId, message: e instanceof Error ? e.message : 'unknown' })
+    saved = e instanceof LeadSavedError
   }
   if (saved) return { ok: true }
   const { kept } = await recordTurnedAway(admin, { ...door, reason: 'save_failed' })

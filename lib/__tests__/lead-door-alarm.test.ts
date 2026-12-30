@@ -22,7 +22,7 @@ jest.mock('@/lib/auth', () => ({
 import { GET as connectGet, POST as connectPost } from '@/app/api/lead-sources/connect/route'
 import { DELETE, GET as sourcesGet, PATCH, PUT } from '@/app/api/lead-sources/route'
 import { POST as webhook } from '@/app/api/webhooks/leads/route'
-import { runLeadDoorWatch } from '@/lib/lead-doors-db'
+import { deleteOldTurnedAway, runLeadDoorWatch } from '@/lib/lead-doors-db'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -80,6 +80,7 @@ beforeEach(() => {
     },
     {
       idFactory: () => id(next++),
+      unique: { leads: [{ name: 'idx_leads_org_external_lead_id_unique', cols: ['org_id', 'external_lead_id'] }] },
       rpc: {
         portal_take_attempt: (a) => (attempts[String(a.p_key)] = (attempts[String(a.p_key)] ?? 0) + 1) <= (a.p_limit as number),
         lead_routing_next: (a) => { pointerMoves.push(a); return (a.p_user_ids as string[])[0] },
@@ -91,14 +92,14 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
 afterAll(() => { process.env = ENV })
 
-const send = (token: string | null, body: unknown, init: { type?: string; raw?: string } = {}) =>
-  webhook(new NextRequest(`https://acme.example/api/webhooks/leads${token ? `?token=${token}` : ''}`, { method: 'POST', headers: { 'content-type': init.type ?? 'application/json', 'x-forwarded-for': '203.0.113.9' }, body: init.raw ?? JSON.stringify(body) }))
+const send = (token: string | null, body: unknown, init: { type?: string; raw?: string; origin?: string; ip?: string } = {}) =>
+  webhook(new NextRequest(`https://acme.example/api/webhooks/leads${token ? `?token=${token}` : ''}`, { method: 'POST', headers: { 'content-type': init.type ?? 'application/json', 'x-forwarded-for': init.ip ?? '203.0.113.9', ...(init.origin ? { origin: init.origin } : {}) }, body: init.raw ?? JSON.stringify(body) }))
 const away = () => db.tables.lead_turned_away ?? []
 const bells = () => (db.tables.notifications ?? []).filter((n) => n.type === 'lead_door_alert')
 const watch = (at = new Date()) => runLeadDoorWatch(db.client as never, { id: ORG, settings: db.tables.orgs[0].settings, timezone: 'America/New_York' }, at)
 const sources = (method: 'PATCH' | 'PUT', body: unknown) => (method === 'PATCH' ? PATCH : PUT)(new NextRequest('https://acme.example/api/lead-sources', { method, body: JSON.stringify(body) }))
 const act = async (body: unknown) => { const r = await connectPost(new NextRequest('https://acme.example/api/lead-sources/connect', { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() } }
-const screen = async () => (await connectGet()).json()
+const screen = async () => (await connectGet(new NextRequest('https://acme.example/api/lead-sources/connect'))).json()
 const PAT = { name: 'Pat Lee', phone: '850-555-0199', message: 'Please call' }
 
 describe('written down, for the right company', () => {
@@ -119,8 +120,62 @@ describe('written down, for the right company', () => {
     expect((await send(null, { org_id: ORG, firstName: 'Ana', lastName: 'Ruiz', phone: '8505550123' })).status).toBe(503)
     expect(away()).toEqual([expect.objectContaining({ org_id: ORG, reason: 'unknown_link', details: { name: 'Ana Ruiz', phone: '8505550123' } })])
     fence = { kind: 'org', orgId: ORG, source: 'host' }
-    await send('made-up', { ...PAT, org_id: OTHER }) // the address decides, not the post
-    expect(away().map((r) => r.org_id)).toEqual([ORG, ORG])
+    await send('made-up', PAT)
+    await send('made-up', { ...PAT, org_id: ORG })
+    expect(away().map((r) => r.org_id)).toEqual([ORG, ORG, ORG])
+  })
+  test('a post that names another company is written down for nobody', async () => {
+    await sources('PATCH', { id: ZAP, regenerate_token: true })
+    await send('tok-zap', { ...PAT, org_id: OTHER }) // an old link of ours, their id
+    fence = { kind: 'org', orgId: ORG, source: 'host' }
+    for (const key of ['org_id', 'orgId', 'organization_id']) await send('made-up', { ...PAT, [key]: OTHER })
+    await send(null, { ...PAT, org_id: 'their-name' })
+    await send(null, { ...PAT, org_id: ORG, organization_id: OTHER })
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', { ...PAT, org_id: OTHER })
+    fence = { kind: 'org', orgId: OTHER, source: 'host' }
+    await send('tok-zap', PAT) // our old link, posted at their address
+    fence = { kind: 'closed', reason: 'unknown_company' }
+    await send(null, { ...PAT, org_id: ORG })
+    expect(away()).toEqual([])
+  })
+  test('the old links could not be read: written down for nobody, not guessed from the address', async () => {
+    fence = { kind: 'org', orgId: ORG, source: 'host' }
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from
+    client.from = (t) => (t === 'lead_source_old_links' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }) } : from(t))
+    expect((await send('tok-gone', PAT)).status).toBe(401)
+    expect(away()).toEqual([])
+  })
+  test('a sender trying again with the same id, or a failure after the lead is saved, is not "could not be saved"', async () => {
+    expect((await send('tok-site', { ...PAT, id: 'ext-1' })).status).toBe(200)
+    const again = await send('tok-site', { ...PAT, id: 'ext-1' })
+    expect([again.status, await again.json()]).toEqual([500, { error: 'Failed to create lead' }])
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from
+    client.from = (t) => { if (t === 'notifications') throw new Error('down'); return from(t) }
+    const after = await send('tok-site', { ...PAT, id: 'ext-2' })
+    expect([after.status, await after.json()]).toEqual([500, { error: 'Failed to process lead' }])
+    expect([db.tables.leads.length, away().length]).toEqual([2, 0])
+  })
+  test('a stranger with the company’s id fills only a small part of the list, and a real website still gets in and is told', async () => {
+    for (let i = 0; i < 40; i++) await send(null, { ...PAT, org_id: ORG, phone: `85055501${10 + i}` }, { ip: `198.51.100.${i}` })
+    expect(away()).toHaveLength(20)
+    await watch()
+    for (const n of [1, 2]) await send(null, { ...PAT, org_id: ORG, phone: `850555020${n}` }, { origin: 'https://www.acme.example', ip: `192.0.2.${n}` })
+    expect((await watch(new Date(NOW.getTime() + 3_600_000))).told).toBe(1)
+    expect(bells().pop()!.body).toContain('www.acme.example: turning leads away')
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', { name: 'Real Person', phone: '8505550300' }, { ip: '192.0.2.9' })
+    expect((await screen()).people[0].details.name).toBe('Real Person')
+  })
+  test('the list is full: nothing more is written', async () => {
+    db.tables.lead_turned_away = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, org_id: ORG, reason: 'unknown_link', created_at: ago(1), details: null }))
+    await send(null, { ...PAT, org_id: ORG })
+    expect(away()).toHaveLength(300)
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT)
+    expect(away()).toHaveLength(301)
   })
   test('a link nobody ever had, on no company’s address: nobody is bothered', async () => {
     await send('made-up', PAT)
@@ -165,29 +220,79 @@ describe('the owner is told once', () => {
     await Promise.all([watch(), watch()])
     expect(bells()).toHaveLength(1)
   })
-  test('neither the bell nor the email worked: the next hour tries again', async () => {
+  test('the bell did not save: no email, nothing marked, and the next hour tries again', async () => {
     db.tables.lead_sources[0].is_active = false
     await send('tok-site', PAT)
     const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }
     const from = client.from
     client.from = (t) => { const q = from(t); if (t === 'notifications') q.insert = async () => ({ error: { message: 'down' } }); return q }
-    sendMail.mockRejectedValueOnce(new Error('smtp'))
     await expect(watch()).rejects.toThrow()
+    expect([sendMail.mock.calls.length, away()[0].told_at ?? null]).toEqual([0, null])
     client.from = from
-    expect((await watch()).told).toBe(1)
+    expect((await watch(new Date(NOW.getTime() + 3_600_000))).told).toBe(1)
+  })
+  test('cut off between the bell and the mark: the next hour marks it and says nothing twice', async () => {
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT)
+    await watch()
+    away()[0].told_at = null
+    expect((await watch(new Date(NOW.getTime() + 3_600_000))).told).toBe(0)
+    expect([bells().length, away()[0].told_at]).toEqual([1, new Date(NOW.getTime() + 3_600_000).toISOString()])
+  })
+  test('it goes on for a week: one reminder, worded as one', async () => {
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT)
+    await watch()
+    for (let day = 1; day <= 8; day++) {
+      jest.setSystemTime(new Date(NOW.getTime() + day * 86_400_000))
+      attempts = {}
+      await send('tok-site', PAT)
+      await watch()
+    }
+    expect(bells().map((b) => b.title)).toEqual(['Your website leads are being turned away', 'Reminder: your website leads are still being turned away'])
+    expect(sendMail.mock.calls.pop()![0].text).toContain('still turning leads away since Dec 30')
+  })
+  test('REVIEW fixed, then it happens again an hour later', async () => {
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT); await watch()
+    await act({ action: 'fixed' })
+    await send('tok-site', { ...PAT, phone: '8505550111' })
+    expect((await watch(new Date(Date.now() + 3600000))).told).toBe(1)
+  })
+  test('"It’s fixed" covers what was on the screen, not what came in since', async () => {
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT)
+    const seenAt = (await screen()).asOf
+    jest.setSystemTime(new Date(NOW.getTime() + 60_000))
+    await send('tok-site', { ...PAT, phone: '8505550111' })
+    await act({ action: 'fixed', seenAt })
+    expect((await screen()).hasTrouble).toBe(true)
   })
   test('a source gone quiet is told once per silence', async () => {
-    db.tables.lead_sources[0].last_lead_at = ago(9)
-    db.tables.leads = Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, org_id: ORG, lead_source_id: SITE, created_at: ago(9 + i * 2) }))
+    db.tables.lead_sources[0].last_lead_at = null // the stored counter is not what counts
+    db.tables.leads = Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, org_id: ORG, lead_source_id: SITE, channel: 'inbound', created_at: ago(9 + i * 2) }))
     expect((await watch()).told).toBe(1)
-    expect((await watch()).told).toBe(0)
+    expect((await watch(new Date(NOW.getTime() + 3_600_000))).told).toBe(0)
     expect(bells()[0]).toMatchObject({ title: 'A lead source has gone quiet' })
     expect((await screen()).doors.find((d: { id: string }) => d.id === SITE).status.words).toBe('Quiet. Last lead Dec 21')
   })
-  test('old rows and the people in them are gone after 90 days', async () => {
-    db.tables.lead_turned_away = [{ id: id(50), org_id: ORG, reason: 'off', created_at: ago(91), details: PAT }, { id: id(51), org_id: OTHER, reason: 'off', created_at: ago(91), details: PAT }]
-    await watch()
-    expect(away().map((r) => r.id)).toEqual([id(51)]) // each company's own run
+  test('a source whose webhook is off is never "quiet"; few leads are said, and a lead typed in by hand proves nothing', async () => {
+    db.tables.lead_sources[0].webhook_enabled = false
+    db.tables.leads = [
+      ...Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, org_id: ORG, lead_source_id: SITE, channel: 'inbound', created_at: ago(9 + i * 2) })),
+      { id: 'z1', org_id: ORG, lead_source_id: ZAP, channel: 'inbound', created_at: ago(3) },
+      { id: 'z2', org_id: ORG, lead_source_id: ZAP, channel: null, created_at: ago(1) },
+      { id: 'z3', org_id: ORG, lead_source_id: ZAP, channel: 'inbound', external_lead_id: 'turned-away:1', created_at: ago(0) },
+    ]
+    expect((await watch()).told).toBe(0)
+    const doors = (await screen()).doors as Array<{ id: string; status: { words: string; note?: string } }>
+    expect(doors.find((d) => d.id === ZAP)!.status).toMatchObject({ words: 'Working. Last lead Dec 27', note: expect.stringContaining('Too few leads') })
+  })
+test('old rows and the people in them are gone after 90 days, in every company', async () => {
+    db.tables.lead_turned_away = [{ id: id(50), org_id: ORG, reason: 'off', created_at: ago(91), details: PAT }, { id: id(51), org_id: OTHER, reason: 'off', created_at: ago(91), details: PAT }, { id: id(52), org_id: OTHER, reason: 'off', created_at: ago(89), details: PAT }]
+    db.tables.users = [] // nobody left to sign in anywhere
+    await deleteOldTurnedAway(db.client as never, NOW)
+    expect(away().map((r) => r.id)).toEqual([id(52)])
   })
 })
 
@@ -207,6 +312,26 @@ describe('the screen', () => {
     expect((await screen()).people).toEqual([])
     expect(away().every((r) => r.details === null)).toBe(true)
   })
+  test('REVIEW add one person ends the alarm for the others', async () => {
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT); await send('tok-site', { name: 'Q', phone: '8505550111' })
+    jest.setSystemTime(new Date(NOW.getTime() + 60000))
+    const p = (await screen()).people
+    await act({ action: 'add', id: p[0].id })
+    const s = await screen()
+    expect([s.hasTrouble, s.people.length]).toEqual([true, 1])
+    expect(db.tables.lead_sources[0]).toMatchObject({ last_lead_at: null, total_leads_received: 7 })
+  })
+  test('nothing sent, null or a list: a clean 400', async () => {
+    for (const body of [null, [], 'x', 5]) expect((await act(body)).status).toBe(400)
+  })
+  test('more people than fit: the next page shows them', async () => {
+    db.tables.lead_turned_away = Array.from({ length: 70 }, (_, i) => ({ id: id(500 + i), org_id: ORG, lead_source_id: SITE, reason: 'off', created_at: ago(1), told_at: null, fixed_at: null, details: { name: `P${i}`, phone: `85055501${10 + i}` } }))
+    const one = await screen()
+    expect([one.people.length, one.morePeople]).toEqual([50, 20])
+    const two = await (await connectGet(new NextRequest('https://acme.example/x?people=100'))).json()
+    expect([two.people.length, two.morePeople]).toEqual([70, 0])
+  })
   test('"It’s fixed" ends the warning and keeps the people; Remove deletes what they typed', async () => {
     db.tables.lead_sources[0].is_active = false
     await send('tok-site', PAT)
@@ -217,27 +342,27 @@ describe('the screen', () => {
     expect(JSON.stringify(away())).not.toContain('Pat')
   })
   test('admins and owners only; another company’s people and sources are not there', async () => {
-    db.tables.lead_turned_away = [{ id: id(60), org_id: OTHER, lead_source_id: THEIRS, reason: 'off', created_at: ago(1), told_at: null, cleared_at: null, details: PAT }]
+    db.tables.lead_turned_away = [{ id: id(60), org_id: OTHER, lead_source_id: THEIRS, reason: 'off', created_at: ago(1), told_at: null, fixed_at: null, details: PAT }]
     const seen = JSON.stringify(await screen())
     expect(seen).not.toMatch(/Pat Lee|Their site|tok-/)
     expect((await act({ action: 'add', id: id(60) })).status).toBe(404)
     expect((await act({ action: 'test', id: THEIRS })).status).toBe(404)
     await act({ action: 'remove', id: id(60) })
     await act({ action: 'fixed' })
-    expect(away()[0]).toMatchObject({ details: PAT, cleared_at: null })
+    expect(away()[0]).toMatchObject({ details: PAT, fixed_at: null })
     for (const role of ['regional_manager', 'sales_rep', 'operations', 'setter']) {
       me = { ...me, role }
-      expect([(await connectGet()).status, (await act({ action: 'page', on: true })).status]).toEqual([403, 403])
+      expect([(await connectGet(new NextRequest('https://acme.example/x'))).status, (await act({ action: 'page', on: true })).status]).toEqual([403, 403])
     }
     me = null
-    expect((await connectGet()).status).toBe(401)
+    expect((await connectGet(new NextRequest('https://acme.example/x'))).status).toBe(401)
   })
   test('before the database update: everything still loads, and it says nothing is counted yet', async () => {
     const client = db.client as unknown as { from: (t: string) => unknown }
     const from = client.from
     const gone = { data: null, error: { code: 'PGRST205', message: 'not in the schema cache' } }
     const missing: Record<string, unknown> = { then: (r: (v: unknown) => unknown) => Promise.resolve(gone).then(r), maybeSingle: async () => gone }
-    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'lt', 'is', 'in', 'order', 'range']) missing[m] = () => missing
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'lt', 'is', 'in', 'not', 'order', 'range']) missing[m] = () => missing
     client.from = (t) => (t === 'lead_turned_away' || t === 'lead_source_old_links' ? missing : from(t))
     expect((await sources('PATCH', { id: SITE, regenerate_token: true })).status).toBe(200)
     expect((await send('tok-site', PAT)).status).toBe(401)
@@ -293,6 +418,8 @@ describe('lead sources', () => {
     expect((await send('tok-page', PAT)).status).toBe(403)
     me = { ...me, role: 'regional_manager' }
     expect((await sources('PUT', { id: PAGE, is_active: false })).status).toBe(403)
+    expect((await DELETE(new NextRequest(`https://acme.example/api/lead-sources?id=${PAGE}`, { method: 'DELETE' }))).status).toBe(403)
+    expect(db.tables.lead_sources.some((x) => x.id === PAGE)).toBe(true)
     expect((await sources('PUT', { id: SITE, is_active: false })).status).toBe(200)
   })
 })
