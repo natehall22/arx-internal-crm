@@ -1,18 +1,20 @@
 /**
  * Sisu cash and payroll — client-safe (no server imports). A cash heat win is paid ONLY as a pending payroll line the
  * owner approves when it was marked so the moment it qualified (`spiff_achievements.cash_on_payroll = true`: the migration
- * was applied and the company runs payroll in the CRM). The heats Payout Queue CSV export is retired (owner, 2026-12-16):
- * the on-screen Payout Queue lists marked wins as on payroll and unmarked ones as "pay by hand". There is no date cutoff: a win from before the
- * deploy, or in a company that pays by hand, stays payable by hand and is never placed on payroll.
+ * was applied and the company runs payroll in the CRM). Unmarked wins are listed on "Prizes to hand out"
+ * (lib/sisu-handout.ts). There is no date cutoff: a win from before the deploy, or in a company that pays by hand, stays
+ * payable by hand and is never placed on payroll.
  */
-
-export const ON_PAYROLL_LABEL = 'On payroll — pending owner approval'
 
 type Win = { qualified?: boolean | null; payout_amount?: number | string | null; cash_on_payroll?: boolean | null }
 
-/** A heat win paid through payroll (never by hand): a qualified cash win marked `cash_on_payroll` when it qualified. */
-export function heatWinOnPayroll(win: Win, heat: { reward_type?: string | null } | null | undefined): boolean {
-  return win.qualified === true && win.cash_on_payroll === true && heat?.reward_type === 'cash' && Number(win.payout_amount ?? 0) > 0
+/**
+ * A heat win somebody has to hand over themselves: a gift card, or cash not marked for payroll. A marked win is NEVER
+ * one (it would be paid twice). Item prizes are handed out in the prize store; a shout-out has nothing to hand over.
+ */
+export function heatWinOwedByHand(win: Win, heat: { reward_type?: string | null } | null | undefined): boolean {
+  if (win.qualified !== true || win.cash_on_payroll === true) return false
+  return Number(win.payout_amount ?? 0) > 0 || heat?.reward_type === 'cash' || heat?.reward_type === 'gift_card'
 }
 
 /** The most a team contest's cash can cost: each place's per-member cash × the biggest picked team (everyone counts). */

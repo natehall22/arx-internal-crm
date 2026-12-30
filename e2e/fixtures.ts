@@ -1898,7 +1898,7 @@ export const HARNESS_CREW_FLEET = {
   needed: [{ itemId: 'm-mower', name: 'mower' }, { itemId: 'm-washer', name: 'pressure washer' }, { itemId: 'm-blower', name: 'blower' }],
 }
 
-// Admin → Sisu → Heats / Cycles / Badges (app/admin/sisu/incentives): GET /api/admin/incentives.
+// Admin → Sisu → Heats / Prizes to hand out / Badges (app/admin/sisu/incentives): GET /api/admin/incentives.
 const heat = (id: string, name: string, over: Record<string, unknown>) => ({ id, org_id: 'org-1', created_by: 'u1', name, description: null, trigger_metric: 'inspections_set', threshold: 10, reward_type: 'cash', reward_amount: 250, reward_note: null, eligible_roles: ['setter'], is_public: true, starts_at: '2026-12-01T05:00:00Z', ends_at: '2026-12-31T23:00:00Z', starts_on: '2026-12-01', ends_on: '2026-12-31', status: 'active', ...over })
 const badge = (id: string, name: string, over: Record<string, unknown>) => ({ id, org_id: 'org-1', name, description: null, icon_key: 'star', color_hex: '#B45309', criteria_type: 'first_closed_sale', criteria_value: null, is_active: true, sort_order: 1, image_url: null, ...over })
 export const HARNESS_ADMIN_INCENTIVES = {
@@ -1909,11 +1909,6 @@ export const HARNESS_ADMIN_INCENTIVES = {
     heat('h4', 'Old close rate shout-out', { trigger_metric: 'close_rate', threshold: 35.5, reward_type: 'recognition', reward_amount: null, status: 'cancelled', is_public: false }),
   ],
   heatOptions: { canSetMoneyReward: true, metrics: ['inspections_set', 'inspections_sat', 'closed_sales', 'closed_revenue', 'doors_knocked', 'close_rate', 'upgrade_attached'], rewardTypes: ['cash', 'gift_card', 'recognition', 'prize'], prizeItems: [{ id: 'i1', name: 'Company hat' }, { id: 'i2', name: 'Cooler' }] },
-  cycles: [
-    // As this screen saves them: the picked day, kept as midnight UTC.
-    { id: 'c1', org_id: 'org-1', cadence: 'weekly', label: 'Week of Dec 21', starts_at: '2026-12-21T00:00:00+00:00', ends_at: '2026-12-27T00:00:00+00:00', locked_at: null },
-    { id: 'c2', org_id: 'org-1', cadence: 'monthly', label: 'November 2026', starts_at: '2026-11-01T00:00:00+00:00', ends_at: '2026-11-30T00:00:00+00:00', locked_at: '2026-12-02T15:00:00Z' },
-  ],
   badges: [
     badge('b1', 'First sale', { description: 'Given once, for the first closed sale.' }),
     badge('b2', 'Door machine', { criteria_type: 'doors_knocked_milestone', criteria_value: 300, icon_key: 'door', color_hex: '#1D4ED8' }),
@@ -1921,11 +1916,10 @@ export const HARNESS_ADMIN_INCENTIVES = {
   ],
   users: [{ id: 'u1', full_name: 'Bartholomew Featherstonehaugh-Smythe', role: 'sales_rep' }, { id: 'u2', full_name: 'Jordan Vale', role: 'setter' }],
 }
-export const HARNESS_PAYOUT_QUEUE = {
-  achievements: [
-    { id: 'a1', user_id: 'u2', spiff_program_id: 'h1', current_value: 14, qualified: true, payout_amount: 250, cash_on_payroll: true },
-    { id: 'a2', user_id: 'u1', spiff_program_id: 'h2', current_value: 6, qualified: true, payout_amount: 100, cash_on_payroll: false },
-    { id: 'a3', user_id: 'u1', spiff_program_id: 'h3', current_value: 310, qualified: true, payout_amount: null },
-    { id: 'a4', user_id: 'u2', spiff_program_id: 'h2', current_value: 1, qualified: false, payout_amount: 999 },
+export const HARNESS_HAND_OUT = {
+  canRunStore: true,
+  wins: [
+    { id: 'a1', who: 'Jordan Vale', what: 'Gift card · $100', detail: 'Amazon gift card from Sam', heat: 'Gift card for five closed sales', won_on: '2026-12-28', handed_out_on: null, note: null },
+    { id: 'a2', who: 'Bartholomew Featherstonehaugh-Smythe', what: '$250 Cash', detail: null, heat: 'Winter Storm Sprint: most inspections set this month', won_on: '2026-11-30', handed_out_on: null, note: 'A sale behind this win was cancelled.' },
   ],
 }

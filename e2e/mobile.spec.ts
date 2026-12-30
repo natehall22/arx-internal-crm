@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_PAYOUT_QUEUE } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 import { PHONE_API } from './phone-fixtures'
 
@@ -4615,7 +4615,7 @@ test('phone: a seven-figure price does not push the pricing page sideways at 320
 // Admin → Sisu → Heats / Cycles / Badges (app/admin/sisu/incentives).
 async function mockSisuAdmin(page: Page) {
   await mockApi(page)
-  await page.route('**/api/admin/incentives**', (route) => route.fulfill(json(route.request().url().includes('payout_queue') ? HARNESS_PAYOUT_QUEUE : HARNESS_ADMIN_INCENTIVES)))
+  await page.route('**/api/admin/incentives**', (route) => route.fulfill(json(route.request().url().includes('resource=prizes') ? HARNESS_HAND_OUT : HARNESS_ADMIN_INCENTIVES)))
 }
 /** Every button on the screen itself (not the app menu) that is too small to tap. */
 const smallSisuTaps = (page: Page) => page.locator('nav[aria-label="Sisu program sections"] a, nav[aria-label="Sisu program sections"] ~ div button:visible, [role="dialog"] button:visible').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.getAttribute('title') || e.textContent))
@@ -4657,16 +4657,6 @@ test('sisu admin / heats on an iPad: Edit and Cancel are on screen, not off to t
   }
 })
 
-test('sisu admin / cycles: saved days show as picked and the list fits every width', async ({ page }) => {
-  await mockSisuAdmin(page)
-  await page.goto('/dev-harness/admin-incentives?tab=cycles&look=pearl')
-  await expect(page.getByText('Week of Dec 21')).toBeVisible()
-  await expect(page.getByText('Dec 21, 2026', { exact: true })).toBeVisible()
-  await expect(page.getByText('Dec 27, 2026', { exact: true })).toBeVisible()
-  expect(await smallSisuTaps(page)).toEqual([])
-  await sisuFitsEveryWidth(page)
-})
-
 test('sisu admin / badges: the cards and the edit sheet fit', async ({ page }) => {
   await mockSisuAdmin(page)
   await page.goto('/dev-harness/admin-incentives?tab=badges&look=pearl')
@@ -4678,16 +4668,17 @@ test('sisu admin / badges: the cards and the edit sheet fit', async ({ page }) =
   await expectNoSidewaysScroll(page)
 })
 
-test('sisu admin / payout queue: the winners fit the phone', async ({ page }) => {
+test('sisu admin / prizes to hand out: fits every width, one tap hands out and Undo takes it back', async ({ page }) => {
   await mockSisuAdmin(page)
-  await page.goto('/dev-harness/admin-incentives?tab=cycles&look=pearl')
-  await page.getByRole('button', { name: 'Payout Queue' }).click()
-  const d = page.getByRole('dialog')
-  await expect(d.getByText('Jordan Vale')).toBeVisible()
-  await expect(d.getByText('$100 — pay by hand')).toBeVisible()
-  expect(await d.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  await page.goto('/dev-harness/admin-incentives?tab=prizes&look=pearl')
+  await expect(page.getByText('Jordan Vale · Gift card · $100')).toBeVisible()
+  await expect(page.getByText('Won Dec 28, 2026')).toBeVisible()
   expect(await smallSisuTaps(page)).toEqual([])
-  await expectNoSidewaysScroll(page)
+  await sisuFitsEveryWidth(page)
+  await page.getByRole('button', { name: /^Mark handed out: Jordan Vale/ }).click()
+  await expect(page.getByText(/Handed out just now/)).toBeVisible()
+  await page.getByRole('button', { name: /^Undo handed out: Jordan Vale/ }).click()
+  await expect(page.getByRole('button', { name: /^Mark handed out: Jordan Vale/ })).toBeVisible()
 })
 
 test('sisu admin / dark: the step bar and the badge switch can be seen', async ({ page }) => {

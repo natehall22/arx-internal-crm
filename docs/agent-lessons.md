@@ -569,3 +569,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-30 · A day saved from a date box into a timestamptz is midnight UTC: converting it to the company zone shows the day before. Check how the value was WRITTEN before converting it for display, and test a late-evening instant and a date-only one.
 - 2026-12-30 · A dialog that loads by id must clear on open, say when the load failed, and drop answers for an id no longer open (number the request). And `bg-gray-800/900` has no dark value: check marks drawn with it in dark.
 - 2026-12-30 · A table whose rows are readable org-wide in the database can still be private on screen: strip the field (user_badges.note) in the route for colleagues, and test the colleague read.
+- 2026-12-30 · Before removing a screen, list what only it did (the cycle payout queue was the one place unmarked heat wins showed) and give that its home, listed by item, never by a date window.

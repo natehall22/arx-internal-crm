@@ -34,7 +34,7 @@ import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, se
 import { actOnRedemption, loadStore, requestRedemption } from '@/lib/sisu-store-db'
 import type { OrgPerson } from '@/lib/dashboard-member-scope'
 import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
-import { heatWinOnPayroll, ON_PAYROLL_LABEL, teamCashCeiling } from '@/lib/sisu-cash'
+import { heatWinOwedByHand, teamCashCeiling } from '@/lib/sisu-cash'
 import { readPayWeekSchedule, weekCutoffContaining } from '@/lib/payroll-week-schedule'
 
 const ORG = 'org-1'
@@ -695,12 +695,12 @@ describe('heats: cash wins become pending payroll lines; "a heat is starting" on
 describe('review M2: a payroll win is never shown as payable by hand (the CSV export is retired)', () => {
   const heats: Record<string, { name: string; reward_type: string }> = { h1: { name: 'Cash heat', reward_type: 'cash' }, h2: { name: 'Card heat', reward_type: 'gift_card' } }
   const win = (onPayroll: boolean | null, amount: number | null) => ({ qualified: true, cash_on_payroll: onPayroll, payout_amount: amount })
-  it('only a qualified cash win marked at qualifying is on payroll; everything else stays pay-by-hand', () => {
-    expect(ON_PAYROLL_LABEL).toBe('On payroll — pending owner approval')
-    expect(heatWinOnPayroll(win(true, 50), heats.h1)).toBe(true)
-    expect(heatWinOnPayroll(win(null, 50), heats.h1)).toBe(false)
-    expect(heatWinOnPayroll(win(true, 25), heats.h2)).toBe(false)
-    expect(heatWinOnPayroll({ ...win(true, 50), qualified: false }, heats.h1)).toBe(false)
+  it('only an unmarked qualified cash or gift-card win is owed by hand', () => {
+    expect(heatWinOwedByHand(win(true, 50), heats.h1)).toBe(false)
+    expect(heatWinOwedByHand(win(true, 25), heats.h2)).toBe(false)
+    expect(heatWinOwedByHand(win(null, 50), heats.h1)).toBe(true)
+    expect(heatWinOwedByHand(win(false, null), heats.h2)).toBe(true)
+    expect(heatWinOwedByHand({ ...win(null, 50), qualified: false }, heats.h1)).toBe(false)
   })
   it('the heats admin has no CSV export any more', () => {
     const fs = jest.requireActual('fs') as typeof import('fs')

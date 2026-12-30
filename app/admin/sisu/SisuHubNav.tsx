@@ -9,15 +9,15 @@ import { cn } from '@/lib/cn'
 const HOME = '/admin/sisu/incentives'
 const TABS = [
   { label: 'Heats', href: HOME, count: 'heats' },
-  { label: 'Cycles', href: `${HOME}?tab=cycles`, count: 'cycles' },
+  { label: 'Prizes to hand out', href: `${HOME}?tab=prizes` },
   { label: 'Contests', href: '/admin/sisu/contests' },
   { label: 'Badges', href: `${HOME}?tab=badges`, count: 'badges' },
   { label: 'Setter ramp', href: '/admin/sisu/setter-ramp' },
   { label: 'Accountability', href: '/admin/sisu/accountability' },
 ] as const
 
-/** How many heats, cycles and badges there are: the incentives screen loads them, this row (drawn by the layout) shows them. */
-export type SisuCounts = { heats: number; cycles: number; badges: number }
+/** How many heats and badges there are: the incentives screen loads them, this row (drawn by the layout) shows them. */
+export type SisuCounts = { heats: number; badges: number }
 let counts: SisuCounts | null = null
 const listeners = new Set<() => void>()
 export function showSisuCounts(next: SisuCounts | null) {
@@ -33,7 +33,7 @@ export default function SisuHubNav({ showIncentives = true, showPay = true }: { 
   const pathname = usePathname()
   const searchTab = useSearchParams().get('tab')
   const shownCounts = useSyncExternalStore(subscribe, () => counts, () => null)
-  const current = pathname === HOME ? (searchTab === 'badges' || searchTab === 'cycles' ? `${HOME}?tab=${searchTab}` : HOME) : pathname
+  const current = pathname === HOME ? (searchTab === 'badges' || searchTab === 'prizes' ? `${HOME}?tab=${searchTab}` : HOME) : pathname
   // A tap moves the underline at once; the page follows when the server has answered.
   const [tapped, setTapped] = useState<string | null>(null)
   useEffect(() => { setTapped(null) }, [current])

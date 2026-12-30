@@ -1,12 +1,13 @@
 /**
- * Restyling Admin → Sisu → Heats / Cycles / Badges must not change what it says, does or sends. The snapshot was written by
+ * Restyling Admin → Sisu → Heats / Badges must not change what it says, does or sends. The snapshot was written by
  * running this file on the screen BEFORE the restyle (feat/light-tints fcaa278d) with the same sample data.
  * Changed on purpose since (2026-12-30): one tab row (links, drawn with the screen here), plain words, company-zone
  * days, roles in words, and the badge picture takes a drop.
+ * Cycles were removed (owner, 2026-12-30); "Prizes to hand out" is tested in sisu-prizes-screen.test.tsx.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
-import { HARNESS_ADMIN_INCENTIVES as DATA, HARNESS_PAYOUT_QUEUE } from '@/e2e/fixtures'
+import { HARNESS_ADMIN_INCENTIVES as DATA } from '@/e2e/fixtures'
 import { formatDate } from '@/lib/format'
 import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
 import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
@@ -18,7 +19,7 @@ jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign((m: string) => did.push(`TOAST ${m}`), { error: (m: string) => did.push(`ERROR ${m}`), success: (m: string) => did.push(`OK ${m}`) }) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async (o: unknown) => { did.push(`CONFIRM ${JSON.stringify(o)}`); return true } }))
 
-// The new heat and cycle forms start on today: hold the day still, leave the timers real.
+// The new heat form starts on today: hold the day still, leave the timers real.
 beforeAll(() => {
   const real = Date
   const now = real.parse('2026-12-29T17:00:00Z')
@@ -34,7 +35,7 @@ const serve = (data: unknown, ok = true) => {
     const body = init?.body
     did.push(`${init?.method ?? 'GET'} ${url}${body ? ` ${typeof body === 'string' ? body : `file:${((body as FormData).get('file') as File).name}`}` : ''}`)
     const u = String(url)
-    return { ok, status: ok ? 200 : 500, json: async () => (!ok ? { error: 'The database is busy.' } : u.includes('payout_queue') ? HARNESS_PAYOUT_QUEUE : u.includes('/image') ? { image_url: 'https://example.test/badge.png' } : data) }
+    return { ok, status: ok ? 200 : 500, json: async () => (!ok ? { error: 'The database is busy.' } : u.includes('/image') ? { image_url: 'https://example.test/badge.png' } : data) }
   }) as never
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -52,14 +53,14 @@ const tap = async (name: string, nth = 0) => {
 }
 const links = () => Array.from(document.querySelectorAll('a'))
 /** A tab is a link: the page is asked for again with the new address, and the screen stays mounted. */
-let again: (tab?: 'cycles' | 'badges') => void
+let again: (tab?: 'prizes' | 'badges') => void
 const follow = async (href: string) => {
   did.push(`GO ${href}`)
   search = href.split('?')[1] ?? ''
-  again((new URLSearchParams(search).get('tab') as 'cycles' | 'badges' | null) ?? undefined)
+  again((new URLSearchParams(search).get('tab') as 'prizes' | 'badges' | null) ?? undefined)
   await flush()
 }
-const screenAt = (tab?: 'cycles' | 'badges') => <><SisuHubNav /><AdminIncentivesClient currentUserId="me" initialTab={tab} /></>
+const screenAt = (tab?: 'prizes' | 'badges') => <><SisuHubNav /><AdminIncentivesClient currentUserId="me" initialTab={tab} /></>
 const type = (placeholder: string, value: string) => fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } })
 const pick = (value: string) => {
   const select = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === value))!
@@ -74,13 +75,12 @@ function said() {
   const text = clean(document.body.textContent ?? '')
   const words = [
     ...DATA.heats.flatMap((h) => [h.name, h.description, String(h.threshold), h.reward_note, h.starts_at.split('T')[0], h.ends_at.split('T')[0]]),
-    ...DATA.cycles.flatMap((c) => [c.label, c.cadence, c.starts_at.split('T')[0], c.ends_at.split('T')[0]]),
     ...DATA.badges.flatMap((b) => [b.name, b.description]),
     ...DATA.users.map((u) => u.full_name), 'Sales Rep', 'sales_rep',
     'Inspections Set', 'Closed Sales', 'Doors Knocked', 'Close Rate (%)', 'Doors Knocked Milestone (weekly threshold) (300)', 'First Closed Sale', 'Heat Winner',
-    'On payroll — pending owner approval', 'pay by hand', 'No qualified winners for this cycle yet', 'No Heats found', 'No cycles created yet', 'No badges created yet',
+    'No Heats found', 'No badges created yet',
     'Name is required', 'Cash and gift-card rewards are set by an owner or admin.', 'Winners show up in the prize store for the owner to approve and hand out. No money, no points.',
-    'Save the badge first, then you can upload a custom image.', 'Recognition', 'Prize · Company hat', 'The database is busy.', 'Not yet locked', 'Locked', 'Open', 'Draft', 'Active', 'Completed', 'Cancelled',
+    'Save the badge first, then you can upload a custom image.', 'Recognition', 'Prize · Company hat', 'The database is busy.', 'Draft', 'Active', 'Completed', 'Cancelled',
     'All roles', 'Field Marketer / Setter', 'Closer', 'Sales Manager', 'Visible on leaderboard', 'Team members can see this Heat and their progress',
   ].filter(Boolean) as string[]
   // A date may be drawn in words ("Dec 1, 2026"): the same day.
@@ -95,7 +95,7 @@ function said() {
   }
 }
 const see = (label: string) => expect(said()).toMatchSnapshot(label)
-const open = async (data: unknown = DATA, ok = true, tab?: 'cycles' | 'badges') => {
+const open = async (data: unknown = DATA, ok = true, tab?: 'prizes' | 'badges') => {
   serve(data, ok)
   search = tab ? `tab=${tab}` : ''
   const view = render(screenAt(tab))
@@ -103,7 +103,7 @@ const open = async (data: unknown = DATA, ok = true, tab?: 'cycles' | 'badges') 
   await flush()
 }
 
-describe('the Sisu heats, cycles and badges screen says and does the same after the restyle', () => {
+describe('the Sisu heats and badges screen says and does the same after the restyle', () => {
   it('heats: the list and its filters', async () => {
     await open()
     see('all')
@@ -161,20 +161,6 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
     await tap('Next →'); see('step 2')
   })
 
-  it('cycles: list, new cycle, payout queue and lock', async () => {
-    await open()
-    await tap('Cycles (2)'); see('cycles')
-    await tap('+ New Cycle'); see('new cycle')
-    await tap('Create Cycle'); see('no label')
-    type('e.g., "Week of 2026-06-08" or "June 2026"', 'January 2027'); pick('monthly')
-    await tap('Create Cycle'); see('created')
-    await tap('+ New Cycle'); await tap('Cancel'); see('closed')
-    await tap('Payout Queue'); see('payout open week')
-    await tap('Lock Cycle', named('Lock Cycle').length - 1); see('locked from the queue')
-    await tap('Close'); await tap('View Payout'); see('payout locked month')
-    await tap('Close'); await tap('Lock Cycle'); see('locked from the list')
-  })
-
   it('badges: list, on and off, edit with a picture, award, new', async () => {
     await open(DATA, true, 'badges'); see('badges')
     await tap('Deactivate'); see('turned off')
@@ -198,8 +184,6 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
     const data = {
       ...DATA,
       heats: [{ ...DATA.heats[0], starts_on: undefined, ends_on: undefined, ends_at: late }],
-      // The second cycle is how this screen saves one: the picked day, kept as midnight UTC.
-      cycles: [{ ...DATA.cycles[0], ends_at: late }, { ...DATA.cycles[1], starts_at: '2026-12-01T00:00:00+00:00', ends_at: '2026-12-31T00:00:00+00:00' }],
     }
     await open(data)
     const row = (i: number) => clean(document.querySelectorAll('tbody tr')[i].textContent ?? '')
@@ -209,18 +193,13 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
     expect(document.querySelectorAll<HTMLInputElement>('input[type=date]')[1].value).toBe('2026-12-31')
     for (let i = 0; i < 2; i++) await tap('← Back')
     await tap('Cancel', named('Cancel').length - 1)
-    await tap('Cycles (2)')
-    expect(row(0)).toContain('Dec 31, 2026')
-    expect(row(0)).not.toContain('2027')
-    expect(row(1)).toContain('Dec 1, 2026')
-    expect(row(1)).toContain('Dec 31, 2026')
   })
 
   it('one row of tabs marks the current one, and a badge picture can be dropped', async () => {
     await open()
     const current = () => links().filter((a) => a.getAttribute('aria-current') === 'page').map((a) => clean(a.textContent ?? ''))
     expect(current()).toEqual(['Heats (4)'])
-    await tap('Cycles (2)'); expect(current()).toEqual(['Cycles (2)'])
+    await tap('Prizes to hand out'); expect(current()).toEqual(['Prizes to hand out'])
     await tap('Badges (3)'); expect(current()).toEqual(['Badges (3)'])
     expect(screen.queryByRole('tablist')).toBeNull()
     await tap('Edit', 0)
@@ -236,10 +215,9 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
   })
 
   it('empty, then seeding the default badges', async () => {
-    await open({ heats: [], cycles: [], badges: [], users: [], heatOptions: DATA.heatOptions })
+    await open({ heats: [], badges: [], users: [], heatOptions: DATA.heatOptions })
     see('heats')
     await tap('Draft'); see('heats draft')
-    await tap('Cycles (0)'); see('cycles')
     await tap('Badges (0)'); see('badges')
     await tap('Seed Default Badges'); see('seeded')
   })
@@ -250,70 +228,7 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
   })
 })
 
-/** Answers each payout queue request by hand, so late and failed answers can be played. */
-function byHand() {
-  const asked: Array<{ cycle: string; answer: (body: unknown, ok?: boolean) => Promise<void>; drop: () => Promise<void> }> = []
-  const rest = global.fetch
-  global.fetch = jest.fn((url: string, init?: RequestInit) => {
-    if (!String(url).includes('payout_queue')) return rest(url, init)
-    return new Promise((done, fail) => {
-      asked.push({
-        cycle: String(url).split('cycle_id=')[1],
-        answer: async (body, ok = true) => { done({ ok, status: ok ? 200 : 500, json: async () => body } as Response); await flush() },
-        drop: async () => { fail(new Error('offline')); await flush() },
-      })
-    })
-  }) as never
-  return asked
-}
 const dialog = () => clean(screen.getByRole('dialog').textContent ?? '')
-
-describe('the payout dialog only ever shows the cycle it names', () => {
-  it('clears the last cycle\'s winners when another is opened', async () => {
-    await open(DATA, true, 'cycles')
-    const asked = byHand()
-    await tap('Payout Queue'); await asked[0].answer(HARNESS_PAYOUT_QUEUE)
-    expect(dialog()).toContain('Jordan Vale')
-    await tap('Close'); await tap('View Payout')
-    expect(dialog()).not.toContain('Jordan Vale')
-    expect(screen.getByRole('status', { name: 'Loading winners' })).toBeTruthy()
-  })
-
-  it('says it could not load, and Try again asks once more', async () => {
-    await open(DATA, true, 'cycles')
-    const asked = byHand()
-    await tap('Payout Queue'); await asked[0].answer({ error: 'busy' }, false)
-    expect(dialog()).toContain('Could not load')
-    expect(dialog()).not.toContain('No qualified winners')
-    await tap('Try again'); await asked[1].drop()
-    expect(dialog()).toContain('Could not load')
-    await tap('Try again'); await asked[2].answer(HARNESS_PAYOUT_QUEUE)
-    expect(asked.map((a) => a.cycle)).toEqual(['c1', 'c1', 'c1'])
-    expect(dialog()).toContain('Jordan Vale')
-    expect(dialog()).not.toContain('Could not load')
-  })
-
-  it('ignores an answer for a cycle that is no longer open', async () => {
-    await open(DATA, true, 'cycles')
-    const asked = byHand()
-    await tap('Payout Queue'); await tap('Close'); await tap('View Payout')
-    await asked[1].answer({ achievements: [] })
-    await asked[0].answer(HARNESS_PAYOUT_QUEUE)
-    expect(dialog()).toContain('November 2026')
-    expect(dialog()).toContain('No qualified winners')
-    expect(dialog()).not.toContain('Jordan Vale')
-    // A late failure does not replace a good answer either.
-    await tap('Close'); await tap('Payout Queue'); await tap('Close'); await tap('View Payout')
-    await asked[3].answer(HARNESS_PAYOUT_QUEUE); await asked[2].drop()
-    expect(dialog()).not.toContain('Could not load')
-  })
-
-  it('the locked date is the company\'s day', async () => {
-    await open({ ...DATA, cycles: [{ ...DATA.cycles[1], locked_at: '2026-12-03T02:30:00+00:00' }] }, true, 'cycles')
-    await tap('View Payout')
-    expect(dialog()).toContain('Locked Dec 2, 2026')
-  })
-})
 
 describe('small things on the Sisu screen', () => {
   it('the picture rules stay when a badge has a picture', async () => {
