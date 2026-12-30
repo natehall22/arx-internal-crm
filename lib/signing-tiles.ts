@@ -57,6 +57,6 @@ export function signingTiles(stats: SigningStats | null, capped: boolean, base =
     { key: 'waiting', label: 'Waiting for a signature', value: shown(stats?.waiting), href: `${base}?show=waiting` },
     { key: 'sent', label: 'Sent this week', value: shown(stats?.sent), compare: capped ? undefined : { current: stats ? stats.sent : null, previous: stats?.sentPrev, vs }, href: `${base}?show=sent_week` },
     { key: 'signed', label: 'Signed this week', value: shown(stats?.signed), compare: capped ? undefined : { current: stats ? stats.signed : null, previous: stats?.signedPrev, vs }, href: `${base}?show=signed_week` },
-    { key: 'stuck', label: 'Declined or expired', value: shown(stats?.stuck), tone: stats && stats.stuck > 0 ? 'warn' : undefined, phoneOrder: -1, href: `${base}?show=stuck` },
+    { key: 'stuck', label: 'Declined or expired', value: shown(stats?.stuck), tone: stats && stats.stuck > 0 ? 'warn' : undefined, href: `${base}?show=stuck` },
   ]
 }

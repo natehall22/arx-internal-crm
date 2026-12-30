@@ -105,7 +105,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
 
           <div ref={flow} className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-3">
               {view.ended.length > 0 && (
-                <div className={cn(CARD, 'border-surface-line')} data-card="ended-plans" data-flow>
+                <div className={cn(CARD, 'border-surface-line')} data-tint="none" data-card="ended-plans" data-flow>
                   <p className="flex flex-col items-start gap-1 text-ui-base font-semibold">
                     <span>{view.ended.length} {view.ended.length === 1 ? 'person has' : 'people have'} no pay plan because theirs was ended</span>
                     <Badge tone="danger">Paid nothing</Badge>
@@ -116,7 +116,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
               )}
 
               {view.plans.length > 0 && (
-                <div className={cn(CARD, 'border-surface-line')} data-card="pay-plans" data-flow>
+                <div className={cn(CARD, 'border-surface-line')} data-tint="none" data-card="pay-plans" data-flow>
                   <p className="flex flex-col items-start gap-1 text-ui-base font-semibold">
                     <span>Pay plans</span>
                     <Badge tone="danger">Paid nothing</Badge>
@@ -166,7 +166,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
             </ul>
           )}
           {view.appointments.length > 0 && (
-            <div className={cn(CARD, 'border-surface-line')} data-card="appointments" data-flow>
+            <div className={cn(CARD, 'border-surface-line')} data-tint="none" data-card="appointments" data-flow>
               <p className="text-ui-base font-semibold">
                 {view.appointments.length} past appointment{view.appointments.length === 1 ? '' : 's'} with no outcome logged
               </p>

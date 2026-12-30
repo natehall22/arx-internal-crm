@@ -30,7 +30,7 @@ export default function BillingView({ view, overdue, tiles, canNew, servicePlans
   return (
     <PageShell width="list">
       <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} inline className="pb-0" />
-      <section aria-label="Money at a glance"><StatTiles phoneRow tiles={tiles} /></section>
+      <section aria-label="Money at a glance"><StatTiles tiles={tiles} /></section>
       <Tabs value={view} activationMode="manual">
         <TabsList aria-label="Billing views">
           {tabs.map(([v, label]) => (
