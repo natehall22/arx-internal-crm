@@ -29,7 +29,7 @@ export type MyPayDispute = { id: string; label: string; jobId: string | null; pe
 export type MyPay = {
   name: string
   /** The big number: what is (or will be) on the next check. */
-  headline: { amount: number; state: 'draft' | 'approved'; payDate: string }
+  headline: { amount: number; state: 'draft' | 'approved'; payDate: string; /** Last day of the week that check is for. */ weekEnding?: string }
   /** The week "This week" is drawn from: its questions are saved against it, so they keep matching once it is paid. null when no week exists yet. */
   currentPeriodId: string | null
   thisWeek: MyPayJob[]
@@ -276,7 +276,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
 
   return {
     name,
-    headline: { amount, state: draft ? 'draft' : 'approved', payDate: period.payDate },
+    headline: { amount, state: draft ? 'draft' : 'approved', payDate: period.payDate, weekEnding: period.weekEnding },
     currentPeriodId: period.id === UNSAVED_WEEK_ID ? null : period.id,
     thisWeek,
     coming,

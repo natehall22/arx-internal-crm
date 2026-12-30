@@ -140,7 +140,7 @@ export async function sendPayPreviews(
     const u = users.get(p.userId)
     return u && validEmailOrNull(u.email)
   })
-  let sheets = new Map<string, { filename: string; pdf: Buffer }>()
+  let sheets = new Map<string, { filename: string; pdf: Buffer; taxLine?: string }>()
   if (sendable.length) {
     try {
       const { renderPaySheets } = await import('@/lib/payroll-pay-sheet-server')
@@ -192,6 +192,7 @@ export async function sendPayPreviews(
           sheetAttached: !!sheet,
           companyName: brand.name,
           canReply: replyTo.length > 0,
+          taxLine: sheet?.taxLine,
         }),
         attachments: sheet ? [{ filename: sheet.filename.replace(/\.pdf$/i, '_Preview.pdf'), content: sheet.pdf, contentType: 'application/pdf' }] : [],
       })

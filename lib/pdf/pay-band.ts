@@ -57,3 +57,14 @@ export function drawPayBand(doc: jsPDF, o: { pageW: number; margin: number; prim
   doc.text(o.payDateLine, W - M, 58, { align: 'right' })
   if (o.extraRight) doc.text(o.extraRight, W - M, 74, { align: 'right' })
 }
+
+/** The words of a total box (left), made smaller only when the amount beside them (20pt bold, right) leaves no room. Call before drawing the amount. */
+export function drawTotalWord(doc: jsPDF, word: string, amount: string, box: { x: number; y: number; width: number }) {
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(20)
+  const room = box.width - 14 - 14 - 10 - doc.getTextWidth(amount)
+  doc.setFontSize(11)
+  const w = doc.getTextWidth(word)
+  if (w > room) doc.setFontSize(Math.max(6, Math.floor((11 * room * 10) / w) / 10))
+  doc.text(word, box.x + 14, box.y + 28)
+}

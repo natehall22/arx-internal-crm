@@ -9,6 +9,9 @@ import {
 import { computeHourlyEarnings } from '@/lib/weekly-payroll/hourly-earnings'
 import { loadActiveCompPlanForUser, producerStorageRoleForParticipant } from '@/lib/payroll-export'
 import { roundMoney } from '@/lib/money'
+import { paidAsOn, type PaidAs } from '@/lib/paid-as'
+import { loadPaidAsOrNone } from '@/lib/paid-as-db'
+import { cutoffYmd } from '@/lib/payroll-week-schedule'
 import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { placePeriod } from '@/lib/payroll-pay-week'
 import { adjustmentReasonVisible, jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
@@ -114,6 +117,8 @@ export type PayrollStatementPayload = {
   chargebacks: PayrollStatementChargebackRow[]
   bonuses: PayrollStatementBonusLine[]
   adjustments: PayrollStatementAdjustment[]
+  /** How the person was paid that week (lib/paid-as.ts): what the statement may say about tax. Absent when nobody said. */
+  paidAs?: PaidAs
   /** The company's pay-sheet words (`orgs.settings.paySheet.labels`), added by the statement API for the screen's `payWord` calls. */
   payLabels?: Record<string, string>
 }
@@ -133,6 +138,11 @@ export function redactStatementReasons(s: PayrollStatementPayload, showMath: boo
   }
 }
 
+/** How somebody is paid is for them and the payroll office. A manager reading a team statement gets it without. Pure. */
+export function withoutPaidAs({ paidAs: _, ...rest }: PayrollStatementPayload): PayrollStatementPayload {
+  return rest
+}
+
 export function computeNetPayout(parts: { commission: number; hourly: number; units: number; bonus: number; chargebacks: number; adjustments?: number }): number {
   return parts.commission + parts.hourly + parts.units + parts.bonus + (parts.adjustments ?? 0) - parts.chargebacks
 }
@@ -147,6 +157,7 @@ export async function buildPayrollStatement(
   const adjustmentsRead = loadPeriodAdjustments(supabase, orgId, periodId)
   const minimumsRead = loadMinimumDecisions(supabase, orgId, periodId)
   const scheduleRead = loadPayWeekSchedule(supabase, orgId)
+  const paidAsRead = loadPaidAsOrNone(supabase, orgId, userId)
   // Awaited where they are used: a read that fails meanwhile is thrown there, never an unhandled rejection.
   for (const read of [adjustmentsRead, minimumsRead, scheduleRead]) read.catch(() => undefined)
   const [{ data: period, error: periodErr }, { data: rep }, { data: payoutLines, error: linesError }, { data: hoursRow, error: hoursError }, { data: bonusRows, error: bonusError }] = await Promise.all([
@@ -387,6 +398,7 @@ export async function buildPayrollStatement(
   const adjustmentTotal = roundMoney(adjustments.reduce((s, a) => s + a.amount, 0))
   const bonusEarnings = bonuses.reduce((s, b) => s + b.amount, 0)
   const chargebacksApplied = chargebacks.reduce((s, c) => s + c.appliedAmount, 0)
+  const paidAs = paidAsOn((await paidAsRead).byUser.get(userId), cutoffYmd(period.cutoff_at as string, await scheduleRead))
   const netPayout = roundMoney(computeNetPayout({
     commission: grossCommission,
     hourly: hourlyEarnings,
@@ -423,5 +435,6 @@ export async function buildPayrollStatement(
     chargebacks,
     bonuses,
     adjustments,
+    ...(paidAs ? { paidAs } : {}),
   }
 }
