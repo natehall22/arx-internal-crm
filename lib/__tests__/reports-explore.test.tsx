@@ -7,6 +7,16 @@ import { REPORT_TEMPLATES } from '@/lib/reporting/templates'
 
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => null }))
 
+// The month rows are 2026 and "Sales by month" lists this year so far: hold the day still, leave the timers real.
+beforeAll(() => {
+  const real = Date
+  const now = real.parse('2026-12-29T17:00:00Z')
+  global.Date = class extends real {
+    constructor(...a: unknown[]) { super(...((a.length ? a : [now]) as [number])) }
+    static now() { return now }
+  } as DateConstructor
+})
+
 const columns = [
   { key: 'group', label: 'Month', type: 'text' }, { key: 'value', label: 'Total Amount', type: 'money' }, { key: 'rows', label: 'Rows', type: 'number' },
 ]
