@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
-import { PHONE_CARDS, PHONE_FIELDS } from '@/components/ui/phone-cards'
+import { PHONE_CARDS, PHONE_FIELDS, TABLET_CARDS } from '@/components/ui/phone-cards'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/cn'
@@ -51,6 +51,8 @@ import {
 const BOX = 'rounded-card border border-surface-line bg-surface shadow-card'
 const TH = 'px-4 py-3 text-left text-ui-sm font-semibold text-ink'
 const TD = 'h-14 px-4 py-3 text-ui-sm text-ink max-sm:h-auto'
+/** A heat's cell: the heats rows are cards up to iPad widths (TABLET_CARDS). */
+const HEAT_TD = cn(TD, 'max-[1100px]:h-auto')
 /** These dialogs close by their own buttons only, so a stray tap or Escape never loses what was typed. */
 const STAYS_OPEN = {
   onEscapeKeyDown: (e: Event) => e.preventDefault(),
@@ -629,7 +631,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
           <EmptyState title={`No Heats found${heatFilter !== 'all' ? ` with status "${heatFilter}"` : ''}`} />
         ) : (
           <div className={cn(BOX, 'overflow-x-auto')}>
-            <table className={cn('w-full', PHONE_CARDS)}>
+            <table className={cn('w-full', TABLET_CARDS)}>
               <thead className="border-b border-surface-line">
                 <tr>
                   {['Name', 'What counts', 'Goal', 'Reward', 'Dates', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
@@ -639,21 +641,21 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
               <tbody className="divide-y divide-surface-line">
                 {filteredHeats.map((s) => (
                   <tr key={s.id}>
-                    <td className={TD}>
+                    <td className={HEAT_TD}>
                       <p className="break-words text-ui-base font-semibold text-ink">{s.name}</p>
                       {s.description && (
                         <p className="mt-0.5 line-clamp-1 text-ui-sm text-ink-muted">{s.description}</p>
                       )}
                     </td>
-                    <td data-label="What counts" className={TD}>{TRIGGER_METRIC_LABELS[s.trigger_metric]}</td>
-                    <td data-label="Goal" className={cn(TD, 'tabular-nums')}>{s.threshold}</td>
-                    <td data-label="Reward" className={cn(TD, 'tabular-nums')}>{rewardSummary(s)}</td>
-                    <td data-label="Dates" className={TD}>
+                    <td data-label="What counts" className={HEAT_TD}>{TRIGGER_METRIC_LABELS[s.trigger_metric]}</td>
+                    <td data-label="Goal" className={cn(HEAT_TD, 'tabular-nums')}>{s.threshold}</td>
+                    <td data-label="Reward" className={cn(HEAT_TD, 'tabular-nums')}>{rewardSummary(s)}</td>
+                    <td data-label="Dates" className={HEAT_TD}>
                       <span>{formatDate(s.starts_on ?? heatDay(s.starts_at, timeZone))} to {formatDate(s.ends_on ?? heatDay(s.ends_at, timeZone))}</span>
                     </td>
-                    <td data-label="Status" className={TD}>{statusBadge(s.status)}</td>
-                    <td className={cn(TD, 'text-right')}>
-                      <div className="flex items-center justify-end gap-2 max-sm:pt-2">
+                    <td data-label="Status" className={HEAT_TD}>{statusBadge(s.status)}</td>
+                    <td className={cn(HEAT_TD, 'text-right')}>
+                      <div className="flex items-center justify-end gap-2 max-[1100px]:pt-2">
                         <Button variant="secondary" size="sm" onClick={() => openEditHeat(s)}>Edit</Button>
                         {s.status !== 'cancelled' && s.status !== 'completed' && (
                           <Button variant="ghost" size="sm" className="text-red-800" onClick={() => cancelHeat(s.id)}>Cancel</Button>
