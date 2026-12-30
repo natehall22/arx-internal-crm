@@ -62,6 +62,7 @@ describe('ScrollToSection holds its spot while the page above it loads', () => {
     const sec = document.getElementById('sec-sales')!
     scroll = jest.fn()
     sec.scrollIntoView = scroll
+    sec.getClientRects = () => [{}] as unknown as DOMRectList // drawn: the three seconds start
     sec.getBoundingClientRect = () => ({ top }) as DOMRect
     window.history.replaceState(null, '', '/c/c1/d/d1/sales')
   })

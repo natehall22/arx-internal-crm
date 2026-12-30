@@ -7,9 +7,11 @@ import { loadLogo } from '@/lib/payroll-pay-look'
 import { ymdInZone } from '@/lib/service-plans'
 import { buildPaySheet, type PaySheet, type PaySheetColors, paySheetFilename, readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import type { PayWeek } from '@/lib/payroll-pay-week'
+import { paidAsOn } from '@/lib/paid-as'
+import { loadPaidAsOrNone } from '@/lib/paid-as-db'
 import { buildPersonPaySheetPdf, type Logo } from '@/lib/pdf/payroll-person-sheet'
 
-export type RenderedSheet = { filename: string; pdf: Buffer; userId?: string }
+export type RenderedSheet = { filename: string; pdf: Buffer; userId?: string; /** What the sheet says about tax, for the email it goes with. */ taxLine?: string }
 export type PaySheetEntry = { userId: string; filename: string; sheet: PaySheet }
 export type PaySheetBundle = { companyName: string; colors: PaySheetColors; generatedOn: string; entries: PaySheetEntry[] }
 
@@ -19,11 +21,11 @@ export type PaySheetBundle = { companyName: string; colors: PaySheetColors; gene
  * "Preview made" is today's date on the company's own clock.
  */
 export async function loadPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date; employeeCopy?: boolean } = {}): Promise<PaySheetBundle> {
-  const [brand, { data: org }, tz] = await Promise.all([getOrgBrand(admin, orgId), admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(), loadOrgTimeZone(admin, orgId)])
+  const [brand, { data: org }, tz, paidAs] = await Promise.all([getOrgBrand(admin, orgId), admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(), loadOrgTimeZone(admin, orgId), loadPaidAsOrNone(admin, orgId, opts.userId)])
   const settings = readPaySheetSettings(org?.settings)
   const entries = week.people
     .filter((p) => (opts.userId ? p.userId === opts.userId : p.total > 0 || p.lines.length > 0))
-    .map((p) => ({ userId: p.userId, filename: paySheetFilename(p.name, week.period.payDate), sheet: buildPaySheet(week, p, settings, { employeeCopy: opts.employeeCopy }) }))
+    .map((p) => ({ userId: p.userId, filename: paySheetFilename(p.name, week.period.payDate), sheet: buildPaySheet(week, p, settings, { employeeCopy: opts.employeeCopy, paidAs: paidAsOn(paidAs.byUser.get(p.userId), week.period.weekEnding) }) }))
   return { companyName: brand.name, colors: settings.colors, generatedOn: ymdInZone(opts.now ?? new Date(), tz), entries }
 }
 
@@ -31,7 +33,7 @@ export async function loadPaySheets(admin: SupabaseClient, orgId: string, week: 
 /** `employeeCopy`: the copy that leaves the CRM in a person's own inbox (pay preview): see buildPaySheet. */
 export async function renderPaySheets(admin: SupabaseClient, orgId: string, week: PayWeek, opts: { userId?: string; now?: Date; employeeCopy?: boolean } = {}): Promise<RenderedSheet[]> {
   const [bundle, logo] = await Promise.all([loadPaySheets(admin, orgId, week, opts), loadLogo(admin, orgId)])
-  return bundle.entries.map((e) => ({ userId: e.userId, filename: e.filename, pdf: buildPersonPaySheetPdf(e.sheet, { companyName: bundle.companyName, colors: bundle.colors, logo, generatedOn: bundle.generatedOn }) }))
+  return bundle.entries.map((e) => ({ userId: e.userId, filename: e.filename, ...(e.sheet.taxLine ? { taxLine: e.sheet.taxLine } : {}), pdf: buildPersonPaySheetPdf(e.sheet, { companyName: bundle.companyName, colors: bundle.colors, logo, generatedOn: bundle.generatedOn }) }))
 }
 
 export function zipSheets(sheets: RenderedSheet[]): Uint8Array {

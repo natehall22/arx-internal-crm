@@ -1,4 +1,5 @@
 /** The Team Coaching Export files, made from the figures already on screen. Pure, so their words and numbers are tested. */
+import { CLOSE_RATE_NOTE } from '@/lib/coaching-rate'
 import type { ExportSheet } from '@/lib/xlsx-export'
 
 type Totals = { sets: number; booked: number; sits: number; sales: number }
@@ -15,7 +16,7 @@ const counts = (t: Totals, sitRate: (sits: number, booked: number) => number | n
 
 /** One person or group, period by period. */
 export function coachingPersonSheet(one: { name: string; totals: Totals; close?: Close; buckets: (Totals & { label: string })[] }, head: { company: string; dates?: string }, sitRate: (sits: number, booked: number) => number | null): ExportSheet {
-  return { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, ...head, columns: [{ label: 'Period' }, ...MEASURES], rows: one.buckets.map((b) => [b.label, ...counts(b, sitRate)]), totals: ['Total', ...counts(one.totals, sitRate, one.close)] }
+  return { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, ...head, columns: [{ label: 'Period' }, ...MEASURES], rows: one.buckets.map((b) => [b.label, ...counts(b, sitRate)]), totals: ['Total', ...counts(one.totals, sitRate, one.close)], notes: [CLOSE_RATE_NOTE] }
 }
 
 /** The ranked reps on screen. `all` = the route's own group totals, each record once: never the rows added up. */
@@ -25,5 +26,6 @@ export function coachingTeamSheet(reps: { name: string; totals: Totals; trend: T
     columns: [{ label: 'Rep' }, ...MEASURES, { label: 'Trend' }],
     rows: reps.map((m) => [m.name, ...counts(m.totals, sitRate, m.close), TREND_WORD[m.trend]]),
     totals: all ? ['Team', ...counts(all.totals, sitRate, all.close), TREND_WORD[all.trend]] : null,
+    notes: [CLOSE_RATE_NOTE],
   }
 }

@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(job)) return NextResponse.json({ error: 'Which job?' }, { status: 400 })
   try {
     const watch = watchReads(createServiceClient())
-    const { value: state, failed } = await trackFailedReads(() => loadJobFixState(watch.client, ctx.authUser.id, ctx.profile as never, job))
+    const { value: state, failed } = await trackFailedReads(() => loadJobFixState(watch.client, ctx.authUser.id, ctx.profile as never, job, new Date(), req.nextUrl.searchParams.get('fix')))
     if ((failed || watch.failed()) && (!state || state.open.length < state.checked.length)) return unchecked()
     if (!state) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     return NextResponse.json(state)

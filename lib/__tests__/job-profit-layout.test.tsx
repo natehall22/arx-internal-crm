@@ -132,7 +132,7 @@ it('a row opens in place to the breakdown and the job; a second click closes it'
   for (const label of ['Finance cost', 'Commission base', 'Not collected', 'Profit before commission', 'Sale date', 'Payment']) expect(within(open).getByText(label)).toBeTruthy()
   expect(within(open).getByText('Oct 5, 2026')).toBeTruthy()
   expect(within(open).getByRole('link', { name: 'Open job' }).getAttribute('href')).toBe('/ops/jobs/LOSS')
-  expect(within(open).getByRole('link', { name: 'Cost lines' }).getAttribute('href')).toBe('/ops/jobs/LOSS#job-costs-section')
+  expect(within(open).getByRole('link', { name: 'Cost lines' }).getAttribute('href')).toBe('/ops/jobs/LOSS?tab=money#job-costs-section')
   fireEvent.click(arrow.closest('tr')!)
   expect(screen.queryByRole('link', { name: 'Open job' })).toBeNull()
   // The phone row is one big button to the same breakdown.

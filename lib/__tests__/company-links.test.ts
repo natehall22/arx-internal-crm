@@ -315,7 +315,7 @@ describe('wiring: each sent link is built on the record company address', () => 
     ['calendar invite', 'lib/install-calendar.ts', /params\.appUrl \?\? \(await orgAppUrl\(trade\.org_id\)\)/],
     ['sub work order complete', 'app/api/subs/work-orders/[id]/complete/route.ts', /orgAppUrl\(workOrder\.org_id\)/],
     ['canvass lead emails', 'app/api/canvass/lead/route.ts', /orgAppUrl\(profile\.org_id\)/],
-    ['webhook lead email', 'app/api/webhooks/leads/route.ts', /orgAppUrl\(org_id\)/],
+    ['webhook lead email', 'lib/lead-intake-create.ts', /orgAppUrl\(org_id\)/],
     ['appointment email', 'app/api/appointments/[id]/route.ts', /orgAppUrl\(profile\.org_id\)/],
     ['website estimate lead', 'lib/public-estimate-lead.ts', /\$\{await orgAppUrl\(orgId\)\}\/leads\//],
     ['payment email', 'lib/job-payment-email.ts', /\$\{await orgAppUrl\(params\.orgId\)\}\/ops\/jobs\//],

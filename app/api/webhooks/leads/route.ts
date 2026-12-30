@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getMailTransport } from '@/lib/setter-email'
-import { orgAppUrl } from '@/lib/company-links'
 import { timingSafeEqual } from 'node:crypto'
 import { profileAllowedOnThisDeployment } from '@/lib/auth'
 import { deploymentOrgId } from '@/lib/company-host'
-import { escapeHtml } from '@/lib/html'
-import { getCrmEmailFrom } from '@/lib/crm-email-from'
+import { getRequestHostFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { loadOrgCategories, matchLeadCategory } from '@/lib/categories-db'
-import { insertNewLeadBell, loadCompanyServiceChoices, resolveLeadOwner, takeLeadFormAttempt } from '@/lib/lead-intake-db'
-import { LEAD_FORM_HONEYPOT_FIELD, matchServiceChoice, readServiceOptions } from '@/lib/lead-intake'
+import type { TurnedAwayReason } from '@/lib/lead-doors'
+import { companiesNamed, findOldLink, idBelongsToSomeoneElse, recordTurnedAway, websiteOf } from '@/lib/lead-doors-db'
+import { LEAD_FORM_HONEYPOT_FIELD } from '@/lib/lead-intake'
+import { LeadSavedError, checkLeadForm, createInboundLead, type LeadSourceConfig } from '@/lib/lead-intake-create'
 import { LEAD_FORM_TEXT } from '@/lib/lead-form-snippet'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 
@@ -48,23 +46,6 @@ export async function OPTIONS(request: NextRequest) {
 // It can be called with an API key for authentication
 
 
-type LeadSourceConfig = {
-  id: string
-  org_id: string
-  name: string
-  source_type: string | null
-  default_campaign_id: string | null
-  field_mapping: Record<string, string> | null
-  auto_assign_user_id: string | null
-  routing?: unknown
-  public_form?: boolean | null
-  form_daily_cap?: number | null
-  service_options?: unknown
-  default_category?: string | null
-  webhook_enabled: boolean
-  is_active: boolean
-}
-
 // `*` on purpose: the routing column only exists after migration 202611230020, and a named column that is missing
 // would make every token look invalid.
 const LEAD_SOURCE_COLUMNS = '*'
@@ -98,127 +79,49 @@ function resolveSharedKeyOrg(
   return { orgId: pinnedOrgId }
 }
 
-function pickMappedField(body: Record<string, any>, mapping: Record<string, string> | null | undefined, target: string) {
-  const mappedKey = mapping?.[target]
-  if (mappedKey && body[mappedKey] != null) return body[mappedKey]
-  return undefined
-}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
- * Attach inbound leads to a CRM campaign when the payload names one.
- * - Prefer explicit campaign_id (must belong to this org)
- * - Else look up by campaign name (case-insensitive exact match)
- * - Else keep the lead source default_campaign_id
- * Existing callers that omit campaign* stay unchanged.
+ * A post with no link we know. Whose is it? In order: a link that was replaced or deleted, the company address it was sent to, the
+ * company it names itself (`org_id`: how a website set up before 2026-11-07 posts, and how one company's forms failed for weeks
+ * unseen). Two answers that disagree, or a lookup that failed, is nobody's: a company must never see another company's customer.
+ * None of these lets the post in.
  */
-async function resolveCampaignId(
-  adminClient: ReturnType<typeof createServiceClient>,
-  orgId: string,
-  body: Record<string, any>,
-  fallbackCampaignId: string | null
-): Promise<string | null> {
-  const campaignIdRaw = body.campaign_id || body.campaignId
-  const campaignNameRaw = body.campaign || body.campaign_name || body.campaignName
-  const campaignName =
-    typeof campaignNameRaw === 'string' ? campaignNameRaw.trim() : ''
-
-  if (typeof campaignIdRaw === 'string' && campaignIdRaw.trim()) {
-    const { data, error } = await adminClient
-      .from('campaigns')
-      .select('id')
-      .eq('org_id', orgId)
-      .eq('id', campaignIdRaw.trim())
-      .maybeSingle()
-
-    if (error) {
-      console.log('Lead webhook: campaign_id lookup failed:', error.message)
-    } else if (data?.id) {
-      return data.id
-    } else {
-      console.log('Lead webhook: campaign_id not found for org, using fallback')
+async function recordUnknownLink(request: NextRequest, token: string | null, body: any): Promise<void> {
+  try {
+    const admin = createServiceClient()
+    const ip = clientIpFromRequest(request)
+    const fence = await getRequestHostFence()
+    if (fence.kind === 'closed') return
+    const named = companiesNamed(body)
+    const old = token ? await findOldLink(admin, token) : null
+    if (old) {
+      if (profileAllowedOnThisDeployment(old.orgId) && (fence.kind === 'open' || fence.orgId === old.orgId)) await recordTurnedAway(admin, { ...old, reason: 'old_link', body, ip })
+      return
     }
+    const claimed = fence.kind === 'org' ? fence.orgId : named[0]
+    if (!claimed || !UUID_RE.test(claimed) || named.some((c) => c !== claimed.toLowerCase())) return
+    const { data, error } = await admin.from('orgs').select('id').eq('id', claimed).maybeSingle()
+    if (error || !data) return
+    const sentFrom = websiteOf(request.headers.get('origin')) ?? websiteOf(request.headers.get('referer'))
+    await recordTurnedAway(admin, { orgId: (data as { id: string }).id, source: null, reason: 'unknown_link', body, ip, sentFrom })
+  } catch (e) {
+    console.error('Lead webhook: could not note an unknown link:', e instanceof Error ? e.message : 'unknown')
   }
-
-  if (campaignName) {
-    // Escape LIKE wildcards so payload names match literally (case-insensitive).
-    const literalName = campaignName.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
-    const { data, error } = await adminClient
-      .from('campaigns')
-      .select('id')
-      .eq('org_id', orgId)
-      .ilike('name', literalName)
-      .limit(1)
-      .maybeSingle()
-
-    if (error) {
-      console.log('Lead webhook: campaign name lookup failed:', error.message)
-    } else if (data?.id) {
-      return data.id
-    } else {
-      console.log(
-        `Lead webhook: campaign "${campaignName}" not found for org, using fallback`
-      )
-    }
-  }
-
-  return fallbackCampaignId
 }
 
-async function insertLeadWithSchemaFallback(adminClient: ReturnType<typeof createServiceClient>, leadData: Record<string, any>) {
-  const insertData: Record<string, any> = { ...leadData, channel: 'inbound' }
-  let lastError: any = null
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const { data, error } = await adminClient
-      .from('leads')
-      .insert(insertData)
-      .select('id')
-      .single()
-
-    if (!error) return { lead: data as { id: string }, error: null }
-
-    lastError = error
-    const missingColumn = error.message?.match(/Could not find the '([^']+)' column/)?.[1]
-    if (missingColumn && missingColumn in insertData) {
-      console.log(`Lead webhook insert: dropping unavailable optional column "${missingColumn}"`)
-      delete insertData[missingColumn]
-      continue
-    }
-
-    if ((error.message?.includes('channel') || error.code === '42703') && 'channel' in insertData) {
-      console.log('Lead webhook insert: channel column not found, inserting without it')
-      delete insertData.channel
-      continue
-    }
-
-    break
-  }
-
-  return { lead: null, error: lastError }
-}
-
-async function syncCampaignLeadTotal(adminClient: ReturnType<typeof createServiceClient>, orgId: string, campaignId: string | null | undefined) {
-  if (!campaignId) return
-
-  const { count, error: countError } = await adminClient
-    .from('leads')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-    .eq('campaign_id', campaignId)
-
-  if (countError) {
-    console.log('Could not count campaign leads:', countError)
-    return
-  }
-
-  const { error: updateError } = await adminClient
-    .from('campaigns')
-    .update({ total_leads: count || 0 })
-    .eq('org_id', orgId)
-    .eq('id', campaignId)
-
-  if (updateError) {
-    console.log('Could not update campaign lead total:', updateError)
+/** A post that is not JSON: many website tools send ordinary form fields. Still refused, but the person is not lost. */
+async function recordUnreadable(copy: Request, token: string | null): Promise<void> {
+  try {
+    if (!token || !(copy.headers.get('content-type') ?? '').includes('form') || Number(copy.headers.get('content-length') ?? 0) > 100_000) return
+    const admin = createServiceClient()
+    const { data } = await admin.from('lead_sources').select(LEAD_SOURCE_COLUMNS).eq('webhook_token', token).maybeSingle()
+    const source = data as LeadSourceConfig | null
+    if (!source || !profileAllowedOnThisDeployment(source.org_id)) return
+    const fields = Object.fromEntries(Array.from((await copy.formData()).entries()).filter(([, v]) => typeof v === 'string'))
+    await recordTurnedAway(admin, { orgId: source.org_id, source, reason: 'bad_format', body: fields, mapping: source.field_mapping, ip: clientIpFromRequest(copy) })
+  } catch (e) {
+    console.error('Lead webhook: could not note an unreadable post:', e instanceof Error ? e.message : 'unknown')
   }
 }
 
@@ -227,15 +130,24 @@ export async function POST(request: NextRequest) {
   console.log('=== Webhook Lead Request ===')
   const origin = request.headers.get('origin')
   const cors = corsHeaders(origin)
+  const sourceToken = request.headers.get('x-webhook-token') || request.nextUrl.searchParams.get('token')
+  // What is known so far, for writing down a post that does not get in (lib/lead-doors-db.ts). It never changes the answer.
+  let body: any
+  let door: { orgId: string; source: LeadSourceConfig | null } | null = null
+  const turnedAway = (reason: TurnedAwayReason) =>
+    door
+      ? recordTurnedAway(createServiceClient(), { orgId: door.orgId, source: door.source, reason, body, mapping: door.source?.field_mapping, ip: clientIpFromRequest(request) })
+      : Promise.resolve({ kept: false })
 
   try {
-    let body: any
+    const copy = request.clone()
     try {
       body = await request.json()
       // Never log the payload itself: it carries names, phones, emails and addresses (security audit M2).
       console.log('Lead webhook payload received, field count:', body && typeof body === 'object' ? Object.keys(body).length : 0)
     } catch (parseError) {
       console.error('Failed to parse JSON body:', parseError instanceof Error ? parseError.message : 'unknown')
+      await recordUnreadable(copy, sourceToken)
       return NextResponse.json({
         error: 'Invalid JSON in request body'
       }, { status: 400, headers: cors })
@@ -248,8 +160,6 @@ export async function POST(request: NextRequest) {
     const apiKey = request.headers.get('x-api-key')
     // Header first. `?token=` stays for senders already set up with the URL form, but a token in the URL lands in request
     // logs, so senders should move to the `x-webhook-token` header (security audit M2). The token is never logged here.
-    const sourceToken = request.headers.get('x-webhook-token') || request.nextUrl.searchParams.get('token')
-
     let leadSource: LeadSourceConfig | null = null
     if (sourceToken) {
       const { data, error } = await adminClient
@@ -260,11 +170,16 @@ export async function POST(request: NextRequest) {
 
       if (error || !data) {
         console.error('Invalid lead source token:', error?.code ?? 'not found')
+        if (!error || error.code === 'PGRST116') await recordUnknownLink(request, sourceToken, body)
         return NextResponse.json({ error: 'Invalid webhook token' }, { status: 401, headers: cors })
       }
 
       if (!data.webhook_enabled || !data.is_active) {
         console.error('Lead source webhook is disabled:', data.id)
+        if (profileAllowedOnThisDeployment(data.org_id)) {
+          door = { orgId: data.org_id, source: data as LeadSourceConfig }
+          await turnedAway('off')
+        }
         return NextResponse.json({ error: 'Webhook is disabled for this lead source' }, { status: 403, headers: cors })
       }
 
@@ -283,10 +198,13 @@ export async function POST(request: NextRequest) {
       const shared = resolveSharedKeyOrg(providedKey, body.org_id ?? body.orgId ?? body.organization_id)
       if ('status' in shared) {
         console.error('Lead webhook rejected:', shared.status)
+        await recordUnknownLink(request, null, body)
         return NextResponse.json({ error: shared.error }, { status: shared.status, headers: cors })
       }
       org_id = shared.orgId
     }
+
+    door = { orgId: org_id, source: leadSource }
 
     // Verify org exists
     const { data: org, error: orgError } = await adminClient
@@ -297,6 +215,7 @@ export async function POST(request: NextRequest) {
 
     if (orgError || !org) {
       console.error('Org lookup error:', org_id, orgError)
+      await turnedAway('save_failed')
       return NextResponse.json({ error: 'Failed to verify organization' }, { status: 500, headers: cors })
     }
 
@@ -318,6 +237,7 @@ export async function POST(request: NextRequest) {
         console.log('Could not load default website lead source:', defaultSourceError)
       } else if (defaultSource) {
         leadSource = defaultSource as LeadSourceConfig
+        door = { orgId: org_id, source: leadSource }
       }
     }
 
@@ -328,230 +248,39 @@ export async function POST(request: NextRequest) {
     const isPublicSource = leadSource?.public_form === true
     const isFormPost = isPublicSource || LEAD_FORM_HONEYPOT_FIELD in body
     if (isFormPost) {
-      const has = (v: unknown) => typeof v === 'string' && v.trim() !== ''
-      if (isPublicSource && !(LEAD_FORM_HONEYPOT_FIELD in body)) {
-        return NextResponse.json({ error: LEAD_FORM_TEXT.error }, { status: 400, headers: cors })
-      }
-      if (has(body[LEAD_FORM_HONEYPOT_FIELD])) {
-        // A bot filled the hidden field: look like success, write nothing.
-        return NextResponse.json({ success: true, message: LEAD_FORM_TEXT.success }, { headers: cors })
-      }
-      if (!has(body.name) || (!has(body.phone) && !has(body.email))) {
-        return NextResponse.json({ error: LEAD_FORM_TEXT.missing }, { status: 400, headers: cors })
-      }
-      const limit = await takeLeadFormAttempt(adminClient, {
+      const check = await checkLeadForm(adminClient, {
+        body,
         sourceId: leadSource?.id ?? org_id,
-        ip: clientIpFromRequest(request),
         dailyCap: leadSource?.form_daily_cap,
+        needsTrap: isPublicSource,
+        ip: clientIpFromRequest(request),
       })
-      if (!limit.ok) {
-        return NextResponse.json({ error: LEAD_FORM_TEXT.tooMany }, { status: 429, headers: { ...cors, 'Retry-After': String(limit.retryAfterSec) } })
+      if (!check.ok) {
+        // A bot filled the hidden field: look like success, write nothing.
+        if (check.why === 'robot') return NextResponse.json({ success: true, message: LEAD_FORM_TEXT.success }, { headers: cors })
+        await turnedAway(check.why)
+        if (check.why === 'no_trap') return NextResponse.json({ error: LEAD_FORM_TEXT.error }, { status: 400, headers: cors })
+        if (!('retryAfterSec' in check)) return NextResponse.json({ error: LEAD_FORM_TEXT.missing }, { status: 400, headers: cors })
+        return NextResponse.json({ error: LEAD_FORM_TEXT.tooMany }, { status: 429, headers: { ...cors, 'Retry-After': String(check.retryAfterSec) } })
       }
     }
 
-    // Extract contact info - handle many common field name variations
-    const fieldMapping = leadSource?.field_mapping
-    const firstName = pickMappedField(body, fieldMapping, 'first_name') || body.first_name || body.firstName || body.firstname || body.fname || body.given_name || ''
-    const lastName = pickMappedField(body, fieldMapping, 'last_name') || body.last_name || body.lastName || body.lastname || body.lname || body.family_name || body.surname || ''
-    const fullNameDirect = pickMappedField(body, fieldMapping, 'name') || body.name || body.full_name || body.fullName || body.homeowner_name || body.homeownerName || body.customer_name || body.customerName || ''
-    
-    // Build the full name - prefer direct full name, otherwise combine first + last
-    let fullName = fullNameDirect.trim()
-    if (!fullName && (firstName || lastName)) {
-      fullName = [firstName, lastName].filter(Boolean).join(' ').trim()
-    }
-    
-
-    // Extract phone - handle variations
-    const phone = pickMappedField(body, fieldMapping, 'phone') || body.phone || body.phone_number || body.phoneNumber || body.telephone || body.tel || body.mobile || body.cell || ''
-
-    // Extract email - handle variations  
-    const email = pickMappedField(body, fieldMapping, 'email') || body.email || body.email_address || body.emailAddress || body.e_mail || ''
-
-    // Extract address - handle variations
-    const street = body.street || body.street_address || body.streetAddress || body.address1 || body.address_line_1 || ''
-    const city = body.city || ''
-    const state = body.state || body.province || body.region || ''
-    const zip = body.zip || body.zipcode || body.zip_code || body.postal_code || body.postalCode || ''
-    const addressDirect = pickMappedField(body, fieldMapping, 'address') || body.address || body.address_text || body.full_address || body.fullAddress || ''
-
-    // Build the full address
-    let fullAddress = addressDirect.trim()
-    if (!fullAddress && (street || city || state || zip)) {
-      fullAddress = [street, city, state, zip].filter(Boolean).join(', ').trim()
+    const made = await createInboundLead(adminClient, { orgId: org_id, routingSettings: org.settings, leadSource, body })
+    if (!made.ok) {
+      // The same id again is a sender trying again, unless the lead with that id is somebody else.
+      if (!made.alreadyHere) await turnedAway('save_failed')
+      else if (await idBelongsToSomeoneElse(adminClient, { orgId: org_id, externalId: made.alreadyHere, body, mapping: leadSource?.field_mapping })) await turnedAway('same_id')
+      return NextResponse.json({ error: made.error }, { status: 500, headers: cors })
     }
 
-    // Extract optional fields
-    const source = leadSource?.name || body.source || body.lead_source || body.leadSource || 'web'
-    const notes = pickMappedField(body, fieldMapping, 'notes') || body.notes || body.note || ''
-    const message = pickMappedField(body, fieldMapping, 'message') || body.message || body.comments || body.comment || body.inquiry || body.description || ''
-    const service_type = body.service_requested || body.serviceRequested || body.service_type || body.serviceType || body.service || ''
-    const project_type = body.project_type || body.projectType || body.project || ''
-    const custom_fields = body.custom_fields || body.customFields || body.custom || body.metadata || null
-
-    // Build notes from message and any custom fields
-    let leadNotes = notes || message || ''
-    if (service_type) {
-      leadNotes = `Service requested: ${service_type}\n${leadNotes}`
-    }
-    if (project_type) {
-      leadNotes = `Project type: ${project_type}\n${leadNotes}`
-    }
-    if (custom_fields && typeof custom_fields === 'object') {
-      const customFieldsText = Object.entries(custom_fields)
-        .map(([key, value]) => `${key}: ${value}`)
-        .join('\n')
-      if (customFieldsText) {
-        leadNotes = `${leadNotes}\n\nAdditional Info:\n${customFieldsText}`
-      }
-    }
-
-    // Owner = the company's routing (one person, take turns, or by service; the source may have its own), then the source's
-    // person, the company's lead owner and its longest-standing active admin — each only if an ACTIVE user of THIS company.
-    // The same person gets the bell and the email.
-    // The structured service is stored only when it is one of the source's choices (else the company's); the free text stays
-    // in the notes line and raw_payload.
-    const sourceChoices = readServiceOptions(leadSource?.service_options)
-    const serviceChoices = sourceChoices.length ? sourceChoices : await loadCompanyServiceChoices(adminClient, org_id).catch(() => [] as string[])
-    const serviceRequested = matchServiceChoice(service_type, serviceChoices)
-    // The work category: what the form sent when it is one of the company's turned-on categories (slug or label), else the
-    // source's default. Free text never lands in the column. Category routing reads it.
-    const categoryList = await loadOrgCategories(adminClient, org_id).catch(() => [])
-    const category = matchLeadCategory(categoryList, body.category ?? body.work_category ?? body.workCategory) ?? matchLeadCategory(categoryList, leadSource?.default_category)
-    const owner = await resolveLeadOwner(adminClient, org_id, org.settings, leadSource, serviceRequested, category)
-    const ownerUserId: string | null = owner?.id ?? null
-
-    const campaignId = await resolveCampaignId(
-      adminClient,
-      org_id,
-      body,
-      leadSource?.default_campaign_id || null
-    )
-
-    // Build lead data - only include fields that exist
-    const leadData: Record<string, any> = {
-      org_id,
-      owner_user_id: ownerUserId,
-      homeowner_name: fullName || null,
-      phone: phone || null,
-      email: email || null,
-      address_text: fullAddress || null,
-      source: source || 'web',
-      status: 'new',
-      notes: leadNotes.trim() || null,
-      service_requested: serviceRequested,
-      ...(category ? { category } : {}),
-      lead_source_id: leadSource?.id || null,
-      campaign_id: campaignId,
-      source_type: leadSource?.source_type || null,
-      external_lead_id: body.external_lead_id || body.externalLeadId || body.id || null,
-      raw_payload: body,
-    }
-
-    const { lead, error: leadError } = await insertLeadWithSchemaFallback(adminClient, leadData)
-
-    if (leadError) {
-      console.error('Lead creation error:', leadError?.code, leadError?.message)
-      return NextResponse.json({ error: 'Failed to create lead' }, { status: 500, headers: cors })
-    }
-
-    if (!lead) {
-      return NextResponse.json({
-        error: 'Failed to create lead: Unknown error'
-      }, { status: 500, headers: cors })
-    }
-
-    if (leadSource) {
-      try {
-        const { data: sourceStats } = await adminClient
-          .from('lead_sources')
-          .select('total_leads_received')
-          .eq('id', leadSource.id)
-          .single()
-
-        await adminClient
-          .from('lead_sources')
-          .update({
-            total_leads_received: Number(sourceStats?.total_leads_received || 0) + 1,
-            last_lead_at: new Date().toISOString(),
-          })
-          .eq('id', leadSource.id)
-      } catch (sourceUpdateError) {
-        console.log('Could not update lead source stats:', sourceUpdateError)
-      }
-    }
-
-    await syncCampaignLeadTotal(adminClient, org_id, leadData.campaign_id)
-
-    // Create an activity for the new lead (use 'note' type which is valid in the enum)
-    try {
-      await adminClient.from('activities').insert({
-        org_id,
-        lead_id: lead.id,
-        user_id: ownerUserId,
-        type: 'note',
-        body: `New web lead received: ${fullName || 'Unknown'}`,
-      })
-    } catch (activityError) {
-      console.log('Could not create activity:', activityError)
-      // Non-critical, continue
-    }
-
-    // Bell notification for the assigned user (non-blocking). It used to write
-    // non-existent `user_id`/`read` columns, so it never landed.
-    if (ownerUserId) {
-      const { error: notifyError } = await insertNewLeadBell(adminClient, {
-        orgId: org_id,
-        userId: ownerUserId,
-        leadId: lead.id,
-        title: 'New Web Lead',
-        body: `New lead from website: ${fullName || 'Unknown'} - ${phone || email || 'No contact info'}`,
-      })
-      if (notifyError) {
-        console.error('Web lead notification insert failed:', notifyError)
-      }
-    }
-
-    console.log('Lead created successfully:', lead.id)
-
-    // Email the lead's owner (same company, active). It used to go to one hardcoded ARX inbox for every company.
-    if (owner?.email) try {
-      const appUrl = await orgAppUrl(org_id)
-      const leadUrl = `${appUrl}/leads/${lead.id}`
-      const sourceLabel = String(source || 'web')
-      const h = (v: unknown, fallback: string) => escapeHtml(String(v || fallback))
-
-      const transporter = getMailTransport(org_id)
-      await transporter.sendMail({
-        from: await getCrmEmailFrom(org_id),
-        to: owner.email,
-        subject: `${sourceLabel} (inbound lead)`,
-        text: `A new inbound lead was created.\n\nSource: ${sourceLabel}\nLead Name: ${fullName || 'Unknown'}\nAddress: ${fullAddress || 'TBD'}\nPhone: ${phone || 'N/A'}\nLead URL: ${leadUrl}`,
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
-            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
-            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> ${h(sourceLabel, 'web')}</p>
-            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> ${h(fullName, 'Unknown')}</p>
-            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> ${h(fullAddress, 'TBD')}</p>
-            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> ${h(phone, 'N/A')}</p>
-            <p style="margin: 0;">
-              <a href="${escapeHtml(leadUrl)}" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
-            </p>
-          </div>
-        `,
-      })
-    } catch (emailError) {
-      // Non-blocking: lead intake should still succeed if email fails.
-      console.error('Failed to send inbound lead notification email:', emailError)
-    }
-    
     return NextResponse.json({
       success: true,
-      lead_id: lead.id,
+      lead_id: made.leadId,
       message: 'Lead created successfully'
     }, { headers: cors })
   } catch (error) {
     console.error('Webhook error:', error)
+    if (!(error instanceof LeadSavedError)) await turnedAway('save_failed')
     return NextResponse.json({ error: 'Failed to process lead' }, { status: 500, headers: cors })
   }
 }

@@ -1,0 +1,3281 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`GET and OPTIONS 1`] = `
+{
+  "get": {
+    "authentication": "Send the lead source token in the x-webhook-token header (Settings > Campaigns & lead sources). The older ?token=... URL form still works but puts the token in request logs; move to the header. A shared Bearer/x-api-key works only on a single-company copy (DEPLOYMENT_ORG_ID) and writes to that company.",
+    "description": "Webhook endpoint for receiving leads from external sources",
+    "endpoint": "/api/webhooks/leads",
+    "example_payloads": {
+      "camelCase_format": {
+        "city": "Springfield",
+        "comments": "I need a roof inspection",
+        "emailAddress": "john@example.com",
+        "firstName": "John",
+        "lastName": "Smith",
+        "phoneNumber": "555-123-4567",
+        "postalCode": "62701",
+        "state": "IL",
+        "streetAddress": "123 Main St",
+      },
+      "with_full_name": {
+        "address": "123 Main St, City, ST 12345",
+        "email": "john@example.com",
+        "message": "I need a roof inspection",
+        "name": "John Smith",
+        "phone": "555-123-4567",
+      },
+      "with_separate_names": {
+        "city": "Springfield",
+        "email": "john@example.com",
+        "first_name": "John",
+        "last_name": "Smith",
+        "message": "I need a roof inspection",
+        "phone": "555-123-4567",
+        "state": "IL",
+        "street": "123 Main St",
+        "zip": "62701",
+      },
+    },
+    "field_mappings": {
+      "address": [
+        "address",
+        "address_text",
+        "full_address",
+        "street + city + state + zip",
+      ],
+      "city": [
+        "city",
+      ],
+      "email": [
+        "email",
+        "email_address",
+        "emailAddress",
+        "e_mail",
+      ],
+      "first_name": [
+        "first_name",
+        "firstName",
+        "firstname",
+        "fname",
+        "given_name",
+      ],
+      "last_name": [
+        "last_name",
+        "lastName",
+        "lastname",
+        "lname",
+        "family_name",
+        "surname",
+      ],
+      "message": [
+        "message",
+        "comments",
+        "comment",
+        "inquiry",
+        "description",
+        "notes",
+      ],
+      "name": [
+        "name",
+        "full_name",
+        "fullName",
+        "homeowner_name",
+        "customer_name",
+        "first_name + last_name",
+      ],
+      "phone": [
+        "phone",
+        "phone_number",
+        "phoneNumber",
+        "telephone",
+        "tel",
+        "mobile",
+        "cell",
+      ],
+      "source": [
+        "source",
+        "lead_source",
+        "leadSource",
+      ],
+      "state": [
+        "state",
+        "province",
+        "region",
+      ],
+      "street": [
+        "street",
+        "street_address",
+        "streetAddress",
+        "address1",
+        "address_line_1",
+      ],
+      "zip": [
+        "zip",
+        "zipcode",
+        "zip_code",
+        "postal_code",
+        "postalCode",
+      ],
+    },
+    "method": "POST",
+    "status": "active",
+  },
+  "pre": [
+    204,
+    {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "vary": "Origin",
+    },
+  ],
+}
+`;
+
+exports[`a name that is a number (throws inside) 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Failed to process lead"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 500,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`an array 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Unknown",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": null,
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": null,
+        "raw_payload": [
+          1,
+          2,
+        ],
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Unknown</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Unknown
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Unknown - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`an empty body still makes a lead 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Unknown",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": null,
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": null,
+        "raw_payload": {},
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Unknown</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Unknown
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Unknown - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`campaign by id, and one that is not this company’s 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: C",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "C",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": null,
+        "raw_payload": {
+          "campaign_id": "camp-other",
+          "name": "C",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> C</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: C
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: C - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`campaign by name with wildcards in it 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: C",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        1,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-spring",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "C",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": null,
+        "raw_payload": {
+          "campaign": "spring 50%_off",
+          "name": "C",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> C</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: C
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: C - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`first and last, split address, project, custom fields 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Ana Ruiz",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": "2 Elm, Destin, FL, 32541",
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": "ext-9",
+        "homeowner_name": "Ana Ruiz",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": "Project type: New
+Service requested: Gutters
+n
+
+Additional Info:
+gate: left
+beds: 2",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": "1",
+        "raw_payload": {
+          "city": "Destin",
+          "custom_fields": {
+            "beds": 2,
+            "gate": "left",
+          },
+          "firstName": "Ana",
+          "id": "ext-9",
+          "lastName": "Ruiz",
+          "message": "m",
+          "notes": "n",
+          "phoneNumber": "1",
+          "postalCode": "32541",
+          "project_type": "New",
+          "service": "Gutters",
+          "state": "FL",
+          "street": "2 Elm",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Ana Ruiz</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> 2 Elm, Destin, FL, 32541</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 1</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Ana Ruiz
+Address: 2 Elm, Destin, FL, 32541
+Phone: 1
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Ana Ruiz - 1",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`form post with nothing to reach 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Please enter your name and a phone number or email."}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 400,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`form post with the trap empty 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: F",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "F",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": "1",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "F",
+          "phone": "1",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> F</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 1</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: F
+Address: TBD
+Phone: 1
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: F - 1",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`form post with the trap filled 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"message":"Thanks. We got your request and will be in touch soon."}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`full name, service, message 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Pat Lee",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": "1 Oak St",
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": "p@x.test",
+        "external_lead_id": null,
+        "homeowner_name": "Pat Lee",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": "Service requested: pressure  washing
+Driveway",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": "850-555-0100",
+        "raw_payload": {
+          "address": "1 Oak St",
+          "email": "p@x.test",
+          "message": "Driveway",
+          "name": " Pat Lee ",
+          "phone": "850-555-0100",
+          "service_requested": "pressure  washing",
+        },
+        "service_requested": "Pressure washing",
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Pat Lee</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> 1 Oak St</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 850-555-0100</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Pat Lee
+Address: 1 Oak St
+Phone: 850-555-0100
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Pat Lee - 850-555-0100",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`html in the name 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: <b>x</b>",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "<b>x</b>",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": ""5"",
+        "raw_payload": {
+          "name": "<b>x</b>",
+          "phone": ""5"",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> &lt;b&gt;x&lt;/b&gt;</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> &quot;5&quot;</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: <b>x</b>
+Address: TBD
+Phone: "5"
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: <b>x</b> - "5"",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`json null 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Failed to process lead"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 500,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`mapped fields 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Mo",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": "9 Pine",
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": "mo@x.test",
+        "external_lead_id": null,
+        "homeowner_name": "Mo",
+        "id": "gen-1",
+        "lead_source_id": "mapped",
+        "notes": "memo text",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": "5",
+        "raw_payload": {
+          "mail": "mo@x.test",
+          "memo": "memo text",
+          "place": "9 Pine",
+          "tel_no": "5",
+          "who": "Mo",
+          "words": "hello",
+        },
+        "service_requested": null,
+        "source": "Source mapped",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source mapped</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Mo</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> 9 Pine</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source mapped (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source mapped
+Lead Name: Mo
+Address: 9 Pine
+Phone: 5
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "b@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Mo - 5",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`mapped first and last 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Jo Day",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "Jo Day",
+        "id": "gen-1",
+        "lead_source_id": "mapped",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": null,
+        "raw_payload": {
+          "fn": "Jo",
+          "ln": "Day",
+        },
+        "service_requested": null,
+        "source": "Source mapped",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source mapped</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Jo Day</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source mapped (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source mapped
+Lead Name: Jo Day
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "b@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Jo Day - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`no token, company named in the body 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Use a lead source webhook URL (with ?token=) for this endpoint."}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 503,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`not json 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Invalid JSON in request body"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 400,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`public source without the trap 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Something went wrong. Please try again, or call us."}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 400,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`public source, fine 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: F",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "F",
+        "id": "gen-1",
+        "lead_source_id": "public",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "F",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source public",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source public</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> F</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source public (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source public
+Lead Name: F
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: F - 5550100200",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`shared key on a one-company copy 1`] = `
+{
+  "answers": [
+    {
+      "body": "{"error":"Unauthorized"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 401,
+    },
+    {
+      "body": "{"error":"org_id does not match this deployment"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 403,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+  ],
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Shared",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "Shared",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": "1",
+        "raw_payload": {
+          "name": "Shared",
+          "phone": "1",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Shared</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 1</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Shared
+Address: TBD
+Phone: 1
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Shared - 1",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`source off 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Webhook is disabled for this lead source"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 403,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`taking turns, over the daily cap, and over the visitor limit 1`] = `
+{
+  "answers": [
+    {
+      "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-4","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-7","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"error":"Too many requests. Please try again in a few minutes."}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "retry-after": "86400",
+        "vary": "Origin",
+      },
+      "status": 429,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-10","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-13","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-16","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-19","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"success":true,"lead_id":"gen-22","message":"Lead created successfully"}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "vary": "Origin",
+      },
+      "status": 200,
+    },
+    {
+      "body": "{"error":"Too many requests. Please try again in a few minutes."}",
+      "headers": {
+        "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-origin": "https://site.test",
+        "access-control-max-age": "86400",
+        "content-type": "application/json",
+        "retry-after": "600",
+        "vary": "Origin",
+      },
+      "status": 429,
+    },
+  ],
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: N0",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000001",
+      },
+      {
+        "body": "New web lead received: N1",
+        "id": "gen-5",
+        "lead_id": "gen-4",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+      {
+        "body": "New web lead received: N2",
+        "id": "gen-8",
+        "lead_id": "gen-7",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000001",
+      },
+      {
+        "body": "New web lead received: V0",
+        "id": "gen-11",
+        "lead_id": "gen-10",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+      {
+        "body": "New web lead received: V1",
+        "id": "gen-14",
+        "lead_id": "gen-13",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000001",
+      },
+      {
+        "body": "New web lead received: V2",
+        "id": "gen-17",
+        "lead_id": "gen-16",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+      {
+        "body": "New web lead received: V3",
+        "id": "gen-20",
+        "lead_id": "gen-19",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000001",
+      },
+      {
+        "body": "New web lead received: V4",
+        "id": "gen-23",
+        "lead_id": "gen-22",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "00000000-0000-4000-8000-000000000002",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        5,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "N0",
+        "id": "gen-1",
+        "lead_source_id": "public",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000001",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "N0",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source public",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "N1",
+        "id": "gen-4",
+        "lead_source_id": "public",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "N1",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source public",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": null,
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "N2",
+        "id": "gen-7",
+        "lead_source_id": "public",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000001",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "N2",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source public",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "V0",
+        "id": "gen-10",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "V0",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "V1",
+        "id": "gen-13",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000001",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "V1",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "V2",
+        "id": "gen-16",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "V2",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "V3",
+        "id": "gen-19",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000001",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "V3",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "V4",
+        "id": "gen-22",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "phone": "5550100200",
+        "raw_payload": {
+          "hp_check": "",
+          "name": "V4",
+          "phone": "5550100200",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source public</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> N0</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source public (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source public
+Lead Name: N0
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "a@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source public</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> N1</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-4" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source public (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source public
+Lead Name: N1
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-4",
+        "to": "b@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source public</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> N2</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-7" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source public (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source public
+Lead Name: N2
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-7",
+        "to": "a@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> V0</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-10" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: V0
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-10",
+        "to": "b@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> V1</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-13" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: V1
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-13",
+        "to": "a@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> V2</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-16" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: V2
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-16",
+        "to": "b@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> V3</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-19" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: V3
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-19",
+        "to": "a@x.test",
+      },
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> V4</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> 5550100200</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-22" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: V4
+Address: TBD
+Phone: 5550100200
+Lead URL: https://crm.example/leads/gen-22",
+        "to": "b@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: N0 - 5550100200",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000001",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: N1 - 5550100200",
+        "data": {
+          "lead_id": "gen-4",
+        },
+        "id": "gen-6",
+        "link_url": "/leads/gen-4",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: N2 - 5550100200",
+        "data": {
+          "lead_id": "gen-7",
+        },
+        "id": "gen-9",
+        "link_url": "/leads/gen-7",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000001",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: V0 - 5550100200",
+        "data": {
+          "lead_id": "gen-10",
+        },
+        "id": "gen-12",
+        "link_url": "/leads/gen-10",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: V1 - 5550100200",
+        "data": {
+          "lead_id": "gen-13",
+        },
+        "id": "gen-15",
+        "link_url": "/leads/gen-13",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000001",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: V2 - 5550100200",
+        "data": {
+          "lead_id": "gen-16",
+        },
+        "id": "gen-18",
+        "link_url": "/leads/gen-16",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: V3 - 5550100200",
+        "data": {
+          "lead_id": "gen-19",
+        },
+        "id": "gen-21",
+        "link_url": "/leads/gen-19",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000001",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+      {
+        "body": "New lead from website: V4 - 5550100200",
+        "data": {
+          "lead_id": "gen-22",
+        },
+        "id": "gen-24",
+        "link_url": "/leads/gen-22",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "00000000-0000-4000-8000-000000000002",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [
+      {
+        "id": "ptr",
+        "last_user_id": "00000000-0000-4000-8000-000000000002",
+        "scope": "org:rotate",
+      },
+    ],
+    "sources": [
+      [
+        "json",
+        9,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        7,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`the lead does not save 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Failed to create lead"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 500,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`token in the header 1`] = `
+{
+  "answer": {
+    "body": "{"success":true,"lead_id":"gen-1","message":"Lead created successfully"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 200,
+  },
+  "left": {
+    "activities": [
+      {
+        "body": "New web lead received: Head",
+        "id": "gen-2",
+        "lead_id": "gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "type": "note",
+        "user_id": "adm",
+      },
+    ],
+    "campaigns": [
+      [
+        "camp-default",
+        1,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [
+      {
+        "address_text": null,
+        "campaign_id": "camp-default",
+        "channel": "inbound",
+        "email": null,
+        "external_lead_id": null,
+        "homeowner_name": "Head",
+        "id": "gen-1",
+        "lead_source_id": "json",
+        "notes": null,
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "owner_user_id": "adm",
+        "phone": null,
+        "raw_payload": {
+          "name": "Head",
+        },
+        "service_requested": null,
+        "source": "Source json",
+        "source_type": "website",
+        "status": "new",
+      },
+    ],
+    "mail": [
+      {
+        "from": "crm@example.com",
+        "html": "
+          <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 20px;">
+            <h2 style="margin: 0 0 12px; color: #111827;">New Inbound Lead</h2>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Source:</strong> Source json</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Lead Name:</strong> Head</p>
+            <p style="color: #374151; margin: 0 0 6px;"><strong>Address:</strong> TBD</p>
+            <p style="color: #374151; margin: 0 0 10px;"><strong>Phone:</strong> N/A</p>
+            <p style="margin: 0;">
+              <a href="https://crm.example/leads/gen-1" style="color: #4f46e5; text-decoration: none;">Open lead in CRM</a>
+            </p>
+          </div>
+        ",
+        "subject": "Source json (inbound lead)",
+        "text": "A new inbound lead was created.
+
+Source: Source json
+Lead Name: Head
+Address: TBD
+Phone: N/A
+Lead URL: https://crm.example/leads/gen-1",
+        "to": "adm@x.test",
+      },
+    ],
+    "notifications": [
+      {
+        "body": "New lead from website: Head - No contact info",
+        "data": {
+          "lead_id": "gen-1",
+        },
+        "id": "gen-3",
+        "link_url": "/leads/gen-1",
+        "org_id": "11111111-1111-4111-8111-111111111111",
+        "recipient_user_id": "adm",
+        "title": "New Web Lead",
+        "type": "new_lead",
+      },
+    ],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        5,
+        "2026-12-30T15:00:00.000Z",
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`unknown token 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Invalid webhook token"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 401,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;
+
+exports[`webhook off 1`] = `
+{
+  "answer": {
+    "body": "{"error":"Webhook is disabled for this lead source"}",
+    "headers": {
+      "access-control-allow-headers": "Content-Type, Authorization, x-api-key, x-webhook-token",
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-origin": "https://site.test",
+      "access-control-max-age": "86400",
+      "content-type": "application/json",
+      "vary": "Origin",
+    },
+    "status": 403,
+  },
+  "left": {
+    "activities": [],
+    "campaigns": [
+      [
+        "camp-default",
+        0,
+      ],
+      [
+        "camp-spring",
+        0,
+      ],
+    ],
+    "leads": [],
+    "mail": [],
+    "notifications": [],
+    "pointers": [],
+    "sources": [
+      [
+        "json",
+        4,
+        null,
+      ],
+      [
+        "mapped",
+        4,
+        null,
+      ],
+      [
+        "public",
+        4,
+        null,
+      ],
+      [
+        "off",
+        4,
+        null,
+      ],
+      [
+        "hook-off",
+        4,
+        null,
+      ],
+    ],
+  },
+}
+`;

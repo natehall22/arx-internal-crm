@@ -49,7 +49,7 @@ jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => null }))
 const API: Record<'payroll' | 'jobCosts' | 'fullReports', string[]> = {
   payroll: [
     'admin/payroll/[periodId]/hours', 'admin/payroll/bonus-lines', 'admin/payroll/bonus-lines/[bonusLineId]/status', 'admin/payroll/consultants', 'admin/payroll/deal-commission-roles', 'admin/payroll/export',
-    'admin/payroll/inspection-rate', 'admin/payroll/periods', 'admin/payroll/periods/[periodId]', 'admin/payroll/self-generated', 'admin/payroll/statements/email', 'admin/payroll/weekly/worksheet',
+    'admin/payroll/inspection-rate', 'admin/payroll/paid-as', 'admin/payroll/pay-year', 'admin/payroll/periods', 'admin/payroll/periods/[periodId]', 'admin/payroll/self-generated', 'admin/payroll/statements/email', 'admin/payroll/weekly/worksheet',
     ...['', '/accounting', '/accounting/recipients', '/adjustment', '/advance', '/approve', '/bonus', '/csv', '/dispute', '/email', '/export', '/hours', '/job-split', '/minimum', '/pay-sheet', '/pay-sheet-settings', '/people', '/previews', '/schedule'].map((x) => `admin/payroll/pay-week${x}`),
     'admin/comp-plan-overlays', 'admin/comp-plans/defaults', 'admin/comp-plans/preview', 'admin/comp-rates', 'admin/setter-ramp',
     'commissions/periods', 'commissions/statement', 'commissions/team-members', 'commissions/weekly', 'me/pay', 'me/pay/dispute', 'me/pay/sheet', 'payroll/approve-link', 'ops/jobs/[id]/commission-payroll',

@@ -29,7 +29,7 @@ it('the owner\'s card: 2 of 11 is not "nothing behind"; it plans January and nam
   // (12 + 5) of (64 + 5) = 24.6%: 45 sits, 79 booked at 68 of 120.
   expect(p.lines).toEqual([
     'Your best month was 35 sits (June). At that pace you would sell about 8 or 9. Start there, or change the goal.',
-    'January: 11 sales takes about 45 sits, about 11 a week. That is at your close rate of about 25%, counting 5 sales with no inspection saved. That means about 79 booked inspections. Lately: 0.5 sits a week. The gap is mostly bookings: your own doors, setters and referrals.',
+    'January: 11 sales takes about 45 sits, or 79 booked inspections (11 sits a week). Lately: 0.5. That uses your 25% close rate, counting 5 sales with no inspection saved. The gap is mostly bookings: your own doors, setters and referrals.',
   ])
   expect(p.lines.join(' ')).not.toMatch(/times|not closing/)
   expect(plan({}, {}, false)!.lines.join(' ')).not.toMatch(/\byour?\b/i)
@@ -38,7 +38,7 @@ it('the owner\'s card: 2 of 11 is not "nothing behind"; it plans January and nam
 it('with days left and a reachable goal it plans the rest of THIS month, on what is still missing', () => {
   const p = plan({ salesNoSit: 0, sold: SOLD, month: { ...MID, counts: counts(1, 30, 6, 5) }, outlook: AHEAD, lately: { ...OWNER.lately, counts: counts(7, 60, 40, 15) } })!
   // 6 more sales at 18.75% = 32 sits over 12 working days = 13.3 a week.
-  expect(p.lines[1]).toEqual(expect.stringMatching(/^December: 6 more sales takes about 32 sits, about 13 a week\. That is at your close rate of about 19%\. That means about 57 booked inspections\. Lately: 3\.1 sits a week\./))
+  expect(p.lines[1]).toEqual(expect.stringMatching(/^December: 6 more sales takes about 32 sits, or 57 booked inspections \(13 sits a week\)\. Lately: 3\.1\. That uses your 19% close rate\. The gap/))
 })
 it('the turn to next month is the Forecast\'s own rule', () => {
   expect([planNextMonth(4, 'possible'), planNextMonth(5, 'possible'), planNextMonth(15, 'out_of_reach'), planNextMonth(15, 'long_shot'), planNextMonth(15, 'unknown')]).toEqual([true, false, true, true, false])
@@ -67,15 +67,24 @@ it('a rate that is clearly behind comes first when fixing it closes at least hal
 })
 it('too few records: the typed rate, and it says so; without one, no made-up number', () => {
   const thin = { rates: { setToSit: { rate: null, sample: 6 }, sitToSale: { rate: null, sample: 8 } }, compared: [] as [] }
-  expect(plan(thin, { close_rate_override: 40 })!.lines[1]).toBe('January: 11 sales takes about 28 sits, about 6.7 a week. That is at the 40% close rate typed below. Lately: 0.5 sits a week. The gap is mostly bookings: your own doors, setters and referrals.')
+  expect(plan(thin, { close_rate_override: 40 })!.lines[1]).toBe('January: 11 sales takes about 28 sits (6.7 a week). Lately: 0.5. That uses the 40% close rate typed below. The gap is mostly bookings: your own doors, setters and referrals.')
   expect(plan(thin)).toMatchObject({ state: 'no_rate', lines: ['Too few sits yet to know your own close rate (8 of the 20 it takes). Type one below to see what 11 sales a month takes.'] })
   // A typed rate over their own is used, with their own beside it.
-  expect(plan({}, { close_rate_override: 73 })!.lines[1]).toContain('about 16 sits, about 3.8 a week. That is at the 73% close rate typed below (your own is about 25%).')
-  expect(plan({}, { stick_rate_override: 50 })!.lines[1]).toContain('about 90 booked inspections at the 50% sit rate typed below')
+  expect(plan({}, { close_rate_override: 73 })!.lines[1]).toMatch(/about 16 sits, or \d+ booked inspections \(3\.8 sits a week\)\. Lately: 0\.5\. That uses the 73% close rate typed below \(your own is about 25%\)\. The/)
+  expect(plan({}, { stick_rate_override: 50 })!.lines[1]).toContain('or 90 booked inspections (11 sits a week). Lately: 0.5. That uses your 25% close rate, counting 5 sales with no inspection saved, and the 50% sit rate typed below. The')
+})
+it('enough records and not one signed is a known 0%, never "too few"', () => {
+  const zero = (sample: number, salesNoSit = 0) => plan({ salesNoSit, rates: { ...OWNER.rates, sitToSale: { rate: 0, sample } } })!
+  expect(zero(25)).toMatchObject({ state: 'no_rate', lines: ['None of 25 sits has signed yet. Type a rate below to plan with.'] })
+  // A sale with no sit saved is a sale: there is a rate to plan with.
+  expect(zero(25, 2).state).toBe('short')
+  const quotes = { shape: 'quotes' as const, words: { sets: 'Estimate visits set', sits: 'Visits done', visits: 'Estimate visits' }, rates: { quoteToSale: { rate: 0, sample: 30 } } }
+  expect(plan(quotes)!.lines).toEqual(['None of 30 quotes has been approved yet. Type a rate below to plan with.'])
+  expect(plan({ kind: 'setter', sold: null, rates: { ...OWNER.rates, setToSit: { rate: 0, sample: 22 } } })!.lines).toEqual(['None of 22 sets has happened yet. Type a rate below to plan with.'])
 })
 it('nothing lately, or no full month before: said without dividing by it', () => {
   const none = { ...OWNER.lately, counts: counts(0, 0, 0, 0) }
-  expect(plan({ lately: none, best: {} })!.lines).toEqual([expect.stringContaining('Lately: 0 sits a week.')])
+  expect(plan({ lately: none, best: {} })!.lines).toEqual([expect.stringContaining('Lately: 0. That uses')])
   expect(plan({ lately: none })!.lines[0]).toMatch(/^Your best month was 35 sits/)
   expect(plan({ lately: none, best: { sits: { count: 60, label: 'May' } } })!.lines[0]).toBe('Your best month was 60 sits (May). You have done this before.')
 })
@@ -91,10 +100,10 @@ it('a company that sells by quote: quotes sent, in its own words', () => {
   const QUOTES: Partial<CoachForecast> = { shape: 'quotes', words: { sets: 'Estimate visits set', sits: 'Visits done', visits: 'Estimate visits' }, rates: { quoteToSale: { rate: 0.5, sample: 60 } }, lately: { ...OWNER.lately, quotes: 12 }, best: { quotes: { count: 9, label: 'May' } } }
   const p = plan(QUOTES)!
   expect(p.title).toBe('Quotes sent')
-expect(p.lines).toEqual(['Your best month was 9 quotes sent (May). At that pace you would sell about 4 or 5. Start there, or change the goal.', 'January: 11 sales takes about 22 quotes sent, about 5.2 a week. That is at your approval rate of about 50%. Lately: 0.9 a week. The gap is mostly quotes sent.'])
+expect(p.lines).toEqual(['Your best month was 9 quotes sent (May). At that pace you would sell about 4 or 5. Start there, or change the goal.', 'January: 11 sales takes about 22 quotes sent (5.2 a week). Lately: 0.9. That uses your 50% approval rate. The gap is mostly quotes sent.'])
   // Under 20 quotes: the typed close rate stands in, and is said to be typed.
   const few = { ...QUOTES, rates: { quoteToSale: { rate: null, sample: 6 } } }
-  expect(plan(few, { close_rate_override: 50 })!.lines[1]).toContain('at the 50% approval rate typed below. Lately')
+  expect(plan(few, { close_rate_override: 50 })!.lines[1]).toContain('That uses the 50% approval rate typed below. The')
   expect(plan(few)!.lines).toEqual(['Too few quotes yet to know your own approval rate (6 of the 20 it takes). Type one below to see what 11 sales a month takes.'])
   expect(p.lines.join(' ')).not.toMatch(/inspection|door|\bsits?\b/i)
 })

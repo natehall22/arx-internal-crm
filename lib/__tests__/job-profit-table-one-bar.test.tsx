@@ -88,9 +88,9 @@ describe('Job profit: one bar, tiles that follow it', () => {
 
 describe('Job profit: unreviewed badge and pinned header', () => {
   const U = [row({ id: 'UUU', unreviewed: true })]
-  it('links to the job costs section only for someone who can approve', () => {
+  it('links to the line to approve only for someone who can approve', () => {
     const { unmount } = render(<JobProfitTable rows={U} month={MONTH} canApprove />)
-    expect(screen.getAllByText('unreviewed')[0].closest('a')?.getAttribute('href')).toBe('/ops/jobs/UUU#job-costs-section')
+    expect(screen.getAllByText('unreviewed')[0].closest('a')?.getAttribute('href')).toBe('/ops/jobs/UUU?fix=unreviewed_costs')
     unmount()
     render(<JobProfitTable rows={U} month={MONTH} />)
     expect(screen.getAllByText('unreviewed')[0].closest('a')).toBeNull()

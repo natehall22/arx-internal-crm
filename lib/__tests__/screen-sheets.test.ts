@@ -8,6 +8,7 @@ it('coaching: rates as the screen works them out, and the team row from the grou
   expect(team.rows).toEqual([['A', 10, 6, 3, 75, 19, 'Up'], ['B', 10, 6, 3, 75, null, 'Steady']])
   expect(team.totals).toEqual(['Team', 15, 9, 4, 75, 21, 'Down'])
   const one = coachingPersonSheet({ name: 'A', totals, close: { rate: 0.19 }, buckets: [{ label: 'Oct', sets: 0, booked: 0, sits: 0, sales: 0 }] }, { company: 'Oak' }, sitRate)
+  expect([team.notes, one.notes]).toEqual([['Close rate looks back up to a year, not just the dates above.'], ['Close rate looks back up to a year, not just the dates above.']])
   expect(one.rows).toEqual([['Oct', 0, 0, 0, null, null]])
   expect(one.totals).toEqual(['Total', 10, 6, 3, 75, 19])
 })

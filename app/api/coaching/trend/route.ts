@@ -16,6 +16,7 @@ import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 const TIMEZONE = 'America/New_York'
 

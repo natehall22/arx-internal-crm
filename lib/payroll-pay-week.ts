@@ -11,6 +11,7 @@ import { computePeriodUnitEarningsForUser, loadStoredUnitEarnings, type PeriodUn
 import { compPlanRoleLabel } from '@/lib/comp-plan-roles'
 import { loadEndedPlanPeople, loadPayPlanGaps } from '@/lib/comp-plan-defaults-db'
 import { roundMoney } from '@/lib/money'
+import { PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
 import { loadPeriodAdjustments, type PayrollAdjustment } from '@/lib/payroll-adjustments'
 import { loadOpenDisputes } from '@/lib/payroll-disputes'
 import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, PLAN_READ_CONCURRENCY, type HourlyRosterRow, type PlanDayCache } from '@/lib/payroll-hours'
@@ -621,11 +622,11 @@ export async function loadPayWeek(admin: SupabaseClient, orgId: string, now: Dat
 }
 
 /** The week plus the plan and per-unit pay it was built from — what Approve commits, so preview and Approve share one read. */
-export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null): Promise<PayWeekFull> {
+export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null, opts: { /** Only look: commission changes waiting to be written stay waiting. For a caller that shows another page. */ readOnly?: boolean } = {}): Promise<PayWeekFull> {
   const schedule = await loadPayWeekSchedule(admin, orgId)
   // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
   const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
-  await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
+  if (!opts.readOnly) await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
   const period = await resolvePayWeekPeriod(admin, orgId, now, periodId, schedule)
   const draft = period.status === 'open'
 
@@ -864,19 +865,20 @@ async function advanceViews(admin: SupabaseClient, orgId: string, advances: Adva
     .filter((a) => a.outstanding > 0 || a.thisWeek > 0)
 }
 
-/** One total per person, for the payroll processor. */
-export function payWeekCsv(week: PayWeek): string {
+/** One total per person, for the payroll processor. "Paid as" is a last column, and only once somebody is set: until then the file is what it always was. */
+export function payWeekCsv(week: PayWeek, paidAs: Readonly<Record<string, PaidAs>> = {}): string {
+  const typed = Object.keys(paidAs).length > 0
   const esc = (v: string | number) => {
     // A name that starts with = + - @ would run as a formula when the file is opened in a spreadsheet.
     const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const header = ['Name', 'Role', 'Commission', 'Hourly', 'Per-unit', 'Bonus', 'Fixes', 'Total to pay']
+  const header = ['Name', 'Role', 'Commission', 'Hourly', 'Per-unit', 'Bonus', 'Fixes', 'Total to pay', ...(typed ? ['Paid as'] : [])]
   const lines = week.people
     .filter((p) => p.total > 0)
     .map((p) => {
       const sum = (k: PayWeekLine['kind']) => roundMoney(p.lines.filter((l) => l.kind === k).reduce((s, l) => s + l.amount, 0))
-      return [p.name, p.roleLabel, sum('Commission'), sum('Hourly'), sum('Units'), sum('Bonus'), sum('Adjustment'), p.total.toFixed(2)].map(esc).join(',')
+      return [p.name, p.roleLabel, sum('Commission'), sum('Hourly'), sum('Units'), sum('Bonus'), sum('Adjustment'), p.total.toFixed(2), ...(typed ? [paidAs[p.userId] ? PAID_AS_SHORT[paidAs[p.userId]] : ''] : [])].map(esc).join(',')
     })
-  return [header.join(','), ...lines, ['TOTAL', '', '', '', '', '', '', week.totals.amount.toFixed(2)].join(',')].join('\n') + '\n'
+  return [header.join(','), ...lines, ['TOTAL', '', '', '', '', '', '', week.totals.amount.toFixed(2), ...(typed ? [''] : [])].join(',')].join('\n') + '\n'
 }

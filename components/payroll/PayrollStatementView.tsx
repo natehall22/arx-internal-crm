@@ -13,6 +13,7 @@ import {
 } from '@/lib/payroll-format'
 import { getEasternDateIso } from '@/lib/eastern-datetime'
 import { payWord } from '@/lib/payroll-pay-sheet'
+import { hasAdvanceBack, payTaxLine, payTotalWord } from '@/lib/paid-as'
 
 
 type OverrideDraft = Record<string, string>
@@ -75,7 +76,8 @@ export default function PayrollStatementView({
   const ADJ_WORD = payWord('commission_adjustments', labels)
   const COMMISSION_WORD = payWord('statement_commission', labels)
   // An open week has no final total yet.
-  const totalWord = period.status === 'open' ? 'Pay so far' : 'Net payout'
+  const totalWord = period.status === 'open' ? 'Pay so far' : payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments))
+  const taxLine = payTaxLine(statement.paidAs, hasAdvanceBack(statement.adjustments))
   // A column that holds only dashes says nothing: drop it (the office keeps Override, where it types one).
   const has = {
     status: deals.some((d) => d.holdStatus),
@@ -109,6 +111,7 @@ export default function PayrollStatementView({
           <Fact label="Rep" value={rep.name} />
           <Fact label={totalWord} value={formatPayrollMoney(totals.netPayout)} big />
         </dl>
+        {taxLine ? <p className="mt-3 text-ui-base text-ink">{taxLine}</p> : null}
       </Card>
 
       <section>
