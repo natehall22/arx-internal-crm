@@ -1722,7 +1722,7 @@ export const HARNESS_SISU_STORE = {
     { id: 'c3', name: 'December sales sprint', metricLabel: 'Sales', upcoming: false, startsAt: '2026-12-01T05:00:00.000Z', endsAt: '2027-01-01T04:59:00.000Z', places: [{ place: '1st', points: 500 }, { place: '2nd', points: 250 }] },
   ],
   earnTop: 500,
-  work: { on: false, waitDays: 3, canEdit: true, focus: null, actions: [] },
+  work: { on: false, waitDays: 3, canEdit: true, earns: true, focus: [], actions: [] },
   timeZone: 'America/New_York',
   canRunStore: true,
   canEditItems: true,
@@ -1731,7 +1731,7 @@ export const HARNESS_SISU_STORE = {
 }
 /** What earns points, on My Sisu and in the store: a focus on, and points for work off. */
 export const HARNESS_EARN_WORK = {
-  on: true, waitDays: 3, canEdit: true, focus: 'Appointments sat are worth double through Sun, Jan 10.',
+  on: true, waitDays: 3, canEdit: true, earns: true, focus: ['Appointments sat are worth double through Sun, Jan 10.'],
   actions: [
     { metric: 'doors', label: 'Door knocked', points: 1, usual: 1, cap: 100 },
     { metric: 'contacts', label: 'Contact made', points: 2, usual: 2, cap: 25 },
@@ -1745,7 +1745,11 @@ export const HARNESS_POINTS_SETTINGS = {
   values: { doors: 1, contacts: 2, set: 10, sat: 20, sales: 50 }, caps: { doors: 100, contacts: 25, set: 5, sat: 5, sales: 3 },
   metrics: ['doors', 'contacts', 'set', 'sat', 'sales'],
   words: { doors: { one: 'Door knocked', many: 'doors' }, contacts: { one: 'Contact made', many: 'contacts' }, set: { one: 'Appointment set', many: 'appointments set' }, sat: { one: 'Appointment sat', many: 'appointments sat' }, sales: { one: 'Sale', many: 'sales' } },
-  focus: { metrics: ['sat'], times: 2, startsOn: '2027-01-05', endsOn: '2027-01-10' }, focusLive: true, focusText: 'Appointments sat are worth double through Sun, Jan 10.', today: '2027-01-07', waitDays: 3,
+  focuses: [
+    { metrics: ['sat'], times: 2, startsOn: '2027-01-05', endsOn: '2027-01-10', live: true, text: 'Appointments sat are worth double through Sun, Jan 10.' },
+    { metrics: ['doors', 'contacts'], times: 3, startsOn: '2027-01-11', endsOn: '2027-01-17', live: false, text: 'Doors and contacts are worth triple through Sun, Jan 17.' },
+  ],
+  noSat: null, lateSince: 'Mon, Jan 4', prizes: [{ name: 'Yeti Mug', points: 100 }, { name: 'Grill', points: 1500 }], today: '2027-01-07', waitDays: 3,
 }
 // The same company from the owner's side: Riley's Yeti cup is in the queue; balances and free points match the rep page.
 export const HARNESS_SISU_STORE_MANAGE = {

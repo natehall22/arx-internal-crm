@@ -60,8 +60,8 @@ async function runPay(admin: SupabaseClient, cronOrgIds: Set<string> | null): Pr
  * AFTER pay, on its own: a failed enrollment read does not stop it, and if the company list fails it settles the
  * companies that have an ended heat, inside the deployment fence.
  */
-async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number, planUnread: Set<string>): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; pointDays: number; error?: string }> {
-  const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0, pointDays: 0 }
+async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number, planUnread: Set<string>): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; pointDays: number; pointsFailed: string[]; error?: string }> {
+  const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0, pointDays: 0, pointsFailed: [] as string[] }
   const incentivesOn = orgFeatureChecker('incentives', planUnread)
   let orgIds: string[]
   if (cronOrgIds) orgIds = Array.from(cronOrgIds)
@@ -94,11 +94,16 @@ async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, 
     } catch (err) {
       console.error(`[cron/sync-setter-ramp] contest hour error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
-    // Points for work: each finished day once, a few days later. One settings read when it is off or already paid.
+  }
+  // Points for work, after every company's heats and contests: each finished day once, a few days later. One settings read when
+  // it is off or already paid. A company that fails is named in the answer and the run ends as failed.
+  for (const orgId of orgIds) {
+    if (Date.now() > deadline) break
     try {
-      if (Date.now() > deadline || !(await incentivesOn(orgId))) continue
+      if (!(await incentivesOn(orgId))) continue
       heats.pointDays += (await settleWorkPoints(admin, orgId, new Date(), deadline)).days
     } catch (err) {
+      heats.pointsFailed.push(orgId)
       console.error(`[cron/sync-setter-ramp] work points error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
   }
@@ -123,6 +128,6 @@ export async function GET(request: NextRequest) {
   const pay = await runPay(admin, cronOrgIds)
   const planUnread = new Set<string>() // skipped only because the plan could not be read: the run ends as failed
   const heats = await runSettle(admin, cronOrgIds, startedAt + SETTLE_BUDGET_MS, planUnread)
-  const status = pay.error || planUnread.size ? 500 : 200
+  const status = pay.error || planUnread.size || heats.pointsFailed.length ? 500 : 200
   return NextResponse.json({ ...pay, heats, ...(planUnread.size ? { planUnread: Array.from(planUnread) } : {}) }, { status })
 }

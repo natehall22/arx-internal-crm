@@ -28,6 +28,21 @@ export function mergeSettingsAt(current: unknown, path: string[], set: Record<st
   return path.length ? { ...settings, [path[0]]: merged } : merged
 }
 
+/**
+ * Merge keys at one place in settings ONLY if the company row is still the one that was read (`updated_at`, which a database
+ * trigger moves on every update). For a save that builds on what it read: two people at once can't both win.
+ */
+export async function mergeOrgSettingsIfUnchanged(client: SupabaseClient, orgId: string, read: { settings: unknown; updatedAt: string }, path: string[], set: Record<string, unknown>): Promise<'saved' | 'changed' | { error: string }> {
+  const { data, error } = await client
+    .from('orgs')
+    .update({ settings: mergeSettingsAt(read.settings, path, set), updated_at: new Date().toISOString() })
+    .eq('id', orgId)
+    .eq('updated_at', read.updatedAt)
+    .select('id')
+  if (error) return { error: error.message }
+  return (data?.length ?? 0) > 0 ? 'saved' : 'changed'
+}
+
 export async function mergeOrgSettings(
   client: SupabaseClient,
   orgId: string,
