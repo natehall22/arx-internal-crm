@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf'
 
 import type { PaySheet, PaySheetColors } from '@/lib/payroll-pay-sheet'
 import type { LogoImage } from '@/lib/pdf/logo-fit'
-import { dateWords, drawPayBand, rgb } from '@/lib/pdf/pay-band'
+import { dateWords, drawPayBand, drawTotalWord, rgb } from '@/lib/pdf/pay-band'
 
 /**
  * The pay sheet PDF: landscape letter, a header band (logo + company name, person, pay date), a bordered table (customer, address,
@@ -123,8 +123,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   doc.rect(W - M - boxW, y, boxW, 46, 'F')
   ink([255, 255, 255])
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  doc.text((sheet.totalWord ?? 'Total to pay').toUpperCase(), W - M - boxW + 14, y + 28)
+  drawTotalWord(doc, (sheet.totalWord ?? 'Total to pay').toUpperCase(), money(sheet.total), { x: W - M - boxW, y, width: boxW })
   doc.setFontSize(20)
   doc.text(money(sheet.total), W - M - 14, y + 31, { align: 'right' })
   let rest = sheet.notes ?? []

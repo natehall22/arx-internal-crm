@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/cn'
 import { formatDate, formatMoney } from '@/lib/format'
-import { NOT_SET, PAID_AS_LABEL, PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
+import { newYearWords, NOT_SET, PAID_AS_LABEL, PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
 import type { PayYear, PayYearRow } from '@/lib/pay-year'
 
 import { PaidAsDialog } from './PaidAsEditor'
@@ -91,7 +91,7 @@ export default function PayYearClient() {
       <ul className="flex list-disc flex-col gap-1 pl-5 text-ui-sm text-ink">
         {data.ready ? null : <li>W-2 and 1099 can be set here after one database update that is waiting for the owner to approve.</li>}
         <li>Only approved weeks count. Pay that was never entered in the CRM is not here.</li>
-        {data.outside === null ? <li>Pay recorded as made outside the CRM is left out. An owner sees it.</li> : null}
+        {data.outsideHidden ? <li>Pay recorded as made outside the CRM is left out. An owner sees it.</li> : null}
         {data.outside?.byDayPaid ? <li>{data.outside.byDayPaid} outside {data.outside.byDayPaid === 1 ? 'payment goes' : 'payments go'} by the day paid, because the job’s finish date is not known.</li> : null}
         <li>An advance counts when it comes back out of a check, not on the day it was given.</li>
         {data.liveUnits.weeks ? <li>Per-unit pay for {data.liveUnits.weeks} older {data.liveUnits.weeks === 1 ? 'week' : 'weeks'} ({formatMoney(data.liveUnits.amount)}) is worked out live, so it can move a little.</li> : null}
@@ -125,15 +125,15 @@ function NotCounted({ data }: { data: PayYear }) {
       {data.notApproved.length ? (
         <section className={box} aria-label="Never approved">
           <p className="font-semibold">{data.notApproved.length} {data.notApproved.length === 1 ? 'week is' : 'weeks are'} past payday and not approved, so not counted.</p>
-          <ul className="mt-1 list-disc pl-5 text-ui-sm">{data.notApproved.map((w) => <li key={`${w.payDate}-${w.weekEnding}`}>Week ending {formatDate(w.weekEnding)}, payday {formatDate(w.payDate)}</li>)}</ul>
+          <ul className="mt-1 list-disc pl-5 text-ui-sm">{data.notApproved.map((w) => <li key={`${w.payDate}-${w.weekEnding}`}>Week ending {formatDate(w.weekEnding)}, payday {formatDate(w.payDate)}{w.known ? '' : '. Could not work out if anything is owed'}</li>)}</ul>
         </section>
       ) : null}
       {data.newYear.length ? (
         <section className={box} aria-label="Around New Year">
-          <p className="font-semibold">Paydays of Jan 1 to 5 count in the new year, unless the money really went out in December.</p>
+          <p className="font-semibold">Paydays of Jan 1 to 5</p>
           <ul className="mt-1 flex flex-col gap-1 text-ui-sm">
             {data.newYear.map((w, i) => (
-              <li key={i}><b>{formatDate(w.payDate)}</b> counts in {w.countsIn}{w.approved ? '' : ' (not approved yet)'}{w.checks.length ? `: ${w.checks.map((c) => `${c.name} ${formatMoney(c.amount)}`).join(', ')}` : ''}</li>
+              <li key={i}><b>{formatDate(w.payDate)}</b>{w.approved ? '' : ' (not approved yet)'}{w.checks.length ? `: ${w.checks.map((c) => `${c.name} ${formatMoney(c.amount)}`).join(', ')}` : ''}. {newYearWords(w, data.year)}</li>
             ))}
           </ul>
         </section>

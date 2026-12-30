@@ -51,7 +51,7 @@ export function mapCommitError(error: { message?: string; code?: string }, compu
   if (/payroll_commit:no_next_period/.test(msg)) return { ok: false, status: 409, body: { error: 'There is no open week to carry a negative balance into. Nothing was paid.', code: 'no_next_period' } }
   if (/payroll_commit:not_found/.test(msg)) return { ok: false, status: 404, body: { error: 'Week not found' } }
   console.error('payroll_commit_week', error)
-  return { ok: false, status: 500, body: { error: 'Could not approve. Nothing was paid; refresh and try again.' } }
+  return { ok: false, status: 500, body: { error: 'Could not approve. Nothing was paid. Try again.' } }
 }
 
 /**
@@ -102,7 +102,7 @@ export async function lockPayrollPeriod(
     } catch (e) {
       if ((e as Error).message === 'Pay period not found') return { ok: false, status: 404, body: { error: 'Week not found' } }
       console.error('period lock: calculation failed', e)
-      return { ok: false, status: 500, body: { error: 'Cannot lock: the pay calculation failed. Nothing was paid.' } }
+      return { ok: false, status: 500, body: { error: 'Cannot lock: the pay calculation failed. Nothing was paid. Try again.' } }
     }
     const computed = full.week.totals.amount
     if (full.week.state !== 'draft') return { ok: false, status: 409, body: { error: 'This week is already approved' } }

@@ -53,6 +53,12 @@ export const HOURLY_1099_NOTE = 'Hourly pay usually means W-2. Check with your a
 const CONTRACTOR_LIMIT_CENTS: Record<number, number> = { 2025: 600_00, 2026: 2_000_00, 2027: 2_100_00 }
 export const contractorLimitCents = (year: number): number | null => CONTRACTOR_LIMIT_CENTS[year] ?? null
 
+/** Where a Jan 1 to 5 check is counted, for the page and the file. */
+export function newYearWords(w: { countsIn: number; approved: boolean }, year: number): string {
+  const where = !w.approved ? `It counts in ${w.countsIn} once approved.` : w.countsIn === year ? 'Already in the totals above.' : `Counted in ${w.countsIn}, not here.`
+  return `${where} If the money went out in December, tell your accountant.`
+}
+
 export type PaidAsTotal = { paidAs: PaidAs | null; people: number; amount: number }
 
 /** People and dollars per type, in the fixed order W-2, 1099, owner, not set; a type nobody has is left out. Summed in cents. */

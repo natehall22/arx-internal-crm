@@ -4,7 +4,7 @@ import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
 import { jsPDF } from 'jspdf'
 import type { LogoImage } from '@/lib/pdf/logo-fit'
-import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/pay-band'
+import { BAND_H, dateWords, drawPayBand, drawTotalWord, payColors, type Rgb } from '@/lib/pdf/pay-band'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
 import { formatPayrollMoney } from '@/lib/payroll-format'
@@ -397,8 +397,7 @@ export function buildPayrollStatementPdfBuffer(
   fill(c.primary)
   doc.rect(W - M - netW, y, netW, 46, 'F')
   ink([255, 255, 255])
-  font(true, 11)
-  doc.text(payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments)).toUpperCase(), W - M - netW + 14, y + 28)
+  drawTotalWord(doc, payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments)).toUpperCase(), formatPayrollMoney(statement.totals.netPayout), { x: W - M - netW, y, width: netW })
   font(true, 20)
   doc.text(formatPayrollMoney(statement.totals.netPayout), W - M - 14, y + 31, { align: 'right' })
 

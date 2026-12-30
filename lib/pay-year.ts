@@ -17,14 +17,15 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { contractorLimitCents, NOT_SET, PAID_AS_LABEL, paidAsOn, totalsByPaidAs, type PaidAs, type PaidAsTotal } from '@/lib/paid-as'
+import { contractorLimitCents, newYearWords, NOT_SET, PAID_AS_LABEL, paidAsOn, totalsByPaidAs, type PaidAs, type PaidAsTotal } from '@/lib/paid-as'
 import { loadPaidAs, loadW9 } from '@/lib/paid-as-db'
 import { excelCsvCell } from '@/lib/csv'
-import { outsidePayOfYear } from '@/lib/external-pay-records'
+import { hasOutsidePayInYear, outsidePayOfYear } from '@/lib/external-pay-records'
 import type { SuperAdminProfile } from '@/lib/super-admin'
+import { mapLimit } from '@/lib/map-limit'
 import { roundMoney } from '@/lib/money'
 import { loadWeekPeople } from '@/lib/payroll-hours'
-import { loadUnits, placePeriod } from '@/lib/payroll-pay-week'
+import { loadPayWeekFull, loadUnits, placePeriod } from '@/lib/payroll-pay-week'
 import { PERIOD_COLS, type PeriodRow } from '@/lib/payroll-periods'
 import { exportAmounts, readAdpSettings } from '@/lib/payroll-provider-export'
 import { cutoffYmd, lastCutoffAtOrBefore, nextWeekCutoff } from '@/lib/payroll-week-schedule'
@@ -34,7 +35,7 @@ import { heatWinOwedByHand } from '@/lib/sisu-cash'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
-import { ymdInZone } from '@/lib/timezone'
+import { ymdInZone, zonedInstant } from '@/lib/timezone'
 
 type Row = Record<string, unknown>
 
@@ -68,8 +69,10 @@ export type PayYear = {
     /** Payments to people who switched type that go by the day they were paid, because the job's finish is not known. */
     byDayPaid: number
   } | null
-  /** Weeks past their payday that nobody approved: in no total. */
-  notApproved: Array<{ payDate: string; weekEnding: string }>
+  /** This viewer may not see outside pay AND the company has some this year. That there is some is all it ever says. */
+  outsideHidden: boolean
+  /** Weeks past their payday that nobody approved and that have something to pay, by payroll's own calculation: in no total. `known` false = that could not be worked out. An empty one is left out: it can never be approved. */
+  notApproved: Array<{ payDate: string; weekEnding: string; known: boolean }>
   /** Checks scheduled Jan 1 to 5, of this year and of the next: the money may really have gone out in December. */
   newYear: Array<{ payDate: string; countsIn: number; approved: boolean; checks: Array<{ name: string; amount: number }> }>
   /** Per-unit pay of weeks approved before it was stored: worked out live, so it can move a little. */
@@ -83,6 +86,20 @@ async function pages(run: (from: number, to: number) => PromiseLike<{ data: unkn
   } catch (e) {
     if (isMissingTable(e as { code?: string })) return []
     throw e
+  }
+}
+
+/**
+ * Whether an open week has anything to pay: the same reading the Approve button goes by, looked at and never written to. A bonus still waiting
+ * for a yes on that week counts. null = it could not be worked out, and the page says so.
+ */
+async function hasSomethingToPay(admin: SupabaseClient, orgId: string, periodId: string, now: Date): Promise<boolean | null> {
+  try {
+    const { week } = await loadPayWeekFull(admin, orgId, now, periodId, { readOnly: true })
+    return week.canApprove || week.blockedBy !== null || week.needs.some((n) => n.kind === 'bonus' && !n.fromWeek)
+  } catch (e) {
+    console.error('[pay year] open week not worked out', { orgId, periodId, error: e })
+    return null
   }
 }
 
@@ -103,10 +120,12 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   const payDay = (p: PeriodRow) => String(p.scheduled_pay_date).slice(0, 10)
   weeks.sort((a, b) => payDay(a).localeCompare(payDay(b)) || String(a.cutoff_at).localeCompare(String(b.cutoff_at)))
   const periods = weeks.filter((p) => p.status !== 'open')
-  const notApproved = weeks.filter((p) => p.status === 'open' && payDay(p) < today && payDay(p) <= to).map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule) }))
+  const late = weeks.filter((p) => p.status === 'open' && payDay(p) < today)
+  const owes = new Map(await mapLimit(late, 2, async (p) => [p.id, await hasSomethingToPay(admin, orgId, p.id, now)] as const))
+  const notApproved = late.filter((p) => payDay(p) <= to && owes.get(p.id) !== false).map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule), known: owes.get(p.id) === true }))
   /** Pay days of Jan 1 to 5 → each check, in cents. */
   const newYearChecks = new Map<string, Array<{ userId: string; cents: number }>>()
-  const aroundNewYear = weeks.filter((p) => payDay(p).slice(5) <= '01-05')
+  const aroundNewYear = weeks.filter((p) => payDay(p).slice(5) <= '01-05' && owes.get(p.id) !== false)
   const liveUnits = { weeks: 0, cents: 0 }
   // A day either side in UTC, then the company's own calendar day decides.
   const stampFrom = `${year - 1}-12-30T00:00:00Z`
@@ -182,6 +201,9 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   // 2. Pay recorded as made outside the CRM (owners only).
   let outside: PayYear['outside'] = null
   const paidOutside = await outsidePayOfYear(admin, orgId, see.viewer, year)
+  const outsideHidden = !paidOutside && (await hasOutsidePayInYear(admin, orgId, year))
+  /** Last day of the pay week a moment falls in. */
+  const weekOf = (at: Date) => cutoffYmd(nextWeekCutoff(lastCutoffAtOrBefore(at, schedule), schedule), schedule)
   if (paidOutside) {
     const jobs = new Map((await selectIn<{ id: string; job_number: string | null; completed_at: string | null }>(Array.from(new Set(paidOutside.map((r) => r.job_id).filter((id): id is string => !!id))), (chunk) => db.from('production_jobs').select('id, job_number, completed_at').in('id', chunk))).map((j) => [j.id, j]))
     outside = { unmatched: [], unmatchedAmount: 0, byDayPaid: 0 }
@@ -194,9 +216,11 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
         unmatched += cents(r.amount)
         continue
       }
-      const workWeek = job?.completed_at ? cutoffYmd(nextWeekCutoff(lastCutoffAtOrBefore(new Date(job.completed_at), schedule), schedule), schedule) : null
-      if (!workWeek && (book.byUser.get(r.user_id)?.length ?? 0) > 1) outside.byDayPaid += 1
-      add(r.user_id, workWeek ?? paidOn, { outside: cents(r.amount) })
+      // The earlier of the two, both as pay weeks: money paid ahead of the work was paid under the type of its own day.
+      const finished = job?.completed_at ? weekOf(new Date(job.completed_at)) : null
+      const paidWeek = weekOf(zonedInstant(paidOn, '12:00', zone))
+      if (!finished && (book.byUser.get(r.user_id)?.length ?? 0) > 1) outside.byDayPaid += 1
+      add(r.user_id, finished && finished < paidWeek ? finished : paidWeek, { outside: cents(r.amount) })
     }
     outside.unmatchedAmount = unmatched / 100
   }
@@ -255,13 +279,13 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
       paid: paid / 100,
       extras: { count: s.count, amount: see.prizeDollars ? s.amount / 100 : null, noValue: s.noValue },
       w9: w9.get(userId) ?? { onFile: false, onCrew: false },
-      limit: paidAs !== '1099' || limitCents === null ? null : paid >= limitCents ? 'over' : !outside ? 'hidden' : paid + seen >= limitCents ? 'extras' : 'under',
+      limit: paidAs !== '1099' || limitCents === null ? null : paid >= limitCents ? 'over' : outsideHidden ? 'hidden' : paid + seen >= limitCents ? 'extras' : 'under',
     }
   }).sort((a, b) => b.paid - a.paid || a.name.localeCompare(b.name))
   return {
-    year, ready: book.ready, limit: limitCents === null ? null : limitCents / 100, rows, totals: totalsByPaidAs(rows.map((r) => ({ paidAs: r.paidAs, amount: r.paid }))), outside,
+    year, ready: book.ready, limit: limitCents === null ? null : limitCents / 100, rows, totals: totalsByPaidAs(rows.map((r) => ({ paidAs: r.paidAs, amount: r.paid }))), outside, outsideHidden,
     notApproved,
-    newYear: aroundNewYear.map((p) => ({ payDate: payDay(p), countsIn: Number(payDay(p).slice(0, 4)), approved: p.status !== 'open', checks: (newYearChecks.get(p.id) ?? []).sort((a, b) => b.cents - a.cents).map((c) => ({ name: nameOf.get(c.userId) || 'Unnamed', amount: c.cents / 100 })) })),
+    newYear: aroundNewYear.filter((p) => p.status === 'open' || newYearChecks.has(p.id)).map((p) => ({ payDate: payDay(p), countsIn: Number(payDay(p).slice(0, 4)), approved: p.status !== 'open', checks: (newYearChecks.get(p.id) ?? []).sort((a, b) => b.cents - a.cents).map((c) => ({ name: nameOf.get(c.userId) || 'Unnamed', amount: c.cents / 100 })) })),
     liveUnits: { weeks: liveUnits.weeks, amount: liveUnits.cents / 100 },
   }
 }
@@ -270,14 +294,14 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
 export function payYearCsv(y: PayYear): string {
   const money = (n: number | null) => (n === null ? '' : n.toFixed(2))
   const limitWords = { over: 'Yes', extras: 'Only if gifts and prizes count', under: 'No', hidden: 'Not known, outside pay is hidden' } as const
-  const head = ['Name', 'Paid as', `Paid in ${y.year}`, 'On payroll', y.outside ? 'Outside payroll' : 'Outside payroll (contest cash only)', 'Gift cards and prizes (may count too)', 'Gifts with no value on file', 'W-9 on file', y.limit === null ? `1099 limit (${y.year} not known)` : `At or over the 1099 limit ($${y.limit.toLocaleString('en-US')})`]
+  const head = ['Name', 'Paid as', `Paid in ${y.year}`, 'On payroll', !y.outsideHidden ? 'Outside payroll' : 'Outside payroll (contest cash only)', 'Gift cards and prizes (may count too)', 'Gifts with no value on file', 'W-9 on file', y.limit === null ? `1099 limit (${y.year} not known)` : `At or over the 1099 limit ($${y.limit.toLocaleString('en-US')})`]
   const lines = y.rows.map((r) => [r.name, r.paidAs ? PAID_AS_LABEL[r.paidAs] : NOT_SET, money(r.paid), money(r.payroll), money(r.outside), money(r.extras.amount), r.extras.noValue, r.paidAs === '1099' ? (r.w9.onFile ? 'Yes' : 'No') : '', r.limit ? limitWords[r.limit] : ''])
   // What is in nobody's total, each on its own line, so the file never looks complete when it is not.
   const apart: Array<Array<string | number>> = [
-    ...(y.outside === null ? [['', '', '', '', 'Pay made outside the CRM is hidden. An owner’s file has it.']] : []),
+    ...(y.outsideHidden ? [['', '', '', '', 'Pay made outside the CRM is hidden. An owner’s file has it.']] : []),
     ...(y.outside?.unmatched ?? []).map((u) => [u.paidOn, u.jobNumber ? `Job ${u.jobNumber}` : '', u.payee, money(u.amount), 'Not matched to a person. In nobody’s total.']),
-    ...y.notApproved.map((w) => [w.payDate, `Week ending ${w.weekEnding}`, '', '', 'Past its payday and never approved. In nobody’s total.']),
-    ...y.newYear.flatMap((w) => (w.checks.length ? w.checks : [{ name: '', amount: null }]).map((c) => [w.payDate, 'Payday Jan 1 to 5', c.name, money(c.amount), `${w.approved ? '' : 'Not approved yet. '}Counts in ${w.countsIn} unless it was really paid in December.`])),
+    ...y.notApproved.map((w) => [w.payDate, `Week ending ${w.weekEnding}`, '', '', w.known ? 'Past its payday and never approved. In nobody’s total.' : 'Past its payday and never approved. Could not work out if anything is owed.']),
+    ...y.newYear.flatMap((w) => (w.checks.length ? w.checks : [{ name: '', amount: null }]).map((c) => [w.payDate, 'Payday Jan 1 to 5', c.name, money(c.amount), `${w.approved ? '' : 'Not approved yet. '}${newYearWords(w, y.year)}`])),
   ]
   const table = [head, ...lines, ...(apart.length ? [[], ['Date', 'Job or week', 'Name as typed', 'Amount', 'Note'], ...apart] : [])]
   return table.map((r) => r.map(excelCsvCell).join(',')).join('\n') + '\n'

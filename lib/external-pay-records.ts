@@ -131,6 +131,13 @@ export async function outsidePayOfYear(admin: SupabaseClient, orgId: string, vie
   }
 }
 
+/** Whether the company has any live outside payment in a year. A yes or no and nothing else, so a viewer who may not see them can be told something is left out. */
+export async function hasOutsidePayInYear(admin: SupabaseClient, orgId: string, year: number): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('external_pay_records').select('id').is('voided_at', null).gte('paid_on', `${year}-01-01`).lte('paid_on', `${year}-12-31`).limit(1)
+  if (error && !isMissingTable(error)) throw error
+  return (data?.length ?? 0) > 0
+}
+
 export type AddExternalPaymentInput = {
   jobId: string
   userId: string
