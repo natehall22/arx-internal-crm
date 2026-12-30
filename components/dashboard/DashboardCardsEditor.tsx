@@ -32,7 +32,7 @@ type Loaded = {
   canEditToday?: boolean
 }
 
-const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
+const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-ink disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
 
 export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: DashboardMode) => void }) {
   const [data, setData] = useState<Loaded | null>(null)
@@ -98,9 +98,9 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
     {data.today && data.todayOffered ? (
       <TodayCardsSettings today={data.today} offered={data.todayOffered} canEdit={!!data.canEditToday} onSaved={() => void load(editingMode)} />
     ) : null}
-    <section className="bg-white rounded-xl shadow-sm p-4 sm:p-6 mb-6" aria-label="Dashboard cards">
-      <h2 className="text-lg font-semibold text-gray-900 mb-1">Dashboard cards</h2>
-      <p className="text-sm text-gray-800 mb-4">
+    <section className="look-card rounded-card border border-surface-line bg-surface p-4 text-ink shadow-card sm:p-6" aria-label="Dashboard cards">
+      <h2 className="look-card-title text-xl font-semibold text-ink mb-1">Dashboard cards</h2>
+      <p className="text-sm text-ink mb-4">
         {reorderable
           ? 'Choose the cards on your dashboard and their order. One list for everyone: each person sees only the cards built for their role (shown under each card). Money cards need the money permission.'
           : 'Choose which sections of the classic dashboard are shown. Their place on the page stays the same.'}
@@ -117,9 +117,9 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
             <li key={e.key} className="rounded-lg border border-gray-200 p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium text-gray-900">{o?.label ?? e.key}</p>
-                  <p className="text-sm text-gray-700">{o?.description}</p>
-                  {o?.audiences?.length ? <p className="text-sm font-medium text-gray-800">Shown to: {o.audiences.join(', ')}</p> : null}
+                  <p className="font-medium text-ink">{o?.label ?? e.key}</p>
+                  <p className="text-sm text-ink">{o?.description}</p>
+                  {o?.audiences?.length ? <p className="text-sm font-medium text-ink">Shown to: {o.audiences.join(', ')}</p> : null}
                 </div>
                 {data.canEdit ? (
                   <div className="flex shrink-0 gap-1">
@@ -134,37 +134,37 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
                 ) : null}
               </div>
               {o?.goal && reorderable ? (
-                <label className="mt-3 flex flex-col gap-1 text-sm font-medium text-gray-800">
-                  Goal {o.goalUnit === 'money' ? '($)' : ''} — shown as a progress bar (leave blank for none)
+                <label className="mt-3 flex flex-col gap-1 text-sm font-medium text-ink">
+                  Goal {o.goalUnit === 'money' ? '($)' : ''}, shown as a progress bar (leave blank for none)
                   <input
                     type="text"
                     inputMode="decimal"
                     value={e.goal}
                     disabled={!data.canEdit}
                     onChange={(ev) => setList((l) => l.map((x) => (x.key === e.key ? { ...x, goal: ev.target.value.replace(/[^0-9.]/g, '') } : x)))}
-                    className="w-full sm:w-48 min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-gray-900"
+                    className="w-full sm:w-48 min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-ink"
                   />
                 </label>
               ) : null}
             </li>
           )
         })}
-        {list.length === 0 ? <li className="text-sm text-gray-800">No cards yet. Add one below.</li> : null}
+        {list.length === 0 ? <li className="text-sm text-ink">No cards yet. Add one below.</li> : null}
       </ol>
 
       {data.canEdit && addable.length > 0 ? (
         <div className="mb-4">
-          <h3 className="text-sm font-semibold text-gray-900 mb-2">Add a card</h3>
+          <h3 className="text-sm font-semibold text-ink mb-2">Add a card</h3>
           {groups.map((g) => (
             <div key={g} className="mb-3">
-              {groups.length > 1 ? <p className="text-sm font-semibold uppercase tracking-wide text-gray-700 mb-1">{g}</p> : null}
+              {groups.length > 1 ? <p className="text-sm font-semibold text-ink mb-1">{g}</p> : null}
               <ul className="space-y-2">
                 {addable.filter((o) => o.group === g).map((o) => (
                   <li key={o.key} className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 p-3">
                     <div className="min-w-0">
-                      <p className="font-medium text-gray-900">{o.label}</p>
-                      <p className="text-sm text-gray-700">{o.description}</p>
-                      {o.audiences?.length ? <p className="text-sm font-medium text-gray-800">Shown to: {o.audiences.join(', ')}</p> : null}
+                      <p className="font-medium text-ink">{o.label}</p>
+                      <p className="text-sm text-ink">{o.description}</p>
+                      {o.audiences?.length ? <p className="text-sm font-medium text-ink">Shown to: {o.audiences.join(', ')}</p> : null}
                     </div>
                     <button type="button" className={BTN} onClick={() => add(o.key)} aria-label={`Add ${o.label}`}>Add</button>
                   </li>
@@ -176,13 +176,13 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
       ) : null}
 
       {reorderable && data.unavailable.length > 0 ? (
-        <details className="mb-4 text-sm text-gray-800">
-          <summary className="min-h-[44px] flex items-center cursor-pointer font-medium text-gray-900">Not available yet ({data.unavailable.length})</summary>
+        <details className="mb-4 text-sm text-ink">
+          <summary className="min-h-[44px] flex items-center cursor-pointer font-medium text-ink">Not available yet ({data.unavailable.length})</summary>
           <ul className="space-y-2 mt-1">
             {data.unavailable.map((u) => (
               <li key={u.key} className="rounded-lg border border-dashed border-gray-300 p-3">
-                <p className="font-medium text-gray-900">{u.label}</p>
-                <p className="text-gray-700">{u.reason}</p>
+                <p className="font-medium text-ink">{u.label}</p>
+                <p className="text-ink">{u.reason}</p>
               </li>
             ))}
           </ul>
@@ -201,7 +201,7 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
           </button>
         </div>
       ) : (
-        <p className="text-sm text-gray-800">{data.mode === 'classic' ? 'Only the owner can change which sections this dashboard shows.' : 'Only an owner or admin can change the cards.'}</p>
+        <p className="text-sm text-ink">{data.mode === 'classic' ? 'Only the owner can change which sections this dashboard shows.' : 'Only an owner or admin can change the cards.'}</p>
       )}
     </section>
     </>

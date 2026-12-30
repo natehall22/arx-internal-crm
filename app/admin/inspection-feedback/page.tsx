@@ -177,27 +177,27 @@ export default function InspectionFeedbackAdmin() {
   const outcomeStyles: Record<string, string> = {
     sale: 'bg-green-100 text-green-700',
     moving_to_close: 'bg-emerald-100 text-emerald-700',
-    insurance_follow_up: 'bg-purple-100 text-purple-700',
+    insurance_follow_up: 'bg-blue-100 text-blue-800',
     said_no: 'bg-red-100 text-red-700',
     not_home: 'bg-amber-100 text-amber-700',
-    no_problems_found: 'bg-gray-100 text-gray-700',
+    no_problems_found: 'bg-gray-100 text-ink',
     needs_repair: 'bg-orange-100 text-orange-700',
     rescheduled: 'bg-blue-100 text-blue-700',
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       
       <div className="max-w-5xl mx-auto px-4 py-6">
-        {loadFailed && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-gray-900">Could not load inspection feedback. Refresh to try again.</p>}
+        {loadFailed && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-ink">Could not load inspection feedback. Refresh to try again.</p>}
         {/* Header */}
         <div className="mb-6">
           <SettingsBackLink />
           <div className="flex items-center justify-between">
             <div>
               <h1 className="look-h1 text-ui-title text-ink">Inspection Feedback</h1>
-              <p className="text-gray-600 mt-1">Manage pending and completed inspection feedback</p>
+              <p className="text-ink mt-1">Manage pending and completed inspection feedback</p>
             </div>
             {sortedPending.length > 0 && (
               <button
@@ -218,7 +218,7 @@ export default function InspectionFeedbackAdmin() {
             className={`px-4 py-2 rounded-lg font-medium min-h-[44px] ${
               activeTab === 'pending'
                 ? 'bg-amber-100 text-amber-700'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                : 'bg-gray-100 text-ink hover:bg-gray-200'
             }`}
           >
             Pending ({pendingFeedback.length})
@@ -228,7 +228,7 @@ export default function InspectionFeedbackAdmin() {
             className={`px-4 py-2 rounded-lg font-medium min-h-[44px] ${
               activeTab === 'completed'
                 ? 'bg-green-100 text-green-700'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                : 'bg-gray-100 text-ink hover:bg-gray-200'
             }`}
           >
             Completed ({completedFeedback.length})
@@ -236,14 +236,14 @@ export default function InspectionFeedbackAdmin() {
         </div>
 
         {loading ? (
-          <div className="text-center py-8 text-gray-700">Loading...</div>
+          <div className="text-center py-8 text-ink">Loading...</div>
         ) : activeTab === 'pending' ? (
           /* Pending Feedback */
           sortedPending.length === 0 ? (
-            <div className="bg-white rounded-xl border p-8 text-center">
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
               <div className="text-4xl mb-3">✓</div>
-              <h3 className="text-lg font-medium text-gray-900">All caught up!</h3>
-              <p className="text-gray-700 mt-1">No pending inspection feedback requests</p>
+              <h3 className="text-lg font-medium text-ink">All caught up!</h3>
+              <p className="text-ink mt-1">No pending inspection feedback requests</p>
             </div>
           ) : (
             <>
@@ -275,18 +275,18 @@ export default function InspectionFeedbackAdmin() {
                       type="button"
                       onClick={() => setPendingFilter(f)}
                       className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                        selected ? selectedClass : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                        selected ? selectedClass : 'bg-white text-ink border border-surface-line hover:bg-gray-50'
                       }`}
                     >
                       {label}{' '}
-                      <span className={selected ? 'opacity-90' : 'text-gray-600'}>({count})</span>
+                      <span className={selected ? 'opacity-90' : 'text-ink'}>({count})</span>
                     </button>
                   )
                 })}
               </div>
 
               {filteredPending.length === 0 ? (
-                <div className="bg-white rounded-xl border p-6 text-center text-sm text-gray-700">
+                <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 text-center text-sm text-ink">
                   {pendingFilter === 'all'
                     ? 'No prompts match this view.'
                     : pendingFilter === 'overdue'
@@ -302,18 +302,18 @@ export default function InspectionFeedbackAdmin() {
                     return (
                       <div
                         key={item.id}
-                        className={`bg-white rounded-xl border p-4 flex items-center gap-4 ${
+                        className={`look-card rounded-card border border-surface-line bg-surface shadow-card p-4 flex items-center gap-4 ${
                           overdue ? 'border-red-200' : ''
                         }`}
                       >
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium text-gray-900">
+                          <div className="font-medium text-ink">
                             {item.appointment?.lead?.homeowner_name || 'Unknown'}
                           </div>
-                          <div className="text-sm text-gray-700 truncate">
+                          <div className="text-sm text-ink truncate">
                             {item.appointment?.lead?.address_text || 'No address'}
                           </div>
-                          <div className="text-xs text-gray-600 mt-1">
+                          <div className="text-xs text-ink mt-1">
                             Closer: {item.closer?.full_name || 'Unknown'} •{' '}
                             Appt: {item.appointment?.scheduled_for ? formatDate(item.appointment.scheduled_for) : 'N/A'}
                           </div>
@@ -321,17 +321,17 @@ export default function InspectionFeedbackAdmin() {
                         <div className="text-right shrink-0">
                           <div className="flex flex-wrap items-center justify-end gap-1.5 mb-2">
                             {overdue && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-100 text-red-700 uppercase tracking-wide">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-100 text-red-700">
                                 Overdue
                               </span>
                             )}
                             {locked && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-600 text-white uppercase tracking-wide">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-600 text-white">
                                 Locked for rep
                               </span>
                             )}
                             {!locked && stillSnoozed && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 uppercase tracking-wide">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
                                 Snoozed {item.snooze_count}x
                               </span>
                             )}
@@ -344,7 +344,7 @@ export default function InspectionFeedbackAdmin() {
                             </span>
                           </div>
                           {locked ? (
-                            <span className="inline-block px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] bg-gray-100 text-gray-600 cursor-not-allowed">
+                            <span className="inline-block px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] bg-gray-100 text-ink cursor-not-allowed">
                               Resend
                             </span>
                           ) : (
@@ -371,37 +371,37 @@ export default function InspectionFeedbackAdmin() {
         ) : (
           /* Completed Feedback */
           completedFeedback.length === 0 ? (
-            <div className="bg-white rounded-xl border p-8 text-center">
-              <p className="text-gray-700">No completed feedback in the last 7 days</p>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
+              <p className="text-ink">No completed feedback in the last 7 days</p>
             </div>
           ) : (
             <div className="space-y-3">
               {completedFeedback.map((item) => {
-                const outcomeStyle = outcomeStyles[item.outcome] || 'bg-gray-100 text-gray-700'
+                const outcomeStyle = outcomeStyles[item.outcome] || 'bg-gray-100 text-ink'
                 return (
                   <div
                     key={item.id}
-                    className="bg-white rounded-xl border p-4"
+                    className="look-card rounded-card border border-surface-line bg-surface shadow-card p-4"
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="font-medium text-gray-900">
+                          <span className="font-medium text-ink">
                             {item.lead?.homeowner_name || 'Unknown'}
                           </span>
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${outcomeStyle}`}>
                             {item.outcome.replace(/_/g, ' ')}
                           </span>
                         </div>
-                        <div className="text-sm text-gray-700 truncate">
+                        <div className="text-sm text-ink truncate">
                           {item.lead?.address_text || 'No address'}
                         </div>
-                        <div className="text-xs text-gray-600 mt-1">
+                        <div className="text-xs text-ink mt-1">
                           Closer: {item.closer?.full_name || 'Unknown'} → 
                           Setter: {item.setter?.full_name || 'Unknown'}
                         </div>
                       </div>
-                      <div className="text-xs text-gray-600 text-right">
+                      <div className="text-xs text-ink text-right">
                         {formatDate(item.completed_at)}
                       </div>
                     </div>
@@ -409,14 +409,14 @@ export default function InspectionFeedbackAdmin() {
                       <div className="mt-3 pt-3 border-t space-y-2">
                         {item.setter_feedback && (
                           <div className="text-sm">
-                            <span className="font-medium text-gray-700">Setter Feedback:</span>{' '}
-                            <span className="text-gray-600">{item.setter_feedback}</span>
+                            <span className="font-medium text-ink">Setter Feedback:</span>{' '}
+                            <span className="text-ink">{item.setter_feedback}</span>
                           </div>
                         )}
                         {item.notes && item.notes !== item.setter_feedback && (
                           <div className="text-sm">
-                            <span className="font-medium text-gray-700">Notes:</span>{' '}
-                            <span className="text-gray-600">{item.notes}</span>
+                            <span className="font-medium text-ink">Notes:</span>{' '}
+                            <span className="text-ink">{item.notes}</span>
                           </div>
                         )}
                       </div>

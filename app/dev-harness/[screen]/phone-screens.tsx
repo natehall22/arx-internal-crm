@@ -11,6 +11,8 @@ import CampaignsPage from '@/app/admin/campaigns/page'
 import PresetsPage from '@/app/admin/presets/page'
 import PricingPage from '@/app/admin/pricing/page'
 import SchedulingPage from '@/app/admin/scheduling/page'
+import DashboardSettingsPage from '@/app/admin/dashboard-settings/page'
+import SetterRampClient from '@/app/admin/sisu/setter-ramp/SetterRampClient'
 import CrewsPage from '@/app/admin/crews/page'
 import FinancingProgramsPage from '@/app/admin/financing-programs/page'
 import MoneyAccessClient from '@/app/admin/money-access/MoneyAccessClient'
@@ -82,6 +84,10 @@ export function phoneScreen(screen: string): ReactNode {
       return <PresetsPage />
     case 'phone-pricing':
       return <PricingPage />
+    case 'phone-dashboard-settings':
+      return <DashboardSettingsPage />
+    case 'phone-setter-ramp':
+      return <div className="p-4"><SetterRampClient weeklyFloorAmount={500} commissionRate={3} week3AvgTarget={10} avgWindowWeeks={4} /></div>
     case 'phone-scheduling':
       return <Suspense><SchedulingPage /></Suspense>
     case 'phone-notifications':

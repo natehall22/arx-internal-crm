@@ -622,7 +622,7 @@ export default function AdminSettingsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-surface-subtle">
         <Nav />
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
@@ -632,15 +632,15 @@ export default function AdminSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <div className="flex min-h-[calc(100vh-64px)]">
+      <div className="flex min-h-[calc(100vh-64px)] max-md:flex-col">
         {/* Sidebar */}
-        <div className="w-64 bg-white border-r min-h-[calc(100vh-64px)] flex-shrink-0">
+        <div className="w-64 flex-shrink-0 border-r border-surface-line bg-surface md:min-h-[calc(100vh-64px)] max-md:w-full max-md:border-b max-md:border-r-0">
           <div className="p-4 border-b">
-            <h2 className="font-semibold text-gray-900">Admin Settings</h2>
+            <h2 className="font-semibold text-ink">Admin Settings</h2>
           </div>
-          <nav className="p-4 space-y-6 overflow-y-auto max-h-[calc(100vh-130px)]">
+          <nav className="p-4 space-y-6 overflow-y-auto max-h-[calc(100vh-130px)] max-md:max-h-56">
             {menuSections.map((section) => ({
               ...section,
               items: section.items
@@ -648,7 +648,7 @@ export default function AdminSettingsPage() {
                 .map((item) => (item.id === 'inspection-outcomes' ? { ...item, label: `${visitWord} outcomes` } : item)),
             })).map((section) => (
               <div key={section.title}>
-                <h3 className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">
+                <h3 className="mb-2 text-ui-sm font-semibold text-ink">
                   {section.title}
                 </h3>
                 <ul className="space-y-1">
@@ -656,10 +656,9 @@ export default function AdminSettingsPage() {
                     <li key={item.id}>
                       <button
                         onClick={() => setActiveSection(item.id as SettingsSection)}
-                        className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
-                          activeSection === item.id
-                            ? 'bg-brand-50 text-brand-800 font-medium'
-                            : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                        aria-current={activeSection === item.id ? 'page' : undefined}
+                        className={`min-h-tap w-full rounded-ui border-l-2 px-3 text-left text-ui-sm text-ink transition-colors ${
+                          activeSection === item.id ? 'border-accent bg-inset font-semibold' : 'border-transparent hover:bg-inset'
                         }`}
                       >
                         {item.label}
@@ -673,7 +672,7 @@ export default function AdminSettingsPage() {
         </div>
 
         {/* Main content */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-8">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <SettingsBackLink />
           {/* General Settings */}
           {activeSection === 'general' && (
@@ -704,12 +703,12 @@ export default function AdminSettingsPage() {
           {activeSection === 'reports' && (
             <div className="max-w-2xl">
               <h1 className="look-h1 text-ui-title mb-2 text-ink">Report Settings</h1>
-              <p className="text-gray-700 mb-6">Configure how reports display team member data.</p>
+              <p className="text-ink mb-6">Configure how reports display team member data.</p>
               
-              <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 space-y-6">
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-900 mb-4">Role Inclusion</h2>
-                  <p className="text-sm text-gray-700 mb-4">
+                  <h2 className="text-lg font-semibold text-ink mb-4">Role Inclusion</h2>
+                  <p className="text-sm text-ink mb-4">
                     Choose which roles are included in performance reports and leaderboards.
                   </p>
                   
@@ -722,8 +721,8 @@ export default function AdminSettingsPage() {
                         className="mt-1 h-5 w-5 text-brand-700 rounded border-gray-300"
                       />
                       <div>
-                        <span className="font-medium text-gray-900">Include Admins in Reports</span>
-                        <p className="text-sm text-gray-700 mt-1">
+                        <span className="font-medium text-ink">Include Admins in Reports</span>
+                        <p className="text-sm text-ink mt-1">
                           When enabled, admin users will appear in performance reports, leaderboards, and sales statistics. 
                           Disable this to exclude owners/admins from team performance metrics as your company grows.
                         </p>
@@ -749,14 +748,14 @@ export default function AdminSettingsPage() {
           {activeSection === 'appointment-settings' && (
             <div className="max-w-3xl">
               <div className="mb-8 p-4 bg-gray-50 rounded-xl border border-gray-200">
-                <h2 className="text-lg font-semibold text-gray-900 mb-2">Scheduling defaults</h2>
-                <p className="text-sm text-gray-600 mb-4">
+                <h2 className="text-lg font-semibold text-ink mb-2">Scheduling defaults</h2>
+                <p className="text-sm text-ink mb-4">
                   Inspection feedback prompts appear at each appointment&apos;s scheduled start time (same instant shown on the calendar).
                   Per-type &quot;buffer after&quot; still affects scheduling gaps where applicable. Round-robin uses the default gap when a closer has no queue buffer.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <label className="block text-sm font-medium text-ink mb-1">
                       Extra minutes before feedback prompt (org-wide, legacy)
                     </label>
                     <input
@@ -769,14 +768,14 @@ export default function AdminSettingsPage() {
                           inspection_feedback_buffer_minutes: parseInt(e.target.value, 10) || 0,
                         }))
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-ink"
                     />
-                    <p className="text-xs text-gray-700 mt-1">
+                    <p className="text-xs text-ink mt-1">
                       Not used for when the prompt appears; kept for compatibility.
                     </p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <label className="block text-sm font-medium text-ink mb-1">
                       Default gap between appointments (minutes)
                     </label>
                     <input
@@ -789,7 +788,7 @@ export default function AdminSettingsPage() {
                           default_scheduling_gap_minutes: parseInt(e.target.value, 10) || 0,
                         }))
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-ink"
                     />
                   </div>
                 </div>
@@ -835,10 +834,10 @@ export default function AdminSettingsPage() {
           {activeSection === 'measurement-tools' && (
             <div className="max-w-2xl">
               <h1 className="look-h1 text-ui-title mb-2 text-ink">Measurement Tools</h1>
-              <p className="text-gray-700 mb-6">Configure roof measurement tools and integrations for your team.</p>
+              <p className="text-ink mb-6">Configure roof measurement tools and integrations for your team.</p>
               
               {/* In-House Tool */}
-              <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 mb-6">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-4">
                     <div className="w-12 h-12 bg-brand-100 rounded-lg flex items-center justify-center">
@@ -847,8 +846,8 @@ export default function AdminSettingsPage() {
                       </svg>
                     </div>
                     <div>
-                      <h3 className="font-semibold text-gray-900">Roof Measure</h3>
-                      <p className="text-sm text-gray-700">In-house satellite measurement tool</p>
+                      <h3 className="font-semibold text-ink">Roof Measure</h3>
+                      <p className="text-sm text-ink">In-house satellite measurement tool</p>
                     </div>
                   </div>
                   {/* On/off is the "Roof measuring" feature switch (one switch: lib/org-features.ts), owners only.
@@ -861,9 +860,9 @@ export default function AdminSettingsPage() {
                     <p className="text-sm text-[#2c2c2a]">An owner can turn this on or off.</p>
                   )}
                 </div>
-                <div className="text-sm text-gray-600 bg-gray-50 rounded-lg p-4">
+                <div className="text-sm text-ink bg-gray-50 rounded-lg p-4">
                   <p className="mb-2"><strong>Features:</strong></p>
-                  <ul className="list-disc list-inside space-y-1 text-gray-700">
+                  <ul className="list-disc list-inside space-y-1 text-ink">
                     <li>Draw roof planes on satellite imagery</li>
                     <li>Automatic area calculation with pitch adjustment</li>
                     <li>Ridge, hip, valley, eave, and rake measurements</li>
@@ -874,8 +873,8 @@ export default function AdminSettingsPage() {
               </div>
 
               {/* External Integrations */}
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">External Measurement Providers</h2>
-              <p className="text-sm text-gray-700 mb-4">
+              <h2 className="text-lg font-semibold text-ink mb-4">External Measurement Providers</h2>
+              <p className="text-sm text-ink mb-4">
                 Connect to third-party measurement services. When enabled, these options will appear in the opportunity workflow.
               </p>
               
@@ -910,15 +909,15 @@ export default function AdminSettingsPage() {
                     features: ['3D modeling', 'Shade reports', 'Production estimates'],
                   },
                 ].map((provider) => (
-                  <div key={provider.key} className="bg-white rounded-xl shadow-sm border p-4">
+                  <div key={provider.key} className="look-card rounded-card border border-surface-line bg-surface shadow-card p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-4">
                         <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center text-2xl">
                           {provider.icon}
                         </div>
                         <div>
-                          <h3 className="font-semibold text-gray-900">{provider.name}</h3>
-                          <p className="text-sm text-gray-700">{provider.description}</p>
+                          <h3 className="font-semibold text-ink">{provider.name}</h3>
+                          <p className="text-sm text-ink">{provider.description}</p>
                         </div>
                       </div>
                       <label className="relative inline-flex items-center cursor-pointer">
@@ -935,9 +934,9 @@ export default function AdminSettingsPage() {
                 ))}
               </div>
 
-              <div className="bg-white rounded-xl shadow-sm border p-6 mb-6 mt-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-1">Materials order coverage</h2>
-                <p className="text-sm text-gray-600 mb-4">
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 mb-6 mt-6">
+                <h2 className="text-lg font-semibold text-ink mb-1">Materials order coverage</h2>
+                <p className="text-sm text-ink mb-4">
                   Override shingle-order constants for your org. Leave blank to use the standard defaults
                   (shown as placeholders).
                 </p>
@@ -977,7 +976,7 @@ export default function AdminSettingsPage() {
                     ] as const
                   ).map((field) => (
                     <label key={field.key} className="block">
-                      <span className="text-sm font-medium text-gray-900">{field.label}</span>
+                      <span className="text-sm font-medium text-ink">{field.label}</span>
                       <input
                         type="number"
                         min={0}
@@ -990,7 +989,7 @@ export default function AdminSettingsPage() {
                           }))
                         }
                         placeholder={field.placeholder}
-                        className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                        className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-ink"
                       />
                     </label>
                   ))}
@@ -1003,7 +1002,7 @@ export default function AdminSettingsPage() {
                     : []
                   ).map((field) => (
                     <label key={field.key} className="block">
-                      <span className="text-sm font-medium text-gray-900">{field.label}</span>
+                      <span className="text-sm font-medium text-ink">{field.label}</span>
                       <input
                         type="number"
                         inputMode="decimal"
@@ -1014,7 +1013,7 @@ export default function AdminSettingsPage() {
                           setMaterialsCoverageSettings((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
                         placeholder={field.placeholder}
-                        className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-600"
+                        className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink placeholder:text-ink"
                       />
                     </label>
                   ))}
@@ -1083,7 +1082,7 @@ export default function AdminSettingsPage() {
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h1 className="look-h1 text-ui-title text-ink">Canvass Dispositions</h1>
-                  <p className="text-gray-700 mt-1">Customize the disposition types your canvassers can use when knocking doors.</p>
+                  <p className="text-ink mt-1">Customize the disposition types your canvassers can use when knocking doors.</p>
                 </div>
                 <button
                   onClick={() => {
@@ -1107,23 +1106,23 @@ export default function AdminSettingsPage() {
               {/* Categories */}
               <div className="mb-6 flex gap-2 flex-wrap">
                 {['No Contact', 'Contact', 'Unqualified', 'Closed'].map((cat) => (
-                  <span key={cat} className="px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-sm">
+                  <span key={cat} className="px-3 py-1 bg-gray-100 text-ink rounded-full text-sm">
                     {cat}
                   </span>
                 ))}
               </div>
 
               {/* Dispositions List */}
-              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+              <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
                 <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
+                  <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Color</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Label</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Category</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Contact</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Status</th>
-                      <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Color</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Category</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Contact</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Status</th>
+                      <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -1136,21 +1135,21 @@ export default function AdminSettingsPage() {
                           />
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-medium text-gray-900">{dispo.label}</span>
+                          <span className="font-medium text-ink">{dispo.label}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-sm text-gray-600">{dispo.category}</span>
+                          <span className="text-sm text-ink">{dispo.category}</span>
                         </td>
                         <td className="px-4 py-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            dispo.counts_as_contact ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'
+                            dispo.counts_as_contact ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.counts_as_contact ? 'Yes' : 'No'}
                           </span>
                         </td>
                         <td className="px-4 py-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            dispo.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
+                            dispo.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.active ? 'Active' : 'Inactive'}
                           </span>
@@ -1171,7 +1170,7 @@ export default function AdminSettingsPage() {
                                 d.id === dispo.id ? { ...d, active: !d.active } : d
                               ))
                             }}
-                            className="text-gray-700 hover:text-gray-900 text-sm"
+                            className="text-ink hover:text-ink text-sm"
                           >
                             {dispo.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1223,27 +1222,27 @@ export default function AdminSettingsPage() {
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                   <div className="bg-white rounded-2xl shadow-xl max-w-md w-full">
                     <div className="p-6 border-b">
-                      <h2 className="text-xl font-bold text-gray-900">
+                      <h2 className="text-xl font-bold text-ink">
                         {dispositions.find(d => d.id === editingDisposition.id) ? 'Edit Disposition' : 'Add Disposition'}
                       </h2>
                     </div>
                     <div className="p-6 space-y-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Label *</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Label *</label>
                         <input
                           type="text"
                           value={editingDisposition.label}
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, label: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="e.g., Not Home, Hot Lead"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Category</label>
                         <select
                           value={editingDisposition.category}
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, category: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                         >
                           <option value="No Contact">No Contact</option>
                           <option value="Contact">Contact</option>
@@ -1259,12 +1258,12 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, counts_as_contact: e.target.checked } : null)}
                           className="mt-1 w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
-                        <label htmlFor="dispo-counts-contact" className="text-sm text-gray-700">
+                        <label htmlFor="dispo-counts-contact" className="text-sm text-ink">
                           Count this disposition as a contact in dashboards and reports
                         </label>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Color</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Color</label>
                         <div className="flex gap-2 flex-wrap">
                           {[
                             '#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', 
@@ -1290,7 +1289,7 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, active: e.target.checked } : null)}
                           className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
-                        <label htmlFor="dispo-active" className="text-sm text-gray-700">Active</label>
+                        <label htmlFor="dispo-active" className="text-sm text-ink">Active</label>
                       </div>
                     </div>
                     <div className="p-6 border-t flex justify-between">
@@ -1314,7 +1313,7 @@ export default function AdminSettingsPage() {
                             setShowAddDisposition(false)
                             setEditingDisposition(null)
                           }}
-                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
+                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-ink"
                         >
                           Cancel
                         </button>
@@ -1353,7 +1352,7 @@ export default function AdminSettingsPage() {
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h1 className="look-h1 text-ui-title text-ink">{visitWord} outcomes</h1>
-                  <p className="text-gray-700 mt-1">
+                  <p className="text-ink mt-1">
                     {`Configure the outcomes ${rw('closers', 'salespeople')} can select after ${rw('an inspection', `a ${visitWord.toLowerCase()}`)}. Control which outcomes create opportunities`}
                     {canvassingOn ? ' and which count as a "Sit" on the dashboard Team Stats leaderboard.' : '.'}
                   </p>
@@ -1393,17 +1392,17 @@ export default function AdminSettingsPage() {
               </div>
 
               {/* Outcomes List */}
-              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+              <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
                 <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
+                  <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Icon</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Label</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Description</th>
-                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase">Creates Opportunity</th>
-                      {canvassingOn && <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase">Counts as Sit</th>}
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Status</th>
-                      <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Icon</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Description</th>
+                      <th className="px-4 py-3 text-center text-ui-sm font-semibold text-ink">Creates Opportunity</th>
+                      {canvassingOn && <th className="px-4 py-3 text-center text-ui-sm font-semibold text-ink">Counts as Sit</th>}
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Status</th>
+                      <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -1418,10 +1417,10 @@ export default function AdminSettingsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-medium text-gray-900">{outcome.label}</span>
+                          <span className="font-medium text-ink">{outcome.label}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-sm text-gray-600">{outcome.description}</span>
+                          <span className="text-sm text-ink">{outcome.description}</span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <button
@@ -1433,7 +1432,7 @@ export default function AdminSettingsPage() {
                             className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                               outcome.converts_to_opportunity 
                                 ? 'bg-green-100 text-green-700 hover:bg-green-200' 
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                : 'bg-gray-100 text-ink hover:bg-gray-200'
                             }`}
                           >
                             {outcome.converts_to_opportunity ? '✓ Yes' : 'No'}
@@ -1453,7 +1452,7 @@ export default function AdminSettingsPage() {
                             className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                               outcome.counts_as_sit
                                 ? 'bg-cyan-100 text-cyan-800 hover:bg-cyan-200'
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                : 'bg-gray-100 text-ink hover:bg-gray-200'
                             }`}
                           >
                             {outcome.counts_as_sit ? '✓ Yes' : 'No'}
@@ -1462,7 +1461,7 @@ export default function AdminSettingsPage() {
                         )}
                         <td className="px-4 py-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
+                            outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
                           </span>
@@ -1483,7 +1482,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-gray-700 hover:text-gray-900 text-sm"
+                            className="text-ink hover:text-ink text-sm"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1535,44 +1534,44 @@ export default function AdminSettingsPage() {
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                   <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[min(90vh,720px)] flex flex-col overflow-hidden">
                     <div className="p-6 border-b flex-shrink-0">
-                      <h2 className="text-xl font-bold text-gray-900">
+                      <h2 className="text-xl font-bold text-ink">
                         {inspectionOutcomes.find(o => o.id === editingInspectionOutcome.id) ? 'Edit Outcome' : 'Add Outcome'}
                       </h2>
                     </div>
                     <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Label *</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Label *</label>
                         <input
                           type="text"
                           value={editingInspectionOutcome.label}
                           onChange={(e) => setEditingInspectionOutcome(prev => prev ? { ...prev, label: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="e.g., Sale, Not Home"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Description</label>
                         <input
                           type="text"
                           value={editingInspectionOutcome.description}
                           onChange={(e) => setEditingInspectionOutcome(prev => prev ? { ...prev, description: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="e.g., Customer signed the contract"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Icon (emoji or symbol)</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Icon (emoji or symbol)</label>
                         <input
                           type="text"
                           value={editingInspectionOutcome.icon}
                           onChange={(e) => setEditingInspectionOutcome(prev => prev ? { ...prev, icon: e.target.value.slice(0, 2) } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="✓, ✗, →, ?, etc."
                           maxLength={2}
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Color</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Color</label>
                         <div className="flex gap-2 flex-wrap">
                           {[
                             '#22c55e', '#10b981', '#14b8a6', '#3b82f6', '#8b5cf6',
@@ -1614,9 +1613,9 @@ export default function AdminSettingsPage() {
                           disabled={!!editingInspectionOutcome.inside_sales_handoff_enabled}
                           className="w-5 h-5 rounded border-gray-300 text-green-600"
                         />
-                        <label htmlFor="outcome-converts" className="text-sm text-gray-700">
+                        <label htmlFor="outcome-converts" className="text-sm text-ink">
                           <span className="font-medium">Creates Opportunity</span>
-                          <p className="text-gray-700 text-xs mt-0.5">
+                          <p className="text-ink text-xs mt-0.5">
                             When selected, this outcome will automatically convert the lead to an opportunity.
                             {editingInspectionOutcome.inside_sales_handoff_enabled
                               ? ' Required for inside sales follow-up.'
@@ -1637,9 +1636,9 @@ export default function AdminSettingsPage() {
                           }
                           className="w-5 h-5 rounded border-gray-300 text-cyan-600"
                         />
-                        <label htmlFor="outcome-sit" className="text-sm text-gray-700">
+                        <label htmlFor="outcome-sit" className="text-sm text-ink">
                           <span className="font-medium">Counts as Sit (Team Stats)</span>
-                          <p className="text-gray-700 text-xs mt-0.5">
+                          <p className="text-ink text-xs mt-0.5">
                             When a closer selects this outcome, it increments the Sits column on the dashboard leaderboard
                             for the time period when the outcome was recorded.
                           </p>
@@ -1670,9 +1669,9 @@ export default function AdminSettingsPage() {
                             }
                             className="mt-1 h-5 w-5 rounded border-gray-300 text-violet-600"
                           />
-                          <label htmlFor="outcome-inside-sales" className="flex-1 text-sm text-gray-700">
+                          <label htmlFor="outcome-inside-sales" className="flex-1 text-sm text-ink">
                             <span className="font-medium">Auto-send to Inside Sales</span>
-                            <p className="mt-0.5 text-xs text-gray-700">
+                            <p className="mt-0.5 text-xs text-ink">
                               Keep this opportunity with the current rep first, then move it into the inside sales queue after the selected number of days if it is still unresolved.
                             </p>
                           </label>
@@ -1680,7 +1679,7 @@ export default function AdminSettingsPage() {
 
                         {editingInspectionOutcome.inside_sales_handoff_enabled && (
                           <div className="mt-3">
-                            <label className="block text-sm font-medium text-gray-700 mb-2">
+                            <label className="block text-sm font-medium text-ink mb-2">
                               Send after how many days?
                             </label>
                             <input
@@ -1700,7 +1699,7 @@ export default function AdminSettingsPage() {
                                     : null
                                 )
                               }
-                              className="w-full rounded-lg border border-gray-300 px-4 py-2 text-gray-900"
+                              className="w-full rounded-lg border border-gray-300 px-4 py-2 text-ink"
                             />
                           </div>
                         )}
@@ -1713,7 +1712,7 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingInspectionOutcome(prev => prev ? { ...prev, active: e.target.checked } : null)}
                           className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
-                        <label htmlFor="outcome-active" className="text-sm text-gray-700">Active</label>
+                        <label htmlFor="outcome-active" className="text-sm text-ink">Active</label>
                       </div>
                     </div>
                     <div className="p-6 border-t flex justify-between flex-shrink-0 bg-white gap-2">
@@ -1737,7 +1736,7 @@ export default function AdminSettingsPage() {
                             setShowAddInspectionOutcome(false)
                             setEditingInspectionOutcome(null)
                           }}
-                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
+                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-ink"
                         >
                           Cancel
                         </button>
@@ -1776,7 +1775,7 @@ export default function AdminSettingsPage() {
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h1 className="look-h1 text-ui-title text-ink">Close outcomes</h1>
-                  <p className="text-gray-700 mt-1">
+                  <p className="text-ink mt-1">
                     Configure outcomes after a close visit. These power the close feedback form and opportunity labels.
                     The &quot;Creates opportunity&quot; toggle is for consistency with inspection outcomes; it is not used
                     for close feedback (the opportunity already exists).
@@ -1823,16 +1822,16 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+              <div className="look-card overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
                 <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
+                  <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Icon</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Label</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Description</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Routing</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Status</th>
-                      <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Icon</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Label</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Description</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Routing</th>
+                      <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Status</th>
+                      <th className="px-4 py-3 text-right text-ui-sm font-semibold text-ink">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -1847,13 +1846,13 @@ export default function AdminSettingsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="font-medium text-gray-900">{outcome.label}</span>
+                          <span className="font-medium text-ink">{outcome.label}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-sm text-gray-600">{outcome.description}</span>
+                          <span className="text-sm text-ink">{outcome.description}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="text-sm text-gray-700">
+                          <div className="text-sm text-ink">
                             {outcome.close_action === 'won'
                               ? 'Mark won'
                               : outcome.close_action === 'lost'
@@ -1865,7 +1864,7 @@ export default function AdminSettingsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
+                            outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
                           </span>
@@ -1888,7 +1887,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-gray-700 hover:text-gray-900 text-sm"
+                            className="text-ink hover:text-ink text-sm"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1939,44 +1938,44 @@ export default function AdminSettingsPage() {
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                   <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[min(90vh,720px)] flex flex-col overflow-hidden">
                     <div className="p-6 border-b flex-shrink-0">
-                      <h2 className="text-xl font-bold text-gray-900">
+                      <h2 className="text-xl font-bold text-ink">
                         {closeOutcomes.find(o => o.id === editingCloseOutcome.id) ? 'Edit outcome' : 'Add outcome'}
                       </h2>
                     </div>
                     <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Label *</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Label *</label>
                         <input
                           type="text"
                           value={editingCloseOutcome.label}
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, label: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="e.g., Sold, Not home"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Description</label>
                         <input
                           type="text"
                           value={editingCloseOutcome.description}
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, description: e.target.value } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="e.g., Customer signed the contract"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Icon (emoji or symbol)</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Icon (emoji or symbol)</label>
                         <input
                           type="text"
                           value={editingCloseOutcome.icon}
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, icon: e.target.value.slice(0, 2) } : null)}
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-gray-900"
+                          className="w-full px-4 py-2 border border-gray-300 rounded-lg text-ink"
                           placeholder="✓, ✗, →, ?, etc."
                           maxLength={2}
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Color</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Color</label>
                         <div className="flex gap-2 flex-wrap">
                           {[
                             '#22c55e', '#10b981', '#14b8a6', '#3b82f6', '#8b5cf6',
@@ -1995,7 +1994,7 @@ export default function AdminSettingsPage() {
                         </div>
                       </div>
                       <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Close result</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Close result</label>
                         <select
                           value={editingCloseOutcome.close_action ?? 'none'}
                           onChange={(e) =>
@@ -2014,13 +2013,13 @@ export default function AdminSettingsPage() {
                               }
                             })
                           }
-                          className="w-full rounded-lg border border-gray-300 px-4 py-2 text-gray-900"
+                          className="w-full rounded-lg border border-gray-300 px-4 py-2 text-ink"
                         >
                           <option value="none">No status change</option>
                           <option value="won">Mark opportunity won</option>
                           <option value="lost">Mark opportunity lost</option>
                         </select>
-                        <p className="mt-2 text-xs text-gray-700">
+                        <p className="mt-2 text-xs text-ink">
                           Use this for final close results. Non-final outcomes can still route to Inside Sales below.
                         </p>
                       </div>
@@ -2047,9 +2046,9 @@ export default function AdminSettingsPage() {
                               }
                               className="mt-1 h-5 w-5 rounded border-gray-300 text-violet-600"
                             />
-                            <label htmlFor="close-outcome-inside-sales" className="flex-1 text-sm text-gray-700">
+                            <label htmlFor="close-outcome-inside-sales" className="flex-1 text-sm text-ink">
                               <span className="font-medium">Send to Inside Sales</span>
-                              <p className="mt-0.5 text-xs text-gray-700">
+                              <p className="mt-0.5 text-xs text-ink">
                                 If this outcome is not resolved by the selected time, keep it in the follow-up queue for Inside Sales.
                               </p>
                             </label>
@@ -2057,7 +2056,7 @@ export default function AdminSettingsPage() {
 
                           {editingCloseOutcome.inside_sales_handoff_enabled && (
                             <div className="mt-3">
-                              <label className="block text-sm font-medium text-gray-700 mb-2">
+                              <label className="block text-sm font-medium text-ink mb-2">
                                 Send after how many days?
                               </label>
                               <input
@@ -2077,7 +2076,7 @@ export default function AdminSettingsPage() {
                                       : null
                                   )
                                 }
-                                className="w-full rounded-lg border border-gray-300 px-4 py-2 text-gray-900"
+                                className="w-full rounded-lg border border-gray-300 px-4 py-2 text-ink"
                               />
                             </div>
                           )}
@@ -2092,9 +2091,9 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, converts_to_opportunity: e.target.checked } : null)}
                           className="w-5 h-5 rounded border-gray-300 text-green-600"
                         />
-                        <label htmlFor="close-outcome-converts" className="text-sm text-gray-700">
+                        <label htmlFor="close-outcome-converts" className="text-sm text-ink">
                           <span className="font-medium">Creates opportunity</span>
-                          <p className="text-gray-700 text-xs mt-0.5">Kept for reporting compatibility; close feedback already has an opportunity.</p>
+                          <p className="text-ink text-xs mt-0.5">Kept for reporting compatibility; close feedback already has an opportunity.</p>
                         </label>
                       </div>
                       <div className="flex items-center gap-3">
@@ -2105,7 +2104,7 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, active: e.target.checked } : null)}
                           className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
-                        <label htmlFor="close-outcome-active" className="text-sm text-gray-700">Active</label>
+                        <label htmlFor="close-outcome-active" className="text-sm text-ink">Active</label>
                       </div>
                     </div>
                     <div className="p-6 border-t flex justify-between flex-shrink-0 bg-white gap-2">
@@ -2131,7 +2130,7 @@ export default function AdminSettingsPage() {
                             setShowAddCloseOutcome(false)
                             setEditingCloseOutcome(null)
                           }}
-                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
+                          className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-ink"
                         >
                           Cancel
                         </button>
@@ -2170,10 +2169,10 @@ export default function AdminSettingsPage() {
             <div className="max-w-4xl">
               <div className="mb-8">
                 <h1 className="look-h1 text-ui-title text-ink">Integrations</h1>
-                <p className="text-gray-600 mt-1">Connect your tools to streamline your workflow. Each integration shows exactly where it will be used.</p>
-                <p className="text-gray-700 mt-2 text-sm">
+                <p className="text-ink mt-1">Connect your tools to streamline your workflow. Each integration shows exactly where it will be used.</p>
+                <p className="text-ink mt-2 text-sm">
                   To send new leads in from Zapier, your website or another app, use the lead webhook and website form on each lead source:{' '}
-                  <a href="/admin/campaigns" className="font-semibold text-indigo-700 underline">Campaigns &amp; lead sources</a>.
+                  <a href="/admin/campaigns" className="font-semibold text-brand-800 underline">Campaigns &amp; lead sources</a>.
                 </p>
               </div>
 
@@ -2191,7 +2190,7 @@ export default function AdminSettingsPage() {
                     className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
                       integrationFilter === cat.id
                         ? 'bg-brand-700 text-white'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        : 'bg-gray-100 text-ink hover:bg-gray-200'
                     }`}
                   >
                     <span className="mr-1.5">{cat.icon}</span>
@@ -2240,8 +2239,8 @@ export default function AdminSettingsPage() {
                         <div className="flex items-center gap-2 mb-4">
                           <span className="text-xl">{categoryLabels[category].icon}</span>
                           <div>
-                            <h2 className="text-lg font-semibold text-gray-900">{categoryLabels[category].label}</h2>
-                            <p className="text-sm text-gray-700">{categoryLabels[category].desc}</p>
+                            <h2 className="text-lg font-semibold text-ink">{categoryLabels[category].label}</h2>
+                            <p className="text-sm text-ink">{categoryLabels[category].desc}</p>
                           </div>
                         </div>
                         
@@ -2265,24 +2264,24 @@ export default function AdminSettingsPage() {
                                     </div>
                                     <div className="flex-1 min-w-0">
                                       <div className="flex items-center gap-2 mb-1">
-                                        <h3 className="font-semibold text-gray-900">{integration.name}</h3>
+                                        <h3 className="font-semibold text-ink">{integration.name}</h3>
                                         {integration.connected && (
                                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
                                             Connected
                                           </span>
                                         )}
                                       </div>
-                                      <p className="text-sm text-gray-600 mb-3">{integration.description}</p>
+                                      <p className="text-sm text-ink mb-3">{integration.description}</p>
                                       
                                       {/* Use Cases - This is the key UX improvement */}
                                       <div className="space-y-1.5">
-                                        <p className="text-xs font-medium text-gray-700 uppercase tracking-wide">Where this is used:</p>
+                                        <p className="text-xs font-medium text-ink ">Where this is used:</p>
                                         {integration.useCases.map((useCase, idx) => (
                                           <div key={idx} className="flex items-center gap-2 text-sm">
                                             <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                                               integration.connected ? 'bg-green-500' : 'bg-gray-300'
                                             }`} />
-                                            <span className={integration.connected ? 'text-gray-700' : 'text-gray-700'}>
+                                            <span className={integration.connected ? 'text-ink' : 'text-ink'}>
                                               {useCase}
                                             </span>
                                           </div>
@@ -2292,8 +2291,8 @@ export default function AdminSettingsPage() {
                                       {/* Connected Account Info */}
                                       {integration.connected && integration.config?.account && (
                                         <div className="mt-3 pt-3 border-t border-gray-100">
-                                          <p className="text-sm text-gray-600">
-                                            <span className="text-gray-700">Account:</span>{' '}
+                                          <p className="text-sm text-ink">
+                                            <span className="text-ink">Account:</span>{' '}
                                             <span className="font-medium">{integration.config.account}</span>
                                           </p>
                                         </div>
@@ -2310,7 +2309,7 @@ export default function AdminSettingsPage() {
                                             setEditingIntegration({ ...integration })
                                             setShowIntegrationModal(true)
                                           }}
-                                          className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+                                          className="px-4 py-2 text-sm font-medium text-ink bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
                                         >
                                           Edit Settings
                                         </button>
@@ -2355,7 +2354,7 @@ export default function AdminSettingsPage() {
 
               {/* Save Button */}
               <div className="mt-8 pt-6 border-t flex items-center justify-between">
-                <p className="text-sm text-gray-700">
+                <p className="text-sm text-ink">
                   Changes are saved when you connect or disconnect integrations.
                 </p>
                 <button
@@ -2414,22 +2413,22 @@ export default function AdminSettingsPage() {
                           {editingIntegration.icon}
                         </div>
                         <div>
-                          <h2 className="text-xl font-bold text-gray-900">
+                          <h2 className="text-xl font-bold text-ink">
                             {editingIntegration.connected ? 'Edit' : 'Connect'} {editingIntegration.name}
                           </h2>
-                          <p className="text-sm text-gray-700">{editingIntegration.description}</p>
+                          <p className="text-sm text-ink">{editingIntegration.description}</p>
                         </div>
                       </div>
                     </div>
 
                     {/* What This Enables */}
                     <div className="p-6 bg-gray-50 border-b">
-                      <h3 className="text-sm font-semibold text-gray-700 mb-3">What this enables:</h3>
+                      <h3 className="text-sm font-semibold text-ink mb-3">What this enables:</h3>
                       <div className="space-y-2">
                         {editingIntegration.useCases.map((useCase, idx) => (
                           <div key={idx} className="flex items-center gap-2">
                             <span className="text-green-500">✓</span>
-                            <span className="text-sm text-gray-700">{useCase}</span>
+                            <span className="text-sm text-ink">{useCase}</span>
                           </div>
                         ))}
                       </div>
@@ -2437,11 +2436,11 @@ export default function AdminSettingsPage() {
 
                     {/* Configuration Fields */}
                     <div className="p-6 space-y-4">
-                      <h3 className="text-sm font-semibold text-gray-700">Connection Settings</h3>
+                      <h3 className="text-sm font-semibold text-ink">Connection Settings</h3>
                       
                       {editingIntegration.configFields.map((field) => (
                         <div key={field.key}>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                          <label className="block text-sm font-medium text-ink mb-2">
                             {field.label}
                             {field.required && <span className="text-red-500 ml-1">*</span>}
                           </label>
@@ -2452,7 +2451,7 @@ export default function AdminSettingsPage() {
                               ...prev, 
                               config: { ...prev.config, [field.key]: e.target.value } 
                             } : null)}
-                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-ink focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                             placeholder={field.placeholder}
                           />
                         </div>
@@ -2488,7 +2487,7 @@ export default function AdminSettingsPage() {
                           setShowIntegrationModal(false)
                           setEditingIntegration(null)
                         }}
-                        className="px-5 py-2.5 border border-gray-300 rounded-lg hover:bg-white text-gray-700 font-medium"
+                        className="px-5 py-2.5 border border-gray-300 rounded-lg hover:bg-white text-ink font-medium"
                       >
                         Cancel
                       </button>
@@ -2563,9 +2562,9 @@ export default function AdminSettingsPage() {
               
 
               {/* Link to Comp Plans */}
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-2">Compensation Plans</h2>
-                <p className="text-gray-600 mb-4">
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+                <h2 className="text-lg font-semibold text-ink mb-2">Compensation Plans</h2>
+                <p className="text-ink mb-4">
                   Manage compensation plans and commission structures for your team.
                 </p>
                 <a
@@ -2586,17 +2585,17 @@ export default function AdminSettingsPage() {
             <div className="max-w-3xl">
               <h1 className="look-h1 text-ui-title mb-6 text-ink">Notification Templates</h1>
               
-              <div className="bg-white rounded-xl shadow-sm border p-6 space-y-4">
-                <p className="text-gray-700">Configure email and SMS notification templates.</p>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 space-y-4">
+                <p className="text-ink">Configure email and SMS notification templates.</p>
                 
                 {notificationTemplates.map((template) => (
                   <div key={template.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                     <div>
-                      <h3 className="font-medium text-gray-900">{template.name}</h3>
-                      <p className="text-sm text-gray-700">{template.type}</p>
+                      <h3 className="font-medium text-ink">{template.name}</h3>
+                      <p className="text-sm text-ink">{template.type}</p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className={`px-2 py-1 text-xs rounded-full ${template.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
+                      <span className={`px-2 py-1 text-xs rounded-full ${template.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'}`}>
                         {template.active ? 'Active' : 'Inactive'}
                       </span>
                       <button 
@@ -2616,7 +2615,7 @@ export default function AdminSettingsPage() {
                   <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
                     <div className="p-6 border-b">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-lg font-semibold text-gray-900">Edit {editingTemplate.name}</h3>
+                        <h3 className="text-lg font-semibold text-ink">Edit {editingTemplate.name}</h3>
                         <button 
                           onClick={() => setEditingTemplate(null)}
                           className="p-2 hover:bg-gray-100 rounded-lg"
@@ -2630,7 +2629,7 @@ export default function AdminSettingsPage() {
                     
                     <div className="p-6 space-y-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Template Name</label>
+                        <label className="block text-sm font-medium text-ink mb-1">Template Name</label>
                         <input
                           type="text"
                           value={editingTemplate.name}
@@ -2640,7 +2639,7 @@ export default function AdminSettingsPage() {
                       </div>
                       
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Notification Type</label>
+                        <label className="block text-sm font-medium text-ink mb-1">Notification Type</label>
                         <select
                           value={editingTemplate.type}
                           onChange={(e) => setEditingTemplate({ ...editingTemplate, type: e.target.value })}
@@ -2654,7 +2653,7 @@ export default function AdminSettingsPage() {
                       
                       {(editingTemplate.type === 'Email' || editingTemplate.type === 'SMS + Email') && (
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">Email Subject</label>
+                          <label className="block text-sm font-medium text-ink mb-1">Email Subject</label>
                           <input
                             type="text"
                             value={editingTemplate.subject || ''}
@@ -2666,7 +2665,7 @@ export default function AdminSettingsPage() {
                       )}
                       
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Message Body</label>
+                        <label className="block text-sm font-medium text-ink mb-1">Message Body</label>
                         <textarea
                           value={editingTemplate.body || ''}
                           onChange={(e) => setEditingTemplate({ ...editingTemplate, body: e.target.value })}
@@ -2674,7 +2673,7 @@ export default function AdminSettingsPage() {
                           className="w-full rounded-lg border border-gray-300 px-3 py-2"
                           placeholder="Message content..."
                         />
-                        <p className="text-xs text-gray-700 mt-1">
+                        <p className="text-xs text-ink mt-1">
                           Available variables: {'{customer_name}'}, {'{appointment_date}'}, {'{appointment_time}'}, {'{payment_amount}'}
                         </p>
                       </div>
@@ -2687,14 +2686,14 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setEditingTemplate({ ...editingTemplate, active: e.target.checked })}
                           className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
-                        <label htmlFor="template-active" className="text-sm text-gray-700">Active</label>
+                        <label htmlFor="template-active" className="text-sm text-ink">Active</label>
                       </div>
                     </div>
                     
                     <div className="p-6 border-t bg-gray-50 flex justify-end gap-3">
                       <button
                         onClick={() => setEditingTemplate(null)}
-                        className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg font-medium"
+                        className="px-4 py-2 text-ink hover:bg-gray-200 rounded-lg font-medium"
                       >
                         Cancel
                       </button>

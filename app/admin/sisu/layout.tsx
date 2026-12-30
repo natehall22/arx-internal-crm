@@ -24,7 +24,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
   const { incentives: incentivesOn, payroll: payrollOn } = await getOrgFeatures(profile.org_id)
 
   return (
-    // Light page (2026-12-16, Sisu Phase 2). Setter Ramp still draws its own dark panel inside it until it is converted.
+    // Light page (2026-12-16, Sisu Phase 2).
     <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
       <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3">

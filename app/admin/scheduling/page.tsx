@@ -2,9 +2,10 @@
 
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useEffect, useState } from 'react'
-import Nav from '@/components/Nav'
 import { PHONE_FIELDS } from '@/components/ui/phone-cards'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell, { SettingsSection } from '@/components/admin/SettingsShell'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import type { Team } from '@/lib/types/database'
@@ -177,275 +178,96 @@ export default function SchedulingPage() {
     setShowTypeModal(true)
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className={`max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
-        <div className="mb-8 max-sm:mb-3">
-          <SettingsBackLink />
-          <h1 className="look-h1 text-ui-title text-ink">Scheduling Settings</h1>
-          <p className="mt-1 text-gray-600 max-sm:hidden">
-            Connect your Google Calendar for automatic appointment scheduling
-          </p>
-        </div>
+  /** One list for each kind of appointment type: the same row, Edit and Delete. */
+  const typeGroup = (heading: string, types: AppointmentType[], none: string) => (
+    <div>
+      <h3 className="text-ui-base font-semibold text-ink">{heading}</h3>
+      {types.length === 0 ? (
+        <p className="mt-1 text-ui-base text-ink">{none}</p>
+      ) : (
+        <ul className="mt-1 divide-y divide-surface-line">
+          {types.map((type) => (
+            <li key={type.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2">
+              <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: type.color }} />
+              <div className="min-w-0 flex-1 basis-40 break-words">
+                <p className="font-semibold text-ink">{type.name} {!type.active && <Badge>Inactive</Badge>}</p>
+                <p className="text-ui-sm text-ink">
+                  {type.duration_minutes} min
+                  {(type.buffer_after_minutes ?? 0) > 0 ? ` · ${type.buffer_after_minutes} min kept free after` : ''}
+                  {type.description && ` · ${type.description}`}
+                </p>
+              </div>
+              <div className="ml-auto flex shrink-0 gap-2">
+                <Button variant="secondary" size="sm" aria-label={`Edit ${type.name}`} onClick={() => openEditModal(type)}>Edit</Button>
+                <Button variant="ghost" size="sm" aria-label={`Delete ${type.name}`} onClick={() => handleDeleteType(type.id)}>Delete</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+  const ofKind = (category: AppointmentType['category']) => appointmentTypes.filter((t) => t.category === category)
 
+  return (
+    <SettingsShell title="Scheduling Settings" subtitle="Your calendar, appointment types and who gets the next booking.">
+      <div className={`flex flex-col gap-6 ${PHONE_FIELDS}`}>
         {message && (
-          <div className={`mb-6 p-4 rounded-lg ${
-            message.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-          }`}>
+          <div className={`rounded-ui p-4 ${message.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
             {message.text}
           </div>
         )}
 
         {loading ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
-            Loading...
-          </div>
+          <p className="text-ui-base text-ink">Loading...</p>
         ) : (
-          <div className="space-y-6">
+          <>
             {/* Calendar Connection: the one shared card (same as Settings → Calendar) */}
-            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Calendar</h2>
-              <p className="text-sm text-gray-700 mb-4">Connected calendars check your availability, create events for appointments and respect buffer times.</p>
+            <SettingsSection title="Calendar" description="A connected calendar is checked for free time and gets each appointment.">
               <CalendarConnectCard />
-            </div>
+            </SettingsSection>
 
-            {/* Appointment Types */}
-            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
-              <div className="flex items-center justify-between mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">Appointment Types</h2>
-                  <p className="text-sm text-gray-700">
-                    Durations and &quot;buffer after&quot; minutes here drive {roofingOr(orgProfile, 'canvass scheduling', 'visit scheduling')}, {visitLc} feedback
-                    timing, close scheduling (including round-robin), reschedules, and follow-ups—matching by
-                    category and name. Falls back to the org default gap between appointments when unset.
-                  </p>
-                </div>
-                <button
-                  onClick={openCreateModal}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
-                >
-                  Add Type
-                </button>
-              </div>
+            <SettingsSection
+              title="Appointment Types"
+              description="How long each kind of appointment takes, and the time kept free after it."
+              action={<Button onClick={openCreateModal}>Add Type</Button>}
+            >
+              {typeGroup(`${visit} Types (Setter schedules)`, ofKind('inspection'), `No ${visitLc} types yet.`)}
+              {typeGroup('Close Types (Closer schedules from flow cards)', ofKind('close'), 'No close types yet.')}
+              {ofKind('other').length > 0 ? typeGroup('Other Types', ofKind('other'), '') : null}
+            </SettingsSection>
 
-              {/* Inspection Types (Setter) */}
-              <div className="mb-6">
-                <h3 className="text-sm font-medium text-gray-700 mb-3 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                  {visit} Types (Setter schedules)
-                </h3>
-                <div className="space-y-2">
-                  {appointmentTypes.filter(t => t.category === 'inspection').length === 0 ? (
-                    <p className="text-gray-600 text-sm italic">No {visitLc} types configured</p>
-                  ) : (
-                    appointmentTypes.filter(t => t.category === 'inspection').map((type) => (
-                      <div
-                        key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
-                      >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
-                          <div 
-                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
-                            style={{ backgroundColor: type.color }}
-                          />
-                          <div>
-                            <p className="font-medium text-gray-900">{type.name}</p>
-                            <p className="text-sm text-gray-700">
-                              {type.duration_minutes} min
-                              {(type.buffer_after_minutes ?? 0) > 0
-                                ? ` · +${type.buffer_after_minutes} min after slot`
-                                : ''}
-                              {type.description && ` • ${type.description}`}
-                            </p>
-                          </div>
-                          {!type.active && (
-                            <span className="px-2 py-0.5 text-xs bg-gray-100 text-gray-700 rounded">Inactive</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteType(type.id)}
-                            className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Close Types (Closer) */}
-              <div className="mb-6">
-                <h3 className="text-sm font-medium text-gray-700 mb-3 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                  Close Types (Closer schedules from flow cards)
-                </h3>
-                <div className="space-y-2">
-                  {appointmentTypes.filter(t => t.category === 'close').length === 0 ? (
-                    <p className="text-gray-600 text-sm italic">No close types configured</p>
-                  ) : (
-                    appointmentTypes.filter(t => t.category === 'close').map((type) => (
-                      <div
-                        key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
-                      >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
-                          <div 
-                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
-                            style={{ backgroundColor: type.color }}
-                          />
-                          <div>
-                            <p className="font-medium text-gray-900">{type.name}</p>
-                            <p className="text-sm text-gray-700">
-                              {type.duration_minutes} min
-                              {(type.buffer_after_minutes ?? 0) > 0
-                                ? ` · +${type.buffer_after_minutes} min after slot`
-                                : ''}
-                              {type.description && ` • ${type.description}`}
-                            </p>
-                          </div>
-                          {!type.active && (
-                            <span className="px-2 py-0.5 text-xs bg-gray-100 text-gray-700 rounded">Inactive</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteType(type.id)}
-                            className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Other Types */}
-              {appointmentTypes.filter(t => t.category === 'other').length > 0 && (
-                <div>
-                  <h3 className="text-sm font-medium text-gray-700 mb-3 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-gray-500"></span>
-                    Other Types
-                  </h3>
-                  <div className="space-y-2">
-                    {appointmentTypes.filter(t => t.category === 'other').map((type) => (
-                      <div
-                        key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
-                      >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
-                          <div 
-                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
-                            style={{ backgroundColor: type.color }}
-                          />
-                          <div>
-                            <p className="font-medium text-gray-900">{type.name}</p>
-                            <p className="text-sm text-gray-700">
-                              {type.duration_minutes} min
-                              {(type.buffer_after_minutes ?? 0) > 0
-                                ? ` · +${type.buffer_after_minutes} min after slot`
-                                : ''}
-                              {type.description && ` • ${type.description}`}
-                            </p>
-                          </div>
-                          {!type.active && (
-                            <span className="px-2 py-0.5 text-xs bg-gray-100 text-gray-700 rounded">Inactive</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteType(type.id)}
-                            className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Team Closer Queues */}
-            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Round-Robin Queues</h2>
-              <p className="text-gray-600 mb-4">
-                Manage closer queues for each team. When {roofingOr(orgProfile, 'a canvasser schedules an inspection', `someone books a ${visitLc}`)}, 
-                the system assigns it to the next available closer in the queue.
-              </p>
-              
+            <SettingsSection
+              title="Round-Robin Queues"
+              description={`Each team has a list of closers. A new ${roofingOr(orgProfile, 'inspection', visitLc)} goes to the next one who is free.`}
+            >
               {teams.length === 0 ? (
-                <p className="text-gray-700 italic">No teams created yet.</p>
+                <p className="text-ui-base text-ink">No teams created yet.</p>
               ) : (
-                <div className="space-y-2">
+                <ul className="divide-y divide-surface-line">
                   {teams.map((team) => (
-                    <Link
-                      key={team.id}
-                      href={`/admin/teams/${team.id}/closers`}
-                      className="flex items-center justify-between p-4 rounded-lg border border-gray-200 hover:border-brand-200 hover:bg-brand-50/50 transition-colors"
-                    >
-                      <div>
-                        <p className="font-medium text-gray-900">{team.name}</p>
-                        <p className="text-sm text-gray-700">Manage closer queue</p>
-                      </div>
-                      <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
-                    </Link>
+                    <li key={team.id}>
+                      <Link href={`/admin/teams/${team.id}/closers`} className="flex min-h-14 items-center justify-between gap-3 py-2 hover:bg-inset">
+                        <span className="min-w-0 break-words font-semibold text-ink">{team.name}</span>
+                        <span className="shrink-0 text-ui-sm font-semibold text-ink underline underline-offset-2">Manage closer queue</span>
+                      </Link>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
-
-            {/* How it Works */}
-            <div className="bg-blue-50 rounded-xl p-6">
-              <h3 className="font-semibold text-blue-900 mb-3">How Scheduling Works</h3>
-              <ol className="text-sm text-blue-800 space-y-2 list-decimal ml-4">
-                <li>{roofingOr(orgProfile, 'Canvasser schedules an inspection from the canvass map', `A ${visitLc} is booked from the lead`)}</li>
-                <li>System checks the team&apos;s closer queue (priority order)</li>
-                <li>For each closer, checks Google Calendar availability</li>
-                <li>First available closer gets assigned the appointment</li>
-                <li>Calendar event is created automatically</li>
-                <li>Lead is converted to an Opportunity assigned to that closer</li>
-              </ol>
-            </div>
-          </div>
+              <details>
+                <summary className="flex min-h-tap cursor-pointer items-center font-semibold text-ink">How booking works</summary>
+                <ol className="ml-5 list-decimal space-y-1 text-ui-sm text-ink">
+                  <li>{roofingOr(orgProfile, 'Canvasser schedules an inspection from the canvass map', `A ${visitLc} is booked from the lead`)}</li>
+                  <li>The team&apos;s closer queue is checked in order</li>
+                  <li>Each closer&apos;s Google Calendar is checked for free time</li>
+                  <li>The first free closer gets the appointment</li>
+                  <li>The calendar event is made</li>
+                  <li>The lead becomes an opportunity for that closer</li>
+                </ol>
+              </details>
+            </SettingsSection>
+          </>
         )}
 
         {/* Appointment Type Modal */}
@@ -522,9 +344,8 @@ export default function SchedulingPage() {
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900"
                   />
                   <p className="text-xs text-gray-700 mt-1">
-                    Minutes after the slot end for scheduling spacing. {visit} feedback prompts at appointment
-                    start, not after this buffer. If no matching type row exists, the org default gap between
-                    appointments is used instead.
+                    Time kept free after the appointment. {visit} feedback is still asked for at the start time.
+                    A type with no row here uses the company&apos;s usual gap.
                   </p>
                 </div>
 
@@ -596,6 +417,6 @@ export default function SchedulingPage() {
           </div>
         )}
       </div>
-    </div>
+    </SettingsShell>
   )
 }

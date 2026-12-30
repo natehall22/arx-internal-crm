@@ -336,7 +336,7 @@ const PHONE_SCREENS: Screen[] = ([
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
   ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
   ['admin-subs', 'text=Total Subs'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
-  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'],
+  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'], ['dashboard-settings', 'text=Weekly Goals'], ['setter-ramp', 'text=Enroll Rep'],
   ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-Robin Queues'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 

@@ -54,7 +54,7 @@ export default function NotificationsPage() {
       const iconColors: Record<string, { bg: string; text: string }> = {
         sale: { bg: 'bg-green-100', text: 'text-green-600' },
         moving_to_close: { bg: 'bg-green-100', text: 'text-green-600' },
-        said_no: { bg: 'bg-gray-100', text: 'text-gray-600' },
+        said_no: { bg: 'bg-gray-100', text: 'text-ink' },
         not_home: { bg: 'bg-red-100', text: 'text-red-600' },
         rescheduled: { bg: 'bg-amber-100', text: 'text-amber-600' },
         no_problems_found: { bg: 'bg-blue-100', text: 'text-blue-600' },
@@ -83,7 +83,7 @@ export default function NotificationsPage() {
     
     return (
       <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
-        <svg className="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg className="w-6 h-6 text-ink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
         </svg>
       </div>
@@ -112,14 +112,14 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter(n => !n.read_at).length
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className="max-w-3xl mx-auto px-4 py-4 sm:py-8">
         {/* Header */}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:mb-6">
           <div>
             <h1 className="look-h1 text-ui-title text-ink">Notifications</h1>
-            <p className="text-gray-700 text-sm mt-1">
+            <p className="text-ink text-sm mt-1">
               {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up!'}
             </p>
           </div>
@@ -129,7 +129,7 @@ export default function NotificationsPage() {
               <button
                 onClick={() => setFilter('all')}
                 className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
-                  filter === 'all' ? 'bg-white shadow text-gray-900' : 'text-gray-600 hover:text-gray-900'
+                  filter === 'all' ? 'bg-white shadow text-ink' : 'text-ink hover:text-gray-900'
                 }`}
               >
                 All
@@ -137,7 +137,7 @@ export default function NotificationsPage() {
               <button
                 onClick={() => setFilter('unread')}
                 className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
-                  filter === 'unread' ? 'bg-white shadow text-gray-900' : 'text-gray-600 hover:text-gray-900'
+                  filter === 'unread' ? 'bg-white shadow text-ink' : 'text-ink hover:text-gray-900'
                 }`}
               >
                 Unread
@@ -156,11 +156,11 @@ export default function NotificationsPage() {
         </div>
 
         {/* Notifications List */}
-        <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
           {loading ? (
             <div className="p-8 text-center">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700 mx-auto"></div>
-              <p className="text-gray-700 mt-2">Loading notifications...</p>
+              <p className="text-ink mt-2">Loading notifications...</p>
             </div>
           ) : notifications.length === 0 ? (
             <div className="p-12 text-center">
@@ -169,8 +169,8 @@ export default function NotificationsPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
               </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-1">No notifications</h3>
-              <p className="text-gray-700">
+              <h3 className="text-lg font-medium text-ink mb-1">No notifications</h3>
+              <p className="text-ink">
                 {filter === 'unread' ? "You're all caught up!" : "You don't have any notifications yet."}
               </p>
             </div>
@@ -197,11 +197,11 @@ export default function NotificationsPage() {
                       {getNotificationIcon(notification.type, outcome)}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <p className={`min-w-0 break-words text-sm ${!notification.read_at ? 'font-semibold' : 'font-medium'} text-gray-900`}>
+                          <p className={`min-w-0 break-words text-sm ${!notification.read_at ? 'font-semibold' : 'font-medium'} text-ink`}>
                             {notification.title}
                           </p>
                           <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className="text-xs text-gray-700">
+                            <span className="text-xs text-ink">
                               {formatTime(notification.created_at)}
                             </span>
                             {!notification.read_at && (
@@ -210,7 +210,7 @@ export default function NotificationsPage() {
                           </div>
                         </div>
                         {notification.type.startsWith('gopher_') ? <GopherSuggestion n={notification} /> : notification.body && (
-                          <div className="mt-2 text-sm text-gray-600 whitespace-pre-line bg-gray-50 p-3 rounded-lg">
+                          <div className="mt-2 text-sm text-ink whitespace-pre-line bg-gray-50 p-3 rounded-lg">
                             {notification.body}
                           </div>
                         )}
@@ -228,7 +228,7 @@ export default function NotificationsPage() {
                             {data?.opportunity_id && (
                               <Link
                                 href={`/opportunities/${data.opportunity_id}`}
-                                className="text-xs px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
+                                className="text-xs px-3 py-1.5 bg-gray-100 text-ink rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 View Opportunity

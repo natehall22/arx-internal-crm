@@ -146,7 +146,7 @@ export default function WorkOrderCompletionModal({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h2 className="text-lg font-semibold text-gray-900">{t('submittedSuccessfully')}</h2>
+          <h2 className="text-lg font-semibold text-ink">{t('submittedSuccessfully')}</h2>
         </div>
       </div>
     )
@@ -157,37 +157,37 @@ export default function WorkOrderCompletionModal({
       <div className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
         <div className="sticky top-0 bg-white border-b px-6 py-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">{t('completeWorkOrder')}</h2>
+            <h2 className="text-lg font-semibold text-ink">{t('completeWorkOrder')}</h2>
             <button
               onClick={onClose}
-              className="text-gray-600 hover:text-gray-900"
+              className="text-ink hover:text-gray-900"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
           </div>
-          <p className="text-sm text-gray-700 mt-1">{workOrder.work_order_number} - {workOrder.title}</p>
+          <p className="text-sm text-ink mt-1">{workOrder.work_order_number} - {workOrder.title}</p>
         </div>
 
         <div className="p-6 space-y-6">
           {/* Completion Note */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               {t('completionNote')} *
             </label>
             <textarea
               value={completionNote}
               onChange={(e) => setCompletionNote(e.target.value)}
               rows={4}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:ring-indigo-500 focus:border-indigo-500"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-ink bg-white focus:ring-accent focus:border-accent"
               placeholder={t('completionNotePlaceholder')}
             />
           </div>
 
           {/* Work Done Photos */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               {t('workDonePhotos')} * ({workDonePhotos.length})
             </label>
             
@@ -221,7 +221,7 @@ export default function WorkOrderCompletionModal({
 
             <button
               onClick={() => workDoneInputRef.current?.click()}
-              className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-600 hover:border-indigo-500 hover:text-indigo-600 min-h-[44px] flex items-center justify-center gap-2"
+              className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-ink hover:border-accent hover:text-ink min-h-[44px] flex items-center justify-center gap-2"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
@@ -233,7 +233,7 @@ export default function WorkOrderCompletionModal({
 
           {/* Cleanup Photos */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               {t('cleanupPhotos')} * ({cleanupPhotos.length})
             </label>
             
@@ -267,7 +267,7 @@ export default function WorkOrderCompletionModal({
 
             <button
               onClick={() => cleanupInputRef.current?.click()}
-              className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-600 hover:border-indigo-500 hover:text-indigo-600 min-h-[44px] flex items-center justify-center gap-2"
+              className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-ink hover:border-accent hover:text-ink min-h-[44px] flex items-center justify-center gap-2"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
@@ -289,7 +289,7 @@ export default function WorkOrderCompletionModal({
         <div className="sticky bottom-0 bg-white border-t px-6 py-4 flex gap-3">
           <button
             onClick={onClose}
-            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 min-h-[44px]"
+            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-ink hover:bg-gray-50 min-h-[44px]"
           >
             {t('cancel')}
           </button>

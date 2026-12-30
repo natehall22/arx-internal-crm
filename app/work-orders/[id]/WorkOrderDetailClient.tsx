@@ -58,7 +58,7 @@ interface StatusHistory {
 }
 
 const priorityLabels: Record<string, { label: string; color: string }> = {
-  low: { label: 'Low', color: 'text-gray-700' },
+  low: { label: 'Low', color: 'text-ink' },
   normal: { label: 'Normal', color: 'text-blue-500' },
   high: { label: 'High', color: 'text-orange-500' },
   urgent: { label: 'Urgent', color: 'text-red-500' },
@@ -148,7 +148,7 @@ export default function WorkOrderDetailClient({
   const priority = priorityLabels[workOrder.priority] || priorityLabels.normal
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       
       <div className="max-w-6xl mx-auto px-4 py-8">
@@ -158,11 +158,11 @@ export default function WorkOrderDetailClient({
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
-            <div className="bg-white rounded-xl shadow-sm border p-6">
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
               <div className="flex items-start justify-between mb-4">
                 <div>
                   <div className="flex items-center gap-3 mb-2">
-                    <span className="text-sm font-mono text-gray-700">{workOrder.work_order_number}</span>
+                    <span className="text-sm font-mono text-ink">{workOrder.work_order_number}</span>
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusPillClass('work_order', workOrder.status)}`}>
                       {workOrder.status.replace('_', ' ')}
                     </span>
@@ -171,7 +171,7 @@ export default function WorkOrderDetailClient({
                     </span>
                   </div>
                   <h1 className="look-h1 text-ui-title text-ink">{workOrder.title}</h1>
-                  <p className="text-gray-700 mt-1">
+                  <p className="text-ink mt-1">
                     {typeLabels[workOrder.work_order_type] || workOrder.work_order_type}
                   </p>
                 </div>
@@ -195,7 +195,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
+                    className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800"
                   >
                     Start Work
                   </button>
@@ -204,7 +204,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
+                    className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800"
                   >
                     Start Work
                   </button>
@@ -213,7 +213,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('completed')}
                     disabled={saving}
-                    className="max-sm:min-h-tap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm"
+                    className="min-h-tap rounded-ui bg-green-700 px-4 text-ui-sm font-semibold text-white hover:bg-green-800"
                   >
                     Mark Complete
                   </button>
@@ -223,14 +223,14 @@ export default function WorkOrderDetailClient({
                     <button
                       onClick={() => updateStatus('on_hold')}
                       disabled={saving}
-                      className="max-sm:min-h-tap px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm"
+                      className="min-h-tap rounded-ui border border-surface-line bg-surface px-4 text-ui-sm font-semibold text-ink hover:bg-inset"
                     >
                       Put On Hold
                     </button>
                     <button
                       onClick={() => updateStatus('cancelled')}
                       disabled={saving}
-                      className="max-sm:min-h-tap px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50 text-sm"
+                      className="min-h-tap rounded-ui border border-red-300 bg-surface px-4 text-ui-sm font-semibold text-red-700 hover:bg-red-50"
                     >
                       Cancel
                     </button>
@@ -241,36 +241,36 @@ export default function WorkOrderDetailClient({
             </div>
 
             {workOrder.description && (
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-3">Description</h2>
-                <p className="text-gray-700 whitespace-pre-wrap">{workOrder.description}</p>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Description</h2>
+                <p className="text-ink whitespace-pre-wrap">{workOrder.description}</p>
               </div>
             )}
 
             {workOrder.scope_of_work && (
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-3">Scope of Work</h2>
-                <p className="text-gray-700 whitespace-pre-wrap">{workOrder.scope_of_work}</p>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Scope of Work</h2>
+                <p className="text-ink whitespace-pre-wrap">{workOrder.scope_of_work}</p>
               </div>
             )}
 
             {workOrder.materials && workOrder.materials.length > 0 && (
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-3">Materials Needed</h2>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Materials Needed</h2>
                 <table className="w-full">
-                  <thead className="bg-gray-50">
+                  <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-4 py-2 text-left text-sm font-medium text-gray-600">Material</th>
-                      <th className="px-4 py-2 text-left text-sm font-medium text-gray-600">Quantity</th>
-                      <th className="px-4 py-2 text-left text-sm font-medium text-gray-600">Unit</th>
+                      <th className="px-4 py-2 text-left text-sm font-medium text-ink">Material</th>
+                      <th className="px-4 py-2 text-left text-sm font-medium text-ink">Quantity</th>
+                      <th className="px-4 py-2 text-left text-sm font-medium text-ink">Unit</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {workOrder.materials.map((m: any, idx: number) => (
                       <tr key={idx}>
-                        <td className="px-4 py-2 text-gray-900">{m.name}</td>
-                        <td className="px-4 py-2 text-gray-600">{m.quantity}</td>
-                        <td className="px-4 py-2 text-gray-600">{m.unit}</td>
+                        <td className="px-4 py-2 text-ink">{m.name}</td>
+                        <td className="px-4 py-2 text-ink">{m.quantity}</td>
+                        <td className="px-4 py-2 text-ink">{m.unit}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -278,19 +278,19 @@ export default function WorkOrderDetailClient({
               </div>
             )}
 
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Comments & Activity</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Comments & Activity</h2>
               
               <div className="mb-6">
                 <textarea
                   value={newComment}
                   onChange={(e) => setNewComment(e.target.value)}
                   rows={3}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   placeholder="Add a comment..."
                 />
-                <div className="flex items-center justify-between mt-2">
-                  <label className="flex items-center gap-2 text-sm text-gray-600">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex min-h-tap items-center gap-2 text-ui-sm text-ink">
                     <input
                       type="checkbox"
                       checked={isInternal}
@@ -301,7 +301,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={addComment}
                     disabled={saving || !newComment.trim()}
-                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                    className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     Add Comment
                   </button>
@@ -310,7 +310,7 @@ export default function WorkOrderDetailClient({
 
               <div className="space-y-4">
                 {comments.length === 0 ? (
-                  <p className="text-gray-700 text-sm">No comments yet</p>
+                  <p className="text-ink text-sm">No comments yet</p>
                 ) : (
                   comments.map((comment) => (
                     <div
@@ -318,7 +318,7 @@ export default function WorkOrderDetailClient({
                       className={`p-4 rounded-lg ${comment.is_internal ? 'bg-yellow-50 border border-yellow-200' : 'bg-gray-50'}`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className="font-medium text-gray-900">
+                        <span className="font-medium text-ink">
                           {comment.user?.full_name || comment.sub?.company_name || 'Unknown'}
                         </span>
                         <div className="flex items-center gap-2">
@@ -327,12 +327,12 @@ export default function WorkOrderDetailClient({
                               Internal
                             </span>
                           )}
-                          <span className="text-xs text-gray-700">
+                          <span className="text-xs text-ink">
                             {new Date(comment.created_at).toLocaleString()}
                           </span>
                         </div>
                       </div>
-                      <p className="text-gray-700">{comment.comment}</p>
+                      <p className="text-ink">{comment.comment}</p>
                     </div>
                   ))
                 )}
@@ -341,26 +341,26 @@ export default function WorkOrderDetailClient({
           </div>
 
           <div className="space-y-6">
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Location</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Location</h2>
               {workOrder.customers && (
                 <div className="mb-3">
-                  <div className="text-sm text-gray-700">Customer</div>
+                  <div className="text-sm text-ink">Customer</div>
                   <Link
                     href={`/customers/${workOrder.customers.id}`}
-                    className="font-medium text-brand-700 hover:text-brand-900"
+                    className="inline-flex min-h-tap items-center font-semibold text-brand-800 underline"
                   >
                     {workOrder.customers.name}
                   </Link>
                   {workOrder.customers.phone && (
-                    <div className="text-sm text-gray-600"><PhoneLink value={workOrder.customers.phone} /></div>
+                    <div className="text-sm text-ink"><PhoneLink value={workOrder.customers.phone} /></div>
                   )}
                 </div>
               )}
               {workOrder.address && (
                 <div className="mb-3">
-                  <div className="text-sm text-gray-700">Address</div>
-                  <div className="text-gray-900">
+                  <div className="text-sm text-ink">Address</div>
+                  <div className="text-ink">
                     {workOrder.address}<br />
                     {workOrder.city}, {workOrder.state} {workOrder.zip}
                   </div>
@@ -368,10 +368,10 @@ export default function WorkOrderDetailClient({
               )}
               {workOrder.projects && (
                 <div>
-                  <div className="text-sm text-gray-700">Related Project</div>
+                  <div className="text-sm text-ink">Related Project</div>
                   <Link
                     href={`/projects/${workOrder.projects.id}`}
-                    className="text-brand-700 hover:text-brand-900 text-sm max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
+                    className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline"
                   >
                     View Project →
                   </Link>
@@ -379,8 +379,8 @@ export default function WorkOrderDetailClient({
               )}
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Assignment</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Assignment</h2>
               {workOrder.assigned_user ? (
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-brand-100 rounded-full flex items-center justify-center">
@@ -389,33 +389,33 @@ export default function WorkOrderDetailClient({
                     </span>
                   </div>
                   <div>
-                    <div className="font-medium text-gray-900">{workOrder.assigned_user.full_name}</div>
-                    <div className="text-sm text-gray-700">In-House</div>
+                    <div className="font-medium text-ink">{workOrder.assigned_user.full_name}</div>
+                    <div className="text-sm text-ink">In-House</div>
                   </div>
                 </div>
               ) : workOrder.assigned_sub ? (
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center">
-                    <span className="text-orange-600 font-medium">S</span>
+                  <div className="w-10 h-10 bg-inset rounded-full flex items-center justify-center">
+                    <span className="text-ink font-medium">S</span>
                   </div>
                   <div>
-                    <div className="font-medium text-gray-900">{workOrder.assigned_sub.company_name}</div>
-                    <div className="text-sm text-gray-700">{w('Sub-Contractor', 'one')}</div>
+                    <div className="font-medium text-ink">{workOrder.assigned_sub.company_name}</div>
+                    <div className="text-sm text-ink">{w('Sub-Contractor', 'one')}</div>
                     {workOrder.assigned_sub.phone && (
-                      <div className="text-sm text-gray-700"><PhoneLink value={workOrder.assigned_sub.phone} /></div>
+                      <div className="text-sm text-ink"><PhoneLink value={workOrder.assigned_sub.phone} /></div>
                     )}
                   </div>
                 </div>
               ) : (
-                <p className="text-gray-700">Unassigned</p>
+                <p className="text-ink">Unassigned</p>
               )}
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Schedule</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Schedule</h2>
               {workOrder.scheduled_date ? (
                 <div>
-                  <div className="text-lg font-medium text-gray-900">
+                  <div className="text-lg font-medium text-ink">
                     {new Date(workOrder.scheduled_date + 'T12:00:00').toLocaleDateString('en-US', {
                       weekday: 'long',
                       year: 'numeric',
@@ -425,24 +425,24 @@ export default function WorkOrderDetailClient({
                     })}
                   </div>
                   {workOrder.estimated_hours && (
-                    <div className="text-sm text-gray-700 mt-1">
+                    <div className="text-sm text-ink mt-1">
                       Est. {workOrder.estimated_hours} hours
                     </div>
                   )}
                 </div>
               ) : (
-                <p className="text-gray-700">Not scheduled</p>
+                <p className="text-ink">Not scheduled</p>
               )}
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Status History</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Status History</h2>
               <div className="space-y-3">
                 {statusHistory.map((entry) => (
                   <div key={entry.id} className="flex items-start gap-3">
                     <div className="w-2 h-2 bg-gray-400 rounded-full mt-2" />
                     <div>
-                      <div className="text-sm text-gray-900">
+                      <div className="text-sm text-ink">
                         {entry.old_status ? (
                           <>
                             <span className="capitalize">{entry.old_status.replace('_', ' ')}</span>
@@ -451,7 +451,7 @@ export default function WorkOrderDetailClient({
                         ) : null}
                         <span className="capitalize font-medium">{entry.new_status.replace('_', ' ')}</span>
                       </div>
-                      <div className="text-xs text-gray-700">
+                      <div className="text-xs text-ink">
                         {new Date(entry.created_at).toLocaleString()}
                       </div>
                     </div>
@@ -460,8 +460,8 @@ export default function WorkOrderDetailClient({
                 <div className="flex items-start gap-3">
                   <div className="w-2 h-2 bg-green-500 rounded-full mt-2" />
                   <div>
-                    <div className="text-sm text-gray-900">Created</div>
-                    <div className="text-xs text-gray-700">
+                    <div className="text-sm text-ink">Created</div>
+                    <div className="text-xs text-ink">
                       {new Date(workOrder.created_at).toLocaleString()}
                       {workOrder.created_by_user && ` by ${workOrder.created_by_user.full_name}`}
                     </div>

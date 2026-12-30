@@ -129,7 +129,7 @@ export default function CanvassSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 pb-20">
+    <div className="min-h-screen bg-surface-subtle pb-20">
       {/* Header */}
       <header className="bg-indigo-600 text-white px-4 py-4 safe-area-top">
         <div className="flex items-center gap-3">
@@ -152,24 +152,24 @@ export default function CanvassSettingsPage() {
               </span>
             </div>
             <div>
-              <h2 className="font-semibold text-gray-900">{profile?.full_name}</h2>
-              <p className="text-sm text-gray-700">{profile?.email}</p>
-              <p className="text-xs text-gray-600 capitalize">{profile?.role}</p>
+              <h2 className="font-semibold text-ink">{profile?.full_name}</h2>
+              <p className="text-sm text-ink">{profile?.email}</p>
+              <p className="text-xs text-ink capitalize">{profile?.role}</p>
             </div>
           </div>
         </div>
 
         {/* App Settings */}
-        <div className="bg-white rounded-xl shadow-sm divide-y">
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card divide-y">
           <div className="p-4">
-            <h3 className="font-semibold text-gray-900 mb-1">App Settings</h3>
-            <p className="text-xs text-gray-700">Configure canvassing behavior</p>
+            <h3 className="font-semibold text-ink mb-1">App Settings</h3>
+            <p className="text-xs text-ink">Configure canvassing behavior</p>
           </div>
 
           <div className="p-4 flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Auto-sync when online</p>
-              <p className="text-xs text-gray-700">Automatically sync pins when connected</p>
+              <p className="font-medium text-ink">Auto-sync when online</p>
+              <p className="text-xs text-ink">Automatically sync pins when connected</p>
             </div>
             <button
               onClick={() => updateSetting('autoSync', !settings.autoSync)}
@@ -185,8 +185,8 @@ export default function CanvassSettingsPage() {
 
           <div className="p-4 flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">High accuracy GPS</p>
-              <p className="text-xs text-gray-700">Uses more battery but more precise</p>
+              <p className="font-medium text-ink">High accuracy GPS</p>
+              <p className="text-xs text-ink">Uses more battery but more precise</p>
             </div>
             <button
               onClick={() => updateSetting('highAccuracyGPS', !settings.highAccuracyGPS)}
@@ -202,8 +202,8 @@ export default function CanvassSettingsPage() {
 
           <div className="p-4 flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Show map legend</p>
-              <p className="text-xs text-gray-700">Display pin color legend on map</p>
+              <p className="font-medium text-ink">Show map legend</p>
+              <p className="text-xs text-ink">Display pin color legend on map</p>
             </div>
             <button
               onClick={() => updateSetting('showLegend', !settings.showLegend)}
@@ -219,8 +219,8 @@ export default function CanvassSettingsPage() {
 
           <div className="p-4 flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Vibration feedback</p>
-              <p className="text-xs text-gray-700">Vibrate when dropping pins</p>
+              <p className="font-medium text-ink">Vibration feedback</p>
+              <p className="text-xs text-ink">Vibrate when dropping pins</p>
             </div>
             <button
               onClick={() => updateSetting('vibration', !settings.vibration)}
@@ -236,18 +236,18 @@ export default function CanvassSettingsPage() {
         </div>
 
         {/* Map loading (viewport-only) */}
-        <div className="bg-white rounded-xl shadow-sm p-4">
-          <h3 className="font-semibold text-gray-900 mb-1">Map loading</h3>
-          <p className="text-xs text-gray-700 mb-2">Pins load as you pan and zoom (viewport mode).</p>
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-4">
+          <h3 className="font-semibold text-ink mb-1">Map loading</h3>
+          <p className="text-xs text-ink mb-2">Pins load as you pan and zoom (viewport mode).</p>
           <p className="text-xs text-indigo-600 bg-indigo-50 p-2 rounded">
             Suited for large territories: supports high pin counts with marker clustering. Offline-created pins still sync when you&apos;re back online.
           </p>
         </div>
 
         {/* Install & Data */}
-        <div className="bg-white rounded-xl shadow-sm divide-y">
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card divide-y">
           <div className="p-4">
-            <h3 className="font-semibold text-gray-900 mb-1">App & Data</h3>
+            <h3 className="font-semibold text-ink mb-1">App & Data</h3>
           </div>
 
           <button
@@ -259,8 +259,8 @@ export default function CanvassSettingsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
               <div>
-                <p className="font-medium text-gray-900">Install App</p>
-                <p className="text-xs text-gray-700">Add to home screen for quick access</p>
+                <p className="font-medium text-ink">Install App</p>
+                <p className="text-xs text-ink">Add to home screen for quick access</p>
               </div>
             </div>
             <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -277,8 +277,8 @@ export default function CanvassSettingsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
               </svg>
               <div>
-                <p className="font-medium text-gray-900">Clear Cache</p>
-                <p className="text-xs text-gray-700">Remove offline data and cached files</p>
+                <p className="font-medium text-ink">Clear Cache</p>
+                <p className="text-xs text-ink">Remove offline data and cached files</p>
               </div>
             </div>
             <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -290,7 +290,7 @@ export default function CanvassSettingsPage() {
         </div>
 
         {/* CRM Link */}
-        <div className="bg-white rounded-xl shadow-sm">
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card">
           <a
             href="/"
             className="p-4 flex items-center justify-between"
@@ -300,8 +300,8 @@ export default function CanvassSettingsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
               </svg>
               <div>
-                <p className="font-medium text-gray-900">Open Full CRM</p>
-                <p className="text-xs text-gray-700">Access the complete CRM dashboard</p>
+                <p className="font-medium text-ink">Open Full CRM</p>
+                <p className="text-xs text-ink">Access the complete CRM dashboard</p>
               </div>
             </div>
             <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -319,17 +319,17 @@ export default function CanvassSettingsPage() {
         </button>
 
         {/* Version */}
-        <p className="text-center text-xs text-gray-600 pt-4">
+        <p className="text-center text-xs text-ink pt-4">
           Canvass App v1.0.0
         </p>
       </div>
 
       {/* Bottom Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-gray-200 px-3 pt-1.5 pb-1.5 safe-area-bottom shadow-[0_-6px_20px_rgba(15,15,20,0.06)]">
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-surface-line px-3 pt-1.5 pb-1.5 safe-area-bottom shadow-[0_-6px_20px_rgba(15,15,20,0.06)]">
         <div className="flex items-stretch gap-1 max-w-lg mx-auto">
           <Link
             href="/canvass"
-            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-gray-700 transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
+            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-ink transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -338,7 +338,7 @@ export default function CanvassSettingsPage() {
           </Link>
           <Link
             href="/sisu"
-            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-gray-700 transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
+            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-ink transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
           >
             {/* Sisu cut-S mark (see public/brand/sisu-mark.svg) */}
             <svg className="w-6 h-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">

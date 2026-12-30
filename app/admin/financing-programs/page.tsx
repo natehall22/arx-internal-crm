@@ -126,7 +126,7 @@ export default function AdminFinancingProgramsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-surface-subtle">
         <Nav />
         <div className="flex justify-center py-24">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
@@ -136,14 +136,14 @@ export default function AdminFinancingProgramsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className="max-w-5xl mx-auto px-4 py-4 sm:py-8">
         <div className="flex items-center justify-between mb-8 max-sm:mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-3">
           <div>
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Financing programs</h1>
-            <p className="text-gray-600 mt-1">
+            <p className="text-ink mt-1">
               Lender name, APR, term, and dealer fee (% of financed contract total). Dealer fee is internal — not shown to
               customers or reps in proposal UIs.
             </p>
@@ -157,25 +157,25 @@ export default function AdminFinancingProgramsPage() {
           </button>
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 max-sm:block">
+        <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
+          <table className="min-w-full divide-y divide-surface-line max-sm:block">
             <thead className="bg-gray-50 max-sm:hidden">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Lender</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">APR %</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Term (mo)</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Dealer fee %</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Active</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Lender</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-ink">APR %</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Term (mo)</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Dealer fee %</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Active</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-ink">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 max-sm:block">
+            <tbody className="divide-y divide-surface-line max-sm:block">
               {programs.map((p) => (
                 <tr key={p.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-4 max-sm:px-3 max-sm:py-2 max-sm:[&>td]:p-0 ${p.active ? '' : 'opacity-50'}`}>
-                  <td className="px-4 py-3 text-sm font-medium text-gray-900 max-sm:w-full max-sm:break-words">{p.lender_name}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">APR % </span>{p.financing_rate}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">Term (mo) </span>{p.term_months}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">Dealer fee % </span>{p.dealer_fee_percent}</td>
+                  <td className="px-4 py-3 text-sm font-medium text-ink max-sm:w-full max-sm:break-words">{p.lender_name}</td>
+                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">APR % </span>{p.financing_rate}</td>
+                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Term (mo) </span>{p.term_months}</td>
+                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Dealer fee % </span>{p.dealer_fee_percent}</td>
                   <td className="px-4 py-3 text-sm"><span className="sm:hidden">Active </span>{p.active ? 'Yes' : 'No'}</td>
                   <td className="px-4 py-3 text-right space-x-2 max-sm:flex max-sm:w-full max-sm:justify-end">
                     <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium max-sm:min-h-tap max-sm:min-w-tap">
@@ -191,7 +191,7 @@ export default function AdminFinancingProgramsPage() {
               ))}
               {programs.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-gray-700">
+                  <td colSpan={6} className="px-4 py-12 text-center text-ink">
                     No programs yet. Add one to appear in the proposal builder.
                   </td>
                 </tr>
@@ -205,10 +205,10 @@ export default function AdminFinancingProgramsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40" onClick={() => setShowModal(false)} />
           <div className="relative bg-white rounded-xl shadow-xl max-w-md w-full p-6 max-h-[90dvh] overflow-y-auto max-sm:[&_button]:min-h-tap max-sm:[&_input]:min-h-tap max-sm:[&_input]:text-base">
-            <h2 className="text-lg font-bold text-gray-900 mb-4">{editing ? 'Edit program' : 'New program'}</h2>
+            <h2 className="text-lg font-bold text-ink mb-4">{editing ? 'Edit program' : 'New program'}</h2>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Lender name</label>
+                <label className="block text-sm font-medium text-ink mb-1">Lender name</label>
                 <input
                   value={form.lender_name}
                   onChange={(e) => setForm((f) => ({ ...f, lender_name: e.target.value }))}
@@ -218,7 +218,7 @@ export default function AdminFinancingProgramsPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">APR (%)</label>
+                  <label className="block text-sm font-medium text-ink mb-1">APR (%)</label>
                   <input
                     type="number"
                     step="0.001"
@@ -228,7 +228,7 @@ export default function AdminFinancingProgramsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Term (months)</label>
+                  <label className="block text-sm font-medium text-ink mb-1">Term (months)</label>
                   <input
                     type="number"
                     value={form.term_months}
@@ -238,7 +238,7 @@ export default function AdminFinancingProgramsPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Dealer fee (% of financed total)</label>
+                <label className="block text-sm font-medium text-ink mb-1">Dealer fee (% of financed total)</label>
                 <input
                   type="number"
                   step="0.001"
@@ -246,10 +246,10 @@ export default function AdminFinancingProgramsPage() {
                   onChange={(e) => setForm((f) => ({ ...f, dealer_fee_percent: e.target.value }))}
                   className="w-full border rounded-lg px-3 py-2"
                 />
-                <p className="text-xs text-gray-700 mt-1">Internal only — not shown on customer or rep proposal views.</p>
+                <p className="text-xs text-ink mt-1">Internal only — not shown on customer or rep proposal views.</p>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Sort order</label>
+                <label className="block text-sm font-medium text-ink mb-1">Sort order</label>
                 <input
                   type="number"
                   value={form.sort_order}

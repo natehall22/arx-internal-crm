@@ -2,8 +2,7 @@
 
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { useEffect, useRef, useState } from 'react'
-import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell from '@/components/admin/SettingsShell'
 import Link from 'next/link'
 import { offeredPresets, presetDescription, roleOffered, USER_ROLE_CHOICES } from '@/lib/role-presets'
 import { getRoleDisplayName, isOrgSuperuserRoleSlug, permissionCategories } from '@/lib/permissions'
@@ -13,7 +12,12 @@ import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Input } from '@/components/ui/field'
+import { Input, Select } from '@/components/ui/field'
+import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
+import { ListCard, ListRow } from '@/components/ui/list'
+import { MoreMenu } from '@/components/ui/more-menu'
+import { Segmented } from '@/components/ui/segmented'
 import { filterUsers } from '@/lib/users-filter'
 import { Search } from 'lucide-react'
 import { defaultsToNoLogin } from '@/lib/crm-login-rule'
@@ -513,33 +517,39 @@ export default function UsersPage() {
     setFilterTeam('')
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-8">
-        <div className="flex items-end sm:items-center justify-between gap-3 mb-3 sm:mb-6">
-          <div>
-            <SettingsBackLink />
-            <h1 className="look-h1 text-ui-title text-ink">Users</h1>
-            <p className="mt-1 text-sm text-gray-600 hidden sm:block">Manage user accounts and role assignments</p>
-          </div>
-          <button
-            onClick={openCreateModal}
-            className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex shrink-0 items-center justify-center gap-2"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-            </svg>
-            Add User
-          </button>
-        </div>
+  // One named button and one named menu per person, the same on a phone, in the table and on the org chart.
+  const personActions = (user: UserWithDetails) => (
+    <>
+      <Button variant="secondary" size="sm" aria-label={`Edit ${user.full_name || user.email || 'user'}`} onClick={() => handleEdit(user)}>Edit</Button>
+      <MoreMenu
+        label="More"
+        icon={<span className="px-2 text-ui-sm font-semibold">More</span>}
+        items={[
+          ...(user.crm_login !== false ? [{ key: 'reset', label: 'Send password reset', onSelect: () => handleSendPasswordReset(user) }] : []),
+          { key: 'active', label: user.active ? 'Deactivate' : 'Activate', onSelect: () => handleToggleActive(user) },
+        ]}
+      />
+    </>
+  )
+  const orgEdit = (user: UserWithDetails) => (
+    <Button variant="ghost" size="sm" className="ml-auto shrink-0" aria-label={`Edit ${user.full_name || user.email || 'user'}`} onClick={() => handleEdit(user)}>Edit</Button>
+  )
+  const statusBadge = (active: boolean) => <Badge tone={active ? 'success' : 'neutral'}>{active ? 'Active' : 'Inactive'}</Badge>
+  const noLogin = <span className="block text-ui-sm font-semibold text-ink">No login · pay emails only</span>
+  const dashboardOf = (user: UserWithDetails) => ((user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales')
 
+  return (
+    <SettingsShell
+      title="Users"
+      subtitle="Manage user accounts and role assignments"
+      primary={<Button onClick={openCreateModal}>Add User</Button>}
+    >
         {/* Filters */}
-        <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-4 mb-3 sm:mb-6">
+        <Card className="p-3 sm:p-4">
           <div className="flex flex-col lg:flex-row lg:items-end gap-2 sm:gap-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4 lg:flex-1">
               <div role="search" className="col-span-2 sm:col-span-1 min-w-0">
-                <label htmlFor="user-search" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Search</label>
+                <label htmlFor="user-search" className="sr-only sm:not-sr-only sm:block text-ui-sm font-medium text-ink sm:mb-1">Search</label>
                 <Input
                   id="user-search"
                   type="search"
@@ -553,12 +563,12 @@ export default function UsersPage() {
                 />
               </div>
               <div className="min-w-0">
-                <label htmlFor="user-role" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Role</label>
-                <select
+                <label htmlFor="user-role" className="sr-only sm:not-sr-only sm:block text-ui-sm font-medium text-ink sm:mb-1">Role</label>
+                <Select
                   id="user-role"
                   value={filterRole}
                   onChange={(e) => setFilterRole(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
+                  className="w-full"
                 >
                   <option value="">All roles</option>
                   <optgroup label="Legacy Roles">
@@ -577,15 +587,15 @@ export default function UsersPage() {
                       ))}
                     </optgroup>
                   )}
-                </select>
+                </Select>
               </div>
               <div className="min-w-0">
-                <label htmlFor="user-team" className="sr-only sm:not-sr-only sm:block text-xs font-medium text-gray-700 sm:mb-1">Team</label>
-                <select
+                <label htmlFor="user-team" className="sr-only sm:not-sr-only sm:block text-ui-sm font-medium text-ink sm:mb-1">Team</label>
+                <Select
                   id="user-team"
                   value={filterTeam}
                   onChange={(e) => setFilterTeam(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg bg-white text-base sm:text-sm"
+                  className="w-full"
                 >
                   <option value="">All teams</option>
                   {teams.map((team) => (
@@ -593,56 +603,44 @@ export default function UsersPage() {
                       {team.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
             <div className="flex items-center justify-between lg:justify-end gap-3 sm:gap-4">
-              <span className="text-sm font-medium text-ink whitespace-nowrap">
+              <span className="text-ui-sm font-medium text-ink whitespace-nowrap">
                 {filtered ? `${filteredUsers.length} of ${users.length} ${userWord(users.length)}` : `${users.length} ${userWord(users.length)}`}
               </span>
-              <div className="flex border border-gray-300 rounded-lg overflow-hidden">
-                <button
-                  onClick={() => setViewMode('list')}
-                  aria-pressed={shownView === 'list'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
-                >
-                  List
-                </button>
-                <button
-                  onClick={() => {
-                    setSearch('')
-                    setViewMode('hierarchy')
-                  }}
-                  aria-pressed={shownView === 'hierarchy'}
-                  className={`min-h-[44px] px-4 py-1.5 text-sm ${shownView === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-ink hover:bg-gray-50'}`}
-                >
-                  Org
-                </button>
-              </div>
+              <Segmented
+                label="View"
+                value={shownView}
+                items={[{ value: 'list', label: 'List' }, { value: 'hierarchy', label: 'Org' }]}
+                onChange={(v) => {
+                  if (v === 'hierarchy') setSearch('')
+                  setViewMode(v)
+                }}
+              />
             </div>
           </div>
-        </div>
+        </Card>
 
         {error && !editingUser && !showCreateModal && (
-          <div className="mb-4 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">
+          <div className="rounded-ui border border-red-200 bg-red-50 p-4 text-ui-base text-red-800">
             <strong>Error:</strong> {error}
           </div>
         )}
 
         {loading ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
-            Loading users...
-          </div>
+          <p className="text-ui-base text-ink">Loading users...</p>
         ) : filteredUsers.length === 0 && filtered ? (
           <EmptyState
-            className="bg-white border-gray-400 py-6 sm:py-10 [&_p]:[text-wrap:balance]"
+            className="[&_p]:[text-wrap:balance]"
             title={searching ? `No users match “${search.trim()}”` : 'No users match these filters'}
             body={[searching ? 'Check the spelling, or try an email or phone number.' : 'Try another role or team.', searching && (filterRole || filterTeam) ? 'Role or Team filters are also on.' : ''].filter(Boolean).join(' ')}
             action={<Button variant="secondary" onClick={clearFilters}>Clear search &amp; filters</Button>}
           />
         ) : shownView === 'hierarchy' ? (
           /* Org Chart View */
-          <div className="bg-white rounded-xl shadow-sm border p-3 sm:p-6">
+          <Card className="p-3 sm:p-6">
             <div className="space-y-6">
               {/* Top-level managers (no manager assigned) */}
               {filteredUsers
@@ -653,22 +651,15 @@ export default function UsersPage() {
                     <div key={topManager.id} className="border rounded-xl p-3 sm:p-4">
                       {/* Top Manager Card */}
                       <div className="flex items-center gap-3 mb-4">
-                        <div className="w-12 h-12 rounded-full bg-brand-700 text-white flex items-center justify-center font-bold text-lg">
+                        <div className="w-12 h-12 rounded-full bg-brand-100 text-brand-800 flex items-center justify-center font-bold text-lg">
                           {topManager.full_name?.charAt(0) || '?'}
                         </div>
                         <div>
-                          <p className="font-semibold text-gray-900">{topManager.full_name || 'Unknown'}</p>
-                          <p className="text-sm text-brand-700">{getUserRoleDisplay(topManager)}</p>
-                          {topManager.team?.name && <p className="text-xs text-gray-700">{topManager.team.name}</p>}
+                          <p className="font-semibold text-ink">{topManager.full_name || 'Unknown'}</p>
+                          <p className="text-sm text-ink">{getUserRoleDisplay(topManager)}</p>
+                          {topManager.team?.name && <p className="text-ui-sm text-ink">{topManager.team.name}</p>}
                         </div>
-                        <button
-                          onClick={() => handleEdit(topManager)}
-                          className="ml-auto p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                          </svg>
-                        </button>
+                        {orgEdit(topManager)}
                       </div>
                       
                       {/* Direct Reports */}
@@ -678,23 +669,16 @@ export default function UsersPage() {
                             const subReports = filteredUsers.filter(u => u.manager_user_id === report.id && u.active)
                             return (
                               <div key={report.id}>
-                                <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                                  <div className="w-10 h-10 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center font-medium">
+                                <div className="flex items-center gap-3 p-3 rounded-ui bg-inset/50">
+                                  <div className="w-10 h-10 rounded-full bg-inset text-ink flex items-center justify-center font-medium">
                                     {report.full_name?.charAt(0) || '?'}
                                   </div>
                                   <div className="flex-1 min-w-0">
-                                    <p className="font-medium text-gray-900 break-words">{report.full_name || 'Unknown'}</p>
-                                    <p className="text-xs text-gray-700">{getUserRoleDisplay(report)}{report.team?.name && <span className="sm:hidden"> · {report.team.name}</span>}</p>
+                                    <p className="font-medium text-ink break-words">{report.full_name || 'Unknown'}</p>
+                                    <p className="text-ui-sm text-ink">{getUserRoleDisplay(report)}{report.team?.name && <span className="sm:hidden"> · {report.team.name}</span>}</p>
                                   </div>
-                                  <span className="hidden sm:inline text-xs text-gray-600">{report.team?.name || ''}</span>
-                                  <button
-                                    onClick={() => handleEdit(report)}
-                                    className="p-1.5 text-gray-600 hover:text-gray-900 rounded hover:bg-gray-200"
-                                  >
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                    </svg>
-                                  </button>
+                                  <span className="hidden sm:inline text-ui-sm text-ink">{report.team?.name || ''}</span>
+                                  {orgEdit(report)}
                                 </div>
                                 
                                 {/* Sub-reports (third level) */}
@@ -702,21 +686,14 @@ export default function UsersPage() {
                                   <div className="ml-3 pl-2 sm:ml-6 sm:pl-4 mt-2 border-l border-gray-200 space-y-2">
                                     {subReports.map(sub => (
                                       <div key={sub.id} className="flex items-center gap-2 p-2 rounded hover:bg-gray-50">
-                                        <div className="w-8 h-8 rounded-full bg-gray-100 text-gray-700 hidden sm:flex items-center justify-center text-sm">
+                                        <div className="w-8 h-8 rounded-full bg-inset text-ink hidden sm:flex items-center justify-center text-sm">
                                           {sub.full_name?.charAt(0) || '?'}
                                         </div>
                                         <div className="flex-1 min-w-0">
-                                          <p className="text-sm text-gray-700 break-words">{sub.full_name || 'Unknown'}</p>
-                                          <p className="text-xs text-gray-600">{getUserRoleDisplay(sub)}</p>
+                                          <p className="text-sm text-ink break-words">{sub.full_name || 'Unknown'}</p>
+                                          <p className="text-ui-sm text-ink">{getUserRoleDisplay(sub)}</p>
                                         </div>
-                                        <button
-                                          onClick={() => handleEdit(sub)}
-                                          className="p-1 text-gray-600 hover:text-gray-900"
-                                        >
-                                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                          </svg>
-                                        </button>
+                                        {orgEdit(sub)}
                                       </div>
                                     ))}
                                   </div>
@@ -733,7 +710,7 @@ export default function UsersPage() {
               {/* Unassigned users section */}
               {filteredUsers.filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role))).length > 0 && (
                 <div className="border border-dashed border-gray-300 rounded-xl p-3 sm:p-4">
-                  <h3 className="text-sm font-medium text-gray-700 mb-3">Unassigned (No Manager)</h3>
+                  <h3 className="text-sm font-medium text-ink mb-3">Unassigned (No Manager)</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                     {filteredUsers
                       .filter(u => !u.manager_user_id && u.active && !(isOrgSuperuserRoleSlug(u.role) || ['regional_manager', 'sales_manager'].includes(u.role)))
@@ -741,14 +718,14 @@ export default function UsersPage() {
                         <button
                           key={user.id}
                           onClick={() => handleEdit(user)}
-                          className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 text-left"
+                          className="flex min-h-tap items-center gap-2 rounded-ui p-2 text-left hover:bg-inset"
                         >
-                          <div className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm">
+                          <div className="w-8 h-8 rounded-full bg-inset text-ink flex items-center justify-center text-sm">
                             {user.full_name?.charAt(0) || '?'}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-gray-700 break-words">{user.full_name || 'Unknown'}</p>
-                            <p className="text-xs text-gray-600">{getUserRoleDisplay(user)}</p>
+                            <p className="text-sm text-ink break-words">{user.full_name || 'Unknown'}</p>
+                            <p className="text-ui-sm text-ink">{getUserRoleDisplay(user)}</p>
                           </div>
                         </button>
                       ))}
@@ -756,238 +733,73 @@ export default function UsersPage() {
                 </div>
               )}
             </div>
-          </div>
+          </Card>
         ) : (
-          /* List View - Cards on mobile, table on desktop */
           <>
             {searching && viewMode === 'hierarchy' && (
-              <p role="status" className="mb-3 text-sm text-ink">Showing matches as a list.</p>
+              <p role="status" className="text-ui-sm text-ink">Showing matches as a list.</p>
             )}
-            {/* Mobile Card View */}
-            <div className="lg:hidden space-y-3">
+            {/* Phone and small laptop: one card of rows */}
+            <ListCard className="lg:hidden">
               {filteredUsers.map((user) => (
-                <div 
-                  key={user.id} 
-                  className={`bg-white rounded-xl shadow-sm border p-4 ${!user.active ? 'opacity-60' : ''}`}
+                <ListRow
+                  key={user.id}
+                  title={user.full_name || 'Unknown'}
+                  value={statusBadge(user.active)}
+                  actions={personActions(user)}
                 >
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium text-lg">
-                        {user.full_name?.charAt(0) || '?'}
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
-                        <p className="text-sm text-gray-700 break-all">{user.email}</p>
-                        {user.crm_login === false && <p className="text-xs font-semibold text-ink">No login · pay emails only</p>}
-                      </div>
-                    </div>
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      user.active 
-                        ? 'bg-green-100 text-green-700' 
-                        : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {user.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </div>
-                  
-                  <div className="grid grid-cols-2 gap-2 text-sm mb-3">
-                    <div>
-                      <span className="text-gray-700">Role:</span>
-                      <span className={`ml-1 px-2 py-0.5 rounded text-xs ${
-                        user.custom_role 
-                          ? 'bg-brand-100 text-brand-800' 
-                          : 'bg-gray-100 text-gray-700'
-                      }`}>
-                        {getUserRoleDisplay(user)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-700">Team:</span>
-                      <span className="ml-1 text-gray-700">{user.team?.name || '-'}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-700">Region:</span>
-                      <span className="ml-1 text-gray-700">{user.region?.name || '-'}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-700">Dashboard:</span>
-                      <span className="ml-1 text-gray-700">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'}</span>
-                    </div>
-                    {user.manager && (
-                      <div className="col-span-2">
-                        <span className="text-gray-700">Reports to:</span>
-                        <span className="ml-1 text-gray-700">{user.manager.full_name || user.manager.email}</span>
-                      </div>
-                    )}
-                  </div>
-                  
-                  <div className="flex items-center justify-end gap-1 pt-2 border-t">
-                    <button
-                      onClick={() => handleEdit(user)}
-                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
-                      title="Edit"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                      </svg>
-                    </button>
-                    {user.crm_login !== false && (
-                    <button
-                      onClick={() => handleSendPasswordReset(user)}
-                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
-                      title="Send Password Reset"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                      </svg>
-                    </button>
-                    )}
-                    <button
-                      onClick={() => handleToggleActive(user)}
-                      className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
-                        user.active 
-                          ? 'text-gray-600 hover:text-amber-600 hover:bg-amber-50' 
-                          : 'text-gray-600 hover:text-green-600 hover:bg-green-50'
-                      }`}
-                      title={user.active ? 'Deactivate' : 'Activate'}
-                    >
-                      {user.active ? (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                        </svg>
-                      ) : (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
-                </div>
+                  <span className="break-all">{user.email}</span>
+                  {user.crm_login === false && noLogin}
+                  <span>{getUserRoleDisplay(user)} · Team {user.team?.name || '-'}</span>
+                  <span>Region {user.region?.name || '-'} · {dashboardOf(user)} dashboard</span>
+                  {user.manager && <span>Reports to {user.manager.full_name || user.manager.email}</span>}
+                </ListRow>
               ))}
-            </div>
+            </ListCard>
 
-            {/* Desktop Table View */}
-            <div className="hidden lg:block bg-white rounded-xl shadow-sm border overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 border-b">
-                  <tr>
-                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">User</th>
-                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Role</th>
-                    <th className="hidden xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Reports To</th>
-                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Team</th>
-                    <th className="hidden 2xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Region</th>
-                    <th className="hidden 2xl:table-cell px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Dashboard</th>
-                    <th className="px-3 xl:px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Status</th>
-                    <th className="px-3 xl:px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase whitespace-nowrap">Actions</th>
+            {/* Desktop: a table that fits its card */}
+            <Card className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-ui-base text-ink">
+                <thead className="border-b border-surface-line">
+                  <tr className="text-left text-ui-sm">
+                    <th className="px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">User</th>
+                    <th className="px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Role</th>
+                    <th className="hidden xl:table-cell px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Reports to</th>
+                    <th className="px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Team</th>
+                    <th className="hidden 2xl:table-cell px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Region</th>
+                    <th className="hidden 2xl:table-cell px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Dashboard</th>
+                    <th className="px-3 xl:px-5 py-3 font-semibold whitespace-nowrap">Status</th>
+                    <th className="px-3 xl:px-5 py-3 text-right font-semibold whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-surface-line">
                   {filteredUsers.map((user) => (
-                    <tr key={user.id} className={!user.active ? 'bg-gray-50 opacity-60' : ''}>
-                      <td className="px-3 xl:px-6 py-4">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="shrink-0 w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium">
-                            {user.full_name?.charAt(0) || '?'}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
-                            <p className="text-sm text-gray-700 break-all" title={user.email ?? undefined}>{user.email}</p>
-                            {user.crm_login === false && <p className="text-xs font-semibold text-ink">No login · pay emails only</p>}
-                            <p className="2xl:hidden text-sm text-gray-700">
-                              {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
-                              <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'} dashboard</span>
-                            </p>
-                          </div>
+                    <tr key={user.id} className="h-14">
+                      <td className="px-3 xl:px-5 py-2.5">
+                        <div className="min-w-0">
+                          <p className="font-semibold">{user.full_name || 'Unknown'}</p>
+                          <p className="text-ui-sm break-all" title={user.email ?? undefined}>{user.email}</p>
+                          {user.crm_login === false && noLogin}
+                          <p className="2xl:hidden text-ui-sm">
+                            {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
+                            <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{dashboardOf(user)} dashboard</span>
+                          </p>
                         </div>
                       </td>
-                      <td className="px-3 xl:px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-sm whitespace-nowrap ${
-                          user.custom_role 
-                            ? 'bg-brand-100 text-brand-800' 
-                            : 'bg-gray-100 text-gray-700'
-                        }`}>
-                          {getUserRoleDisplay(user)}
-                        </span>
-                      </td>
-                      <td className="hidden xl:table-cell px-3 xl:px-6 py-4 text-gray-600">
-                        {user.manager ? (
-                          <span className="text-sm whitespace-nowrap">{user.manager.full_name || user.manager.email}</span>
-                        ) : (
-                          <span className="text-gray-600">-</span>
-                        )}
-                      </td>
-                      <td className="px-3 xl:px-6 py-4 text-gray-600 whitespace-nowrap">
-                        {user.team?.name || '-'}
-                      </td>
-                      <td className="hidden 2xl:table-cell px-3 xl:px-6 py-4 text-gray-600">
-                        {user.region?.name || '-'}
-                      </td>
-                      <td className="hidden 2xl:table-cell px-3 xl:px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${
-                          (user as any).dashboard_view === 'ops'
-                            ? 'bg-purple-100 text-purple-700'
-                            : 'bg-blue-100 text-blue-700'
-                        }`}>
-                          {(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'}
-                        </span>
-                      </td>
-                      <td className="px-3 xl:px-6 py-4">
-                        <span className={`px-2 py-1 rounded text-xs font-medium whitespace-nowrap ${
-                          user.active 
-                            ? 'bg-green-100 text-green-700' 
-                            : 'bg-gray-100 text-gray-700'
-                        }`}>
-                          {user.active ? 'Active' : 'Inactive'}
-                        </span>
-                      </td>
-                      <td className="px-3 xl:px-6 py-2 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => handleEdit(user)}
-                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
-                            title="Edit"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                            </svg>
-                          </button>
-                          {user.crm_login !== false && (
-                          <button
-                            onClick={() => handleSendPasswordReset(user)}
-                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-gray-600 hover:text-blue-600 rounded-lg hover:bg-blue-50"
-                            title="Send Password Reset"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                            </svg>
-                          </button>
-                          )}
-                          <button
-                            onClick={() => handleToggleActive(user)}
-                            className={`inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg ${
-                              user.active 
-                                ? 'text-gray-600 hover:text-amber-600 hover:bg-amber-50' 
-                                : 'text-gray-600 hover:text-green-600 hover:bg-green-50'
-                            }`}
-                            title={user.active ? 'Deactivate' : 'Activate'}
-                          >
-                            {user.active ? (
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                              </svg>
-                            ) : (
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                            )}
-                          </button>
-                        </div>
+                      <td className="px-3 xl:px-5 py-2.5 whitespace-nowrap">{getUserRoleDisplay(user)}</td>
+                      <td className="hidden xl:table-cell px-3 xl:px-5 py-2.5 text-ui-sm whitespace-nowrap">{user.manager ? user.manager.full_name || user.manager.email : '-'}</td>
+                      <td className="px-3 xl:px-5 py-2.5 whitespace-nowrap">{user.team?.name || '-'}</td>
+                      <td className="hidden 2xl:table-cell px-3 xl:px-5 py-2.5">{user.region?.name || '-'}</td>
+                      <td className="hidden 2xl:table-cell px-3 xl:px-5 py-2.5">{dashboardOf(user)}</td>
+                      <td className="px-3 xl:px-5 py-2.5">{statusBadge(user.active)}</td>
+                      <td className="px-3 xl:px-5 py-2 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">{personActions(user)}</div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </>
         )}
 
@@ -1981,7 +1793,6 @@ export default function UsersPage() {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </SettingsShell>
   )
 }

@@ -2,10 +2,11 @@
 
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useSubWords } from '@/hooks/useSubWords'
-import BackLink from '@/components/BackLink'
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Nav from '@/components/Nav'
+import SettingsShell from '@/components/admin/SettingsShell'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import Link from 'next/link'
 import { toast } from '@/components/ui/toast'
 import PapersWarning from '@/components/subs/PapersWarning'
@@ -235,28 +236,16 @@ export default function NewWorkOrderClient({
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <div className="mb-6">
-          <BackLink href="/work-orders" label="Work Orders" />
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border">
-          <div className="p-6 border-b">
-            <h1 className="look-h1 text-ui-title text-ink">New Work Order</h1>
-            <p className="text-gray-700 mt-1">Create a go-back, repair, or service work order</p>
-          </div>
-
+    <SettingsShell title="New Work Order" subtitle="Create a go-back, repair, or service work order" width="form" back={{ href: '/work-orders', label: 'Work Orders' }}>
+        <Card>
           <form onSubmit={handleSubmit} className="p-6 space-y-6 max-sm:[&_input:not([type=radio]):not([type=checkbox])]:min-h-tap max-sm:[&_input]:text-base max-sm:[&_select]:min-h-tap max-sm:[&_select]:text-base">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Type *</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">Type *</label>
                 <select
                   value={formData.work_order_type}
                   onChange={(e) => setFormData(prev => ({ ...prev, work_order_type: e.target.value }))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 >
                   <option value="go_back">Go Back</option>
                   <option value="repair">Repair</option>
@@ -269,11 +258,11 @@ export default function NewWorkOrderClient({
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Priority</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">Priority</label>
                 <select
                   value={formData.priority}
                   onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value }))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 >
                   <option value="low">Low</option>
                   <option value="normal">Normal</option>
@@ -284,12 +273,12 @@ export default function NewWorkOrderClient({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Title *</label>
+              <label className="mb-2 block text-ui-sm font-semibold text-ink">Title *</label>
               <input
                 type="text"
                 value={formData.title}
                 onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 placeholder="Brief description of the work needed"
                 required
               />
@@ -297,11 +286,11 @@ export default function NewWorkOrderClient({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Customer</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">Customer</label>
                 <select
                   value={formData.customer_id}
                   onChange={(e) => handleCustomerChange(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 >
                   <option value="">Select customer...</option>
                   {customers.map(c => (
@@ -310,11 +299,11 @@ export default function NewWorkOrderClient({
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Related Project</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">Related Project</label>
                 <select
                   value={formData.project_id}
                   onChange={(e) => handleProjectChange(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 >
                   <option value="">Select project...</option>
                   {projects
@@ -330,49 +319,49 @@ export default function NewWorkOrderClient({
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="col-span-2">
-                <label className="block text-sm font-medium text-gray-700 mb-2">Address</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">Address</label>
                 <AddressAutocomplete
                   value={formData.address}
                   onChange={(v) => setFormData(prev => ({ ...prev, address: v }))}
                   onPick={(p) => setFormData(prev => ({ ...prev, address: [p.line, p.unit].filter(Boolean).join(' '), city: p.city || prev.city, state: p.state || prev.state, zip: p.zip || prev.zip }))}
                   autoComplete="address-line1"
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg text-base"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   placeholder="Street address"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">City</label>
+                <label className="mb-2 block text-ui-sm font-semibold text-ink">City</label>
                 <input
                   type="text"
                   value={formData.city}
                   onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">State</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">State</label>
                   <input
                     type="text"
                     value={formData.state}
                     onChange={(e) => setFormData(prev => ({ ...prev, state: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Zip</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Zip</label>
                   <input
                     type="text"
                     value={formData.zip}
                     onChange={(e) => setFormData(prev => ({ ...prev, zip: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   />
                 </div>
               </div>
             </div>
 
             <div className="border-t pt-6">
-              <h3 className="text-lg font-medium text-gray-900 mb-4">Assignment</h3>
+              <h3 className="look-card-title mb-4 text-xl font-semibold text-ink">Assignment</h3>
               <div className="space-y-4">
                 <div className="flex gap-4 max-sm:flex-wrap max-sm:gap-y-0 max-sm:[&>label]:min-h-tap">
                   <label className="flex items-center gap-2">
@@ -383,7 +372,7 @@ export default function NewWorkOrderClient({
                       checked={formData.assignee_type === 'none'}
                       onChange={(e) => setFormData(prev => ({ ...prev, assignee_type: e.target.value }))}
                     />
-                    <span className="text-sm text-gray-700">Unassigned</span>
+                    <span className="text-sm text-ink">Unassigned</span>
                   </label>
                   <label className="flex items-center gap-2">
                     <input
@@ -393,7 +382,7 @@ export default function NewWorkOrderClient({
                       checked={formData.assignee_type === 'user'}
                       onChange={(e) => setFormData(prev => ({ ...prev, assignee_type: e.target.value }))}
                     />
-                    <span className="text-sm text-gray-700">In-House Employee</span>
+                    <span className="text-sm text-ink">In-House Employee</span>
                   </label>
                   <label className="flex items-center gap-2">
                     <input
@@ -403,7 +392,7 @@ export default function NewWorkOrderClient({
                       checked={formData.assignee_type === 'sub'}
                       onChange={(e) => setFormData(prev => ({ ...prev, assignee_type: e.target.value }))}
                     />
-                    <span className="text-sm text-gray-700">{w('Sub-Contractor', 'one')}</span>
+                    <span className="text-sm text-ink">{w('Sub-Contractor', 'one')}</span>
                   </label>
                 </div>
 
@@ -411,7 +400,7 @@ export default function NewWorkOrderClient({
                   <select
                     value={formData.assigned_user_id}
                     onChange={(e) => setFormData(prev => ({ ...prev, assigned_user_id: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   >
                     <option value="">Select employee...</option>
                     {users.map(u => (
@@ -426,7 +415,7 @@ export default function NewWorkOrderClient({
                   <select
                     value={formData.assigned_sub_id}
                     onChange={(e) => setFormData(prev => ({ ...prev, assigned_sub_id: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   >
                     <option value="">Select sub-contractor...</option>
                     {subs.map(s => (
@@ -441,25 +430,25 @@ export default function NewWorkOrderClient({
             </div>
 
             <div className="border-t pt-6">
-              <h3 className="text-lg font-medium text-gray-900 mb-4">Details</h3>
+              <h3 className="look-card-title mb-4 text-xl font-semibold text-ink">Details</h3>
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Description</label>
                   <textarea
                     value={formData.description}
                     onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
                     rows={3}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                     placeholder="Detailed description of the issue or work needed..."
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Scope of Work</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Scope of Work</label>
                   <textarea
                     value={formData.scope_of_work}
                     onChange={(e) => setFormData(prev => ({ ...prev, scope_of_work: e.target.value }))}
                     rows={3}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                     placeholder="Specific tasks to be completed..."
                   />
                 </div>
@@ -467,25 +456,25 @@ export default function NewWorkOrderClient({
             </div>
 
             <div className="border-t pt-6">
-              <h3 className="text-lg font-medium text-gray-900 mb-4">Scheduling</h3>
+              <h3 className="look-card-title mb-4 text-xl font-semibold text-ink">Scheduling</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Scheduled Date</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Scheduled Date</label>
                   <input
                     type="date"
                     value={formData.scheduled_date}
                     onChange={(e) => setFormData(prev => ({ ...prev, scheduled_date: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Estimated Hours</label>
+                  <label className="mb-2 block text-ui-sm font-semibold text-ink">Estimated Hours</label>
                   <input
                     type="number"
                     step="0.5"
                     value={formData.estimated_hours}
                     onChange={(e) => setFormData(prev => ({ ...prev, estimated_hours: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                     placeholder="e.g., 2.5"
                   />
                 </div>
@@ -494,17 +483,17 @@ export default function NewWorkOrderClient({
 
             <div className="border-t pt-6">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-medium text-gray-900">Materials Needed</h3>
+                <h3 className="look-card-title text-xl font-semibold text-ink">Materials Needed</h3>
                 <button
                   type="button"
                   onClick={addMaterial}
-                  className="text-sm text-brand-700 hover:text-brand-900 max-sm:min-h-tap"
+                  className="min-h-tap text-ui-sm font-semibold text-brand-800 underline"
                 >
                   + Add Material
                 </button>
               </div>
               {formData.materials.length === 0 ? (
-                <p className="text-sm text-gray-700">No materials added</p>
+                <p className="text-sm text-ink">No materials added</p>
               ) : (
                 <div className="space-y-2">
                   {formData.materials.map((material, index) => (
@@ -538,7 +527,8 @@ export default function NewWorkOrderClient({
                       <button
                         type="button"
                         onClick={() => removeMaterial(index)}
-                        className="p-2 text-red-500 hover:text-red-700"
+                        aria-label="Remove material"
+                        className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center text-red-700"
                       >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -551,23 +541,15 @@ export default function NewWorkOrderClient({
             </div>
 
             <div className="border-t pt-6 flex justify-end gap-4">
-              <Link
-                href="/work-orders"
-                className="max-sm:inline-flex max-sm:min-h-tap max-sm:items-center px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-              >
+              <Link href="/work-orders" className={buttonVariants({ variant: 'secondary' })}>
                 Cancel
               </Link>
-              <button
-                type="submit"
-                disabled={saving}
-                className="max-sm:min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-              >
+              <Button type="submit" loading={saving}>
                 {saving ? 'Creating...' : 'Create Work Order'}
-              </button>
+              </Button>
             </div>
           </form>
-        </div>
-      </div>
-    </div>
+        </Card>
+    </SettingsShell>
   )
 }

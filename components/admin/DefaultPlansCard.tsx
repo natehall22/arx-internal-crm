@@ -5,8 +5,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { COMP_PLAN_ROLE_OPTIONS } from '@/lib/comp-plan-roles'
+import { dateWords } from '@/lib/pdf/pay-band'
 
-type Plan = { id: string; name: string; is_active: boolean; base_percentage: number | string | null; applicable_roles: string[] | null }import { dateWords } from '@/lib/pdf/pay-band'
+type Plan = { id: string; name: string; is_active: boolean; base_percentage: number | string | null; applicable_roles: string[] | null }
 
 type Row = { id: string; role: string; roleLabel: string; planId: string; planName: string | null; ratePercent: number | null; effectiveFrom: string }
 type Gap = { role: string; roleLabel: string; people: Array<{ id: string; name: string }> }

@@ -45,30 +45,30 @@ export default function DoorDropClient() {
   }
 
   return (
-    <div className="door-drop-page min-h-screen bg-slate-200 text-slate-950">
+    <div className="door-drop-page min-h-screen bg-surface-subtle text-slate-950">
       <div className="no-print">
         <Nav />
         <div className="mx-auto max-w-5xl px-4 py-6">
           <SettingsBackLink />
-          <div className="rounded-t-lg bg-[#1B3A6B] px-5 py-4 text-white shadow-sm">
+          <div className="rounded-t-card border border-surface-line bg-surface px-5 py-4 text-ink">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h1 className="text-sm font-extrabold uppercase tracking-[0.18em]">
+                <h1 className="look-h1 text-ui-title text-ink">
                   ARX Roofing Door Drop Print Kit
                 </h1>
-                <p className="mt-1 text-xs text-white/60">2 print pages: one letter, one #10 envelope.</p>
+                <p className="mt-1 text-ui-sm text-ink">2 print pages: one letter, one #10 envelope.</p>
               </div>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="rounded bg-[#C9A84C] px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-slate-950 hover:bg-[#d9ba63]"
+                className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800"
               >
                 Print Kit
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 rounded-b-lg border border-t-0 border-slate-300 bg-white p-5 shadow-sm md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-3 rounded-b-lg border border-t-0 border-surface-line bg-surface p-5 md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
             {(
               [
                 ['name', 'Rep Full Name'],
@@ -78,26 +78,26 @@ export default function DoorDropClient() {
               ] as Array<[keyof RepInfo, string]>
             ).map(([key, label]) => (
               <label key={key} className="block">
-                <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#1B3A6B]">
+                <span className="mb-1 block text-ui-sm font-semibold text-ink">
                   {label}
                 </span>
                 <input
                   value={draft[key]}
                   onChange={(event) => updateDraft(key, event.target.value)}
-                  className="w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#9B7E3E]"
+                  className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                 />
               </label>
             ))}
             <button
               type="button"
               onClick={applyRep}
-              className="h-10 rounded bg-[#1B3A6B] px-4 text-xs font-extrabold uppercase tracking-wide text-white hover:bg-[#274a80]"
+              className="min-h-tap rounded-ui border border-surface-line bg-surface px-4 text-ui-sm font-semibold text-ink hover:bg-inset"
             >
               Update
             </button>
           </div>
 
-          <div className="mt-4 rounded border border-amber-300 border-l-4 border-l-[#9B7E3E] bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900">
+          <div className="mt-4 rounded border border-amber-300 border-l-4 border-l-[#9B7E3E] bg-amber-50 px-4 py-3 text-ui-sm leading-6 text-amber-900">
             In the browser print dialog, set page 1 to Letter paper size (8.5 x 11), enable background
             graphics/colors, and use no margins when available. The preview should show exactly two pages: page 1 as
             Letter portrait and page 2 as a #10 envelope.

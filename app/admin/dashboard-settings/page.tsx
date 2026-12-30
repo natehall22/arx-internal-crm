@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell, { SettingsSection } from '@/components/admin/SettingsShell'
+import { Button } from '@/components/ui/button'
+import { Input, Select } from '@/components/ui/field'
+import { Segmented } from '@/components/ui/segmented'
 import Link from 'next/link'
 import DashboardCardsEditor from '@/components/dashboard/DashboardCardsEditor'
 import type { DashboardMode } from '@/lib/dashboard-cards'
@@ -207,118 +209,54 @@ export default function DashboardSettingsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="max-w-4xl mx-auto px-4 py-8">
-          <div className="animate-pulse">
-            <div className="h-8 bg-gray-200 rounded w-1/3 mb-8"></div>
-            <div className="space-y-4">
-              <div className="h-32 bg-gray-200 rounded"></div>
-              <div className="h-32 bg-gray-200 rounded"></div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <SettingsShell title="Dashboard Settings">
+        <p className="text-ui-base text-ink">Loading...</p>
+      </SettingsShell>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <SettingsBackLink />
-            <h1 className="look-h1 text-ui-title text-ink">Dashboard Settings</h1>
-            <p className="text-gray-700 mt-1">
-              Customize dashboard for your organization, regions, or teams
-            </p>
-          </div>
-        </div>
-
-        {/* Error/Success Messages */}
+    <SettingsShell title="Dashboard Settings" subtitle="What shows on the dashboard for the company, a region or a team.">
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <p className="text-sm text-red-700">{error}</p>
-          </div>
+          <p className="rounded-ui border border-red-200 bg-red-50 p-4 text-ui-base text-red-800">{error}</p>
         )}
-        
+
         {success && (
-          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-            <p className="text-sm text-green-700">Settings saved successfully!</p>
-          </div>
+          <p className="rounded-ui border border-green-200 bg-green-50 p-4 text-ui-base text-green-800">Settings saved successfully!</p>
         )}
 
         <DashboardCardsEditor onMode={setDashboardMode} />
 
         {classicOnly && (<>
         {/* Scope Selection */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Settings Scope</h2>
-          <p className="text-sm text-gray-700 mb-4">
-            Choose which level to configure. Team settings override region settings, which override org-wide defaults.
-          </p>
-          
-          <div className="grid grid-cols-3 gap-4 mb-4">
-            <button
-              onClick={() => {
-                setSelectedScope('org')
-                setSelectedRegionId('')
-                setSelectedTeamId('')
-              }}
-              className={`p-4 rounded-lg border-2 text-left transition-colors ${
-                selectedScope === 'org'
-                  ? 'border-brand-600 bg-brand-50'
-                  : 'border-gray-200 hover:border-gray-300'
-              }`}
-            >
-              <p className="font-semibold text-gray-900">Organization</p>
-              <p className="text-sm text-gray-700">Default for all users</p>
-            </button>
-            <button
-              onClick={() => {
-                setSelectedScope('region')
-                setSelectedTeamId('')
-              }}
-              className={`p-4 rounded-lg border-2 text-left transition-colors ${
-                selectedScope === 'region'
-                  ? 'border-brand-600 bg-brand-50'
-                  : 'border-gray-200 hover:border-gray-300'
-              }`}
-            >
-              <p className="font-semibold text-gray-900">Region</p>
-              <p className="text-sm text-gray-700">Override for a region</p>
-            </button>
-            <button
-              onClick={() => {
-                setSelectedScope('team')
-                setSelectedRegionId('')
-              }}
-              className={`p-4 rounded-lg border-2 text-left transition-colors ${
-                selectedScope === 'team'
-                  ? 'border-brand-600 bg-brand-50'
-                  : 'border-gray-200 hover:border-gray-300'
-              }`}
-            >
-              <p className="font-semibold text-gray-900">Team</p>
-              <p className="text-sm text-gray-700">Override for a team</p>
-            </button>
-          </div>
+        <SettingsSection title="Settings Scope" description="Team settings override region settings, which override company settings.">
+          <Segmented
+            label="Scope"
+            className="self-start"
+            value={selectedScope}
+            items={[{ value: 'org', label: 'Company' }, { value: 'region', label: 'Region' }, { value: 'team', label: 'Team' }]}
+            onChange={(v) => {
+              setSelectedScope(v)
+              if (v !== 'region') setSelectedRegionId('')
+              if (v !== 'team') setSelectedTeamId('')
+            }}
+          />
 
           {selectedScope === 'region' && (
             <div>
-              <select
+              <Select
+                aria-label="Region"
                 value={selectedRegionId}
                 onChange={(e) => setSelectedRegionId(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
+                className="w-full sm:max-w-sm"
               >
                 <option value="">Select a region...</option>
                 {regions.map(region => (
                   <option key={region.id} value={region.id}>{region.name}</option>
                 ))}
-              </select>
+              </Select>
               {regions.length === 0 && (
-                <p className="text-sm text-amber-600 mt-2">
+                <p className="mt-2 text-ui-sm text-amber-900">
                   No regions found. <Link href="/admin/teams" className="underline">Create regions first</Link>.
                 </p>
               )}
@@ -327,10 +265,11 @@ export default function DashboardSettingsPage() {
 
           {selectedScope === 'team' && (
             <div>
-              <select
+              <Select
+                aria-label="Team"
                 value={selectedTeamId}
                 onChange={(e) => setSelectedTeamId(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
+                className="w-full sm:max-w-sm"
               >
                 <option value="">Select a team...</option>
                 {teams.map(team => (
@@ -338,32 +277,23 @@ export default function DashboardSettingsPage() {
                     {team.name} {team.regions?.name ? `(${team.regions.name})` : ''}
                   </option>
                 ))}
-              </select>
+              </Select>
               {teams.length === 0 && (
-                <p className="text-sm text-amber-600 mt-2">
+                <p className="mt-2 text-ui-sm text-amber-900">
                   No teams found. <Link href="/admin/teams" className="underline">Create teams first</Link>.
                 </p>
               )}
             </div>
           )}
-        </div>
+        </SettingsSection>
 
         {/* Widget Selection */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Dashboard Widgets</h2>
-          <p className="text-sm text-gray-700 mb-4">
-            Select which widgets to show on the dashboard
-          </p>
-          
-          <div className="space-y-3">
+        <SettingsSection title="Dashboard Widgets" description="Select which widgets to show on the dashboard">
+          <div className="divide-y divide-surface-line">
             {widgetOptions.map(widget => (
               <label
                 key={widget.id}
-                className={`flex items-center gap-4 p-4 rounded-lg border cursor-pointer transition-colors ${
-                  settings.widgets.includes(widget.id)
-                    ? 'border-brand-600 bg-brand-50'
-                    : 'border-gray-200 hover:border-gray-300'
-                }`}
+                className="flex min-h-14 cursor-pointer items-center gap-4 py-2"
               >
                 <input
                   type="checkbox"
@@ -372,94 +302,75 @@ export default function DashboardSettingsPage() {
                   className="w-5 h-5 text-brand-700 rounded focus:ring-brand-600"
                 />
                 <div>
-                  <p className="font-medium text-gray-900">{widget.label}</p>
-                  <p className="text-sm text-gray-700">{widget.description}</p>
+                  <p className="font-semibold text-ink">{widget.label}</p>
+                  <p className="text-ui-sm text-ink">{widget.description}</p>
                 </div>
               </label>
             ))}
           </div>
-        </div>
+        </SettingsSection>
 
         {/* Goals */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Weekly Goals</h2>
-          <p className="text-sm text-gray-700 mb-4">
-            Set weekly targets for progress tracking
-          </p>
-          
-          <div className="grid grid-cols-3 gap-4">
+        <SettingsSection title="Weekly Goals" description="Set weekly targets for progress tracking">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="mb-2 block text-ui-sm font-semibold text-ink">
                 {rw('Doors Knocked', 'Properties Visited')}
               </label>
-              <input
+              <Input
                 type="number"
                 value={settings.goals.doors_knocked}
                 onChange={(e) => setSettings(prev => ({
                   ...prev,
                   goals: { ...prev.goals, doors_knocked: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="mb-2 block text-ui-sm font-semibold text-ink">
                 {inspectionsSetLabel(orgProfile)}
               </label>
-              <input
+              <Input
                 type="number"
                 value={settings.goals.inspections}
                 onChange={(e) => setSettings(prev => ({
                   ...prev,
                   goals: { ...prev.goals, inspections: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="mb-2 block text-ui-sm font-semibold text-ink">
                 Sales Closed
               </label>
-              <input
+              <Input
                 type="number"
                 value={settings.goals.sales}
                 onChange={(e) => setSettings(prev => ({
                   ...prev,
                   goals: { ...prev.goals, sales: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
           </div>
-        </div>
+        </SettingsSection>
 
         {/* Save Button */}
-        <div className="flex justify-end gap-4">
+        <div className="flex flex-wrap justify-end gap-4">
           {existingSettings && (
-            <span className="text-sm text-gray-700 self-center">
+            <span className="self-center text-ui-sm text-ink">
               Last updated: {new Date(existingSettings.settings ? Date.now() : 0).toLocaleDateString()}
             </span>
           )}
-          <button
+          <Button
             onClick={handleSave}
-            disabled={saving || (selectedScope === 'region' && !selectedRegionId) || (selectedScope === 'team' && !selectedTeamId)}
-            className="px-6 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
+            disabled={(selectedScope === 'region' && !selectedRegionId) || (selectedScope === 'team' && !selectedTeamId)}
+            loading={saving}
           >
-            {saving ? (
-              <>
-                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                Saving...
-              </>
-            ) : (
-              'Save Settings'
-            )}
-          </button>
+            {saving ? 'Saving...' : 'Save Settings'}
+          </Button>
         </div>
         </>)}
-      </div>
-    </div>
+    </SettingsShell>
   )
 }
