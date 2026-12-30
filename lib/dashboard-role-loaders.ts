@@ -57,7 +57,9 @@ import type { ReportContext, ReportResult } from '@/lib/reporting/run'
 import { COST_STATE_LABEL, costsEntered } from '@/lib/job-cost-state'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { memberMonths, type PausePeriod } from '@/lib/service-packages'
-import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
+import { addGoalMonths } from '@/lib/goals-period'
+import { lastDayOf } from '@/lib/revenue-goal'
+import { addDaysYmd, daysBetweenYmd, isOneOffPlan, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
 import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, loadVisitStatusRows, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -294,13 +296,16 @@ async function revenuePerCrewHour(ctx: RoleCtx, card: DashboardCard, goal: numbe
   return tile(card, goal, Math.round(value / (secs / 3600)), { sub: `${usd(value)} over ${hours1(secs)} person-hours · ${counted} of ${done.length} finished visits counted (monthly-priced and unclocked visits are not)` })
 }
 
-/** What active plans bill between two days (both included), the ONE reading of it. null = the pauses could not be read. */
+/** Twelve whole calendar months, this one first: 365 days from the middle of a month touch thirteen, and a monthly plan would count thirteen times. */
+export const contractYear = (today: string): { from: string; to: string } => ({ from: `${today.slice(0, 7)}-01`, to: lastDayOf(addGoalMonths(today.slice(0, 7), 11)) })
+
+/** What active recurring plans bill between two days (both included), the ONE reading of it. A one-off visit is not recurring. null = the pauses could not be read. */
 export async function loadContractedValue(admin: SupabaseClient, orgId: string, plans: readonly ServicePlan[], from: string, to: string, timeZone: string): Promise<{ total: number; counted: number; hourly: number; unpriced: number } | null> {
   let total = 0
   let counted = 0
   let hourly = 0
   let unpriced = 0
-  const active = plans.filter((x) => x.status === 'active')
+  const active = plans.filter((x) => x.status === 'active' && !isOneOffPlan(x))
   const pkgIds = active.filter((x) => x.billing_basis === 'per_month' && x.included_services?.length).map((x) => x.id)
   const pauses = pkgIds.length ? await loadPausePeriods(admin, orgId, pkgIds, timeZone) : new Map<string, PausePeriod[]>()
   if (!pauses) return null
@@ -317,7 +322,8 @@ export async function loadContractedValue(admin: SupabaseClient, orgId: string, 
 /** Active plans' contracted value over the next 12 months. */
 async function contractedRecurring(ctx: RoleCtx, card: DashboardCard, goal: number | null): Promise<TileData> {
   const { ready, plans } = await ctx.plans()
-  const v = ready ? await loadContractedValue(ctx.admin, ctx.orgId, plans, ctx.win.today, addDaysYmd(ctx.win.today, 364), ctx.win.timeZone) : null
+  const year = contractYear(ctx.win.today)
+  const v = ready ? await loadContractedValue(ctx.admin, ctx.orgId, plans, year.from, year.to, ctx.win.timeZone) : null
   if (!v) return tile(card, goal, null)
   const { total, counted, hourly, unpriced } = v
   const notes = [hourly ? `${hourly} per-hour plan${hourly === 1 ? '' : 's'} not counted` : null, unpriced ? `${unpriced} with no price not counted` : null].filter(Boolean)

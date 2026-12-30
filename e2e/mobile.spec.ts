@@ -3788,6 +3788,38 @@ test('reports forecast / a quoting company with little history: no doors, no gue
   await expect(page.locator('main')).not.toContainText(/door|inspection/i)
   await expectNoSidewaysScroll(page)
 })
+test('reports forecast / a company with builders and plans: the parts, builder work on its own, plans on their own', async ({ page }) => {
+  await mockApi(page)
+  await mockForecastMeta(page)
+  const part = (key: string, label: string, amount: number, sales: number, likely: number | null = null) => ({ key, label, amount, sales, likely })
+  const month = { types: [part('residential', 'Residential', 9200, 7, 14100), part('commercial', 'Commercial', 6400, 2), part('not_set', 'Not set', 900, 1)], accounts: [part('new', 'New accounts', 11300, 6), part('existing', 'Existing customers', 5200, 4)], builder: { amount: 21450, jobs: 9, unpriced: 2 } }
+  const nothing = { types: null, accounts: null, builder: null }
+  await page.route('**/api/reports/forecast', (route) => route.fulfill(json({
+    ...FORECAST_QUOTES, periods: { ...FORECAST_QUOTES.periods, month: outlook('December 2026', { soFar: 16500, likely: null, low: null, high: null, bestStretch: null, why: 'short_history', goal: null }) },
+    recurring: { plans: 38, perMonth: 7900, started: { plans: 4, perMonth: 760 }, ended: { plans: 1, perMonth: 140 } }, split: { periods: { month, quarter: nothing, year: nothing }, typeNames: ['Residential', 'Commercial', 'Builder'], noTypes: false },
+  })))
+  await page.goto('/dev-harness/reports-home?tab=forecast')
+  const card = page.getByTestId('forecast-split')
+  await expect(card).toContainText('Not set')
+  await expect(card.getByText('Sold so far')).toHaveCount(2)
+  await expect(page.getByTestId('forecast-builder')).toContainText('Builder work, not in Sold: $21,450 on 9 lot jobs')
+  await expect(card).toContainText('started 4 ($760 a month), ended 1 ($140 a month)')
+  await expectNoSidewaysScroll(page)
+  // A period with nothing to tell apart keeps only the plans.
+  await page.getByLabel('Forecast period').selectOption('quarter')
+  await expect(card.getByText('Sold so far')).toHaveCount(0)
+  await expect(card).toContainText('38 active recurring plans')
+})
+test('reports forecast / a new company with nothing sold: says what it needs', async ({ page }) => {
+  await mockApi(page)
+  await mockForecastMeta(page)
+  const nothing = { types: null, accounts: null, builder: null }
+  await page.route('**/api/reports/forecast', (route) => route.fulfill(json({ ...FORECAST_QUOTES, months: [], recurring: null, deals: { live: [], quiet: [], saidNo: null }, periods: { ...FORECAST_QUOTES.periods, month: outlook('December 2026', { soFar: 0, likely: null, low: null, high: null, bestStretch: null, why: 'few_sales', goal: null }) }, split: { periods: { month: nothing, quarter: nothing, year: nothing }, typeNames: ['Residential', 'Commercial', 'Builder'], noTypes: false } })))
+  await page.goto('/dev-harness/reports-home?tab=forecast')
+  await expect(page.getByTestId('forecast-split')).toContainText('Nothing sold yet')
+  await expect(page.getByTestId('forecast-split')).toContainText('Residential, Commercial, Builder')
+  await expectNoSidewaysScroll(page)
+})
 test('reports forecast / a failed answer shows a message, not a blank page', async ({ page }) => {
   await mockApi(page)
   await mockForecastMeta(page)

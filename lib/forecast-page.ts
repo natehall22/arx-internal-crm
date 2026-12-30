@@ -5,8 +5,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { loadContractedValue } from '@/lib/dashboard-role-loaders'
+import { contractYear, loadContractedValue, planContractValue } from '@/lib/dashboard-role-loaders'
 import { buildForecastRows, liveRows, loadForecastDealList, quietRows, saidNoRow, startForecastReads, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
+import { loadForecastSplit, type ForecastSplit } from '@/lib/forecast-split-db'
 import { workdays, type Pace, type StageKey } from '@/lib/forecast-plan'
 import { learnFunnel, learnQuotes, quoteRecords, type LearnedFunnel, type LearnedStep, type NamedSpan } from '@/lib/goals-forecast'
 import { SOLD_HISTORY_MS, buildForecastHistory, fetchMonthlyGoalRows, loadSavedGoals, sitOutcomesOf, soldRowsOf } from '@/lib/goals-scorecard'
@@ -17,6 +18,7 @@ import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics
 import { resolveOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
 import { goalDollars, goalFor, lastDayOf as lastDay, monthName, periodSpan, readSavedGoals, type Goal, type PeriodKey, type SavedGoals } from '@/lib/revenue-goal'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
+import { isOneOffPlan, recurringPlanInForceOn, type ServicePlan } from '@/lib/service-plans'
 import { loadServicePlans } from '@/lib/service-plans-db'
 import { lookBack, soldOutlook, type LookBack, type SoldOutlook, type SoldRow } from '@/lib/sold-outlook'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -31,6 +33,23 @@ const MIN_AVERAGE = 10
 export type PeriodView = SoldOutlook & { label: string; start: string; end: string; goal: Goal; /** Mon-Fri after today. */ workdays: number }
 export type MonthRow = { month: string; sold: number; sales: number; doors: number; sets: number; sits: number; quotes: number }
 export type AverageSale = { value: number | null; sales: number; days: number | null; before: { value: number; sales: number } | null; move: LearnedStep['move']; best: { value: number; sales: number; label: string } | null }
+
+type PlanCount = { plans: number; perMonth: number }
+export type RecurringView = PlanCount & { started?: PlanCount; ended?: PlanCount }
+
+/** Plans that began and stopped since the month began, by their own dates (`recurringPlanInForceOn`), each at its value over a full year. */
+export function planMoves(plans: readonly ServicePlan[], monthStart: string, today: string): { started: PlanCount; ended: PlanCount } {
+  const dayBefore = addDaysYmd(monthStart, -1)
+  const sum = (list: ServicePlan[], day: string): PlanCount => {
+    const { from, to } = contractYear(day)
+    // A plan that began this month is valued as if it had run the whole year; one that ended, as if it had gone on.
+    return { plans: list.length, perMonth: Math.round(list.reduce((t, p) => t + planContractValue({ ...p, status: 'active', start_date: p.start_date > from ? from : p.start_date, end_date: null, paused_until: null }, from, to).value, 0) / 12) }
+  }
+  return {
+    started: sum(plans.filter((p) => recurringPlanInForceOn(p, today) === true && recurringPlanInForceOn(p, dayBefore) === false), today),
+    ended: sum(plans.filter((p) => recurringPlanInForceOn(p, dayBefore) === true && recurringPlanInForceOn(p, today) === false), dayBefore),
+  }
+}
 
 export type ForecastPage = {
   shape: ForecastShape
@@ -47,8 +66,10 @@ export type ForecastPage = {
   lookBack: LookBack | null
   /** Inspections of the last year (older than a week) whose result nobody saved, those of the last week still to be saved, and sales with no inspection saved. */
   gaps: { noResult: number; booked: number; notInYet: number; salesNoSit: number; sales: number }
-  /** Recurring plan work, which is never part of Sold. */
-  recurring: { plans: number; perMonth: number } | null
+  /** Recurring plan work, which is never part of Sold: what is active, and what started and ended this month. */
+  recurring: RecurringView | null
+  /** What is sold, by customer type and new or existing account, and builder work that is not in Sold. Left out by an older server. */
+  split?: ForecastSplit
   deals: { live: ForecastRow[]; quiet: ForecastRow[]; saidNo: ForecastRow | null }
 }
 
@@ -160,20 +181,25 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
   const doors = yearOfDoors(admin, orgId, now, doorRepeatMinutes(settings))
   const shape = await loadForecastShape(admin, orgId, profile, now, doors)
   const soldFrom = now.getTime() - SOLD_HISTORY_MS
+  const inHistory = (r: { customer_signed_at: string }) => { const t = Date.parse(r.customer_signed_at); return t >= soldFrom && t < now.getTime() }
+  const plansRead = profile.features.servicePlans ? loadServicePlans(admin, orgId).then((r) => (r.ready ? r.plans : [])) : Promise.resolve([] as ServicePlan[])
   // The Contracted recurring revenue card's own number: the next 12 months, as a month.
-  const recurringRead = async () => {
-    const plans = profile.features.servicePlans ? await loadServicePlans(admin, orgId) : null
-    return plans?.ready && plans.plans.some((p) => p.status === 'active') ? loadContractedValue(admin, orgId, plans.plans, today, addDaysYmd(today, 364), zone) : null
+  const recurringRead = async (): Promise<RecurringView | null> => {
+    const plans = (await plansRead).filter((p) => !isOneOffPlan(p))
+    const value = plans.some((p) => p.status === 'active') ? await loadContractedValue(admin, orgId, plans, contractYear(today).from, contractYear(today).to, zone) : { counted: 0, total: 0 }
+    const moves = planMoves(plans, months.month.start, today)
+    return value && (value.counted > 0 || moves.ended.plans > 0) ? { plans: value.counted, perMonth: Math.round(value.total / 12), ...moves } : null
   }
-  const [sales, history, quoteRows, goalRows, recurring, deals] = await Promise.all([
+  const [sales, history, quoteRows, goalRows, recurring, deals, split] = await Promise.all([
     reads.sales,
     shape === 'field' ? buildForecastHistory(admin, orgId, yearAgo, nowIso, sitOutcomesOf(settings), { payments: false, reads: { doors: doors(), visits: reads.visits, deals: reads.deals, updates: reads.results, contracts: reads.sales } }) : null,
     reads.quotes,
     fetchMonthlyGoalRows(admin, orgId, goalMonths(today)),
     recurringRead(),
     dealsRead,
+    reads.sales.then((all) => loadForecastSplit(admin, orgId, { reads, signed: all.filter(inHistory), settings, zone, today, spans: months, roofing: profile.id === 'roofing', plans: plansRead })),
   ])
-  const rows = soldRowsOf(sales.filter((r) => { const t = Date.parse(r.customer_signed_at); return t >= soldFrom && t < now.getTime() }), zone)
+  const rows = soldRowsOf(sales.filter(inHistory), zone)
 
   const sent = quoteRecords(quoteRows, nowIso)
 
@@ -241,7 +267,8 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
     pace,
     lookBack: periods.month.likely === null ? null : lookBack(rows, today, periods.month.daysLeft + 1),
     gaps: { noResult: past.filter((s) => s.noResult).length, booked: past.length, notInYet: visits.filter((s) => s.at >= weekAgo && s.noResult).length, salesNoSit: shape === 'field' ? history!.sales.filter((s) => !s.opportunityId || !satDeals.has(s.opportunityId)).length : 0, sales: shape === 'field' ? history!.sales.length : 0 },
-    recurring: recurring && recurring.counted > 0 ? { plans: recurring.counted, perMonth: Math.round(recurring.total / 12) } : null,
+    recurring,
+    split,
     deals: { live: liveRows(dealRows), quiet: quietRows(dealRows), saidNo: saidNoRow(dealRows) },
   }
 }
