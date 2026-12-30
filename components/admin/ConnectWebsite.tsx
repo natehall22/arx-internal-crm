@@ -200,7 +200,7 @@ function PageOn({ data, busy, act, test, result }: { data: Data; busy: string | 
         </ul>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div className="min-w-0">
           <h4 className="font-semibold">Button for your website</h4>
           <p>Paste this into your site, or send it to the person who runs it.</p>
