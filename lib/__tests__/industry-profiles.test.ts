@@ -406,7 +406,7 @@ describe('review fixes', () => {
       { value: 'sqft', label: 'Per Sq Ft', desc: 'square foot' },
       { value: 'lf', label: 'Per Linear Ft', desc: 'linear foot' },
     ])
-    const page = read('app/admin/pricing/page.tsx')
+    const page = read('app/admin/pricing/ServiceTypesPanel.tsx')
     expect(page).toContain('useOrgProfile().pricebook.serviceTypeUnits')
     expect(page).not.toContain("{ value: 'square', label: 'Per Square'")
   })

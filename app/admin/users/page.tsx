@@ -931,7 +931,7 @@ export default function UsersPage() {
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-sm font-medium text-gray-900">Role Preset</h3>
                       <Link
-                        href="/admin/presets"
+                        href="/admin/roles?tab=presets"
                         className="text-xs text-brand-700 hover:text-brand-800"
                       >
                         Manage Presets →
@@ -945,7 +945,7 @@ export default function UsersPage() {
                       <div className="p-4 bg-gray-50 rounded-lg text-center">
                         <p className="text-sm text-gray-700 mb-2">No presets configured yet</p>
                         <Link
-                          href="/admin/presets"
+                          href="/admin/roles?tab=presets"
                           className="text-sm text-brand-700 hover:text-brand-800 font-medium"
                         >
                           Create your first preset →

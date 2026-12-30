@@ -79,6 +79,9 @@ const nextConfig = {
       // The commission estimator page became the dashboard's "What could I make?" pay calculator (2026-12-26).
       { source: '/commissions/estimator', destination: '/dashboard', permanent: false },
       { source: '/admin/sisu', destination: '/admin/sisu/incentives', permanent: false },
+      // Presets are a tab of Roles & permissions; the price book is a tab of Pricing. Any query string is carried over.
+      { source: '/admin/presets', destination: '/admin/roles?tab=presets', permanent: false },
+      { source: '/admin/proposals', destination: '/admin/pricing?tab=price-book', permanent: false },
     ]
   },
 }

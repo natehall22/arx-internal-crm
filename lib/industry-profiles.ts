@@ -267,7 +267,7 @@ export type IndustryProfile = {
   jobPhotos?: 'optional'
 }
 
-/** Today's add-on units, in the order the add-on form shows them (app/admin/proposals/page.tsx). */
+/** Today's add-on units, in the order the add-on form shows them (app/admin/pricing/PriceBookPanel.tsx). */
 const BASE_UNITS: readonly PricebookUnit[] = [
   { value: 'each', label: 'Each' },
   { value: 'lf', label: 'Linear Foot' },
@@ -451,7 +451,7 @@ const lawnLandscape: IndustryProfile = {
   },
   dispositionText: { bad_roof: 'Not a fit (no contact)' },
   settingsText: {
-    '/admin/proposals': 'Price book items, price visibility, quote templates and service prices',
+    '/admin/pricing?tab=price-book': 'Price book items, price visibility, quote templates and service prices',
     '/admin/scheduling': 'Who takes estimate visits and your calendar settings',
     '/admin/teams': 'Groups of people in your company',
     '/admin/regions': 'The areas your company works in',
@@ -528,7 +528,7 @@ const exteriorCleaning: IndustryProfile = {
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN, phoneTabs: SERVICE_PHONE_TABS },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).
-  settingsText: { '/admin/proposals': 'Price book items, price visibility, quote templates and service prices' },
+  settingsText: { '/admin/pricing?tab=price-book': 'Price book items, price visibility, quote templates and service prices' },
   outcomeText: {
     no_problems_found: { label: 'Nothing needed', description: 'The property looked fine; no work needed' },
     needs_repair: { label: 'Small job', description: 'A small fix, not a full job' },
@@ -629,7 +629,7 @@ const homeBuilder: IndustryProfile = {
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).
-  settingsText: { '/admin/proposals': 'Price book items, price visibility, quote templates and service prices' },
+  settingsText: { '/admin/pricing?tab=price-book': 'Price book items, price visibility, quote templates and service prices' },
   today: {
     order: ['jobs-to-schedule', 'overdue-installs', 'unsigned-proposals', 'awaiting-payment', 'unpaid-invoices'],
     hidden: [],
@@ -711,7 +711,7 @@ const serviceTrades: IndustryProfile = {
   },
   dispositionText: { bad_roof: 'Not a fit (no contact)' },
   settingsText: {
-    '/admin/proposals': 'Price book items, price visibility, quote templates and service prices',
+    '/admin/pricing?tab=price-book': 'Price book items, price visibility, quote templates and service prices',
     '/admin/scheduling': 'Who takes estimates and your calendar settings',
     '/admin/teams': 'Groups of people in your company',
     '/admin/regions': 'The areas your company works in',

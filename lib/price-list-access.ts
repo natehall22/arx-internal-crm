@@ -8,6 +8,13 @@ export function canEditPriceLists(role: string | null | undefined): boolean {
   return !!role && PRICE_LIST_EDIT_ROLES.includes(role)
 }
 
+/** Who may change service types: ONE role check for the Service types tab and for that list's writes (client-safe). */
+export const SERVICE_TYPE_EDIT_ROLES: readonly string[] = ['admin', 'operations', 'owner']
+
+export function canEditServiceTypes(role: string | null | undefined): boolean {
+  return !!role && SERVICE_TYPE_EDIT_ROLES.includes(role)
+}
+
 export const PRICE_LIST_NAME_MAX = 120
 
 /** A price list name from a request: trimmed, 1–120 characters, or why not. */

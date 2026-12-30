@@ -56,18 +56,18 @@ describe('settings registry', () => {
   it('one price entry and one Vendors entry; the old split names are gone', () => {
     const items = SETTINGS_GROUPS.flatMap((g) => g.items)
     const titles = items.map((i) => i.title)
-    expect(titles).toContain('Pricing & price book')
+    expect(titles).toContain('Pricing')
     expect(titles).toContain('Vendors')
     for (const old of ['Pricing & costs', 'Proposals & add-ons', 'Suppliers']) expect(titles).not.toContain(old)
     expect(items.map((i) => i.href)).not.toContain('/admin/pricing')
     expect(items.find((i) => i.title === 'Vendors')?.href).toBe('/admin/suppliers')
-    const price = items.find((i) => i.title === 'Pricing & price book')
+    const price = items.find((i) => i.title === 'Pricing')
     expect(price?.access).toBe('leadership')
     expect(price?.description).not.toMatch(/dump|overhead/i)
     // search still finds it by the old words
     const g = visibleSettingsGroups(all)
-    expect(hrefs(filterSettingsGroups(g, 'adders'))).toContain('/admin/proposals')
-    expect(hrefs(filterSettingsGroups(g, 'price per square'))).toContain('/admin/proposals')
+    expect(hrefs(filterSettingsGroups(g, 'adders'))).toContain('/admin/pricing?tab=price-book')
+    expect(hrefs(filterSettingsGroups(g, 'price per square'))).toContain('/admin/pricing?tab=price-book')
     expect(hrefs(filterSettingsGroups(g, 'suppliers'))).toContain('/admin/suppliers')
   })
   it('only leadership roles open the hub', () => {

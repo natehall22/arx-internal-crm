@@ -32,7 +32,7 @@ describe('quick pricing (staff Items step)', () => {
     expect(screen.queryByTestId('set-cost-link')).toBeNull()
     expect(screen.getAllByRole('spinbutton')).toHaveLength(1) // the quantity box only
     rerender(<QuickPricing items={noCost} lines={[]} categoryLabel={id} saleCents={0} showCosts canEditPricebook problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
-    expect(screen.getByTestId('set-cost-link').getAttribute('href')).toBe('/admin/proposals')
+    expect(screen.getByTestId('set-cost-link').getAttribute('href')).toBe('/admin/pricing?tab=price-book')
   })
 
   it('without cost access: the Quote tile only, no cost column, no break-even (field roles and sales reps)', () => {

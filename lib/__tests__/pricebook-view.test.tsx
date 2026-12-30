@@ -26,7 +26,7 @@ it('says nothing about tax when sales tax is off', () => {
 
 it('Add item only for people who may add', () => {
   const first = render(view())
-  expect(screen.getByRole('link', { name: 'Add item' }).getAttribute('href')).toBe('/admin/proposals')
+  expect(screen.getByRole('link', { name: 'Add item' }).getAttribute('href')).toBe('/admin/pricing?tab=price-book')
   first.unmount()
   render(view({ canAdd: false }))
   expect(screen.queryByRole('link', { name: 'Add item' })).toBeNull()

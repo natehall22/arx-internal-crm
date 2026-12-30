@@ -33,7 +33,7 @@ export function buildFinishSetupItems(facts: {
     { id: 'team', label: 'Invite your team', done: facts.users > 1, href: '/admin/users' },
     { id: 'quote', label: 'Send your first quote', done: facts.quotes > 0, href: '/proposals/builder' },
     { id: 'logo', label: 'Upload your logo', done: facts.hasLogo, href: '/admin/settings' },
-    { id: 'pricebook', label: 'Add something to your price book', done: facts.pricebookItems > 0, href: '/admin/proposals' },
+    { id: 'pricebook', label: 'Add something to your price book', done: facts.pricebookItems > 0, href: '/admin/pricing?tab=price-book' },
     { id: 'crew', label: 'Add a crew', done: facts.crews > 0, href: '/admin/subs' },
   ]
   if (facts.servicePlansOn) items.push({ id: 'plan', label: 'Create a service plan', done: facts.planTemplates > 0, href: '/admin/s/jobs#plan-templates' })

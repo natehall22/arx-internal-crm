@@ -38,7 +38,7 @@ describe('price-book cost is for people with reports:financials only (Nathan 202
   })
 
   it('the editor shows the cost inputs, markup and calculated price only when canSeeCosts', () => {
-    const page = read('app/admin/proposals/page.tsx')
+    const page = read('app/admin/pricing/PriceBookPanel.tsx')
     const gate = page.indexOf('{canSeeCosts && (')
     const costs = page.indexOf('Your Costs (per')
     const markup = page.indexOf('Profit Markup')

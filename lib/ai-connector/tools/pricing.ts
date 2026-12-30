@@ -256,7 +256,7 @@ export const addPriceBookItem = writeTool({
           { label: 'Commissionable', value: yesNo(r.is_commissionable) },
           ...COST_FIELD_LIST.filter((f) => r[f] !== undefined).map((f) => ({ label: ITEM_LABELS[f], value: showItemValue(f, r[f], 'fixed') })),
         ],
-        links: [link('Open the price book', '/admin/proposals')],
+        links: [link('Open the price book', '/admin/pricing?tab=price-book')],
         recordIds: [String(r.pricebook_id)],
         warnings: (same ?? []).length > 0 ? ['An item with this name is already on this price list.'] : [],
       }
@@ -266,7 +266,7 @@ export const addPriceBookItem = writeTool({
       const r = await createPricebookItem(ctx.admin, ctx.orgId, g.caller, g.data)
       if (!r.ok) throw refusal(r, 'item_refused')
       const id = String(r.item.id)
-      return { summary: `Price book item "${g.row.name}" added.${r.warning ? ` ${r.warning}` : ''}`, links: [link('Open the price book', '/admin/proposals')], recordIds: [String(g.row.pricebook_id), id] }
+      return { summary: `Price book item "${g.row.name}" added.${r.warning ? ` ${r.warning}` : ''}`, links: [link('Open the price book', '/admin/pricing?tab=price-book')], recordIds: [String(g.row.pricebook_id), id] }
     },
   },
 })
@@ -343,7 +343,7 @@ export const changePriceBookItem = writeTool({
           // Old → new for every value the save changes (cost lines exist only when the person may see and set costs).
           ...g.changed.map((f) => ({ label: ITEM_LABELS[f] ?? f, value: `${showItemValue(f, g.item[f], pt)} → ${showItemValue(f, g.update[f], pt)}` })),
         ],
-        links: [link('Open the price book', '/admin/proposals')],
+        links: [link('Open the price book', '/admin/pricing?tab=price-book')],
         recordIds: [g.item.id],
         warnings: [...(g.changed.includes('unit_price') ? [PRICE_LOCK_WARNING] : []), g.timeRate ? UNBILLED_TIME_WARNING : 'Quotes, invoices and plans already made are not changed.'],
       }
@@ -352,7 +352,7 @@ export const changePriceBookItem = writeTool({
       const g = await changeItemInput(ctx, a)
       const r = await updatePricebookItem(ctx.admin, ctx.orgId, g.caller, g.data)
       if (!r.ok) throw refusal(r, 'item_refused')
-      return { summary: `Price book item "${g.data.name}" changed.${r.warning ? ` ${r.warning}` : ''}`, links: [link('Open the price book', '/admin/proposals')], recordIds: [g.item.id] }
+      return { summary: `Price book item "${g.data.name}" changed.${r.warning ? ` ${r.warning}` : ''}`, links: [link('Open the price book', '/admin/pricing?tab=price-book')], recordIds: [g.item.id] }
     },
   },
 })
@@ -392,7 +392,7 @@ export const retirePriceBookItem = writeTool({
           { label: 'Price', value: showItemValue('unit_price', g.item.unit_price, g.item.price_type) },
           { label: 'Change', value: g.restore ? 'Offered again on new quotes' : 'No longer offered on new quotes' },
         ],
-        links: [link('Open the price book', '/admin/proposals')],
+        links: [link('Open the price book', '/admin/pricing?tab=price-book')],
         recordIds: [g.item.id],
         warnings: g.restore ? [] : ['Nothing is deleted. Quotes, invoices and plans already made keep their lines. The price book screen does not list retired items; ask the AI to restore it if needed.'],
       }
@@ -401,7 +401,7 @@ export const retirePriceBookItem = writeTool({
       const g = await retireInput(ctx, a)
       const r = await setPricebookItemActive(ctx.admin, ctx.orgId, g.item.id, g.restore)
       if (!r.ok) throw refusal(r, 'retire_refused')
-      return { summary: `Price book item "${g.item.name ?? 'Item'}" ${g.restore ? 'restored' : 'retired'}.`, links: [link('Open the price book', '/admin/proposals')], recordIds: [g.item.id] }
+      return { summary: `Price book item "${g.item.name ?? 'Item'}" ${g.restore ? 'restored' : 'retired'}.`, links: [link('Open the price book', '/admin/pricing?tab=price-book')], recordIds: [g.item.id] }
     },
   },
 })

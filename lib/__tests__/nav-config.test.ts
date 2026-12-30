@@ -104,7 +104,7 @@ describe('nav config', () => {
     })
     it('Money → Bonuses: payroll admins and regional bonus approvers; nobody else; independent of the incentives switch', () => {
       expect(leaves(ctx({ role: 'owner', flags: { isPayrollAdmin: true } }))).toContain('/admin/bonuses')
-      expect(leaves(ctx({ role: 'regional_manager' }))).toEqual(['/admin/bonuses'])
+      expect(leaves(ctx({ role: 'regional_manager' }))).toEqual(['/commissions/team', '/admin/bonuses'])
       expect(leaves(ctx({ role: 'regional_setter_manager' }))).toContain('/admin/bonuses')
       expect(leaves(ctx({ role: 'sales_manager' }))).not.toContain('/admin/bonuses')
       expect(leaves(ctx({ role: 'setter' }))).not.toContain('/admin/bonuses')
