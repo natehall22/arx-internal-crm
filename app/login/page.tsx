@@ -1,5 +1,6 @@
 import { type Metadata } from 'next'
 import Link from 'next/link'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 
 import { safeNextPath } from '@/lib/safe-next-path'
@@ -9,7 +10,9 @@ import AuthShell, {
   authLabelClass,
   authNoticeClass,
 } from '@/components/AuthShell'
+import FindCompanyForm from './FindCompanyForm'
 import ForgotPasswordForm from './ForgotPasswordForm'
+import { LAST_COMPANY_COOKIE, appBaseDomain, normalizeSubdomain } from '@/lib/company-host'
 import { authShellCompanyFor, loadLoginCompany, productPageIcons } from '@/lib/company-login'
 
 export const dynamic = 'force-dynamic'
@@ -23,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams?: { next?: string; error?: string; inactive?: string }
+  searchParams?: { next?: string; error?: string; inactive?: string; problem?: string; company?: string }
 }) {
   // Empty when no page was asked for: the sign-in route then decides.
   const nextPath = safeNextPath(searchParams?.next, '')
@@ -36,13 +39,33 @@ export default async function LoginPage({
   if (login.state === 'unknown') notFound()
   const company = authShellCompanyFor(login)
 
-  if (login.state === 'apex' || login.state === 'unavailable') {
+  if (login.state === 'apex') {
+    const problem = searchParams?.problem
+    return (
+      <AuthShell
+        title="Sign in"
+        company={company}
+        footer={
+          <Link href="/" className="inline-flex min-h-[44px] items-center px-2 text-[#E2BF73] hover:text-[#EBCD8B]">
+            Go to the home page
+          </Link>
+        }
+      >
+        <FindCompanyForm
+          baseDomain={appBaseDomain() ?? ''}
+          nextPath={nextPath}
+          problem={problem}
+          company={problem ? searchParams?.company : normalizeSubdomain(cookies().get(LAST_COMPANY_COOKIE)?.value) ?? ''}
+        />
+      </AuthShell>
+    )
+  }
+
+  if (login.state === 'unavailable') {
     return (
       <AuthShell title="Sign in" company={company}>
         <div role="alert" className={authNoticeClass.warning}>
-          {login.state === 'apex'
-            ? "Open your company's web address to sign in. Ask your administrator if you don't have it."
-            : 'Sign-in is unavailable right now. Please try again in a minute.'}
+          Sign-in is unavailable right now. Please try again in a minute.
         </div>
       </AuthShell>
     )

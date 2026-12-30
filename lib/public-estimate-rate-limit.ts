@@ -33,6 +33,12 @@ export function consumePublicEstimateRateLimit(options: {
   return { ok: true, remaining: options.limit - existing.count }
 }
 
+/** Give one try back: for a limit that counts only failures. Counting first keeps many requests at once inside the limit. */
+export function returnPublicEstimateRateLimit(key: string): void {
+  const bucket = buckets.get(key)
+  if (bucket && bucket.count > 0) bucket.count -= 1
+}
+
 /** Test helper — clears buckets between unit tests. */
 export function resetPublicEstimateRateLimitForTests() {
   buckets.clear()

@@ -30,6 +30,9 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
 /** Header the iPhone app sends with every request once the user has entered their company code. */
 export const COMPANY_CODE_HEADER = 'x-company-code'
 
+/** The company this browser last found from the bare product address (just its web name; host-only, sent to /login only). */
+export const LAST_COMPANY_COOKIE = 'capitol_company'
+
 /** Validate a company address for storing on `orgs.subdomain`. Returns the stored form, or null when not allowed. */
 export function normalizeSubdomain(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
@@ -94,6 +97,24 @@ export function classifyHost(host: string | null | undefined, baseDomain: string
   const sub = normalizeSubdomain(label)
   if (!sub || label.includes('.')) return { kind: 'invalid' }
   return { kind: 'company', subdomain: sub }
+}
+
+/**
+ * The company names a person can have meant by what they typed or pasted as "your company's web address": `acme`, `Acme.<base>`,
+ * `https://acme.<base>/login`. Empty for anything that is not a usable name directly under the base domain. Two only when there
+ * is a space inside ("Acme Lawn": `acmelawn`, then `acme-lawn`); never guess past those.
+ */
+export function subdomainsFromTyped(raw: unknown, baseDomain: string | null = appBaseDomain()): string[] {
+  if (typeof raw !== 'string' || raw.length > 4096 || !baseDomain) return []
+  // A copied address can carry invisible characters.
+  const visible = raw.toLowerCase().replace(/[\u200b-\u200d\u2060\ufeff]/g, '').trim()
+  const names = ['', '-'].flatMap((space) => {
+    const typed = visible.replace(/\s+/g, space).replace(/^(?:https?:)?\/*/, '')
+    const name = hostnameFromHeader(typed.split(/[/\\?#]/)[0]).replace(/^www\./, '')
+    const host = classifyHost(name.includes('.') ? name : `${name}.${baseDomain}`, baseDomain)
+    return host.kind === 'company' ? [host.subdomain] : []
+  })
+  return Array.from(new Set(names))
 }
 
 /* ------------------------------------------------------------------------ *
