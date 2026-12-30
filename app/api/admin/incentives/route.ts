@@ -5,14 +5,13 @@ import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { listHeatWins, setHeatWinHandedOut } from '@/lib/sisu-handout'
-import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { cleanHeatInput, heatDay, heatMetricsFor, heatRewardTypesFor, HEAT_EXTRAS_NOT_READY, mayPutMoneyOnHeat, type HeatOptionsContext } from '@/lib/sisu-heat-input'
 import { heatExtrasReady } from '@/lib/sisu-heat-prize'
 
 export const dynamic = 'force-dynamic'
 
-/** canSetMoney: only owners / admins may put money (cash or gift card) on a heat (owner, 2026-12-16). Not PAYROLL_ADMIN_ROLES (that includes operations). */
-type AdminContext = { userId: string; orgId: string; role: string; canSetMoney: boolean; /** May open the prize store's Manage page. */ canRunStore: boolean }
+/** canSetMoney: only owners / admins may mark a heat win handed out, and may put money (cash or gift card) on a heat (owner, 2026-12-16). Not PAYROLL_ADMIN_ROLES (that includes operations). */
+type AdminContext = { userId: string; orgId: string; role: string; canSetMoney: boolean }
 
 /**
  * Resolves the caller once — identity, active check, role and org in a single pass.
@@ -33,7 +32,7 @@ async function requireIncentivesAdmin(): Promise<AdminContext | NextResponse> {
   if (!profile.org_id) {
     return NextResponse.json({ error: 'No org found' }, { status: 400 })
   }
-  return { userId: profile.id, orgId: profile.org_id, role: profile.role, canSetMoney: mayPutMoneyOnHeat(profile), canRunStore: isContestAdmin(profile) }
+  return { userId: profile.id, orgId: profile.org_id, role: profile.role, canSetMoney: mayPutMoneyOnHeat(profile) }
 }
 
 /** What this company may pick on a heat now: soft wash sales (switch on) and the prize reward, once migration 202612210100 is in. */
@@ -73,10 +72,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ heats: [], badges: [], users: users ?? [] })
   }
 
+  // Cycles are gone; a screen left open from before still asks for this.
+  if (resource === 'payout_queue') return NextResponse.json({ error: 'The payout queue moved to "Prizes to hand out". Refresh the page.' }, { status: 410 })
+
   // Heat wins still owed by hand (or, with view=handed_out, the history).
   if (resource === 'prizes') {
     try {
-      return NextResponse.json({ wins: await listHeatWins(admin, orgId, searchParams.get('view') === 'handed_out'), canRunStore: authResult.canRunStore })
+      return NextResponse.json({ wins: await listHeatWins(admin, orgId, searchParams.get('view') === 'handed_out'), canMark: authResult.canSetMoney })
     } catch (e) {
       console.error('[sisu] prizes to hand out not read:', e)
       return NextResponse.json({ error: 'Could not load the prizes. Try again.' }, { status: 500 })
@@ -165,8 +167,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (resource === 'user_badge') {
-    const allowed = ['user_id','badge_id','awarded_by','note','awarded_at']
-    const insertData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
+    const allowed = ['user_id','badge_id','note','awarded_at']
+    // Who gave it is the signed-in person, never a value from the request.
+    const insertData: Record<string, unknown> = { ...Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k))), awarded_by: authResult.userId }
 
     // Verify the target user belongs to this org — prevents awarding badges to users in other orgs
     if (typeof insertData.user_id === 'string') {
@@ -250,9 +253,11 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (resource === 'heat_win') {
+    if (!authResult.canSetMoney) return NextResponse.json({ error: 'Only an owner or admin marks prizes handed out.' }, { status: 403 })
     if (typeof rest.handed_out !== 'boolean') return NextResponse.json({ error: 'handed_out must be true or false' }, { status: 400 })
-    const done = await setHeatWinHandedOut(admin, orgId, authResult.userId, String(id), rest.handed_out)
-    return done.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: done.error }, { status: done.status })
+    if (!rest.handed_out && !(typeof rest.paid_at === 'string' && rest.paid_at)) return NextResponse.json({ error: 'paid_at of the hand-out to undo is required' }, { status: 400 })
+    const done = await setHeatWinHandedOut(admin, orgId, authResult.userId, String(id), rest.handed_out ? null : rest.paid_at)
+    return done.ok ? NextResponse.json({ ok: true, paid_at: done.paid_at }) : NextResponse.json({ error: done.error }, { status: done.status })
   }
 
   if (resource === 'incentive_badge') {

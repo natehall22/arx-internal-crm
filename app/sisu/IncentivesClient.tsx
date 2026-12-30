@@ -133,15 +133,18 @@ const GIVEN = 'Given by a manager'
 
 /**
  * What a badge takes, in one sentence. The badge's own description wins. "Knock ..." while it is still to get, "Knocked ..."
- * once the app awarded it from the count; a rule nothing counts by itself (app/api/sisu/sync) says a manager gives it.
+ * once the app awarded it from the count. A rule nothing counts by itself (app/api/sisu/sync) says a manager gives it,
+ * after a description too: otherwise "10 of 10" could sit there and never arrive.
  */
 export function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string {
-  const own = badge.description?.trim()
-  if (own) return own
   const n = Number(badge.criteria_value ?? 0)
+  const byManager = (rule: string) => `${rule.replace(/[.!\s]+$/, '')}. A manager gives this one.`
+  const own = badge.description?.trim()
+  // What the app counts by itself (app/api/sisu/sync): the firsts, and the two milestones once they have a number.
+  const appCounts = badge.criteria_type.startsWith('first_') || (n > 0 && (badge.criteria_type === 'doors_knocked_milestone' || badge.criteria_type === 'closed_sales_milestone'))
+  if (own) return appCounts ? own : byManager(own)
   const counted = badge.earned && !badge.by_hand
   const sales = n === 1 ? 'sale' : 'sales'
-  const byManager = (rule: string) => `${rule}. A manager gives this one.`
   switch (badge.criteria_type) {
     case 'first_inspection_set':
       return counted ? `Set a first ${words.inspection}` : `Set your first ${words.inspection}`

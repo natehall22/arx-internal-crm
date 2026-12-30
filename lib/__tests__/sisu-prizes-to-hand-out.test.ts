@@ -8,7 +8,7 @@ import { GET, PATCH, POST } from '@/app/api/admin/incentives/route'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const ORG = 'org-1'
-let caller = { id: 'boss', role: 'sales_manager', org_id: ORG }
+let caller = { id: 'boss', role: 'admin', org_id: ORG }
 let signedIn = true
 let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => { if (!signedIn) throw new Error('Unauthorized'); return { authUser: { id: caller.id }, profile: caller } } }))
@@ -20,10 +20,10 @@ const heat = (id: string, reward_type: string, over: Record<string, unknown> = {
 const win = (id: string, heatId: string, over: Record<string, unknown> = {}) => ({ id, org_id: ORG, spiff_program_id: heatId, user_id: 'rep', qualified: true, qualified_at: '2026-12-10T15:00:00Z', payout_amount: null, paid_at: null, cash_on_payroll: null, sale_cancelled_at: null, ...over })
 
 beforeEach(() => {
-  caller = { id: 'boss', role: 'sales_manager', org_id: ORG }
+  caller = { id: 'boss', role: 'admin', org_id: ORG }
   signedIn = true
   db = createFakeDb({
-    users: [{ id: 'rep', org_id: ORG, full_name: 'Jordan Vale' }, { id: 'x', org_id: 'org-2', full_name: 'Other Person' }],
+    users: [{ id: 'rep', org_id: ORG, full_name: 'Jordan Vale' }, { id: 'boss', org_id: ORG, full_name: 'Sam Boss' }, { id: 'x', org_id: 'org-2', full_name: 'Other Person' }],
     spiff_programs: [heat('card', 'gift_card', { reward_note: 'From Sam' }), heat('cash', 'cash'), heat('hat', 'prize', { reward_note: 'Hat', reward_amount: null }), heat('clap', 'recognition', { reward_amount: null }), heat('gone', 'gift_card', { status: 'cancelled' }), { ...heat('theirs', 'gift_card'), org_id: 'org-2' }],
     spiff_achievements: [
       win('card-old', 'card', { qualified_at: '2025-01-02T15:00:00Z' }),
@@ -37,6 +37,7 @@ beforeEach(() => {
       { ...win('their-win', 'theirs'), org_id: 'org-2', user_id: 'x' },
     ],
     sisu_audit_log: [],
+    payroll_bonus_lines: [],
   })
 })
 
@@ -45,8 +46,9 @@ const list = async (view = '') => {
   return { status: res.status, body: await res.json() }
 }
 const ids = async (view = '') => (await list(view)).body.wins.map((w: { id: string }) => w.id)
-const tap = async (id: string, handed_out: unknown = true) => {
-  const res = await PATCH({ json: async () => ({ resource: 'heat_win', id, handed_out }) } as never)
+/** An undo names the hand-out it takes back: by default the one stored now. */
+const tap = async (id: string, handed_out: unknown = true, paid_at: unknown = handed_out === false ? db.tables.spiff_achievements.find((a) => a.id === id)?.paid_at ?? '2026-12-29T00:00:00.000Z' : undefined) => {
+  const res = await PATCH({ json: async () => ({ resource: 'heat_win', id, handed_out, paid_at }) } as never)
   return { status: res.status, body: await res.json() }
 }
 const row = (id: string) => db.tables.spiff_achievements.find((a) => a.id === id)!
@@ -58,7 +60,7 @@ describe('the list', () => {
   })
   it('says who, what, which heat and the company day it was won', async () => {
     const [cash, gone, card] = (await list()).body.wins
-    expect(cash).toMatchObject({ who: 'Jordan Vale', what: '$40 Cash', heat: 'Heat cash', won_on: '2026-12-27', note: null })
+    expect(cash).toMatchObject({ who: 'Jordan Vale', what: '$40 Cash', locked: false, heat: 'Heat cash', won_on: '2026-12-27', note: null })
     expect(card).toMatchObject({ what: 'Gift card · $100', detail: 'From Sam', won_on: '2025-01-02' })
     expect(gone.note).toBe('This heat was cancelled. A sale behind this win was cancelled.')
   })
@@ -124,5 +126,87 @@ describe('cycles are gone', () => {
     const made = await POST({ json: async () => ({ resource: 'incentive_cycle', label: 'x' }) } as never)
     expect(made.status).toBe(400)
     expect(db.tables.incentive_cycles).toBeUndefined()
+  })
+})
+
+describe('cents', () => {
+  it('a $37.50 reward says $37.50, cash or gift card', async () => {
+    row('cash-hand').payout_amount = 37.5
+    db.tables.spiff_programs.find((h) => h.id === 'card')!.reward_amount = '37.50'
+    const wins = (await list()).body.wins
+    expect(wins.find((w: { id: string }) => w.id === 'cash-hand').what).toBe('$37.50 Cash')
+    expect(wins.find((w: { id: string }) => w.id === 'card-old').what).toBe('Gift card · $37.50')
+  })
+})
+
+describe('only owners and admins mark', () => {
+  it('a manager sees the list and may not change it', async () => {
+    caller = { id: 'boss', role: 'sales_manager', org_id: ORG }
+    const { status, body } = await list()
+    expect([status, body.canMark]).toEqual([200, false])
+    expect((await tap('card-old')).status).toBe(403)
+    expect((await tap('card-old', false)).status).toBe(403)
+    expect(row('card-old').paid_at).toBeNull()
+    expect(audits()).toEqual([])
+    caller = { id: 'boss', role: 'owner', org_id: ORG }
+    expect((await list()).body.canMark).toBe(true)
+  })
+  it('the history says who marked it, and the audit row keeps what the reward said', async () => {
+    await tap('card-old')
+    expect((await list('&view=handed_out')).body.wins[0].handed_out_by).toBe('Sam Boss')
+    expect(db.tables.sisu_audit_log[0].detail).toMatchObject({ reward: 'Gift card · $100', note: 'From Sam', heat: 'card', user: 'rep' })
+  })
+})
+
+describe('an undo takes back only the hand-out it saw', () => {
+  it('is refused when the win was handed out again since', async () => {
+    const first = (await tap('card-old')).body.paid_at
+    expect(first).toBe(row('card-old').paid_at)
+    row('card-old').paid_at = '2026-12-31T10:00:00.000Z'
+    const res = await tap('card-old', false, first)
+    expect(res.status).toBe(409)
+    expect(row('card-old').paid_at).toBe('2026-12-31T10:00:00.000Z')
+    expect(audits()).toHaveLength(1)
+  })
+  it('needs to say which', async () => {
+    await tap('card-old')
+    expect((await tap('card-old', false, null)).status).toBe(400)
+    expect(row('card-old').paid_at).toBeTruthy()
+  })
+})
+
+describe('payroll cash that payroll will never take', () => {
+  const cashHeat = () => db.tables.spiff_programs.find((h) => h.id === 'cash')!
+  const stuck = async () => (await list()).body.wins.find((w: { id: string }) => w.id === 'cash-payroll')
+  it.each([
+    ['the heat was cancelled', () => { cashHeat().status = 'cancelled' }],
+    ['the reward was changed from cash', () => { cashHeat().reward_type = 'recognition' }],
+  ])('is listed with no way to mark it when %s', async (why, change) => {
+    expect(await stuck()).toBeUndefined()
+    change()
+    expect(await stuck()).toMatchObject({ what: '$40 Cash', locked: true, note: `Marked for payroll, but payroll will not pick it up: ${why}.` })
+    expect((await tap('cash-payroll')).status).toBe(409)
+  })
+  it('is left to payroll once it has a line there', async () => {
+    cashHeat().status = 'cancelled'
+    db.tables.payroll_bonus_lines.push({ id: 'l1', org_id: ORG, source_key: 'sisu:heat:cash:rep', status: 'pending_approval' })
+    expect(await stuck()).toBeUndefined()
+  })
+})
+
+describe('old screens', () => {
+  it('the old payout queue says to refresh', async () => {
+    const res = await GET({ url: 'https://x.test/api/admin/incentives?resource=payout_queue&cycle_id=c1' } as never)
+    expect(res.status).toBe(410)
+    expect((await res.json()).error).toMatch(/Refresh the page/)
+  })
+})
+
+describe('a badge given by hand', () => {
+  it('is stamped with the signed-in person, whatever the request says', async () => {
+    db.tables.incentive_badges = [{ id: 'b1', org_id: ORG, name: 'x' }]
+    db.tables.user_badges = []
+    for (const awarded_by of ['rep', undefined]) await POST({ json: async () => ({ resource: 'user_badge', user_id: 'rep', badge_id: 'b1', awarded_by, note: 'n' }) } as never)
+    expect(db.tables.user_badges.map((b) => b.awarded_by)).toEqual(['boss', 'boss'])
   })
 })

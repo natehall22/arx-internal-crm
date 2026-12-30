@@ -449,7 +449,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
           resource: 'user_badge',
           badge_id: awardBadge.id,
           user_id: awardUserId,
-          awarded_by: currentUserId,
           note: awardNote || null,
         }),
       })
@@ -773,7 +772,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
                 </Select>
               )}
             </Field>
-            <Field label="Note (optional)">
+            <Field label="Note (optional)" hint="They will see this.">
               {(f) => <Input {...f} type="text" value={awardNote} onChange={(e) => setAwardNote(e.target.value)} placeholder="Why are you awarding this?" />}
             </Field>
             <DialogFooter>

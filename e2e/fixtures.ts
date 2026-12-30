@@ -1917,9 +1917,9 @@ export const HARNESS_ADMIN_INCENTIVES = {
   users: [{ id: 'u1', full_name: 'Bartholomew Featherstonehaugh-Smythe', role: 'sales_rep' }, { id: 'u2', full_name: 'Jordan Vale', role: 'setter' }],
 }
 export const HARNESS_HAND_OUT = {
-  canRunStore: true,
+  canMark: true,
   wins: [
-    { id: 'a1', who: 'Jordan Vale', what: 'Gift card · $100', detail: 'Amazon gift card from Sam', heat: 'Gift card for five closed sales', won_on: '2026-12-28', handed_out_on: null, note: null },
-    { id: 'a2', who: 'Bartholomew Featherstonehaugh-Smythe', what: '$250 Cash', detail: null, heat: 'Winter Storm Sprint: most inspections set this month', won_on: '2026-11-30', handed_out_on: null, note: 'A sale behind this win was cancelled.' },
+    { id: 'a1', who: 'Jordan Vale', what: 'Gift card · $100', detail: 'Amazon gift card from Sam', heat: 'Gift card for five closed sales', won_on: '2026-12-28', paid_at: null, handed_out_on: null, handed_out_by: null, locked: false, note: null },
+    { id: 'a2', who: 'Bartholomew Featherstonehaugh-Smythe', what: '$250 Cash', detail: null, heat: 'Winter Storm Sprint: most inspections set this month', won_on: '2026-11-30', paid_at: null, handed_out_on: null, handed_out_by: null, locked: false, note: 'A sale behind this win was cancelled.' },
   ],
 }

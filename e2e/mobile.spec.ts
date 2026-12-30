@@ -4612,7 +4612,7 @@ test('phone: a seven-figure price does not push the pricing page sideways at 320
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 })
 
-// Admin → Sisu → Heats / Cycles / Badges (app/admin/sisu/incentives).
+// Admin → Sisu → Heats / Prizes to hand out / Badges (app/admin/sisu/incentives).
 async function mockSisuAdmin(page: Page) {
   await mockApi(page)
   await page.route('**/api/admin/incentives**', (route) => route.fulfill(json(route.request().url().includes('resource=prizes') ? HARNESS_HAND_OUT : HARNESS_ADMIN_INCENTIVES)))
@@ -4677,6 +4677,7 @@ test('sisu admin / prizes to hand out: fits every width, one tap hands out and U
   await sisuFitsEveryWidth(page)
   await page.getByRole('button', { name: /^Mark handed out: Jordan Vale/ }).click()
   await expect(page.getByText(/Handed out just now/)).toBeVisible()
+  await page.waitForTimeout(1100) // a row ignores taps for a second after it changes
   await page.getByRole('button', { name: /^Undo handed out: Jordan Vale/ }).click()
   await expect(page.getByRole('button', { name: /^Mark handed out: Jordan Vale/ })).toBeVisible()
 })

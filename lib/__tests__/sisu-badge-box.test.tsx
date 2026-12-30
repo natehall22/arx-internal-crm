@@ -53,6 +53,16 @@ describe('what a badge takes, in words', () => {
   })
   it('the badge\'s own description wins, unless blank', () => {
     expect(badgeCriteriaHint(b('doors_knocked_milestone', 200, { description: 'Door machine.' }))).toBe('Door machine.')
+    // The ten types, with and without a description: whatever nothing counts says a manager gives it.
+    const counted = ['first_inspection_set', 'first_closed_sale', 'doors_knocked_milestone', 'closed_sales_milestone']
+    const byHand = ['inspections_set_milestone', 'streak_weekly_inspections', 'streak_weekly_sales', 'close_rate_threshold', 'spiff_winner', 'top_leaderboard']
+    for (const t of counted) for (const description of [null, 'Our words']) expect(badgeCriteriaHint(b(t, 10, { description }))).not.toMatch(/manager/i)
+    for (const t of byHand) {
+      expect(badgeCriteriaHint(b(t, 10))).toMatch(/manager/i)
+      expect(badgeCriteriaHint(b(t, 10, { description: 'Set 10 inspections in a week.' }))).toBe('Set 10 inspections in a week. A manager gives this one.')
+    }
+    // A counted rule with no number is never counted either.
+    expect(badgeCriteriaHint(b('closed_sales_milestone', null, { description: 'Big month' }))).toBe('Big month. A manager gives this one.')
     expect(badgeCriteriaHint(b('doors_knocked_milestone', 200, { description: '   ' }))).toBe('Knock 200 doors in one week')
   })
   it('a badge a manager handed out never claims the count was reached', () => {
