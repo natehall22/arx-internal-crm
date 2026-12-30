@@ -3894,6 +3894,38 @@ test('top bar fits the phone with a wide company logo and + Partner', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw)
 })
 
+// Job profit's "unreviewed" opens the job here (?fix=unreviewed_costs): Money tab, the first line waiting, below the tab bar.
+test('job page / unreviewed costs: lands on the first line waiting, Approve in view', async ({ page }) => {
+  await mockApi(page)
+  await mockJob0037(page)
+  const costLines = Array.from({ length: 16 }, (_, i) => ({ id: `c${i}`, description: i === 6 ? 'Dumpster swap and haul-off for the detached garage tear-off' : `Cost line ${i + 1}`, amount: 120, cost_type: 'material', status: 'active', approved: i < 6 }))
+  // Slow on purpose: the card used to appear after the page had stopped looking for it.
+  await page.route('**/api/ops/jobs/*/cost-lines*', async (route) => { await new Promise((r) => setTimeout(r, 4000)); await route.fulfill(json({ costLines, attachmentCounts: {} })) })
+  await page.route('**/api/needs-you/fix*', (route) => route.fulfill(json({ open: ['unreviewed_costs'], checked: ['unreviewed_costs'] })))
+  await page.goto('/dev-harness/job-page?fix=unreviewed_costs')
+  const first = page.locator('li[data-fix="unreviewed_costs"]').first()
+  await expect(first).toHaveAttribute('data-fix-on', 'open', { timeout: 30_000 })
+  await expect(page.locator('#job-tab-money')).toHaveAttribute('aria-selected', 'true')
+  await expect(first).toContainText('Dumpster swap')
+  const approve = first.getByRole('button', { name: 'Pending — Approve' })
+  await expect(approve).toBeInViewport({ ratio: 1 })
+  const bar = (await page.getByTestId('job-tabs').boundingBox())!
+  await expect.poll(async () => (await first.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
+  expect((await approve.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await page.screenshot({ path: `test-results/unreviewed-${test.info().project.name}.png` })
+  // A tablet gets the table: the tab bar is still two rows, the label stays under it and Approve is a real tap target.
+  await page.setViewportSize({ width: 768, height: 800 })
+  await page.reload()
+  const spot = page.locator('div[data-fix="unreviewed_costs"]').first()
+  await expect(spot).toHaveAttribute('data-fix-on', 'open', { timeout: 30_000 })
+  const button = spot.getByRole('button', { name: 'Pending — Approve' })
+  await expect(button).toBeInViewport({ ratio: 1 })
+  const tabs = (await page.getByTestId('job-tabs').boundingBox())!
+  await expect.poll(async () => (await spot.boundingBox())!.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1)
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await page.screenshot({ path: `test-results/unreviewed-tablet-${test.info().project.name}.png` })
+})
+
 // Roofing-words crawl: screens a lawn company opens must not say any roofing / ARX word (the static guard is
 // scripts/roofing-words-ratchet.mjs; this is the rendered counterpart). Fixtures are lawn-safe on these screens.
 const LAWN_CRAWL: Array<{ name: string; path: string; ready: string }> = [

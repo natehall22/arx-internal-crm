@@ -25,6 +25,8 @@ export const FIX_ISSUES = {
   awaiting_payment: { problem: 'finished, waiting on payment', label: 'Collect the payment', action: 'Collect', needs: 'billing' },
   invoice_overdue: { problem: 'invoice is overdue', label: 'This invoice is overdue', action: 'Collect', needs: 'billing' },
   crew_not_done: { problem: 'crew not marked done', label: 'Mark it done or move it', action: 'Update crew', needs: 'edit' },
+  // Job profit's "unreviewed" (not a Needs you row): cost lines nobody has approved.
+  unreviewed_costs: { problem: 'cost not approved', label: 'Needs approval', action: 'Approve', needs: 'view' },
   // Data health (lib/data-health.ts codes)
   materials_not_ordered: { problem: 'crew soon, materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   permit_pending: { problem: 'permit not approved', label: 'Needs permit approval', action: 'Update permit', needs: 'edit' },

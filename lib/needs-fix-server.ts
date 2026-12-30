@@ -9,7 +9,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, jobHiddenFrom } from '@/lib/category-scope'
 import { healthForFeatures, loadDataHealth, needsYouAudience, shapeNeedsYou } from '@/lib/data-health'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { loadJobCostLedger, ledgerSummaryFor } from '@/lib/job-cost-ledger'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
+import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadMaterialsNeed, loadMaterialsPolicy } from '@/lib/job-materials-need'
 import { jobHasMaterialsStep } from '@/lib/job-materials-state'
@@ -36,7 +38,7 @@ const OWNER_HEALTH: FixKey[] = ['collected_but_short', 'paid_not_marked_collecte
 const QUEUE_KEYS: FixKey[] = ['no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done']
 
 /** null = not this viewer's to see (no job board, another company's job, outside their categories). */
-export async function loadJobFixState(admin: SupabaseClient, userId: string, profile: Viewer, jobId: string, now = new Date()): Promise<JobFixState | null> {
+export async function loadJobFixState(admin: SupabaseClient, userId: string, profile: Viewer, jobId: string, now = new Date(), /** The key in the address. */ asked?: string | null): Promise<JobFixState | null> {
   const caps = await loadFixCaps(admin, userId, profile)
   const audience = needsYouAudience(profile, caps.canJobBoard)
   if (audience === 'none') return null
@@ -48,7 +50,11 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
   if (await jobHiddenFrom(admin, profile as never, jobId)) return null
 
   const checked = [...QUEUE_KEYS, ...OPS_HEALTH, ...(audience === 'owner' ? OWNER_HEALTH : [])].filter((k) => canFix(k, caps))
-  if (row.status === 'cancelled') return { open: [], checked }
+  // Cost approval (Job profit's "unreviewed"): payroll admins, on any job, a cancelled one too. Only when that link was followed:
+  // it is not a Needs you item, so another "Fix it" link must neither ring the cost lines nor fail with their read.
+  const review: FixKey[] = asked === 'unreviewed_costs' && isPayrollAdminRole(profile.role) && (await loadOrgFeatures(admin, orgId)).jobCosts ? ['unreviewed_costs'] : []
+  const unreviewed: FixKey[] = review.length && ledgerSummaryFor(await loadJobCostLedger(admin, orgId, [jobId]), jobId).hasUnreviewed ? review : []
+  if (row.status === 'cancelled') return { open: unreviewed, checked: [...checked, ...review] }
 
   const wants = (k: FixKey) => checked.includes(k)
   const today = await orgTodayYmd(admin, orgId, now)
@@ -81,7 +87,7 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
     const ids = (shaped?.jobs.find((j) => j.jobId === jobId)?.problems ?? []).flatMap((p) => (p.code === k && p.itemId ? [p.itemId] : []))
     if (ids.length) items[k] = ids
   }
-  return { open: checked.filter((k) => open.has(k)), checked, items }
+  return { open: [...checked.filter((k) => open.has(k)), ...unreviewed], checked: [...checked, ...review], items }
 }
 
 /** Job id → the customer's name, for Today's sentences. A failed read is no names (the job number shows). */

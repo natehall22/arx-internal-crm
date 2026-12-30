@@ -15,6 +15,7 @@ import { hueColor } from '@/lib/color-code'
 import { formatMoney } from '@/lib/format'
 import { computeStatChange } from '@/lib/stat-change'
 import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { jobFixHref } from '@/lib/needs-fix'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
@@ -44,8 +45,8 @@ function commissionLines(r: ProfitRow) {
 function Unreviewed({ row, canApprove }: { row: ProfitRow; canApprove: boolean }) {
   if (!row.unreviewed) return null
   return (
-    <span className="ml-1 inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens this job\'s costs, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
-      {canApprove ? <Link href={`/ops/jobs/${row.id}#job-costs-section`} className="-my-3 inline-flex min-h-tap min-w-tap items-center justify-center underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
+    <span className="ml-1 inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens the line on the job, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
+      {canApprove ? <Link href={jobFixHref(row.id, 'unreviewed_costs')} className="-my-3 inline-flex min-h-tap min-w-tap items-center justify-center underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
     </span>
   )
 }
@@ -221,7 +222,7 @@ function Breakdown({ row: r, canApprove }: { row: ProfitRow; canApprove: boolean
       {r.notes ? <p className="mt-2 whitespace-pre-wrap break-words text-ui-sm">Notes: {r.notes}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button asChild><Link href={`/ops/jobs/${r.id}`}>Open job</Link></Button>
-        <Link href={`/ops/jobs/${r.id}#job-costs-section`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold underline underline-offset-2">Cost lines</Link>
+        <Link href={`/ops/jobs/${r.id}?tab=money#job-costs-section`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold underline underline-offset-2">Cost lines</Link>
         <Unreviewed row={r} canApprove={canApprove} />
       </div>
     </div>
@@ -367,7 +368,7 @@ export default function JobProfitTable({
   oldestLoaded?: string | null
   capped?: boolean
   commissionError?: boolean
-  /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the job's Costs section. */
+  /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the first cost line waiting. */
   canApprove?: boolean
   /** reports:export, answered by the server: Excel and CSV. */
   canExport?: boolean
