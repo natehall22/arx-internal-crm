@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { clientLinkBase } from '@/lib/app-url'
 import WebsiteFormBox from '@/components/admin/WebsiteFormBox'
 import { readServiceOptions } from '@/lib/lead-intake'
@@ -139,7 +140,7 @@ export default function CampaignsPage() {
         // Assignment choices: the company's active people (GET /api/users; the browser holds no database session).
         fetch('/api/users').catch(() => null),
       ])
-      setLoadError(!campaignsRes.ok)
+      setLoadError(!campaignsRes.ok || !sourcesRes.ok)
 
       const campaignsJson = campaignsRes.ok ? await campaignsRes.json() : { campaigns: [] }
       const sourcesJson = sourcesRes.ok ? await sourcesRes.json() : { leadSources: [] }
@@ -403,12 +404,6 @@ export default function CampaignsPage() {
           </div>
         </div>
 
-        {loadError && (
-          <div className="mb-6 rounded-ui border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
-            Could not load campaigns. Refresh the page to try again.
-          </div>
-        )}
-
         {/* Tabs */}
         <div className="border-b border-surface-line mb-6 max-sm:mb-3">
           <nav className="-mb-px flex space-x-8">
@@ -439,6 +434,8 @@ export default function CampaignsPage() {
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading...
           </div>
+        ) : loadError ? (
+          <LoadFailed what="campaigns" onRetry={() => { setLoading(true); void loadData() }} />
         ) : activeTab === 'campaigns' ? (
           /* Campaigns Tab */
           <div>
@@ -469,13 +466,13 @@ export default function CampaignsPage() {
                 <table className={`min-w-full divide-y divide-surface-line ${PHONE_CARDS}`}>
                   <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">Campaign</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">Source</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">Leads</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">Budget</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">CPL</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-ink tracking-wider">Status</th>
-                      <th className="px-6 py-3 text-right text-xs font-medium text-ink tracking-wider">Actions</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Campaign</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Source</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Leads</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Budget</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Cost per lead</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Status</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-surface-line">
@@ -488,11 +485,11 @@ export default function CampaignsPage() {
                           )}
                         </td>
                         <td data-label="Source" className="px-6 py-4">
-                          <span className="max-sm:whitespace-nowrap">
-                            <span className="px-2 py-1 bg-gray-100 text-ink text-xs rounded capitalize">
+                          <span className="inline-flex flex-wrap gap-2">
+                            <span className="whitespace-nowrap px-2 py-1 bg-gray-100 text-ink text-xs rounded capitalize">
                               {campaign.source_type.replace('_', ' ')}
                             </span>
-                            <span className={`ml-2 px-2 py-1 text-xs rounded ${
+                            <span className={`whitespace-nowrap px-2 py-1 text-xs rounded capitalize ${
                               campaign.channel === 'inbound' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
                             }`}>
                               {campaign.channel}
@@ -502,17 +499,17 @@ export default function CampaignsPage() {
                         <td data-label="Leads" className="px-6 py-4 text-sm text-ink">
                           {campaign.total_leads}
                         </td>
-                        <td data-label="Budget" className="px-6 py-4 text-sm text-ink">
+                        <td data-label="Budget" className="px-6 py-4 text-right text-sm tabular-nums text-ink">
                           <div>
                             {formatCurrency(campaign.budget)}
                             {campaign.spent && campaign.spent > 0 && (
-                              <div className="text-xs text-ink">
+                              <div className="text-sm text-ink">
                                 Spent: {formatCurrency(campaign.spent)}
                               </div>
                             )}
                           </div>
                         </td>
-                        <td data-label="CPL" className="px-6 py-4 text-sm text-ink">
+                        <td data-label="Cost per lead" className="px-6 py-4 text-right text-sm tabular-nums text-ink">
                           {formatCurrency(campaign.cost_per_lead)}
                         </td>
                         <td data-label="Status" className="px-6 py-4">
@@ -528,18 +525,15 @@ export default function CampaignsPage() {
                           </button>
                         </td>
                         <td className="px-6 py-4 text-right max-sm:!flex max-sm:!justify-end">
-                          <button
-                            onClick={() => openCampaignModal(campaign)}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => deleteCampaign(campaign)}
-                            className="text-red-600 hover:text-red-900 text-sm font-medium"
-                          >
-                            Delete
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => openCampaignModal(campaign)}
+                              className="min-h-tap min-w-tap text-brand-700 hover:text-brand-900 text-sm font-medium"
+                            >
+                              Edit
+                            </button>
+                            <MoreMenu label={`More for ${campaign.name}`} short="More" items={[{ key: 'delete', label: 'Delete', onSelect: () => void deleteCampaign(campaign) }]} />
+                          </div>
                         </td>
                       </tr>
                     ))}

@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useEffect, useState, useCallback } from 'react'
 import Nav from '@/components/Nav'
 import BackLink from '@/components/BackLink'
@@ -17,6 +18,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
   const [closers, setClosers] = useState<CloserWithQueue[]>([])
   const [availableUsers, setAvailableUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
@@ -36,12 +38,13 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       
       if (!response.ok) {
         console.error('Closer queue - API response not ok:', response.status)
-        setError('Failed to load teams')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
       
       const data = await response.json()
+      setLoadFailed(false)
       console.log('Closer queue - API returned teams:', data.teams?.length, 'teams')
       console.log('Closer queue - Looking for team ID:', teamId)
       
@@ -58,7 +61,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       await loadQueueData(teamId)
     } catch (e) {
       console.error('Closer queue - Failed to load team:', e)
-      setError('Failed to load team')
+      setLoadFailed(true)
       setLoading(false)
     }
   }
@@ -72,7 +75,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       
       if (!queueResponse.ok) {
         console.error('Closer queue - Failed to fetch queue:', queueResponse.status)
-        setError('Could not load this queue. Refresh to try again.')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -341,7 +344,9 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
           </div>
         )}
 
-        {closers.length === 0 ? (
+        {loadFailed ? (
+          <LoadFailed what="queue" onRetry={() => { setLoading(true); void loadData() }} />
+        ) : closers.length === 0 ? (
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
             <div className="text-ink mb-4">
               <svg className="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">

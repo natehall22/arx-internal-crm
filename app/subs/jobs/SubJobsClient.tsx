@@ -3,6 +3,10 @@
 import { statusPillClass } from '@/lib/status'
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLanguageContext'
 
 interface SubJob {
@@ -23,9 +27,12 @@ interface SubJob {
 interface SubJobsClientProps {
   jobs: SubJob[]
   companyName: string
+  /** The read failed: say so, never "no jobs". */
+  failed?: boolean
 }
 
-export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps) {
+export default function SubJobsClient({ jobs, companyName, failed = false }: SubJobsClientProps) {
+  const router = useRouter()
   const { t, getStatusLabel } = useSubPortalLanguage()
   const [filter, setFilter] = useState<string>('all')
 
@@ -118,7 +125,11 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
 
         {/* Jobs List */}
         <div className="space-y-3">
-          {filteredJobs.length === 0 ? (
+          {failed ? (
+            <div role="alert">
+              <EmptyState title={t('couldNotLoadJobs')} action={<Button variant="secondary" onClick={() => router.refresh()}>{t('tryAgain')}</Button>} />
+            </div>
+          ) : filteredJobs.length === 0 ? (
             <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
               <p className="text-ink">{t('noJobs')}</p>
             </div>

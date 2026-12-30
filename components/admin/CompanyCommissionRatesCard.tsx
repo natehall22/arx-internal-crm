@@ -25,6 +25,7 @@
  *    would silently take back over unless the admin also updates it.
  */
 
+import { PercentBox } from '@/components/ui/field'
 import { useCallback, useEffect, useState } from 'react'
 import { todayYmd } from '@/lib/timezone'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
@@ -210,9 +211,9 @@ export default function CompanyCommissionRatesCard() {
         Company commission rates
       </h2>
       <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
-        Extra pay added to a job for the inspection and for a sale the rep found, as a percent of the job
-        (0 turns it off, and a rate set on the job itself wins). A new rate applies to jobs sold on or after
-        the date you pick.
+        These apply to the whole company, not to one plan. Extra pay added to a job for the inspection and for a sale the rep found, as a percent of the job&apos;s price
+        before sales tax (0 turns it off, and a rate set on the job itself wins). A new rate applies to jobs sold on or
+        after the date you pick, until the next scheduled rate.
       </p>
 
       {loadState === 'loading' && (
@@ -227,7 +228,7 @@ export default function CompanyCommissionRatesCard() {
           <button
             type="button"
             onClick={() => void load()}
-            className="px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50"
+            className="min-h-tap px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50"
             style={{ color: INK }}
           >
             Retry
@@ -242,7 +243,7 @@ export default function CompanyCommissionRatesCard() {
               <label className="block text-sm font-medium" style={{ color: INK }}>
                 Inspection %
               </label>
-              <input
+              <PercentBox><input
                 type="number"
                 inputMode="decimal"
                 min={0}
@@ -254,9 +255,9 @@ export default function CompanyCommissionRatesCard() {
                   setNotice('')
                   setError('')
                 }}
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
+                className="pr-14 mt-1 min-h-tap w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
                 style={{ color: INK }}
-              />
+              /></PercentBox>
               <p className="mt-1 text-xs" style={{ color: INK }}>
                 Current: {current.inspectionRate}%
               </p>
@@ -265,7 +266,7 @@ export default function CompanyCommissionRatesCard() {
               <label className="block text-sm font-medium" style={{ color: INK }}>
                 Self-generated %
               </label>
-              <input
+              <PercentBox><input
                 type="number"
                 inputMode="decimal"
                 min={0}
@@ -277,9 +278,9 @@ export default function CompanyCommissionRatesCard() {
                   setNotice('')
                   setError('')
                 }}
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
+                className="pr-14 mt-1 min-h-tap w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
                 style={{ color: INK }}
-              />
+              /></PercentBox>
               <p className="mt-1 text-xs" style={{ color: INK }}>
                 Current: {current.selfGenRate}%
               </p>
@@ -330,7 +331,7 @@ export default function CompanyCommissionRatesCard() {
               type="button"
               onClick={() => save()}
               disabled={!canSave}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 text-sm font-medium"
+              className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 text-sm font-medium"
             >
               {saving ? 'Saving…' : 'Save rates'}
             </button>

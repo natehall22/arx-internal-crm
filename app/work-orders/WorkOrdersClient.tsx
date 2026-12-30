@@ -38,7 +38,7 @@ interface WorkOrder {
 
 const PRIORITY_LABEL: Record<string, string> = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'Low' }
 const typeLabels: Record<string, string> = {
-  go_back: 'Go Back',
+  go_back: 'Return visit',
   repair: 'Repair',
   warranty: 'Warranty',
   punch_list: 'Punch List',

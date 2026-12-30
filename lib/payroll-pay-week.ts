@@ -99,6 +99,8 @@ export type PayWeekWaiting = {
   jobNumber: string
   address: string
   reason: string
+  /** WaitingJob.reasonCode: what a screen groups and marks by. */
+  code: string
   /** What each credited person will get once it clears (estimates from the same engine). */
   who: Array<{ name: string; roleLabel: string; estimate: number }>
 }
@@ -290,7 +292,7 @@ export function buildWarnings(args: { people: PayWeekPerson[]; firstTimePayees: 
     if (args.firstTimePayees.has(p.userId) && p.total > 0) out.push({ code: 'first_time', text: `${p.name} is being paid for the first time.` })
   }
   if (args.backlogJobs > 0) {
-    out.push({ code: 'backlog', text: `${args.backlogJobs} job${args.backlogJobs === 1 ? '' : 's'} that finished before ${args.weekStart} ${args.backlogJobs === 1 ? 'is' : 'are'} included — nothing has paid ${args.backlogJobs === 1 ? 'it' : 'them'} yet.` })
+    out.push({ code: 'backlog', text: `${args.backlogJobs} job${args.backlogJobs === 1 ? '' : 's'} that finished before ${args.weekStart} ${args.backlogJobs === 1 ? 'is' : 'are'} included. Nothing has paid ${args.backlogJobs === 1 ? 'it' : 'them'} yet.` })
   }
   return out
 }
@@ -517,6 +519,7 @@ function waitingView(w: WaitingJob, jobs: Map<string, JobInfo>, names: Map<strin
     jobNumber: w.job.job_number,
     address: base?.address_text ?? '',
     reason: w.reasonText,
+    code: w.reasonCode,
     who: w.rows.map((r) => ({
       name: names.get(r.user_id)?.name ?? 'Unknown',
       roleLabel: payoutRoleWord(r.participant_role),

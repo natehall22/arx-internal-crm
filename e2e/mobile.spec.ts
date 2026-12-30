@@ -327,17 +327,17 @@ const PHONE_STATES: Record<string, Screen['states']> = {
   ],
   presets: [{ name: 'new-preset', run: async (p) => { await p.getByRole('button', { name: 'New Preset' }).click(); await p.getByText('Leads', { exact: true }).click(); await p.waitForSelector('text=Permission 0 >> visible=true') } }],
   pricing: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: '+ Add Type' }).click(); await p.waitForSelector('text=or set price directly') } }],
-  scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add Type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
+  scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add appointment type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
   'payroll-periods': [{ name: 'new-period', run: async (p) => { await p.getByRole('button', { name: 'New period' }).click(); await p.waitForSelector('text=Create period >> visible=true') } }],
   goals: [tab('goals-tab', 'Goals', 'text=Revenue target'), tab('forecast', 'Forecast', 'text=Conversion rates')],
 }
 const PHONE_SCREENS: Screen[] = ([
   ['fleet', 'text=Ford F-350'], ['builders', 'text=Bartholomew'], ['inventory', 'text=Trimmer line'], ['pricebook', 'text=Architectural'], ['pricebook-rep', 'text=Architectural'],
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
-  ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
-  ['admin-subs', 'text=Total Subs'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
-  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'], ['dashboard-settings', 'text=Weekly Goals'], ['setter-ramp', 'text=Enroll Rep'],
-  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-Robin Queues'],
+  ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee (internal)'],
+  ['admin-subs', '.look-stat:has-text("Total Subs") >> text="20"'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
+  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'], ['dashboard-settings', 'text=Weekly goals'], ['setter-ramp', 'text=Enroll Rep'],
+  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-robin queues'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 
 const SCREENS: Screen[] = [
@@ -407,7 +407,7 @@ const SCREENS: Screen[] = [
     states: [
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('alex@'); await p.getByText('1 of 2 users', { exact: true }).waitFor() } },
       { name: 'clear-returns-to-org', run: async (p) => {
-        const org = p.getByRole('button', { name: 'Org', exact: true })
+        const org = p.getByRole('button', { name: 'Org chart', exact: true })
         const box = p.getByRole('searchbox')
         await org.click()
         for (const clear of [() => p.getByRole('button', { name: 'Clear search', exact: true }).click(), () => box.press('Escape')]) {
@@ -1176,7 +1176,7 @@ const SCREENS: Screen[] = [
         await p.getByText('Reset to standard').waitFor()
       } },
     ] },
-  { name: 'dashboard-cards-editor', path: '/dev-harness/dashboard-cards-editor', ready: 'text=Dashboard cards',
+  { name: 'dashboard-cards-editor', path: '/dev-harness/dashboard-cards-editor', ready: 'text=Cards shown',
     mock: async (p) => {
       let saved: unknown = null
       await p.route('**/api/admin/dashboard-cards', async (route) => {
@@ -4509,7 +4509,7 @@ test('app shell / pop-up: the page does not slide under the sidebar while a pop-
 })
 
 // ----- The number tiles on a phone are one short row, so the list under them starts high up (2026-12-27) -----
-for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'bonuses', 'work-orders', 'signing-list'])
+for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'work-orders', 'signing-list'])
   test(`phone: ${screen} keeps its numbers in one row`, async ({ page }) => {
     await mockApi(page)
     await page.goto(`/dev-harness/${screen}`)
@@ -4522,6 +4522,18 @@ for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'b
 /** Label of the tile furthest to the left: on a phone the warning one leads the row. */
 const firstTile = (page: Page) => page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)
 
+// Payroll's boxes are read as a block, so they are a full grid with nothing cut at the edge (2026-12-29).
+for (const screen of ['pay-week', 'bonuses'])
+  test(`phone: ${screen} shows every number box on screen, two across`, async ({ page }) => {
+    await mockApi(page)
+    await page.goto(`/dev-harness/${screen}`)
+    const tiles = page.locator('.look-stat >> visible=true')
+    await tiles.first().waitFor()
+    const boxes = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), left: r.left, right: r.right })))
+    expect(new Set(boxes.map((b) => b.top)).size).toBe(2)
+    for (const b of boxes) { expect(b.left).toBeGreaterThanOrEqual(0); expect(b.right).toBeLessThanOrEqual(page.viewportSize()!.width) }
+  })
+
 test('phone: a seven-figure total stays inside its small tile, and Needs you leads', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, totals: { ...PAY_WEEK.totals, amount: 1230684 } })))
@@ -4529,7 +4541,7 @@ test('phone: a seven-figure total stays inside its small tile, and Needs you lea
   const amount = page.locator('.look-stat p', { hasText: '$1,230,684.00' })
   await amount.waitFor()
   expect(await amount.evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); const tile = p.closest('.look-stat')!.getBoundingClientRect(); return Math.ceil(r.getBoundingClientRect().right - (tile.right - 8)) })).toBeLessThanOrEqual(0)
-  expect(await firstTile(page)).toBe('Needs you')
+  expect(await page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)).toBe('Needs you')
 })
 
 test('phone: Declined or expired leads the forms tiles', async ({ page }) => {
@@ -4573,7 +4585,7 @@ test('phone: appointment type names never split a word at 375px', async ({ page 
   await phoneApi(page)
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto('/dev-harness/phone-scheduling')
-  await page.getByRole('heading', { name: 'Round-Robin Queues' }).waitFor()
+  await page.getByRole('heading', { name: 'Round-robin queues' }).waitFor()
   const split = await page.locator('p.font-medium').evaluateAll((els) => els.flatMap((el) => {
     const text = el.firstChild
     if (!text || text.nodeType !== 3) return []

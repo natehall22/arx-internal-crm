@@ -38,17 +38,17 @@ type ForecastPayload = {
   deltas?: Record<ForecastMetricKey, number | null> | null
 }
 
-/** One scorecard number on the shared stat tile: green at goal, amber from 70%, red under. */
+/** One scorecard number on the shared stat tile. The number stays dark; only the percent of goal is green, amber (from 70%) or red. */
 function kpiTile(kpi: ScorecardPayload['kpis'][number]): StatTile {
   const format = kpi.format === 'currency' ? formatCurrency : formatInteger
   const pct = kpi.attainmentPct
+  const colour = pct == null ? '' : pct >= 100 ? 'text-green-800' : pct >= 70 ? 'text-amber-900' : 'text-red-800'
   return {
     key: kpi.key,
     label: kpi.label,
     ...(kpi.format === 'currency' ? { money: true as const, value: format(kpi.value) } : { value: kpi.value }),
-    // Net profit counts a different set of jobs from Sold (lib/goals-job-economics.ts), so it says so.
-    hint: (kpi.goal == null ? 'No goal set' : `Goal ${format(kpi.goal)}${pct != null ? ` · ${pct}%` : ''}`) + (kpi.key === 'netProfit' ? '. Only jobs with costs entered' : ''),
-    tone: pct == null ? 'neutral' : pct >= 100 ? 'good' : pct >= 70 ? 'warn' : 'bad',
+    hint: kpi.goal == null ? 'No goal set' : `Goal ${format(kpi.goal)}`,
+    hintNode: kpi.goal != null && pct != null ? <>Goal {format(kpi.goal)} <span className={`whitespace-nowrap font-semibold ${colour}`}>· {pct}%</span></> : undefined,
   }
 }
 
@@ -160,6 +160,21 @@ function ScorecardTab({
         <>
           <StatTiles tiles={data.kpis.map(kpiTile)} />
 
+          <div className="space-y-1">
+          <p className="text-ui-sm text-ink">
+            Costs and net profit count only jobs with costs entered. {data.dataQuality.jobsMissingCostData} of {data.dataQuality.jobsInMonth} jobs this month have none yet.
+          </p>
+          {data.dataQuality.commissionError ? (
+            <p className="text-ui-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
+              Payroll could not be reached, so profit is not shown for this month. Try again in a minute.
+            </p>
+          ) : data.dataQuality.jobsNotPriced > 0 ? (
+            <p className="text-ui-sm text-ink">
+              {data.dataQuality.jobsNotPriced} job{data.dataQuality.jobsNotPriced === 1 ? '' : 's'} not priced yet (payroll can&apos;t work out the commission): left out of profit.
+            </p>
+          ) : null}
+          </div>
+
           <SettingsSection title="Funnel">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               {data.funnel.map((stage, index) => (
@@ -202,19 +217,6 @@ function ScorecardTab({
             </div>
             <p className="text-ui-sm text-ink-muted">{data.channelFootnote}</p>
           </SettingsSection>
-
-          <p className="text-sm">
-            Data quality: {data.dataQuality.jobsMissingCostData} of {data.dataQuality.jobsInMonth} jobs this month have no costs entered yet, so they are left out of costs and net profit.
-          </p>
-          {data.dataQuality.commissionError ? (
-            <p className="text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>
-              Payroll could not be reached, so profit is not shown for this month. Try again in a minute.
-            </p>
-          ) : data.dataQuality.jobsNotPriced > 0 ? (
-            <p className="text-sm">
-              {data.dataQuality.jobsNotPriced} job{data.dataQuality.jobsNotPriced === 1 ? '' : 's'} not priced yet (payroll can&apos;t work out the commission): left out of profit.
-            </p>
-          ) : null}
         </>
       ) : null}
     </div>

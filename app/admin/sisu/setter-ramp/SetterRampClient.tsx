@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
@@ -156,8 +157,10 @@ export default function SetterRampClient({
     [users, activeEnrollmentUserIds]
   )
 
+  const [loadFailed, setLoadFailed] = useState(false)
   const loadEnrollments = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     setError(null)
     try {
       const response = await fetch('/api/admin/setter-ramp')
@@ -172,7 +175,7 @@ export default function SetterRampClient({
       }
       setEnrollments(payload.enrollments as Enrollment[])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load setter ramp enrollments')
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -280,6 +283,9 @@ export default function SetterRampClient({
         <div className="rounded-ui border border-red-200 bg-red-50 px-4 py-3 text-ui-sm text-red-800">{error}</div>
       )}
 
+      {loadFailed ? (
+        <LoadFailed what="setter ramp" onRetry={() => void loadEnrollments()} />
+      ) : (
       <div className="look-card rounded-card border border-surface-line bg-surface shadow-card">
         <div className="overflow-x-auto rounded-card">
           <table className="min-w-[900px] w-full divide-y divide-surface-line">
@@ -415,6 +421,7 @@ export default function SetterRampClient({
           </table>
         </div>
       </div>
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">

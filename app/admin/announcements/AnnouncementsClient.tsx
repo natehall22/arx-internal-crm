@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeaveForm } from '@/components/ui/confirm-dialog'
 import { useCallback, useEffect, useState } from 'react'
 import SettingsShell from '@/components/admin/SettingsShell'
 import { Badge } from '@/components/ui/badge'
@@ -7,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Input, Textarea } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
 
@@ -45,6 +46,7 @@ function blank(): Announcement {
 export default function AnnouncementsClient() {
   const [items, setItems] = useState<Announcement[]>([])
   const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [draft, setDraft] = useState<Announcement | null>(null)
   const [text, setText] = useState<Record<RoleGroup, string>>({ owner: '', ops: '', closer: '', setter: '' })
   const [error, setError] = useState<string | null>(null)
@@ -52,10 +54,10 @@ export default function AnnouncementsClient() {
   const [saving, setSaving] = useState(false)
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/admin/announcements')
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) setMessage(json.error || 'Could not load announcements')
-    else setItems(json.announcements)
+    const res = await fetch('/api/admin/announcements').catch(() => null)
+    const json = res ? await res.json().catch(() => null) : null
+    setFailed(!res?.ok || !json)
+    if (res?.ok && json) setItems(json.announcements)
     setLoaded(true)
   }, [])
   useEffect(() => { void load() }, [load])
@@ -69,6 +71,7 @@ export default function AnnouncementsClient() {
     setError(null)
   }
 
+  const form = useLeaveForm(draft !== null, saving, () => setDraft(null))
   const save = async () => {
     if (!draft) return
     setSaving(true)
@@ -101,6 +104,8 @@ export default function AnnouncementsClient() {
       {message && <Card role="status" className="p-4 text-ui-sm">{message}</Card>}
       {!loaded ? (
         <p className="text-ui-base text-ink">Loading…</p>
+      ) : failed ? (
+        <LoadFailed what="announcements" onRetry={() => { setLoaded(false); void load() }} />
       ) : items.length === 0 ? (
         <EmptyState title="No announcements yet" body="Write one and your team sees it at the top of their pages." action={add} />
       ) : (
@@ -127,9 +132,8 @@ export default function AnnouncementsClient() {
       )}
 
       {draft && (
-        <Dialog open onOpenChange={(o) => { if (!o) setDraft(null) }}>
-          {/* A tap outside keeps what was typed: only Cancel, Close or Escape leaves. */}
-          <DialogContent title={draft.id ? 'Edit announcement' : 'New announcement'} showClose className="sm:max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
+        <Dialog open onOpenChange={(o) => { if (!o) void form.leave() }}>
+          <DialogContent title={draft.id ? 'Edit announcement' : 'New announcement'} showClose className="sm:max-w-2xl" onChange={form.touch} onInteractOutside={(e) => e.preventDefault()}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className={fieldLabel}>Title
                 <Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
@@ -155,7 +159,7 @@ export default function AnnouncementsClient() {
             </div>
             {error && <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p>}
             <DialogFooter>
-              <Button variant="secondary" onClick={() => setDraft(null)}>Cancel</Button>
+              <Button variant="secondary" disabled={saving} onClick={() => setDraft(null)}>Cancel</Button>
               <Button disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
             </DialogFooter>
           </DialogContent>

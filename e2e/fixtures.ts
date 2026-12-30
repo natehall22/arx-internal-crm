@@ -406,21 +406,20 @@ export const HARNESS_QUEUES = [
   ] },
 ]
 
-/** Fictional week for the Pay-this-week screen (names, jobs and amounts are made up). */
-export const PAY_WEEK = {
+/** Fictional week for the Pay-this-week screen (names, jobs and amounts are made up). Totals are summed from the people, as the server does. */
+const PAY_WEEK_SAMPLE = {
   canApprove: true, blockedBy: null, period: { id: '00000000-0000-4000-8000-000000000001', label: 'Week ending 2026-10-25', cutoffAt: '2026-10-26T03:59:59.999Z', payDate: '2026-10-30', status: 'open', weekStart: '2026-10-19', weekEnding: '2026-10-25' },
   schedule: { words: 'Monday–Sunday · closes Sunday 11:59 PM · paid Friday · money in by Wednesday 11:59 PM still pays that week' },
   viewer: { canApprove: true, canEditSchedule: true },
-  advances: [{ id: 'adv1', userId: 'u-riley', name: 'Riley Moss', amount: 500, givenOn: '2026-10-12', note: 'truck repair', outstanding: 400, rule: '$100 a week', thisWeek: 100, belowMinimumOk: false, limited: false }],
+  advances: [{ id: 'adv1', userId: 'u-riley', name: 'Riley Moss', amount: 500, givenOn: '2026-10-12', note: 'truck repair', outstanding: 500, rule: '$100 a week', thisWeek: 100, belowMinimumOk: false, limited: false }],
   state: 'draft',
-  totals: { amount: 5238.5, people: 5 },
   needs: [
     { kind: 'hours', userId: 'u-avery', name: 'Avery Lin', rate: 18 },
-    { kind: 'bonus', id: 'b1', userId: 'u-riley', name: 'Riley Moss', amount: 250, what: 'Setter ramp bonus — 4 appointments set in first 30 days' },
+    { kind: 'bonus', id: 'b1', userId: 'u-riley', name: 'Riley Moss', amount: 250, what: 'Setter ramp bonus: 4 appointments set in first 30 days' },
     { kind: 'plans', text: '2 people have no pay plan, so they are paid nothing', names: ['Cam Hill', 'Tim Joyce'], href: '/admin/comp-plans' },
     { kind: 'minimum', userId: 'u-taylor', name: 'Taylor Finch', minimum: 500, commission: 180, topUp: 320 },
   ],
-  warnings: [{ code: 'first_time', text: 'Taylor Finch is being paid for the first time.' }, { code: 'backlog', text: '2 jobs that finished before 2026-10-15 are included — nothing has paid them yet.' }],
+  warnings: [{ code: 'first_time', text: 'Taylor Finch is being paid for the first time.' }, { code: 'backlog', text: '2 jobs that finished before 2026-10-15 are included. Nothing has paid them yet.' }],
   backlog: { jobs: 2, amount: 2170, since: '2026-10-15' },
   people: [
     { userId: 'u-jordan', name: 'Jordan Vale', roleLabel: 'Closer', total: 2394, raw: 2394, hoursMissing: false, lines: [
@@ -428,7 +427,7 @@ export const PAY_WEEK = {
       { kind: 'Commission', what: '26-0144 · 408 Sample Birch Ct that has a very long address line to wrap', math: '$12,600 × 7% closer = $882', amount: 882, jobId: 'j2', jobNumber: '26-0144', participantRole: 'sales_rep' },
       { kind: 'Commission', what: '26-0129 · 19 Imaginary Elm Ave', math: '$9,200 × 7% closer = $644, reduced to $224 to stay inside the 18% pool', amount: 224, jobId: 'j3', jobNumber: '26-0129', participantRole: 'sales_rep' },
     ] },
-    { userId: 'u-riley', name: 'Riley Moss', roleLabel: 'Setter', total: 920, raw: 920, hoursMissing: false, lines: [{ kind: 'Commission', what: '26-0141 · 12 Example Maple Ln', math: '$18,400 × 5% setter = $920', amount: 920, jobId: 'j1', jobNumber: '26-0141', participantRole: 'setter' }] },
+    { userId: 'u-riley', name: 'Riley Moss', roleLabel: 'Setter', total: 820, raw: 820, hoursMissing: false, lines: [{ kind: 'Commission', what: '26-0141 · 12 Example Maple Ln', math: '$18,400 × 5% setter = $920', amount: 920, jobId: 'j1', jobNumber: '26-0141', participantRole: 'setter' }, { kind: 'Adjustment', adjustmentKind: 'advance_recovery', what: 'Advance repaid', math: 'Advance repaid: $100 of the $500 given 2026-10-12 (truck repair)', amount: -100 }] },
     { userId: 'u-sky', name: 'Sky Arden', roleLabel: 'Field Marketer', total: 500, raw: 500, hoursMissing: false, lines: [{ kind: 'Commission', what: '26-0144 · 408 Sample Birch Ct', math: '$6,000 × 3% setter = $180', amount: 180, jobId: 'j2', jobNumber: '26-0144', participantRole: 'setter' }, { kind: 'Minimum', what: 'Weekly minimum', math: 'Greater of $500 or earnings: $500 − $180 earned = $320', amount: 320 }] },
     { userId: 'u-casey', name: 'Casey Park', roleLabel: 'Sales manager', total: 1104, raw: 1104, hoursMissing: false, lines: [{ kind: 'Commission', what: '26-0141 · 12 Example Maple Ln', math: '$18,400 × 6% sales manager override = $1,104', amount: 1104, jobId: 'j1', jobNumber: '26-0141', participantRole: 'closer_manager_override' }] },
     { userId: 'u-taylor', name: 'Taylor Finch', roleLabel: 'Setter', total: 630, raw: 630, hoursMissing: false, lines: [{ kind: 'Commission', what: '26-0144 · 408 Sample Birch Ct', math: '$12,600 × 5% setter = $630', amount: 630, jobId: 'j2', jobNumber: '26-0144', participantRole: 'setter' }] },
@@ -443,13 +442,16 @@ export const PAY_WEEK = {
     ] },
   ],
   waiting: [
-    { jobId: 'j4', jobNumber: '26-0150', address: '5 Fictional Oak Dr', reason: 'Customer still owes $4,200 of $21,000', who: [{ name: 'Jordan Vale', roleLabel: 'closer', estimate: 1470 }, { name: 'Riley Moss', roleLabel: 'setter', estimate: 1050 }] },
-    { jobId: 'j5', jobNumber: '26-0152', address: '290 Mock Cedar Way', reason: 'Install not marked complete', who: [{ name: 'Jordan Vale', roleLabel: 'closer', estimate: 1106 }] },
+    { jobId: 'j4', jobNumber: '26-0150', address: '5 Fictional Oak Dr', reason: 'Customer still owes $4,200 of $21,000', code: 'owes', who: [{ name: 'Jordan Vale', roleLabel: 'closer', estimate: 1470 }, { name: 'Riley Moss', roleLabel: 'setter', estimate: 1050 }] },
+    { jobId: 'j5', jobNumber: '26-0152', address: '290 Mock Cedar Way', reason: 'Install not marked complete', code: 'not_installed', who: [{ name: 'Jordan Vale', roleLabel: 'closer', estimate: 1106 }] },
   ],
   earlier: [{ id: 'e1', weekEnding: '2026-10-14', payDate: '2026-10-16', status: 'locked' }],
   nextWeek: null,
   directory: [{ id: 'u-jordan', name: 'Jordan Vale' }, { id: 'u-riley', name: 'Riley Moss' }, { id: 'u-casey', name: 'Casey Park' }],
 }
+
+const PAY_WEEK_PAID = PAY_WEEK_SAMPLE.people.filter((p) => p.total > 0)
+export const PAY_WEEK = { ...PAY_WEEK_SAMPLE, totals: { amount: Math.round(PAY_WEEK_PAID.reduce((s, p) => s + p.total, 0) * 100) / 100, people: PAY_WEEK_PAID.length } }
 
 /** The "Change who gets what" sheet for one job (fictional). */
 export const JOB_SPLIT = {
@@ -478,12 +480,12 @@ export const PAY_WEEK_SCHEDULE_PREVIEW = {
 
 export const MY_PAY = {
   name: 'Jordan Vale',
-  headline: { amount: 2394, state: 'draft', payDate: '2026-10-23' },
+  headline: { amount: 2394, state: 'draft', payDate: '2026-10-30' },
   thisWeek: [
-    { key: 't1', title: '26-0141 · 12 Example Maple Ln', why: "On Friday's check (2026-10-23).", amount: 1288, math: '$18,400 × 7% closer = $1,288', jobId: 'j1', lineKind: 'Commission' },
-    { key: 't2', title: '26-0144 · 408 Sample Birch Ct, a very long address that has to wrap on a phone', why: "On Friday's check (2026-10-23).", amount: 882, math: '$12,600 × 7% closer = $882', jobId: 'j2', lineKind: 'Commission' },
-    { key: 't3', title: '26-0129 · 19 Imaginary Elm Ave', why: "On Friday's check (2026-10-23).", amount: 224, math: '$9,200 × 7% closer = $644, reduced to $224 to stay inside the 18% pool', jobId: 'j3', lineKind: 'Commission' },
-    { key: 't4', title: 'Weekly minimum', why: "On the Friday check (2026-10-23).", amount: 0, math: 'Greater of $500 or earnings: $500 − $2,394 earned = $0', lineKind: 'Minimum' },
+    { key: 't1', title: '26-0141 · 12 Example Maple Ln', why: "On Friday's check (2026-10-30).", amount: 1288, math: '$18,400 × 7% closer = $1,288', jobId: 'j1', lineKind: 'Commission' },
+    { key: 't2', title: '26-0144 · 408 Sample Birch Ct, a very long address that has to wrap on a phone', why: "On Friday's check (2026-10-30).", amount: 882, math: '$12,600 × 7% closer = $882', jobId: 'j2', lineKind: 'Commission' },
+    { key: 't3', title: '26-0129 · 19 Imaginary Elm Ave', why: "On Friday's check (2026-10-30).", amount: 224, math: '$9,200 × 7% closer = $644, reduced to $224 to stay inside the 18% pool', jobId: 'j3', lineKind: 'Commission' },
+    { key: 't4', title: 'Weekly minimum', why: "On the Friday check (2026-10-30).", amount: 0, math: 'Greater of $500 or earnings: $500 − $2,394 earned = $0', lineKind: 'Minimum' },
   ],
   coming: [
     { key: 'c1', title: '26-0150 · 5 Fictional Oak Dr', why: 'Customer still owes $4,200 of $21,000', amount: 1470, math: 'Estimate: closer line on this job', jobId: 'j4', lineKind: 'Commission' },

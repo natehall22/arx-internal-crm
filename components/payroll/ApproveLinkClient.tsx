@@ -3,7 +3,9 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { formatDateWeekday, formatMoney } from '@/lib/format'
 
 type Info = { weekStart: string; weekEnding: string; payDate: string; state: string; total: number; people: number; notifiedTotal: number; changedSinceMessage: boolean; canApprove: boolean; needsCount: number; warnings: string[]; list: Array<{ name: string; total: number }> }
@@ -48,22 +50,24 @@ export default function ApproveLinkClient({ token }: { token: string }) {
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-32 text-ink">
       <header>
-        <h1 className="text-ui-xl font-bold">Approve {formatMoney(info.total)} for {info.people} {info.people === 1 ? 'person' : 'people'}</h1>
+        <h1 className="look-h1 text-ui-title">Approve {formatMoney(info.total)} for {info.people} {info.people === 1 ? 'person' : 'people'}</h1>
         <p className="text-ui-base">{formatDateWeekday(info.weekStart)} – {formatDateWeekday(info.weekEnding)} · Payday {formatDateWeekday(info.payDate)}</p>
       </header>
-      {changed ? <p className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base font-semibold">Pay changed since this message ({formatMoney(info.notifiedTotal)} then, {formatMoney(info.total)} now). Open the week to approve.</p> : null}
+      {changed ? <p className="rounded-box border border-amber-400 bg-amber-50 p-3 text-ui-base font-semibold">Pay changed since this message ({formatMoney(info.notifiedTotal)} then, {formatMoney(info.total)} now). Open the week to approve.</p> : null}
       {info.state !== 'draft' ? <p className="rounded-ui border border-surface-line p-3 text-ui-base font-semibold">This week is already approved.</p> : null}
-      {info.needsCount > 0 || !info.canApprove ? <p className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base font-semibold">Something needs the office first. Open Pay this week.</p> : null}
-      {info.warnings.map((w, i) => <p key={i} className="rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base">{w}</p>)}
-      <ul className="rounded-ui border border-surface-line bg-surface">
-        {info.list.map((p, i) => <li key={i} className="flex justify-between gap-3 border-b border-surface-line px-4 py-3 last:border-b-0"><span className="font-semibold">{p.name}</span><span className="tabular-nums font-semibold">{formatMoney(p.total)}</span></li>)}
-      </ul>
+      {info.needsCount > 0 || !info.canApprove ? <p className="rounded-box border border-amber-400 bg-amber-50 p-3 text-ui-base font-semibold">Something needs the office first. Open Pay this week.</p> : null}
+      {info.warnings.map((w, i) => <p key={i} className="rounded-box border border-amber-400 bg-amber-50 p-3 text-ui-base">{w}</p>)}
+      <Card className="overflow-hidden">
+        <ul>
+          {info.list.map((p, i) => <li key={i} className="flex justify-between gap-3 border-b border-surface-line px-4 py-3 last:border-b-0"><span className="min-w-0 break-words font-semibold">{p.name}</span><span className="tabular-nums font-semibold">{formatMoney(p.total)}</span></li>)}
+        </ul>
+      </Card>
       {error ? <p className="text-ui-base font-semibold text-danger" role="alert">{error}</p> : null}
       {changed || info.needsCount > 0 || !info.canApprove ? <a href="/admin/payroll" className="inline-flex min-h-tap items-center justify-center rounded-ui border border-surface-line bg-surface px-4 text-ui-base font-semibold text-ink">Open Pay this week</a> : null}
       {info.state === 'draft' && info.canApprove && !changed ? (
-        <div className="fixed inset-x-0 bottom-0 border-t border-surface-line bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-          <Button size="md" className="min-h-[3.5rem] w-full text-ui-lg" loading={busy} onClick={approve}>Approve {formatMoney(info.total)}</Button>
-        </div>
+        <BottomBar inlineAt="never">
+          <Button size="md" className="mx-auto min-h-[3.5rem] w-full max-w-md text-ui-lg" loading={busy} onClick={approve}>Approve {formatMoney(info.total)}</Button>
+        </BottomBar>
       ) : null}
     </main>
   )

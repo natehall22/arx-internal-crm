@@ -1,11 +1,12 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { toast } from '@/components/ui/toast'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, useLeaveForm } from '@/components/ui/confirm-dialog'
 
 interface FinancingProgram {
   id: string
@@ -17,9 +18,16 @@ interface FinancingProgram {
   active: boolean
 }
 
+/** "144 months (12 years)"; years only when it comes out even. */
+function termWords(months: number) {
+  const years = months / 12
+  return `${months} months${Number.isInteger(years) && years > 0 ? ` (${years} year${years === 1 ? '' : 's'})` : ''}`
+}
+
 export default function AdminFinancingProgramsPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [programs, setPrograms] = useState<FinancingProgram[]>([])
   const [saving, setSaving] = useState(false)
   const [showModal, setShowModal] = useState(false)
@@ -47,9 +55,12 @@ export default function AdminFinancingProgramsPage() {
         router.push('/dashboard')
         return
       }
+      setLoadFailed(!res.ok)
       if (!res.ok) return
       const data = await res.json()
       setPrograms(data.programs || [])
+    } catch {
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -124,6 +135,8 @@ export default function AdminFinancingProgramsPage() {
     if (res.ok) await loadPrograms()
   }
 
+  const modal = useLeaveForm(showModal, saving, () => setShowModal(false))
+
   if (loading) {
     return (
       <div className="min-h-screen bg-surface-subtle">
@@ -144,39 +157,41 @@ export default function AdminFinancingProgramsPage() {
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Financing programs</h1>
             <p className="text-ink mt-1">
-              Lender name, APR, term, and dealer fee (% of financed contract total). Dealer fee is internal. It is not shown to
-              customers or reps in proposal UIs.
+              The loans you can offer on a quote. The dealer fee is internal: customers and reps never see it on a quote.
             </p>
           </div>
           <button
             type="button"
             onClick={openNew}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 max-sm:min-h-tap"
+            className="min-h-tap shrink-0 whitespace-nowrap px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
           >
             Add program
           </button>
         </div>
 
+        {loadFailed ? (
+          <LoadFailed what="financing programs" onRetry={() => { setLoading(true); void loadPrograms() }} />
+        ) : (
         <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
           <table className="min-w-full divide-y divide-surface-line max-sm:block">
             <thead className="bg-gray-50 max-sm:hidden">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Lender</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-ink">APR %</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Term (mo)</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Dealer fee %</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-ink">Active</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-ink">Actions</th>
+                <th className="px-4 py-3 text-left text-sm font-medium text-ink">Lender</th>
+                <th className="px-4 py-3 text-left text-sm font-medium text-ink">APR</th>
+                <th className="px-4 py-3 text-left text-sm font-medium text-ink">Term</th>
+                <th className="px-4 py-3 text-left text-sm font-medium text-ink">Dealer fee (internal)</th>
+                <th className="px-4 py-3 text-left text-sm font-medium text-ink">Status</th>
+                <th className="px-4 py-3 text-right text-sm font-medium text-ink">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-line max-sm:block">
               {programs.map((p) => (
                 <tr key={p.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-4 max-sm:px-3 max-sm:py-2 max-sm:[&>td]:p-0 ${p.active ? '' : 'bg-surface-subtle'}`}>
                   <td className="px-4 py-3 text-sm font-medium text-ink max-sm:w-full max-sm:break-words">{p.lender_name}</td>
-                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">APR % </span>{p.financing_rate}</td>
-                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Term (mo) </span>{p.term_months}</td>
-                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Dealer fee % </span>{p.dealer_fee_percent}</td>
-                  <td className="px-4 py-3 text-sm"><span className="sm:hidden">Active </span>{p.active ? 'Yes' : 'No'}</td>
+                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">APR </span>{Number(p.financing_rate)}%</td>
+                  <td className="px-4 py-3 text-sm text-ink">{termWords(Number(p.term_months))}</td>
+                  <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Dealer fee (internal) </span>{Number(p.dealer_fee_percent)}%</td>
+                  <td className="px-4 py-3 text-sm">{p.active ? 'Active' : 'Inactive'}</td>
                   <td className="px-4 py-3 text-right space-x-2 max-sm:flex max-sm:w-full max-sm:justify-end">
                     <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium max-sm:min-h-tap max-sm:min-w-tap">
                       Edit
@@ -199,12 +214,13 @@ export default function AdminFinancingProgramsPage() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setShowModal(false)} />
-          <div className="relative bg-white rounded-xl shadow-xl max-w-md w-full p-6 max-h-[90dvh] overflow-y-auto max-sm:[&_button]:min-h-tap max-sm:[&_input]:min-h-tap max-sm:[&_input]:text-base">
+          <div className="absolute inset-0 bg-black/40" onClick={() => void modal.leave()} />
+          <div onChange={modal.touch} onKeyDown={(e) => { if (e.key === 'Escape') void modal.leave() }} className="relative bg-white rounded-xl shadow-xl max-w-md w-full p-6 max-h-[90dvh] overflow-y-auto max-sm:[&_button]:min-h-tap max-sm:[&_input]:min-h-tap max-sm:[&_input]:text-base">
             <h2 className="text-lg font-bold text-ink mb-4">{editing ? 'Edit program' : 'New program'}</h2>
             <div className="space-y-4">
               <div>
@@ -246,7 +262,7 @@ export default function AdminFinancingProgramsPage() {
                   onChange={(e) => setForm((f) => ({ ...f, dealer_fee_percent: e.target.value }))}
                   className="w-full border rounded-lg px-3 py-2"
                 />
-                <p className="text-xs text-ink mt-1">Internal only — not shown on customer or rep proposal views.</p>
+                <p className="text-sm text-ink mt-1">Internal only. Customers and reps do not see it on a quote.</p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-ink mb-1">Sort order</label>
@@ -259,7 +275,7 @@ export default function AdminFinancingProgramsPage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg">
+              <button type="button" disabled={saving} onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg">
                 Cancel
               </button>
               <button

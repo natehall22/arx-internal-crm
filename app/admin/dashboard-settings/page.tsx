@@ -1,5 +1,8 @@
 'use client'
 
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { formatDateTimeYear } from '@/lib/format'
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import SettingsShell, { SettingsSection } from '@/components/admin/SettingsShell'
@@ -23,6 +26,7 @@ interface DashboardSettingsData {
 }
 
 interface SettingsRecord {
+  updated_at?: string | null
   id: string
   org_id: string
   region_id: string | null
@@ -36,6 +40,7 @@ export default function DashboardSettingsPage() {
   const orgProfile = useOrgProfile()
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -49,6 +54,7 @@ export default function DashboardSettingsPage() {
     widgets: ['stats', 'progress', 'appointments', 'activity'],
     goals: { doors_knocked: 100, inspections: 20, sales: 5 },
   })
+  const timeZone = useOrgTimeZone()
   const [existingSettings, setExistingSettings] = useState<SettingsRecord | null>(null)
   // 'cards' = this company's dashboard is the card list: the classic widgets / weekly goals below do not apply to it.
   const [dashboardMode, setDashboardMode] = useState<DashboardMode | null>(null)
@@ -94,6 +100,7 @@ export default function DashboardSettingsPage() {
       }
     } catch (err) {
       console.error('Error loading data:', err)
+      setLoadFailed(true)
       setError(err instanceof Error ? err.message : 'Failed to load data')
     } finally {
       setLoading(false)
@@ -209,27 +216,28 @@ export default function DashboardSettingsPage() {
 
   if (loading) {
     return (
-      <SettingsShell title="Dashboard Settings">
+      <SettingsShell title="Dashboard settings">
         <p className="text-ui-base text-ink">Loading...</p>
       </SettingsShell>
     )
   }
 
   return (
-    <SettingsShell title="Dashboard Settings" subtitle="What shows on the dashboard for the company, a region or a team.">
+    <SettingsShell title="Dashboard settings" subtitle="What shows on the dashboard for the company, a region or a team.">
+      {loadFailed ? <LoadFailed what="dashboard settings" onRetry={() => window.location.reload()} /> : <>
         {error && (
           <p className="rounded-ui border border-red-200 bg-red-50 p-4 text-ui-base text-red-800">{error}</p>
         )}
 
         {success && (
-          <p className="rounded-ui border border-green-200 bg-green-50 p-4 text-ui-base text-green-800">Settings saved successfully!</p>
+          <p className="rounded-ui border border-green-200 bg-green-50 p-4 text-ui-base text-green-800">Settings saved.</p>
         )}
 
         <DashboardCardsEditor onMode={setDashboardMode} />
 
         {classicOnly && (<>
         {/* Scope Selection */}
-        <SettingsSection title="Settings Scope" description="Team settings override region settings, which override company settings.">
+        <SettingsSection title="Who this is for" description="Team settings override region settings, which override company settings.">
           <Segmented
             label="Scope"
             className="self-start"
@@ -288,7 +296,7 @@ export default function DashboardSettingsPage() {
         </SettingsSection>
 
         {/* Widget Selection */}
-        <SettingsSection title="Dashboard Widgets" description="Select which widgets to show on the dashboard">
+        <SettingsSection title="Cards shown" description="Pick what shows on the dashboard.">
           <div className="divide-y divide-surface-line">
             {widgetOptions.map(widget => (
               <label
@@ -311,7 +319,7 @@ export default function DashboardSettingsPage() {
         </SettingsSection>
 
         {/* Goals */}
-        <SettingsSection title="Weekly Goals" description="Set weekly targets for progress tracking">
+        <SettingsSection title="Weekly goals" description="The weekly numbers the dashboard tracks progress against.">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label className="mb-2 block text-ui-sm font-semibold text-ink">
@@ -357,9 +365,9 @@ export default function DashboardSettingsPage() {
 
         {/* Save Button */}
         <div className="flex flex-wrap justify-end gap-4">
-          {existingSettings && (
+          {existingSettings?.updated_at && (
             <span className="self-center text-ui-sm text-ink">
-              Last updated: {new Date(existingSettings.settings ? Date.now() : 0).toLocaleDateString()}
+              Last updated: {formatDateTimeYear(existingSettings.updated_at, timeZone)}
             </span>
           )}
           <Button
@@ -371,6 +379,7 @@ export default function DashboardSettingsPage() {
           </Button>
         </div>
         </>)}
+    </>}
     </SettingsShell>
   )
 }

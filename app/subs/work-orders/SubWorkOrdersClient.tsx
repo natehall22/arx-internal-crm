@@ -1,6 +1,7 @@
 'use client'
 
 import { statusPillClass } from '@/lib/status'
+import { clockWords } from '@/lib/payroll-week-schedule'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useSubPortalLanguage, LanguageToggle } from '@/lib/i18n/SubPortalLanguageContext'
@@ -193,7 +194,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                     <p className="text-sm text-ink mb-2 line-clamp-2">{wo.description}</p>
                   )}
 
-                  <div className="flex items-center gap-4 text-sm mb-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mb-3">
                     {wo.scheduled_date && (
                       <span className="text-ink">
                         {new Date(wo.scheduled_date + 'T12:00:00').toLocaleDateString('en-US', {
@@ -204,10 +205,10 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                       </span>
                     )}
                     {wo.scheduled_time_start && (
-                      <span className="text-ink">{wo.scheduled_time_start}</span>
+                      <span className="text-ink">{clockWords(wo.scheduled_time_start)}</span>
                     )}
                     {wo.estimated_hours && (
-                      <span className="text-ink">{wo.estimated_hours}h</span>
+                      <span className="text-ink">{t('estHours').replace('{hours}', String(wo.estimated_hours))}</span>
                     )}
                     {totalPhotos > 0 && (
                       <span className="text-ink flex items-center gap-1">
@@ -234,7 +235,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                     {canComplete && (
                       <button
                         onClick={() => handleCompleteClick(wo)}
-                        className="flex-1 px-3 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 min-h-[44px]"
+                        className="flex-1 px-3 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 min-h-[44px]"
                       >
                         {t('markComplete')}
                       </button>

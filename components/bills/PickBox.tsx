@@ -19,17 +19,18 @@ export function PickBox({ label, placeholder, picked, typed, onType, options, no
   extra?: { label: string; onPick: () => void } | null; onPick: (id: string) => void; onClear: () => void; error?: string | null; autoFocus?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const [at, setAt] = useState(0)
+  /** The row the arrow keys are on. -1 = none yet, so the first arrow down lands on the first match. */
+  const [at, setAt] = useState(-1)
   const listId = useId()
   const box = useRef<HTMLDivElement>(null)
   const rows = [...options.map((o) => ({ ...o, go: () => onPick(o.id) })), ...(extra ? [{ id: 'extra', title: extra.label, detail: null, go: extra.onPick }] : [])]
   const show = open && (rows.length > 0 || !!note)
-  const choose = (i: number) => { const r = rows[i]; if (r) { r.go(); setOpen(false); setAt(0) } }
+  const choose = (i: number) => { const r = rows[i]; if (r) { r.go(); setOpen(false); setAt(-1) } }
   // Back to typing: the box is only there after this render.
   const change = () => { onClear(); setOpen(true); requestAnimationFrame(() => { box.current?.querySelector('input')?.focus() }) }
 
   return (
-    <div ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
+    <div ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOpen(false); setAt(-1) } }}>
       {picked ? (
         <div className="flex flex-col gap-1.5">
           <span className="field-label text-ui-sm font-semibold text-ink">{label}</span>
@@ -44,13 +45,13 @@ export function PickBox({ label, placeholder, picked, typed, onType, options, no
           {(f) => (
             <Input {...f} type="search" autoComplete="off" role="combobox" aria-expanded={show} aria-controls={listId} aria-activedescendant={show && rows[at] ? `${listId}-${at}` : undefined} data-suggest-open={show ? 'true' : undefined} autoFocus={autoFocus} maxLength={120}
               placeholder={placeholder} icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.75} />} value={typed}
-              onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true); setAt(0) }}
+              onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => { onType(e.target.value); setOpen(true); setAt(-1) }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') return setOpen(false)
                 if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((i) => Math.min(i + 1, rows.length - 1)) }
                 if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
-                // Enter picks; it never sends a half-filled form.
-                if (e.key === 'Enter') { e.preventDefault(); if (show) choose(at) }
+                // Enter picks the row, or the first match of what was typed; it never sends a half-filled form.
+                if (e.key === 'Enter') { e.preventDefault(); if (show && (at >= 0 || typed.trim())) choose(Math.max(at, 0)) }
               }} />
           )}
         </Field>

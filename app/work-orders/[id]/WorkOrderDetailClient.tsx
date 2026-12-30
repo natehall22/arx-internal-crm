@@ -8,6 +8,8 @@ import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
 import PhoneLink from '@/components/PhoneLink'
+import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { formatDateTimeYear, formatDateWeekday } from '@/lib/format'
 import { toast } from '@/components/ui/toast'
 
 interface WorkOrder {
@@ -59,13 +61,13 @@ interface StatusHistory {
 
 const priorityLabels: Record<string, { label: string; color: string }> = {
   low: { label: 'Low', color: 'text-ink' },
-  normal: { label: 'Normal', color: 'text-blue-500' },
-  high: { label: 'High', color: 'text-orange-500' },
-  urgent: { label: 'Urgent', color: 'text-red-500' },
+  normal: { label: 'Normal', color: 'text-ink' },
+  high: { label: 'High', color: 'text-red-800' },
+  urgent: { label: 'Urgent', color: 'text-red-800' },
 }
 
 const typeLabels: Record<string, string> = {
-  go_back: 'Go Back',
+  go_back: 'Return visit',
   repair: 'Repair',
   warranty: 'Warranty',
   punch_list: 'Punch List',
@@ -73,6 +75,9 @@ const typeLabels: Record<string, string> = {
   install: 'Install',
   service_call: 'Service Call',
 }
+
+/** "in_progress" as people read it: "In progress". */
+const statusWords = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/_/g, ' ')
 
 interface WorkOrderDetailClientProps {
   initialWorkOrder: WorkOrder
@@ -88,6 +93,7 @@ export default function WorkOrderDetailClient({
 }: WorkOrderDetailClientProps) {
   const w = useSubWords()
   const router = useRouter()
+  const timeZone = useOrgTimeZone()
   const [workOrder, setWorkOrder] = useState<WorkOrder>(initialWorkOrder)
   const [comments, setComments] = useState<Comment[]>(initialComments)
   const [statusHistory, setStatusHistory] = useState<StatusHistory[]>(initialStatusHistory)
@@ -157,22 +163,27 @@ export default function WorkOrderDetailClient({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 lg:space-y-6 max-lg:contents">
             <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
               <div className="flex items-start justify-between mb-4">
                 <div>
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
                     <span className="text-sm font-mono text-ink">{workOrder.work_order_number}</span>
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusPillClass('work_order', workOrder.status)}`}>
-                      {workOrder.status.replace('_', ' ')}
+                      {statusWords(workOrder.status)}
                     </span>
                     <span className={`text-sm font-medium ${priority.color}`}>
-                      {priority.label} Priority
+                      {priority.label} priority
                     </span>
                   </div>
                   <h1 className="look-h1 text-ui-title text-ink">{workOrder.title}</h1>
                   <p className="text-ink mt-1">
                     {typeLabels[workOrder.work_order_type] || workOrder.work_order_type}
+                  </p>
+                  <p className="mt-1 font-semibold text-ink">
+                    {workOrder.scheduled_date ? formatDateWeekday(workOrder.scheduled_date) : 'Not scheduled'}
+                    {' · '}
+                    {workOrder.assigned_user?.full_name ?? workOrder.assigned_sub?.company_name ?? 'Unassigned'}
                   </p>
                 </div>
               </div>
@@ -232,7 +243,7 @@ export default function WorkOrderDetailClient({
                       disabled={saving}
                       className="min-h-tap rounded-ui border border-red-300 bg-surface px-4 text-ui-sm font-semibold text-red-700 hover:bg-red-50"
                     >
-                      Cancel
+                      Cancel work order
                     </button>
                   </>
                 )}
@@ -242,14 +253,14 @@ export default function WorkOrderDetailClient({
 
             {workOrder.description && (
               <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
-                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Description</h2>
+                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">What&apos;s wrong</h2>
                 <p className="text-ink whitespace-pre-wrap">{workOrder.description}</p>
               </div>
             )}
 
             {workOrder.scope_of_work && (
               <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
-                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Scope of Work</h2>
+                <h2 className="look-card-title text-xl font-semibold text-ink mb-3">Work to do</h2>
                 <p className="text-ink whitespace-pre-wrap">{workOrder.scope_of_work}</p>
               </div>
             )}
@@ -278,8 +289,8 @@ export default function WorkOrderDetailClient({
               </div>
             )}
 
-            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
-              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Comments & Activity</h2>
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 max-lg:order-2">
+              <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Comments and activity</h2>
               
               <div className="mb-6">
                 <textarea
@@ -327,8 +338,8 @@ export default function WorkOrderDetailClient({
                               Internal
                             </span>
                           )}
-                          <span className="text-xs text-ink">
-                            {new Date(comment.created_at).toLocaleString()}
+                          <span className="text-sm text-ink">
+                            {formatDateTimeYear(comment.created_at, timeZone)}
                           </span>
                         </div>
                       </div>
@@ -340,7 +351,7 @@ export default function WorkOrderDetailClient({
             </div>
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-6 max-lg:order-1">
             <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
               <h2 className="look-card-title text-xl font-semibold text-ink mb-4">Location</h2>
               {workOrder.customers && (
@@ -426,7 +437,7 @@ export default function WorkOrderDetailClient({
                   </div>
                   {workOrder.estimated_hours && (
                     <div className="text-sm text-ink mt-1">
-                      Est. {workOrder.estimated_hours} hours
+                      About {workOrder.estimated_hours} hours
                     </div>
                   )}
                 </div>
@@ -445,14 +456,14 @@ export default function WorkOrderDetailClient({
                       <div className="text-sm text-ink">
                         {entry.old_status ? (
                           <>
-                            <span className="capitalize">{entry.old_status.replace('_', ' ')}</span>
-                            {' → '}
+                            <span>{statusWords(entry.old_status)}</span>
+                            {' to '}
                           </>
                         ) : null}
-                        <span className="capitalize font-medium">{entry.new_status.replace('_', ' ')}</span>
+                        <span className="font-medium">{statusWords(entry.new_status)}</span>
                       </div>
-                      <div className="text-xs text-ink">
-                        {new Date(entry.created_at).toLocaleString()}
+                      <div className="text-sm text-ink">
+                        {formatDateTimeYear(entry.created_at, timeZone)}
                       </div>
                     </div>
                   </div>
@@ -461,8 +472,8 @@ export default function WorkOrderDetailClient({
                   <div className="w-2 h-2 bg-green-500 rounded-full mt-2" />
                   <div>
                     <div className="text-sm text-ink">Created</div>
-                    <div className="text-xs text-ink">
-                      {new Date(workOrder.created_at).toLocaleString()}
+                    <div className="text-sm text-ink">
+                      {formatDateTimeYear(workOrder.created_at, timeZone)}
                       {workOrder.created_by_user && ` by ${workOrder.created_by_user.full_name}`}
                     </div>
                   </div>

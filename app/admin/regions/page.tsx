@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -14,6 +15,7 @@ export default function RegionsPage() {
   const router = useRouter()
   const [regions, setRegions] = useState<RegionWithTeams[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingRegion, setEditingRegion] = useState<Region | null>(null)
   const [formName, setFormName] = useState('')
@@ -25,6 +27,7 @@ export default function RegionsPage() {
   }, [])
 
   const loadRegions = async () => {
+    setLoadFailed(false)
     try {
       const response = await fetch('/api/admin/data?resource=regions')
       
@@ -39,7 +42,7 @@ export default function RegionsPage() {
       }
       
       if (!response.ok) {
-        setError('Failed to load regions')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -47,7 +50,7 @@ export default function RegionsPage() {
       const data = await response.json()
       setRegions(data.regions || [])
     } catch (err) {
-      setError('Failed to load regions')
+      setLoadFailed(true)
     }
     setLoading(false)
   }
@@ -175,6 +178,8 @@ export default function RegionsPage() {
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading regions...
           </div>
+        ) : loadFailed ? (
+          <LoadFailed what="regions" onRetry={() => { setLoading(true); void loadRegions() }} />
         ) : regions.length === 0 ? (
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
             <div className="text-ink mb-4">

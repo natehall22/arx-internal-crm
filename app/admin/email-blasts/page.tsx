@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useEffect, useMemo, useState } from 'react'
 import SettingsShell, { SettingsSection } from '@/components/admin/SettingsShell'
 import { Badge } from '@/components/ui/badge'
@@ -193,8 +194,10 @@ export default function EmailBlastsPage() {
         </Card>
       )}
 
-      {loading || !settings ? (
+      {loading ? (
         <p className="text-ui-base text-ink">Loading email blast settings...</p>
+      ) : !settings ? (
+        <LoadFailed what="email settings" onRetry={() => { setMessage(null); setLoading(true); void loadData() }} />
       ) : (
         definitions.map((definition) => {
           const config = settings[definition.id]
