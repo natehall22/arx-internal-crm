@@ -71,6 +71,8 @@ describe('<CountTo>', () => {
     const { container } = render(<CountTo value={1204} />)
     expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull()
     expect(container.querySelector('.sr-only')?.textContent).toBe('1,204')
+    // Pinned to the left: in the last column of a table it would otherwise make the page slide sideways while counting.
+    expect(container.querySelector('.sr-only')?.className).toContain('left-0')
     step(1000)
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
     expect(container.querySelector('.sr-only')).toBeNull()

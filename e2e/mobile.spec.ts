@@ -4509,7 +4509,7 @@ test('app shell / pop-up: the page does not slide under the sidebar while a pop-
 })
 
 // ----- The number tiles on a phone are one short row, so the list under them starts high up (2026-12-27) -----
-for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'work-orders', 'signing-list'])
+for (const screen of ['phone-fleet'])
   test(`phone: ${screen} keeps its numbers in one row`, async ({ page }) => {
     await mockApi(page)
     await page.goto(`/dev-harness/${screen}`)
@@ -4519,18 +4519,21 @@ for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'work-orders',
     expect(tops.length, `number boxes are stacked: ${tops.join(', ')}`).toBe(1)
   })
 
-/** Label of the tile furthest to the left: on a phone the warning one leads the row. */
-const firstTile = (page: Page) => page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)
+/** Label of the first tile, top row first then left: on a phone the warning one leads. */
+const firstTile = (page: Page) => page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)
 
-// Payroll's boxes are read as a block, so they are a full grid with nothing cut at the edge (2026-12-29).
-for (const screen of ['pay-week', 'bonuses'])
+// Number boxes are read as a block, so they are a full grid with nothing cut at the edge (2026-12-29).
+for (const screen of ['pay-week', 'bonuses', 'all-invoices', 'time-week', 'work-orders', 'signing-list'])
   test(`phone: ${screen} shows every number box on screen, two across`, async ({ page }) => {
     await mockApi(page)
     await page.goto(`/dev-harness/${screen}`)
     const tiles = page.locator('.look-stat >> visible=true')
     await tiles.first().waitFor()
     const boxes = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), left: r.left, right: r.right })))
-    expect(new Set(boxes.map((b) => b.top)).size).toBe(2)
+    // Two to a row; an odd count ends with one box across the whole row.
+    const rows = Array.from(new Set(boxes.map((b) => b.top))).map((top) => boxes.filter((b) => b.top === top))
+    expect(rows.map((r) => r.length)).toEqual(boxes.map((_, i) => i).filter((i) => i % 2 === 0).map((i) => Math.min(2, boxes.length - i)))
+    if (boxes.length % 2) expect(rows[rows.length - 1][0].right - rows[rows.length - 1][0].left).toBeGreaterThan(rows[0][0].right - rows[0][0].left + rows[0][1].right - rows[0][1].left)
     for (const b of boxes) { expect(b.left).toBeGreaterThanOrEqual(0); expect(b.right).toBeLessThanOrEqual(page.viewportSize()!.width) }
   })
 
@@ -4541,7 +4544,7 @@ test('phone: a seven-figure total stays inside its small tile, and Needs you lea
   const amount = page.locator('.look-stat p', { hasText: '$1,230,684.00' })
   await amount.waitFor()
   expect(await amount.evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); const tile = p.closest('.look-stat')!.getBoundingClientRect(); return Math.ceil(r.getBoundingClientRect().right - (tile.right - 8)) })).toBeLessThanOrEqual(0)
-  expect(await page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)).toBe('Needs you')
+  expect(await firstTile(page)).toBe('Needs you')
 })
 
 test('phone: Declined or expired leads the forms tiles', async ({ page }) => {
