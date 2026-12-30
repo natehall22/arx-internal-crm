@@ -53,6 +53,8 @@ const PENDING = {
   schedule_sends: 'migration 202612230200 is waiting for the owner; recordSend logs and carries on without it',
   solar_candidate_answers: 'migration 202612260100 is waiting for the owner; the solar routes fall back to the shared candidate row (isMissingTable)',
   schedule_calendar_pending: 'migration 202612230200 is waiting for the owner; only used once schedule_notices exists (lib/schedule-calendar-batch.ts)',
+  lead_turned_away: 'migration 202612300300 (lead doors) is waiting for the owner; lib/lead-doors-db.ts keeps nothing and says so without it',
+  lead_source_old_links: 'migration 202612300300 is waiting for the owner; old links are not named without it (lib/lead-doors-db.ts)',
   rpt_signed_change_orders: 'migration 202612220700 (Sold includes change orders) is waiting for the owner; lib/job-commission-base.ts falls back to job_change_orders',
   'rpt_sales.is_change_order': 'migration 202612220700 is waiting for the owner; lib/reporting/catalog.ts marks the column pendingMigration and the runner re-reads without it',
 }
