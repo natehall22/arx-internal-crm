@@ -933,6 +933,12 @@ const SCREENS: Screen[] = [
     states: [{ name: 'request-confirm', run: async (p) => { await p.getByRole('button', { name: 'Request', exact: true }).first().click(); await p.waitForSelector('text=Request Coffee gift card? >> visible=true'); await p.waitForSelector('text=440 → 40 to spend after this >> visible=true')
       // Focus starts on Cancel, so Enter never spends points.
       if ((await p.evaluate(() => document.activeElement?.textContent)) !== 'Cancel') throw new Error('the request sheet must open with focus on Cancel') } }] },
+  // Points for work: the "How you earn points" box on My Sisu and in the store, and the owner's settings.
+  { name: 'sisu-my-points', path: '/dev-harness/sisu-my-points', ready: 'text=Focus: Appointments sat are worth double',
+    states: [{ name: 'owner-words', run: async (p) => { await p.getByRole('link', { name: /Set your team/ }).waitFor(); await p.waitForSelector('text=A heat is a goal with a deadline >> visible=true'); if (await p.getByText(/contact your manager/i).count()) throw new Error('an owner sets the goals: never send them to a manager') } }] },
+  { name: 'sisu-store-work', path: '/dev-harness/sisu-store-work', ready: 'text=40 points (usually 20)', mock: prizeStoreMock },
+  { name: 'admin-sisu-points', path: '/dev-harness/admin-sisu-points', ready: 'text=Most per day',
+    states: [{ name: 'focus', run: async (p) => { await p.getByRole('button', { name: 'Save focus' }).scrollIntoViewIfNeeded(); await p.getByRole('button', { name: 'End it now' }).waitFor() } }] },
   { name: 'sisu-store-empty', path: '/dev-harness/sisu-store-empty', ready: 'text=No prizes yet', mock: prizeStoreMock },
   { name: 'sisu-store-manage', path: '/dev-harness/sisu-store-manage', ready: 'text=To approve (2)', mock: prizeStoreMock,
     states: [
