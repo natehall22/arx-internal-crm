@@ -19,7 +19,7 @@ export function EmptyState({ title, body, action, icon, className }: { title: st
 export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
     <div role="alert">
-      <EmptyState title={`Couldn\u2019t load your ${what}`} body="Nothing was changed." action={<Button variant="secondary" onClick={onRetry}>Try again</Button>} />
+      <EmptyState title={`Couldn\u2019t load your ${what}`} body="Check your connection and try again." action={<Button variant="secondary" onClick={onRetry}>Try again</Button>} />
     </div>
   )
 }

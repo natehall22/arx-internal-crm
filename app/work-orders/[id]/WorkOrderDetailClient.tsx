@@ -437,7 +437,7 @@ export default function WorkOrderDetailClient({
                   </div>
                   {workOrder.estimated_hours && (
                     <div className="text-sm text-ink mt-1">
-                      About {workOrder.estimated_hours} hours
+                      About {workOrder.estimated_hours} {Number(workOrder.estimated_hours) === 1 ? 'hour' : 'hours'}
                     </div>
                   )}
                 </div>

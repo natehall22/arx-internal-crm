@@ -30,7 +30,7 @@ interface WorkOrder {
 }
 
 const typeLabels: Record<string, string> = {
-  go_back: 'Go Back',
+  go_back: 'Return visit',
   repair: 'Repair',
   warranty: 'Warranty',
   punch_list: 'Punch List',

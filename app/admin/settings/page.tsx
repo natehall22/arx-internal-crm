@@ -30,6 +30,7 @@ import { resolveOrgProfile } from '@/lib/org-profile'
 import { resolveDashboard } from '@/lib/dashboard-cards'
 import GeneralSettingsCard, { GENERAL_BRAND_INPUTS, type GeneralSettingsValues } from '@/components/admin/GeneralSettingsCard'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { LoadFailed } from '@/components/ui/empty-state'
 
 type BrandInputKey = (typeof GENERAL_BRAND_INPUTS)[number][0]
 
@@ -82,6 +83,8 @@ interface WorkflowStage {
 export default function AdminSettingsPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
+  /** The read failed: no form and no Save, or the blanks would be written over the company's settings. */
+  const [loadFailed, setLoadFailed] = useState(false)
   const [activeSection, setActiveSection] = useState<SettingsSection>('general')
   const [saving, setSaving] = useState(false)
   
@@ -399,11 +402,19 @@ export default function AdminSettingsPage() {
       
       if (!response.ok) {
         console.error('Failed to load settings')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
       
       const data = await response.json()
+      // A company row the server could not read comes back empty.
+      if (!data.org?.id) {
+        setLoadFailed(true)
+        setLoading(false)
+        return
+      }
+      setLoadFailed(false)
       
       try {
       } catch {
@@ -516,6 +527,7 @@ export default function AdminSettingsPage() {
       setLoading(false)
     } catch (error) {
       console.error('Error loading settings:', error)
+      setLoadFailed(true)
       setLoading(false)
     }
   }
@@ -631,6 +643,18 @@ export default function AdminSettingsPage() {
     )
   }
 
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen bg-surface-subtle">
+        <Nav />
+        <div className="mx-auto max-w-3xl px-4 py-4">
+          <SettingsBackLink />
+          <LoadFailed what="settings" onRetry={() => { setLoading(true); void loadSettings() }} />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
@@ -735,7 +759,7 @@ export default function AdminSettingsPage() {
                   <button
                     onClick={saveReportSettings}
                     disabled={saving}
-                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                    className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     {saving ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -770,7 +794,7 @@ export default function AdminSettingsPage() {
                       }
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-ink"
                     />
-                    <p className="text-xs text-ink mt-1">
+                    <p className="text-sm text-ink mt-1">
                       Not used for when the prompt appears; kept for compatibility.
                     </p>
                   </div>
@@ -1142,14 +1166,14 @@ export default function AdminSettingsPage() {
                         </td>
                         <td className="px-4 py-3 max-sm:p-0">
                           <span className="mr-1 text-ui-sm text-ink sm:hidden">Contact</span>
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                             dispo.counts_as_contact ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.counts_as_contact ? 'Yes' : 'No'}
                           </span>
                         </td>
                         <td className="px-4 py-3 max-sm:p-0">
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                             dispo.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {dispo.active ? 'Active' : 'Inactive'}
@@ -1161,7 +1185,7 @@ export default function AdminSettingsPage() {
                               setEditingDisposition(dispo)
                               setShowAddDisposition(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
+                            className="text-brand-700 hover:text-brand-900 min-h-tap min-w-tap text-sm font-medium mr-3 max-sm:mr-0 max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1171,7 +1195,7 @@ export default function AdminSettingsPage() {
                                 d.id === dispo.id ? { ...d, active: !d.active } : d
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
+                            className="text-ink hover:text-ink text-sm min-h-tap min-w-tap max-sm:px-3"
                           >
                             {dispo.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1212,7 +1236,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : 'Save Dispositions'}
                 </button>
@@ -1335,7 +1359,7 @@ export default function AdminSettingsPage() {
                             setShowAddDisposition(false)
                             setEditingDisposition(null)
                           }}
-                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+                          className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -1431,7 +1455,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, converts_to_opportunity: !o.converts_to_opportunity } : o
                               ))
                             }}
-                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm ${
+                            className={`px-3 py-1 rounded-full text-sm font-medium transition-colors min-h-tap min-w-tap ${
                               outcome.converts_to_opportunity 
                                 ? 'bg-green-100 text-green-700 hover:bg-green-200' 
                                 : 'bg-gray-100 text-ink hover:bg-gray-200'
@@ -1452,7 +1476,7 @@ export default function AdminSettingsPage() {
                                 )
                               )
                             }}
-                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm ${
+                            className={`px-3 py-1 rounded-full text-sm font-medium transition-colors min-h-tap min-w-tap ${
                               outcome.counts_as_sit
                                 ? 'bg-cyan-100 text-cyan-800 hover:bg-cyan-200'
                                 : 'bg-gray-100 text-ink hover:bg-gray-200'
@@ -1463,7 +1487,7 @@ export default function AdminSettingsPage() {
                         </td>
                         )}
                         <td className="px-4 py-3 max-sm:p-0">
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                             outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
@@ -1475,7 +1499,7 @@ export default function AdminSettingsPage() {
                               setEditingInspectionOutcome(outcome)
                               setShowAddInspectionOutcome(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
+                            className="text-brand-700 hover:text-brand-900 min-h-tap min-w-tap text-sm font-medium mr-3 max-sm:mr-0 max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1485,7 +1509,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
+                            className="text-ink hover:text-ink text-sm min-h-tap min-w-tap max-sm:px-3"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1526,7 +1550,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : `Save ${visitWord} Outcomes`}
                 </button>
@@ -1618,7 +1642,7 @@ export default function AdminSettingsPage() {
                         />
                         <label htmlFor="outcome-converts" className="text-sm text-ink">
                           <span className="font-medium">Creates Opportunity</span>
-                          <p className="text-ink text-xs mt-0.5">
+                          <p className="text-ink text-sm mt-0.5">
                             When selected, this outcome will automatically convert the lead to an opportunity.
                             {editingInspectionOutcome.inside_sales_handoff_enabled
                               ? ' Required for inside sales follow-up.'
@@ -1641,7 +1665,7 @@ export default function AdminSettingsPage() {
                         />
                         <label htmlFor="outcome-sit" className="text-sm text-ink">
                           <span className="font-medium">Counts as Sit (Team Stats)</span>
-                          <p className="text-ink text-xs mt-0.5">
+                          <p className="text-ink text-sm mt-0.5">
                             When a closer selects this outcome, it increments the Sits column on the dashboard leaderboard
                             for the time period when the outcome was recorded.
                           </p>
@@ -1674,7 +1698,7 @@ export default function AdminSettingsPage() {
                           />
                           <label htmlFor="outcome-inside-sales" className="flex-1 text-sm text-ink">
                             <span className="font-medium">Auto-send to Inside Sales</span>
-                            <p className="mt-0.5 text-xs text-ink">
+                            <p className="mt-0.5 text-sm text-ink">
                               Keep this opportunity with the current rep first, then move it into the inside sales queue after the selected number of days if it is still unresolved.
                             </p>
                           </label>
@@ -1760,7 +1784,7 @@ export default function AdminSettingsPage() {
                             setShowAddInspectionOutcome(false)
                             setEditingInspectionOutcome(null)
                           }}
-                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+                          className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -1816,9 +1840,9 @@ export default function AdminSettingsPage() {
                     <p className="font-medium">How it works:</p>
                     <p className="mt-1">
                       Closers pick one of these when submitting close appointment feedback. Reserved ids
-                      <code className="mx-1 px-1 bg-blue-100 rounded text-xs">sold</code> and
-                      <code className="mx-1 px-1 bg-blue-100 rounded text-xs">said_no</code> still mark the opportunity
-                      won or lost. <code className="mx-1 px-1 bg-blue-100 rounded text-xs">insurance_follow_up</code>{' '}
+                      <code className="mx-1 px-1 bg-blue-100 rounded text-sm">sold</code> and
+                      <code className="mx-1 px-1 bg-blue-100 rounded text-sm">said_no</code> still mark the opportunity
+                      won or lost. <code className="mx-1 px-1 bg-blue-100 rounded text-sm">insurance_follow_up</code>{' '}
                       schedules a follow-up visit when a date/time is provided.
                     </p>
                   </div>
@@ -1866,7 +1890,7 @@ export default function AdminSettingsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 max-sm:p-0">
-                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                             outcome.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'
                           }`}>
                             {outcome.active ? 'Active' : 'Inactive'}
@@ -1879,7 +1903,7 @@ export default function AdminSettingsPage() {
                               setEditingCloseOutcome(outcome)
                               setShowAddCloseOutcome(true)
                             }}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3 max-sm:mr-0 max-sm:min-h-tap max-sm:min-w-tap max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
+                            className="text-brand-700 hover:text-brand-900 min-h-tap min-w-tap text-sm font-medium mr-3 max-sm:mr-0 max-sm:rounded-ui max-sm:border max-sm:border-surface-line max-sm:px-4"
                           >
                             Edit
                           </button>
@@ -1890,7 +1914,7 @@ export default function AdminSettingsPage() {
                                 o.id === outcome.id ? { ...o, active: !o.active } : o
                               ))
                             }}
-                            className="text-ink hover:text-ink text-sm max-sm:min-h-tap max-sm:min-w-tap max-sm:px-3"
+                            className="text-ink hover:text-ink text-sm min-h-tap min-w-tap max-sm:px-3"
                           >
                             {outcome.active ? 'Disable' : 'Enable'}
                           </button>
@@ -1931,7 +1955,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : 'Save close outcomes'}
                 </button>
@@ -2022,7 +2046,7 @@ export default function AdminSettingsPage() {
                           <option value="won">Mark opportunity won</option>
                           <option value="lost">Mark opportunity lost</option>
                         </select>
-                        <p className="mt-2 text-xs text-ink">
+                        <p className="mt-2 text-sm text-ink">
                           Use this for final close results. Non-final outcomes can still route to Inside Sales below.
                         </p>
                       </div>
@@ -2051,7 +2075,7 @@ export default function AdminSettingsPage() {
                             />
                             <label htmlFor="close-outcome-inside-sales" className="flex-1 text-sm text-ink">
                               <span className="font-medium">Send to Inside Sales</span>
-                              <p className="mt-0.5 text-xs text-ink">
+                              <p className="mt-0.5 text-sm text-ink">
                                 If this outcome is not resolved by the selected time, keep it in the follow-up queue for Inside Sales.
                               </p>
                             </label>
@@ -2096,7 +2120,7 @@ export default function AdminSettingsPage() {
                         />
                         <label htmlFor="close-outcome-converts" className="text-sm text-ink">
                           <span className="font-medium">Creates opportunity</span>
-                          <p className="text-ink text-xs mt-0.5">Kept for reporting compatibility; close feedback already has an opportunity.</p>
+                          <p className="text-ink text-sm mt-0.5">Kept for reporting compatibility; close feedback already has an opportunity.</p>
                         </label>
                       </div>
                       <div className="flex items-center gap-3">
@@ -2155,7 +2179,7 @@ export default function AdminSettingsPage() {
                             setShowAddCloseOutcome(false)
                             setEditingCloseOutcome(null)
                           }}
-                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+                          className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -2269,7 +2293,7 @@ export default function AdminSettingsPage() {
                                       <div className="flex items-center gap-2 mb-1">
                                         <h3 className="font-semibold text-ink">{integration.name}</h3>
                                         {integration.connected && (
-                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-sm font-medium bg-green-100 text-green-700">
                                             Connected
                                           </span>
                                         )}
@@ -2278,7 +2302,7 @@ export default function AdminSettingsPage() {
                                       
                                       {/* Use Cases - This is the key UX improvement */}
                                       <div className="space-y-1.5">
-                                        <p className="text-xs font-medium text-ink ">Where this is used:</p>
+                                        <p className="text-sm font-medium text-ink ">Where this is used:</p>
                                         {integration.useCases.map((useCase, idx) => (
                                           <div key={idx} className="flex items-center gap-2 text-sm">
                                             <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
@@ -2598,7 +2622,7 @@ export default function AdminSettingsPage() {
                       <p className="text-sm text-ink">{template.type}</p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className={`px-2 py-1 text-xs rounded-full ${template.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'}`}>
+                      <span className={`px-2 py-1 text-sm rounded-full ${template.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-ink'}`}>
                         {template.active ? 'Active' : 'Inactive'}
                       </span>
                       <button 
@@ -2676,7 +2700,7 @@ export default function AdminSettingsPage() {
                           className="w-full rounded-lg border border-gray-300 px-3 py-2"
                           placeholder="Message content..."
                         />
-                        <p className="text-xs text-ink mt-1">
+                        <p className="text-sm text-ink mt-1">
                           Available variables: {'{customer_name}'}, {'{appointment_date}'}, {'{appointment_time}'}, {'{payment_amount}'}
                         </p>
                       </div>

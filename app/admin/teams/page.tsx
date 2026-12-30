@@ -218,7 +218,7 @@ export default function TeamsPage() {
             {selectedRegion && (
               <Link
                 href="/admin/teams"
-                className="px-4 py-2 text-ink hover:bg-gray-100 rounded-lg font-medium"
+                className="inline-flex min-h-tap items-center px-4 py-2 text-ink hover:bg-gray-100 rounded-lg font-medium"
               >
                 View All Teams
               </Link>
@@ -253,7 +253,7 @@ export default function TeamsPage() {
                 <Link
                   key={region.id}
                   href={`/admin/teams?region=${region.id}`}
-                  className="px-3 py-1 bg-white border border-surface-line text-ink rounded-full text-sm hover:border-brand-200 hover:text-brand-700"
+                  className="inline-flex min-h-tap items-center px-3 py-1 bg-white border border-surface-line text-ink rounded-full text-sm hover:border-brand-200 hover:text-brand-700"
                 >
                   {region.name}
                 </Link>
@@ -286,7 +286,7 @@ export default function TeamsPage() {
                 setFormRegionId(regionFilter || '')
                 setShowCreateModal(true)
               }}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
+              className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               Create Team
             </button>
@@ -308,7 +308,7 @@ export default function TeamsPage() {
                       {timezones.find(tz => tz.value === (team as any).timezone)?.label?.split(' - ')[0] || 'Eastern Time (ET)'}
                     </p>
                   </div>
-                  <MoreMenu items={[
+                  <MoreMenu icon={<span className="px-2 text-ui-sm font-semibold">More</span>} label={`More for ${team.name}`} items={[
                     { key: 'closers', label: 'Manage closers', href: `/admin/teams/${team.id}/closers` },
                     { key: 'edit', label: 'Edit team', onSelect: () => openEditModal(team) },
                     { key: 'delete', label: 'Delete team', onSelect: () => void handleDelete(team) },
@@ -317,11 +317,11 @@ export default function TeamsPage() {
                 
                 {team.members.length > 0 ? (
                   <div className="space-y-2">
-                    <p className="text-xs font-medium text-ink">Members</p>
+                    <p className="text-sm font-medium text-ink">Members</p>
                     <div className="space-y-1">
                       {team.members.slice(0, 5).map((member) => (
                         <div key={member.id} className="flex items-center gap-2 text-sm">
-                          <div className="w-6 h-6 shrink-0 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-medium">
+                          <div className="w-6 h-6 shrink-0 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-sm font-medium">
                             {member.full_name?.charAt(0) || '?'}
                           </div>
                           <div className="min-w-0">
@@ -331,7 +331,7 @@ export default function TeamsPage() {
                         </div>
                       ))}
                       {team.members.length > 5 && (
-                        <p className="text-xs text-ink">
+                        <p className="text-sm text-ink">
                           +{team.members.length - 5} more
                         </p>
                       )}
@@ -407,7 +407,7 @@ export default function TeamsPage() {
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-xs text-ink">
+                  <p className="mt-1 text-sm text-ink">
                     Used for calendar scheduling. Default is Eastern Time (Charlotte, NC).
                   </p>
                 </div>
@@ -416,14 +416,14 @@ export default function TeamsPage() {
               <div className="flex justify-end gap-3">
                 <button
                   onClick={closeModal}
-                  className="px-4 py-2 text-ink hover:bg-gray-100 rounded-lg font-medium"
+                  className="min-h-tap px-4 py-2 text-ink hover:bg-gray-100 rounded-lg font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={editingTeam ? handleUpdate : handleCreate}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : editingTeam ? 'Update' : 'Create'}
                 </button>

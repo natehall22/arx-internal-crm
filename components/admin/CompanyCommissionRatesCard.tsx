@@ -258,7 +258,7 @@ export default function CompanyCommissionRatesCard() {
                 className="pr-14 mt-1 min-h-tap w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
                 style={{ color: INK }}
               /></PercentBox>
-              <p className="mt-1 text-xs" style={{ color: INK }}>
+              <p className="mt-1 text-sm" style={{ color: INK }}>
                 Current: {current.inspectionRate}%
               </p>
             </div>
@@ -281,7 +281,7 @@ export default function CompanyCommissionRatesCard() {
                 className="pr-14 mt-1 min-h-tap w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
                 style={{ color: INK }}
               /></PercentBox>
-              <p className="mt-1 text-xs" style={{ color: INK }}>
+              <p className="mt-1 text-sm" style={{ color: INK }}>
                 Current: {current.selfGenRate}%
               </p>
             </div>
@@ -368,12 +368,12 @@ export default function CompanyCommissionRatesCard() {
                         <td className="py-2 pr-4 font-medium" style={{ color: INK }}>
                           {dateWords(row.effectiveFrom)}
                           {row.isCurrent && (
-                            <span className="ml-2 inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-200 text-emerald-900">
+                            <span className="ml-2 inline-block px-2 py-0.5 text-sm font-semibold rounded-full bg-emerald-200 text-emerald-900">
                               in effect
                             </span>
                           )}
                           {row.isScheduled && (
-                            <span className="ml-2 inline-block px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-200 text-amber-900">
+                            <span className="ml-2 inline-block px-2 py-0.5 text-sm font-semibold rounded-full bg-amber-200 text-amber-900">
                               scheduled
                             </span>
                           )}

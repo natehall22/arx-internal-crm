@@ -228,7 +228,7 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
                   {job.scheduled_time_start && ` · ${clockWords(job.scheduled_time_start)}`}
                 </p>
                 {job.estimated_duration_hours && (
-                  <p className="text-sm text-ink">{t('estHours').replace('{hours}', String(job.estimated_duration_hours))}</p>
+                  <p className="text-sm text-ink">{Number(job.estimated_duration_hours) === 1 ? t('estHour') : t('estHours').replace('{hours}', String(job.estimated_duration_hours))}</p>
                 )}
               </div>
             )}

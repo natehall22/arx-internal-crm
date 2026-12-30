@@ -208,7 +208,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
                       <span className="text-ink">{clockWords(wo.scheduled_time_start)}</span>
                     )}
                     {wo.estimated_hours && (
-                      <span className="text-ink">{t('estHours').replace('{hours}', String(wo.estimated_hours))}</span>
+                      <span className="text-ink">{Number(wo.estimated_hours) === 1 ? t('estHour') : t('estHours').replace('{hours}', String(wo.estimated_hours))}</span>
                     )}
                     {totalPhotos > 0 && (
                       <span className="text-ink flex items-center gap-1">

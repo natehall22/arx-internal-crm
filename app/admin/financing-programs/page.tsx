@@ -193,11 +193,11 @@ export default function AdminFinancingProgramsPage() {
                   <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Dealer fee (internal) </span>{Number(p.dealer_fee_percent)}%</td>
                   <td className="px-4 py-3 text-sm">{p.active ? 'Active' : 'Inactive'}</td>
                   <td className="px-4 py-3 text-right space-x-2 max-sm:flex max-sm:w-full max-sm:justify-end">
-                    <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium max-sm:min-h-tap max-sm:min-w-tap">
+                    <button type="button" onClick={() => openEdit(p)} className="min-h-tap min-w-tap text-brand-700 text-sm font-medium">
                       Edit
                     </button>
                     {p.active && (
-                      <button type="button" onClick={() => deactivate(p.id)} className="text-red-600 text-sm font-medium max-sm:min-h-tap max-sm:px-2">
+                      <button type="button" onClick={() => deactivate(p.id)} className="min-h-tap px-2 text-red-600 text-sm font-medium">
                         Deactivate
                       </button>
                     )}
@@ -275,14 +275,14 @@ export default function AdminFinancingProgramsPage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
-              <button type="button" disabled={saving} onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg">
+              <button type="button" disabled={saving} onClick={() => setShowModal(false)} className="min-h-tap px-4 py-2 border rounded-lg">
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={saving || !form.lender_name.trim()}
                 onClick={save}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>

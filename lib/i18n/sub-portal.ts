@@ -126,6 +126,10 @@ export const translations = {
     en: 'Denied',
     es: 'Negado',
   },
+  estHour: {
+    en: 'About 1 hour',
+    es: 'Como 1 hora',
+  },
   estHours: {
     en: 'About {hours} hours',
     es: 'Unas {hours} horas',
