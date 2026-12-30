@@ -10,6 +10,7 @@ const mockFeatures = { canvassing: true }
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgProfile: jest.fn(),
   useOrgFeatures: () => mockFeatures,
+  useOrgTimeZone: () => 'America/New_York',
 }))
 
 const roof = clientOrgProfile(resolveOrgProfile({}))

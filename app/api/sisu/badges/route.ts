@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     const { data: badgeRows, error: badgesError } = await admin
       .from('user_badges')
       .select(
-        'id, badge_id, awarded_at, incentive_badges ( name, description, icon_key, color_hex, image_url )',
+        'id, badge_id, awarded_at, awarded_by, note, incentive_badges ( name, description, icon_key, color_hex, image_url, criteria_type, criteria_value )',
       )
       .eq('user_id', userId)
       .eq('org_id', caller.org_id)
@@ -66,7 +67,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to load badges' }, { status: 500 })
     }
 
-    return NextResponse.json({ badges: badgeRows ?? [] })
+    // The note is for the person and the people who run Sisu, not for colleagues. Who awarded it is never sent, only
+    // that a person did (the app's own awards leave awarded_by empty).
+    const seesNote = userId === caller.id || isSisuAdminRole(authContext.profile.role)
+    const badges = (badgeRows ?? []).map(({ awarded_by, note, ...badge }) => ({ ...badge, by_hand: awarded_by != null, note: seesNote ? note : null }))
+
+    return NextResponse.json({ badges })
   } catch (error) {
     console.error('GET /api/sisu/badges — unhandled error', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

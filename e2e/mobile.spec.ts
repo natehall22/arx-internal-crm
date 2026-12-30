@@ -4700,3 +4700,25 @@ test('sisu admin / dark: the step bar and the badge switch can be seen', async (
   expect(await apart(steps.first(), d)).toBeGreaterThanOrEqual(3)
   expect(await apart(steps.first(), steps.last())).toBeGreaterThanOrEqual(3)
 })
+
+// My Sisu: every badge opens one box saying what it takes (app/sisu/IncentivesClient.tsx BadgeBox).
+test('sisu badges / tap one: what it takes fits the phone, and the box closes back to the badge', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/sisu-badges?look=pearl')
+  const badge = page.getByRole('button', { name: 'About the Door machine badge' })
+  await badge.click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('Knock 300 doors in one week')
+  await expect(box).toContainText('You: 212 of 300 doors')
+  expect((await box.getByRole('button', { name: 'Close' }).boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  const own = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: own.height })
+  await expectNoSidewaysScroll(page)
+  expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await expect(badge).toBeFocused()
+  await page.getByRole('button', { name: 'About the Front porch favorite badge' }).click()
+  await expect(box).toContainText('Note: Three neighbors called about you.')
+})
+

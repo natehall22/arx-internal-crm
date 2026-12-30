@@ -782,6 +782,17 @@ export const HARNESS_INCENTIVES = {
   approvedBonuses: [{ id: 'b1', bonus_type: 'spiff', amount: 250, source_id: null, status: 'approved', scheduled_pay_date: '2026-10-30' }],
   metricsAsOf: new Date().toISOString(),
 }
+// The trophy case: earned (one counted by the app, one handed out with a note) and one still up for grabs.
+const sisuBadge = (id: string, name: string, over: Record<string, unknown>) => ({ id, org_id: 'org-1', name, description: null, icon_key: 'star', color_hex: '#B45309', criteria_type: 'first_closed_sale', criteria_value: null, is_active: true, sort_order: 1, image_url: null, earned: false, awarded_at: null, note: null, by_hand: false, ...over })
+export const HARNESS_MY_BADGES = [
+  sisuBadge('b1', 'First sale', { earned: true, awarded_at: '2026-12-01T02:30:00+00:00' }),
+  sisuBadge('b3', 'Front porch favorite', { criteria_type: 'top_leaderboard', earned: true, awarded_at: '2026-12-10T15:00:00+00:00', by_hand: true, note: 'Three neighbors called about you.' }),
+  sisuBadge('b2', 'Door machine', { criteria_type: 'doors_knocked_milestone', criteria_value: 300, icon_key: 'target' }),
+]
+/** GET /api/sisu/badges for a colleague: no note. */
+export const HARNESS_PROFILE_BADGES = [
+  { id: 'ub2', badge_id: 'b2', awarded_at: '2026-12-14T18:00:00+00:00', by_hand: false, note: null, incentive_badges: { name: 'Door machine', description: null, icon_key: 'target', color_hex: '#1D4ED8', image_url: null, criteria_type: 'doors_knocked_milestone', criteria_value: 300 } },
+]
 export const HARNESS_LEADERBOARD = {
   setters: [
     { user_id: 'u9', full_name: 'Jordan Setter-Longname Hernandez', role: 'setter', primary_metric: 14, doors_knocked: 480, rank: 1, badge_count: 2 },

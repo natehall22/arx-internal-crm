@@ -116,7 +116,7 @@ import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
 import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
 import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
-import { HARNESS_INCENTIVES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, HARNESS_MY_BADGES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
@@ -913,6 +913,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       )
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
+    case 'sisu-badges': // My Sisu with a trophy case: earned, hand-given and still to get
+      return <IncentivesClient {...({ ...HARNESS_INCENTIVES, activeSpiffs: [], earnedBadges: HARNESS_MY_BADGES } as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':
