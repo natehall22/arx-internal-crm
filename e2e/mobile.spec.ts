@@ -4644,6 +4644,19 @@ test('sisu admin / heats: the list fits every width and the filters stay inside 
   expect(await filters.getByRole('button', { name: 'Completed' }).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
 })
 
+test('sisu admin / heats on an iPad: Edit and Cancel are on screen, not off to the right', async ({ page }) => {
+  await mockSisuAdmin(page)
+  for (const width of [768, 820, 1024]) {
+    await page.setViewportSize({ width, height: 1024 })
+    await page.goto('/dev-harness/admin-incentives?look=pearl')
+    await expect(page.getByText('Hat for 300 doors')).toBeVisible()
+    for (const name of ['Edit', 'Cancel']) {
+      const box = (await page.getByRole('button', { name, exact: true }).first().boundingBox())!
+      expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(width)
+    }
+  }
+})
+
 test('sisu admin / cycles: saved days show as picked and the list fits every width', async ({ page }) => {
   await mockSisuAdmin(page)
   await page.goto('/dev-harness/admin-incentives?tab=cycles&look=pearl')
