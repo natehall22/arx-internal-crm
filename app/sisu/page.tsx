@@ -143,7 +143,7 @@ export default async function IncentivesPage() {
 
   const { data: userBadgeRows } = await supabase
     .from('user_badges')
-    .select('id, badge_id, awarded_at, note')
+    .select('id, badge_id, awarded_at, awarded_by, note')
     .eq('user_id', profile.id)
     .eq('org_id', profile.org_id)
 
@@ -157,6 +157,8 @@ export default async function IncentivesPage() {
       ...(b as IncentiveBadge),
       earned: !!ub,
       awarded_at: ub?.awarded_at ?? null,
+      by_hand: ub?.awarded_by != null,
+      note: ub?.note ?? null,
     }
   })
 
