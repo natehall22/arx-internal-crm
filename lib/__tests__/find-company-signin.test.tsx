@@ -142,7 +142,30 @@ describe('Continue', () => {
     expect(res.headers.get('location')).toBe('/login')
   })
 
-  it('too many tries from one company: refused before any lookup, others unaffected', async () => {
+  it('a space inside: joined or with a hyphen, whichever is a company, and nothing else', async () => {
+    expect(subdomainsFromTyped(' Green  Lawn Co ', BASE)).toEqual(['greenlawnco', 'green-lawn-co'])
+    for (const [name, want] of [['greenlawn', 'greenlawn'], ['green-lawn', 'green-lawn'], ['green', null]] as const) {
+      __resetCompanyHostCacheForTests()
+      extra = { [name]: 'org-2' }
+      const location = await goesTo({ company: 'Green Lawn' })
+      if (want) expect(location).toBe(`https://${want}.${BASE}/login`)
+      else expect(backWith(location).problem).toBe('unknown')
+    }
+  })
+
+  it('both are companies: never picks, and answers like a name nobody has', async () => {
+    extra = { greenlawn: 'org-2', 'green-lawn': 'org-3' }
+    const res = await send({ company: 'Green Lawn' })
+    expect(backWith(res.headers.get('location'))).toEqual({ problem: 'unknown', company: 'Green Lawn' })
+    expect(res.headers.get('set-cookie')).toBeNull()
+    expect(await goesTo({ company: 'green-lawn' })).toBe(`https://green-lawn.${BASE}/login`)
+  })
+
+  it('names that are found use up no tries', async () => {
+    for (let i = 0; i < 35; i++) expect(await goesTo({ company: 'acme' })).toBe(`https://acme.${BASE}/login`)
+  })
+
+  it('too many tries from one connection: refused before any lookup, others unaffected', async () => {
     for (let i = 0; i < 30; i++) await send({ company: `name${i}` }, { headers: { 'x-forwarded-for': '9.9.9.9' } })
     fetchMock.mockClear()
     expect(backWith(await goesTo({ company: 'acme' }, { headers: { 'x-forwarded-for': '9.9.9.9' } })).problem).toBe('slow')
