@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import { getRoleDisplayName } from '@/lib/permissions'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
 import type { Region, Team, User } from '@/lib/types/database'
@@ -331,7 +332,7 @@ export default function TeamsPage() {
                             {member.full_name?.charAt(0) || '?'}
                           </div>
                           <span className="text-ink">{member.full_name || 'Unknown'}</span>
-                          <span className="text-ink text-xs">({member.role})</span>
+                          <span className="text-ink text-xs">({getRoleDisplayName(member.role)})</span>
                         </div>
                       ))}
                       {team.members.length > 5 && (

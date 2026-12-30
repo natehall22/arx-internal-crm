@@ -2,7 +2,7 @@
  * Long, realistic data for the phone screens in app/dev-harness/[screen]/phone-screens.tsx and e2e/mobile.spec.ts (the owner's view,
  * long names and addresses, six-figure amounts, 60+ rows). Fictional only.
  */
-import { HARNESS_BUILDERS_OWNER, HARNESS_FLEET } from './fixtures'
+import { HARNESS_BUILDERS_OWNER, HARNESS_DASHBOARD_CARDS_API, HARNESS_FLEET } from './fixtures'
 
 export const LONG_NAMES = ['Bartholomew Featherstonehaugh-Vanderbilt', 'Hollis Property Management & Restoration LLC', 'Maria-Fernanda de la Cruz Santibañez', 'Dana Whitfield', 'Sam Closer']
 export const LONG_ADDRESS = '4400 Very Long Boulevard Name Extension, Suite 200, Mooresville NC 28117'
@@ -157,6 +157,8 @@ export const PHONE_API: Record<string, unknown> = {
   },
   '/api/admin/crews': { crews: many(10, (i) => ({ id: `c${i}`, name: i % 2 ? 'Charlotte North repair and warranty crew' : `Crew ${i}`, crew_type: 'roofing', foreman_user_id: 'u0', members: ['u1', 'u2'], color: '#2563eb', phone: '(704) 555-0100', daily_capacity: 2, active: true, notes: LONG_NOTE, created_at: '2026-01-01T12:00:00Z' })), users: people, orgId: 'org-1' },
   '/api/admin/dashboard-settings': { profile: { org_id: 'o1' }, regions: [{ id: 'r1', name: 'Greater Charlotte and the Upstate' }], teams: [{ id: 't1', name: 'Closers', regions: { name: 'Charlotte' } }] },
+  // The classic dashboard with role dashboards off: every section of Dashboard settings is drawn.
+  '/api/admin/dashboard-cards': { ...HARNESS_DASHBOARD_CARDS_API, mode: 'classic', editingMode: 'classic', canBuildCards: true, roles: { roleDashboards: false, ownerGoalType: 'both', salesGoalType: 'both' }, canSwitchRoles: true, canEditRoleGoals: false },
   '/api/admin/setter-ramp': { enrollments: [{ id: 'e1', org_id: 'o1', user_id: 'u1', enrolled_by: null, start_date: '2026-10-05', status: 'active', notes: null, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z', users: { id: 'u1', full_name: 'Maria-Fernanda de la Cruz Santiba\u00f1ez', role: 'setter' }, weekly_status: [{ id: 'w1', week_number: 1, week_starts_at: '2026-10-11T04:00:00Z', week_ends_at: '2026-10-18T04:00:00Z', doors_knocked: 212, appointments_set: 3, rolling_avg_appointments: null, gate_passed: true, gate_passed_at: null, commission_total: 320, floor_amount: 500, payout_source: 'floor', payroll_period_id: null, bonus_registered: false }] }] },
   '/api/admin/comp-rates': { today: '2026-10-22', current: { inspectionRate: 2, managerOverrideRate: 3, selfGenRate: 1 }, history: [] },
   '/api/admin/data': { compPlans: many(6, (i) => ({ id: `cp${i}`, name: i % 2 ? 'Senior closer with a long plan name' : `Plan ${i}`, description: LONG_NOTE, is_active: i !== 5, plan_type: 'percentage', plan_purpose: 'primary_sales', base_percentage: 7.5, applicable_roles: ['sales_rep'], volume_tiers: [] })), teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },

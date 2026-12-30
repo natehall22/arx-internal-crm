@@ -144,7 +144,7 @@ export default function AdminFinancingProgramsPage() {
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Financing programs</h1>
             <p className="text-ink mt-1">
-              Lender name, APR, term, and dealer fee (% of financed contract total). Dealer fee is internal — not shown to
+              Lender name, APR, term, and dealer fee (% of financed contract total). Dealer fee is internal. It is not shown to
               customers or reps in proposal UIs.
             </p>
           </div>
@@ -171,7 +171,7 @@ export default function AdminFinancingProgramsPage() {
             </thead>
             <tbody className="divide-y divide-surface-line max-sm:block">
               {programs.map((p) => (
-                <tr key={p.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-4 max-sm:px-3 max-sm:py-2 max-sm:[&>td]:p-0 ${p.active ? '' : 'opacity-50'}`}>
+                <tr key={p.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-4 max-sm:px-3 max-sm:py-2 max-sm:[&>td]:p-0 ${p.active ? '' : 'bg-surface-subtle'}`}>
                   <td className="px-4 py-3 text-sm font-medium text-ink max-sm:w-full max-sm:break-words">{p.lender_name}</td>
                   <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">APR % </span>{p.financing_rate}</td>
                   <td className="px-4 py-3 text-sm text-ink"><span className="sm:hidden">Term (mo) </span>{p.term_months}</td>
