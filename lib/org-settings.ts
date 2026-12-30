@@ -116,6 +116,8 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('crewIncentives' in set || remove.includes('crewIncentives'))) return { error: 'crewIncentives is saved at path [crewIncentives]' }
   // Lead intake (routing mode, people, services, reminder hours) is only ever written at path ['leadIntake'] (/api/admin/lead-routing).
   if (path.length === 0 && ('leadIntake' in set || remove.includes('leadIntake'))) return { error: 'leadIntake is saved at path [leadIntake]' }
+  // The request page's lead source is only ever written at path ['requestPage'] (admins / owners, lib/request-page-server.ts).
+  if (path.length === 0 && ('requestPage' in set || remove.includes('requestPage'))) return { error: 'requestPage is saved at path [requestPage]' }
   // The work categories list (Residential / Commercial / …) is only ever written at path ['categories'] by lib/categories-db.ts (owners).
   if (path.length === 0 && ('categories' in set || remove.includes('categories'))) return { error: 'categories is saved at path [categories]' }
   // Proposal PDF wording (cover subtitle, process steps, why-us items) is only ever written at path ['proposalContent'] (owners, /api/admin/proposal-content).

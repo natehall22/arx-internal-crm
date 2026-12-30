@@ -1,0 +1,174 @@
+/**
+ * Website leads that did not get in, and doors that went quiet: the rules (client-safe, pure).
+ * A "door" is one way leads come in: a lead source's link or form, or the company's request page.
+ * Reads and writes: lib/lead-doors-db.ts. Screen: Admin → Campaigns → Connect your website.
+ */
+import { formatDateShortYear } from '@/lib/format'
+import { ymdInZone } from '@/lib/timezone'
+
+export const TURNED_AWAY_REASONS = ['off', 'old_link', 'unknown_link', 'no_trap', 'bad_format', 'missing', 'visitor_limit', 'daily_cap', 'save_failed'] as const
+export type TurnedAwayReason = (typeof TURNED_AWAY_REASONS)[number]
+
+type ReasonRule = {
+  /** Tries before the owner is told. null = never told (likely spam, or the person saw why and fixed it); still listed. */
+  tellAfter: number | null
+  /** Does a lead getting in through the same door show this is over? Not when another form or an old link is the broken part. */
+  overWhenLeadArrives: boolean
+  /** Why, in an owner's words. */
+  why: string
+  /** What to do about it. */
+  fix: string
+}
+export const REASON_RULES: Readonly<Record<TurnedAwayReason, ReasonRule>> = Object.freeze({
+  off: { tellAfter: 1, overWhenLeadArrives: true, why: 'This lead source is turned off, but your website still sends to it.', fix: 'Turn it back on under Lead Sources.' },
+  old_link: { tellAfter: 1, overWhenLeadArrives: false, why: 'Your website still uses an old link that was replaced or deleted.', fix: 'Put the new link or form code on your website.' },
+  // Nothing secret came with these, so one alone proves little.
+  unknown_link: { tellAfter: 2, overWhenLeadArrives: false, why: 'A form sent requests without a link we know.', fix: 'Put the link or form code from Lead Sources on your website.' },
+  no_trap: { tellAfter: 3, overWhenLeadArrives: false, why: 'The form on your website is not the form code from here.', fix: 'Copy the form code again under Lead Sources, or make a separate source for the other tool.' },
+  bad_format: { tellAfter: 1, overWhenLeadArrives: false, why: 'Your website sends the form in a way we can’t read.', fix: 'Use the form code from Lead Sources, or ask your website person to send JSON.' },
+  missing: { tellAfter: 3, overWhenLeadArrives: true, why: 'Requests came without a name, or without a phone or email.', fix: 'Check that your form asks for them.' },
+  visitor_limit: { tellAfter: null, overWhenLeadArrives: true, why: 'Many requests came from one place in a few minutes.', fix: 'This is usually spam.' },
+  daily_cap: { tellAfter: 1, overWhenLeadArrives: true, why: 'The most requests for one day was reached.', fix: 'Look for spam, or raise the limit.' },
+  save_failed: { tellAfter: 1, overWhenLeadArrives: true, why: 'Requests came in but could not be saved.', fix: 'Add the people below as leads.' },
+})
+export const isTurnedAwayReason = (v: unknown): v is TurnedAwayReason => (TURNED_AWAY_REASONS as readonly unknown[]).includes(v)
+
+/** What a person typed, kept so the owner can still reach them. Nothing else from the post is kept. */
+export type HeldDetails = Partial<Record<'name' | 'phone' | 'email' | 'address' | 'service_requested' | 'message' | 'campaign' | 'from', string>>
+
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/
+export const looksLikePhone = (v: unknown): boolean => typeof v === 'string' && v.replace(/\D/g, '').length >= 7 && v.length <= 40
+export const looksLikeEmail = (v: unknown): boolean => typeof v === 'string' && v.length <= 200 && EMAIL_RE.test(v.trim())
+export const canBeReached = (d: HeldDetails): boolean => looksLikePhone(d.phone) || looksLikeEmail(d.email)
+
+/** The same person trying again: their email, else the last ten digits of their phone. */
+export function samePersonKey(d: HeldDetails): string | null {
+  if (looksLikeEmail(d.email)) return `e:${d.email!.trim().toLowerCase()}`
+  if (looksLikePhone(d.phone)) return `p:${d.phone!.replace(/\D/g, '').slice(-10)}`
+  return null
+}
+
+export type TurnedAwayRow = {
+  id: string
+  lead_source_id: string | null
+  source_name: string | null
+  reason: string
+  details: HeldDetails | null
+  created_at: string
+  told_at: string | null
+  cleared_at: string | null
+}
+export type DoorSource = { id: string; name: string; is_active: boolean; webhook_enabled: boolean; last_lead_at: string | null; request_page?: boolean }
+
+/** Rows of one door and one reason: told and cleared together. */
+export type Trouble = { doorId: string | null; name: string; reason: TurnedAwayReason; rows: TurnedAwayRow[]; since: string; tell: boolean }
+
+const DAY = 86_400_000
+/** A try older than this says nothing about today. */
+const STILL_HAPPENING_DAYS = 30
+/** Never tell the owner about the same door and reason twice within this many days. */
+const TELL_AGAIN_DAYS = 7
+/** After this the row, and the person in it, is deleted. */
+export const KEEP_TURNED_AWAY_DAYS = 90
+
+const isOn = (s: DoorSource) => s.is_active && (s.webhook_enabled || !!s.request_page)
+
+/** What is going wrong right now, oldest first. `rows` = every row kept (cleared ones too: they say what was already told). */
+export function currentTroubles(rows: readonly TurnedAwayRow[], sources: readonly DoorSource[], now: Date): Trouble[] {
+  const byId = new Map(sources.map((s) => [s.id, s]))
+  const groups = new Map<string, TurnedAwayRow[]>()
+  for (const r of rows) {
+    if (!isTurnedAwayReason(r.reason)) continue
+    const key = `${r.lead_source_id ?? r.source_name ?? ''}|${r.reason}`
+    groups.set(key, [...(groups.get(key) ?? []), r])
+  }
+  const out: Trouble[] = []
+  for (const all of Array.from(groups.values())) {
+    const reason = all[0].reason as TurnedAwayReason
+    const rule = REASON_RULES[reason]
+    if (rule.tellAfter == null) continue
+    const source = all[0].lead_source_id ? byId.get(all[0].lead_source_id) : undefined
+    if (reason === 'off' && source && isOn(source)) continue // turned back on
+    const over = rule.overWhenLeadArrives && source?.last_lead_at ? Date.parse(source.last_lead_at) : 0
+    const open = all
+      .filter((r) => !r.cleared_at && Date.parse(r.created_at) > over)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+    if (open.length < rule.tellAfter || now.getTime() - Date.parse(open[open.length - 1].created_at) > STILL_HAPPENING_DAYS * DAY) continue
+    const told = open.some((r) => r.told_at) || all.some((r) => r.told_at && now.getTime() - Date.parse(r.told_at) < TELL_AGAIN_DAYS * DAY)
+    out.push({ doorId: source ? source.id : null, name: source?.name ?? all[0].source_name ?? 'Your website', reason, rows: open, since: open[0].created_at, tell: !told })
+  }
+  return out.sort((a, b) => Date.parse(a.since) - Date.parse(b.since))
+}
+
+/* ---- Gone quiet ---- */
+
+/** Too few leads to know what is normal: fewer than this in the window and nothing is ever said. */
+export const QUIET_MIN_LEADS = 8
+export const QUIET_WINDOW_DAYS = 180
+const QUIET_MIN_SPAN_DAYS = 28
+export const QUIET_MIN_DAYS = 7
+/** An old silence is not news: only said within this long of starting. */
+const QUIET_NEWS_DAYS = 14
+
+/**
+ * Has a door been quiet for far longer than it ever was before? Twice the longest gap between its leads in the last 180 days,
+ * and never under a week. Null = no, or not enough leads to say.
+ */
+export function goneQuiet(leadTimes: readonly string[], now: Date): { lastLeadAt: string; days: number; longestDays: number; isNews: boolean } | null {
+  const t = leadTimes.map((x) => Date.parse(x)).filter((x) => Number.isFinite(x) && now.getTime() - x <= QUIET_WINDOW_DAYS * DAY).sort((a, b) => a - b)
+  if (t.length < QUIET_MIN_LEADS || t[t.length - 1] - t[0] < QUIET_MIN_SPAN_DAYS * DAY) return null
+  let longest = 0
+  for (let i = 1; i < t.length; i++) longest = Math.max(longest, t[i] - t[i - 1])
+  const limit = Math.max(QUIET_MIN_DAYS * DAY, longest * 2)
+  const quiet = now.getTime() - t[t.length - 1]
+  if (quiet < limit) return null
+  return { lastLeadAt: new Date(t[t.length - 1]).toISOString(), days: Math.floor(quiet / DAY), longestDays: Math.max(1, Math.ceil(longest / DAY)), isNews: quiet - limit < QUIET_NEWS_DAYS * DAY }
+}
+
+/* ---- Words ---- */
+
+export const dayWords = (iso: string, timeZone: string): string => formatDateShortYear(ymdInZone(new Date(iso), timeZone))
+export const triesWords = (n: number): string => `${n} ${n === 1 ? 'try' : 'tries'}`
+
+export type DoorState = 'turning_away' | 'quiet' | 'working' | 'never' | 'off'
+export type DoorStatus = { state: DoorState; words: string; why?: string; fix?: string }
+
+/** One line per door: "Working. Last lead Dec 3", "Never used", "Turning leads away since Nov 7 (12 tries)". */
+export function doorStatus(source: DoorSource, troubles: readonly Trouble[], quiet: ReturnType<typeof goneQuiet>, timeZone: string): DoorStatus {
+  const mine = troubles.filter((t) => t.doorId === source.id)
+  if (mine.length) {
+    const n = mine.reduce((sum, t) => sum + t.rows.length, 0)
+    const rule = REASON_RULES[mine[0].reason]
+    return { state: 'turning_away', words: `Turning leads away since ${dayWords(mine[0].since, timeZone)} (${triesWords(n)})`, why: rule.why, fix: rule.fix }
+  }
+  const last = source.last_lead_at ? `Last lead ${dayWords(source.last_lead_at, timeZone)}` : null
+  if (!isOn(source)) return { state: 'off', words: last ? `Off. ${last}` : 'Off' }
+  if (!last) return { state: 'never', words: 'Never used' }
+  if (quiet) return { state: 'quiet', words: `Quiet. ${last}`, why: `The longest wait before was ${quiet.longestDays} ${quiet.longestDays === 1 ? 'day' : 'days'}; now it is ${quiet.days}. It may be a slow time, or the form may be broken.`, fix: 'Fill in the form on your website once to check.' }
+  return { state: 'working', words: `Working. ${last}` }
+}
+
+/* ---- The people who were turned away ---- */
+
+export type HeldPerson = { /** The newest try; the server finds the rest of this person's by it. */ id: string; details: HeldDetails; at: string; tries: number; sourceId: string | null; door: string; reason: TurnedAwayReason }
+
+/** One line per person, newest first: someone who tried three times is one person, and says everything they wrote. */
+export function heldPeople(rows: readonly TurnedAwayRow[], sources: readonly DoorSource[]): Array<HeldPerson & { rowIds: string[] }> {
+  const byKey = new Map<string, TurnedAwayRow[]>()
+  for (const r of rows) {
+    const key = r.details && canBeReached(r.details) ? samePersonKey(r.details) : null
+    if (key && isTurnedAwayReason(r.reason)) byKey.set(key, [...(byKey.get(key) ?? []), r])
+  }
+  const names = new Map(sources.map((s) => [s.id, s.name]))
+  return Array.from(byKey.values())
+    .map((mine) => {
+      const newestFirst = [...mine].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      const [last] = newestFirst
+      const details: HeldDetails = {}
+      for (const r of [...newestFirst].reverse()) Object.assign(details, r.details)
+      const messages = Array.from(new Set(newestFirst.map((r) => r.details?.message).filter((m): m is string => !!m)))
+      if (messages.length) details.message = messages.join('\n\n').slice(0, 4000)
+      return { id: last.id, details, at: last.created_at, tries: mine.length, sourceId: last.lead_source_id, door: (last.lead_source_id && names.get(last.lead_source_id)) || last.source_name || 'Your website', reason: last.reason as TurnedAwayReason, rowIds: mine.map((r) => r.id) }
+    })
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}

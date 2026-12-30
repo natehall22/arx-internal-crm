@@ -3,8 +3,10 @@
 import { LoadFailed } from '@/components/ui/empty-state'
 import { clientLinkBase } from '@/lib/app-url'
 import WebsiteFormBox from '@/components/admin/WebsiteFormBox'
+import ConnectWebsite from '@/components/admin/ConnectWebsite'
 import { readServiceOptions } from '@/lib/lead-intake'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Nav from '@/components/Nav'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -49,6 +51,8 @@ type LeadSource = {
   service_options?: string[] | null
   public_form?: boolean | null
   form_daily_cap?: number | null
+  /** The source behind the company's request page: set up in Connect your website, no webhook of its own. */
+  request_page?: boolean
   is_active: boolean
   total_leads_received: number
   last_lead_at: string | null
@@ -88,11 +92,23 @@ const channelTypes = [
 type ListLoad = 'ok' | 'denied' | 'failed'
 const listLoad = (res: Response): ListLoad => (res.ok ? 'ok' : res.status === 403 ? 'denied' : 'failed')
 
+type Tab = 'website' | 'campaigns' | 'sources'
+const tabFrom = (v: string | null): Tab => (v === 'website' || v === 'sources' ? v : 'campaigns')
+
 export default function CampaignsPage() {
+  return <Suspense><CampaignsScreen /></Suspense>
+}
+
+function CampaignsScreen() {
   /** Canvass / Door Knock sources only exist for a company that door-knocks (feature switch Canvassing). */
   const canvassing = useOrgFeatures().canvassing
   const sourceTypes = canvassing ? allSourceTypes : allSourceTypes.filter((t) => t.value !== 'canvass' && t.value !== 'door_knock')
-  const [activeTab, setActiveTab] = useState<'campaigns' | 'sources'>('campaigns')
+  // `?tab=website` is where the bell, the email and Settings link to; following it with the page already open switches the tab too.
+  const wanted = useSearchParams()?.get('tab') ?? null
+  const [activeTab, setActiveTab] = useState<Tab>(tabFrom(wanted))
+  useEffect(() => {
+    if (wanted) setActiveTab(tabFrom(wanted))
+  }, [wanted])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [leadSources, setLeadSources] = useState<LeadSource[]>([])
   const [users, setUsers] = useState<User[]>([])
@@ -363,6 +379,9 @@ export default function CampaignsPage() {
 
     if (response.ok) {
       await loadData()
+    } else {
+      const j = await response.json().catch(() => ({}))
+      toast.error(j.error || 'Could not save. Please try again.')
     }
   }
 
@@ -413,7 +432,17 @@ export default function CampaignsPage() {
 
         {/* Tabs */}
         <div className="border-b border-surface-line mb-6 max-sm:mb-3">
-          <nav className="-mb-px flex space-x-8">
+          <nav className="-mb-px flex space-x-8 max-sm:space-x-5 max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
+            <button
+              onClick={() => setActiveTab('website')}
+              className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
+                activeTab === 'website'
+                  ? 'border-brand-600 text-brand-700'
+                  : 'border-transparent text-ink hover:text-gray-900 hover:border-gray-300'
+              }`}
+            >
+              Connect your website
+            </button>
             <button
               onClick={() => setActiveTab('campaigns')}
               className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
@@ -437,7 +466,9 @@ export default function CampaignsPage() {
           </nav>
         </div>
 
-        {loading ? (
+        {activeTab === 'website' ? (
+          <ConnectWebsite onChanged={() => void loadData()} />
+        ) : loading ? (
           <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading...
           </div>
@@ -669,6 +700,11 @@ export default function CampaignsPage() {
 
                       <WebsiteFormBox source={{ ...source, webhook_token: source.webhook_token }} services={readServiceOptions(source.service_options)} onChanged={() => void loadData()} />
                       </>
+                    ) : source.request_page ? (
+                      <p className="mt-4 text-sm text-ink">
+                        Your request page. Its link, QR code and services are under{' '}
+                        <button onClick={() => setActiveTab('website')} className="min-h-tap font-semibold text-brand-700 underline">Connect your website</button>.
+                      </p>
                     ) : (
                       <p className="mt-4 text-sm text-ink">Only admins and owners can see this source&apos;s webhook link and website form.</p>
                     )}
@@ -685,10 +721,12 @@ export default function CampaignsPage() {
                           {source.auto_assign_user?.full_name || 'Queue'}
                         </p>
                       </div>
+                      {!source.request_page && (
                       <div>
                         <p className="text-ink">Webhook</p>
                         <p className="font-medium">{source.webhook_enabled ? 'Enabled' : 'Disabled'}</p>
                       </div>
+                      )}
                     </div>
                   </div>
                 ))}

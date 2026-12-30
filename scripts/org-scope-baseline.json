@@ -18,7 +18,6 @@
   "app/api/ops/jobs/[id]/financial-source/route.ts": 2,
   "app/api/ops/jobs/[id]/run-sheet/email/route.ts": 1,
   "app/api/webhooks/abc-supply/route.ts": 2,
-  "app/api/webhooks/leads/route.ts": 2,
   "app/leads/[id]/LeadView.tsx": 5,
   "lib/calendar-sales.ts": 1,
   "lib/canvass-lead-delete.ts": 4,

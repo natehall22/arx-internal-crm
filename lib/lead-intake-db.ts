@@ -6,7 +6,7 @@ import { createHash } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { DEFAULT_FORM_DAILY_CAP, LEAD_FORM_RATE_LIMIT, LEAD_FORM_RATE_WINDOW_MS, normalizeService, readLeadIntakeSettings, readRouting, readServiceOptions, routeLeadCandidates, type LeadRouting } from '@/lib/lead-intake'
+import { DEFAULT_FORM_DAILY_CAP, LEAD_FORM_RATE_LIMIT, LEAD_FORM_RATE_WINDOW_MS, normalizeService, readLeadIntakeSettings, readRouting, readServiceOptions, routeLeadCandidates, type LeadRouting, type NextInRotation } from '@/lib/lead-intake'
 import { resolveCompanyRecipient, type CompanyRecipient } from '@/lib/company-recipient'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
 
@@ -41,7 +41,9 @@ export async function resolveLeadOwner(
   /** The lead's category slug (leads.category), for `category` routing. */
   category: string | null,
   /** A lead typed in by hand: when the routing matches nobody, THIS person (the typist) keeps it — not the company lead owner or an admin. */
-  typedBy?: string
+  typedBy?: string,
+  /** Instead of the real turn pointer: a test asks who is next without using up their turn. */
+  nextTurn?: NextInRotation
 ): Promise<CompanyRecipient | null> {
   const company = readLeadIntakeSettings(orgSettings).routing
   const override: LeadRouting | null = source ? readRouting(source.routing) : null
@@ -55,7 +57,7 @@ export async function resolveLeadOwner(
       sourceUserId: typedBy ?? source?.auto_assign_user_id,
       fallbackUserId: typedBy ? null : typeof settings.web_leads_owner_id === 'string' ? settings.web_leads_owner_id : null,
     },
-    (scope, ids) => nextInRotation(admin, orgId, scope, ids)
+    nextTurn ?? ((scope, ids) => nextInRotation(admin, orgId, scope, ids))
   )
   return resolveCompanyRecipient(admin, orgId, candidates, 'web_lead')
 }
@@ -104,17 +106,17 @@ export async function insertNewLeadBell(
 export async function takeLeadFormAttempt(
   admin: SupabaseClient,
   input: { sourceId: string; ip: string; dailyCap: number | null | undefined; now?: number }
-): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+): Promise<{ ok: true } | { ok: false; retryAfterSec: number; limit: 'visitor_limit' | 'daily_cap' }> {
   const ipHash = createHash('sha256').update(`${input.sourceId}|${input.ip}`).digest('hex').slice(0, 32)
   const windowSec = Math.round(LEAD_FORM_RATE_WINDOW_MS / 1000)
   const cap = input.dailyCap && input.dailyCap > 0 ? input.dailyCap : DEFAULT_FORM_DAILY_CAP
-  const tries: Array<{ key: string; limit: number; seconds: number }> = [
-    { key: `leadform:${input.sourceId}:${ipHash}`, limit: LEAD_FORM_RATE_LIMIT, seconds: windowSec },
-    { key: `leadform-day:${input.sourceId}`, limit: cap, seconds: 86_400 },
+  const tries: Array<{ key: string; limit: number; seconds: number; which: 'visitor_limit' | 'daily_cap' }> = [
+    { key: `leadform:${input.sourceId}:${ipHash}`, limit: LEAD_FORM_RATE_LIMIT, seconds: windowSec, which: 'visitor_limit' },
+    { key: `leadform-day:${input.sourceId}`, limit: cap, seconds: 86_400, which: 'daily_cap' },
   ]
   for (const t of tries) {
     const r = await takeSharedAttempt(admin, t, { now: input.now, label: 'lead form rate limit' })
-    if (!r.ok) return r
+    if (!r.ok) return { ...r, limit: t.which }
   }
   return { ok: true }
 }
