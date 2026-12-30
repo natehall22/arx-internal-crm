@@ -1,50 +1,67 @@
 'use client'
 
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 
+import { cn } from '@/lib/cn'
+
+const HOME = '/admin/sisu/incentives'
 const TABS = [
-  { label: 'Heats', href: '/admin/sisu/incentives' },
+  { label: 'Heats', href: HOME, count: 'heats' },
+  { label: 'Cycles', href: `${HOME}?tab=cycles`, count: 'cycles' },
   { label: 'Contests', href: '/admin/sisu/contests' },
-  { label: 'Badges', href: '/admin/sisu/incentives?tab=badges' },
-  { label: 'Setter Ramp', href: '/admin/sisu/setter-ramp' },
+  { label: 'Badges', href: `${HOME}?tab=badges`, count: 'badges' },
+  { label: 'Setter ramp', href: '/admin/sisu/setter-ramp' },
   { label: 'Accountability', href: '/admin/sisu/accountability' },
 ] as const
 
-function isTabActive(pathname: string, tab: string, searchTab: string | null): boolean {
-  if (tab === '/admin/sisu/incentives') {
-    return pathname === '/admin/sisu/incentives' && searchTab !== 'badges'
-  }
-  if (tab === '/admin/sisu/incentives?tab=badges') {
-    return pathname === '/admin/sisu/incentives' && searchTab === 'badges'
-  }
-  return pathname === tab
+/** How many heats, cycles and badges there are: the incentives screen loads them, this row (drawn by the layout) shows them. */
+export type SisuCounts = { heats: number; cycles: number; badges: number }
+let counts: SisuCounts | null = null
+const listeners = new Set<() => void>()
+export function showSisuCounts(next: SisuCounts | null) {
+  counts = next
+  listeners.forEach((l) => l())
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => { listeners.delete(l) }
 }
 
 export default function SisuHubNav({ showIncentives = true, showPay = true }: { showIncentives?: boolean; /** Payroll is on: Setter Ramp is a pay tool. */ showPay?: boolean }) {
   const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const searchTab = searchParams.get('tab')
+  const searchTab = useSearchParams().get('tab')
+  const shownCounts = useSyncExternalStore(subscribe, () => counts, () => null)
+  const current = pathname === HOME ? (searchTab === 'badges' || searchTab === 'cycles' ? `${HOME}?tab=${searchTab}` : HOME) : pathname
   // Setter Ramp is pay (weekly floor, commission rate): it stays when incentives are switched off. Bonus approval is
   // pay too and lives under Money → Bonuses (/admin/bonuses), not here.
   const visibleTabs = TABS.filter((tab) => (tab.href === '/admin/sisu/setter-ramp' ? showPay : showIncentives))
 
+  // On a phone the row scrolls: keep the current tab in view. Only the row moves, never the page.
+  const row = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const nav = row.current
+    const on = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (nav && on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2
+  }, [current, shownCounts])
+
   return (
-    <nav
-      aria-label="Sisu program sections"
-      className="flex flex-wrap gap-1 rounded-xl border border-surface-line bg-white p-1 max-sm:flex-nowrap max-sm:overflow-x-auto"
-    >
+    <nav ref={row} aria-label="Sisu program sections" className="relative flex gap-1 overflow-x-auto border-b border-surface-line">
       {visibleTabs.map((tab) => {
-        const active = isTabActive(pathname, tab.href, searchTab)
+        const active = tab.href === current
         return (
           <Link
             key={tab.href}
             href={tab.href}
-            className={`look-chip ${active ? 'look-chip-on ' : ''}inline-flex min-h-[44px] items-center rounded-lg px-4 max-sm:shrink-0 text-sm font-semibold transition ${
-              active ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
-            }`}
+            scroll={false}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'inline-flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-2 px-4 text-ui-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+              active ? 'font-semibold [border-bottom-color:var(--theme-accent-ink,var(--theme-accent,#6a6119))]' : 'border-transparent font-medium',
+            )}
           >
-            {tab.label}
+            {'count' in tab && shownCounts ? `${tab.label} (${shownCounts[tab.count]})` : tab.label}
           </Link>
         )
       })}

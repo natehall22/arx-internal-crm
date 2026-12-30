@@ -906,7 +906,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
             <div className="mb-6 max-sm:mb-3"><h1 className="look-h1 text-ui-title text-ink">Sisu program</h1></div>
             <SisuHubNav />
             <div className="mt-6 max-sm:mt-3">
-              <AdminIncentivesClient currentUserId="u1" initialTab={searchParams?.tab === 'badges' ? 'badges' : 'heats'} />
+              <AdminIncentivesClient currentUserId="u1" initialTab={searchParams?.tab === 'badges' || searchParams?.tab === 'cycles' ? searchParams.tab : 'heats'} />
             </div>
           </div>
         </div></>

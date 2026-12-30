@@ -46,7 +46,7 @@ export function HeatStep1({
         />
       </div>
       <div>
-        <label className="mb-1.5 block text-ui-sm font-semibold text-ink">Trigger metric</label>
+        <label className="mb-1.5 block text-ui-sm font-semibold text-ink">What counts</label>
         <Select
           value={form.trigger_metric}
           onChange={(e) =>
@@ -288,13 +288,13 @@ export function HeatStep4({
           </div>
         )}
         <div className="flex justify-between gap-4">
-          <span className="text-ink-muted">Metric</span>
+          <span className="text-ink-muted">What counts</span>
           <span className="min-w-0 break-words text-right font-medium text-ink">
             {TRIGGER_METRIC_LABELS[form.trigger_metric]}
           </span>
         </div>
         <div className="flex justify-between gap-4">
-          <span className="text-ink-muted">Threshold</span>
+          <span className="text-ink-muted">Goal</span>
           <span className="min-w-0 break-words text-right font-medium text-ink">{form.threshold || '—'}</span>
         </div>
         <div className="flex justify-between gap-4">

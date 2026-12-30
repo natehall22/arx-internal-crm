@@ -1,9 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Upload } from 'lucide-react'
 import { heatWinOnPayroll, ON_PAYROLL_LABEL } from '@/lib/sisu-cash'
-import { usePathname, useRouter } from 'next/navigation'
 import type {
   Heat,
   HeatAchievement,
@@ -17,18 +15,22 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { Field, Input, Select, Textarea } from '@/components/ui/field'
 import { PHONE_CARDS, PHONE_FIELDS } from '@/components/ui/phone-cards'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
+import { getRoleDisplayName } from '@/lib/permissions'
+import { heatDay } from '@/lib/sisu-heat-input'
+import type { UserRole } from '@/lib/types/database'
 
+import { showSisuCounts } from '../SisuHubNav'
 import { HeatStep1, HeatStep2, HeatStep3, HeatStep4 } from './HeatSteps'
 import {
   BADGE_CRITERIA_LABELS,
@@ -61,6 +63,14 @@ function statusBadge(status: HeatStatus) {
   return <Badge tone={STATUS_TONE[status]}>{status.charAt(0).toUpperCase() + status.slice(1)}</Badge>
 }
 
+/**
+ * The day a cycle starts or ends. A cycle is saved as the day that was picked, which the database keeps as midnight UTC:
+ * that IS the day (in the company's zone it would read one day early). Any other instant is read in the company's zone.
+ */
+function cycleDay(iso: string, timeZone: string): string {
+  return /^\d{4}-\d{2}-\d{2}([T ]00:00:00(\.0+)?(Z|\+00(:?00)?))?$/.test(iso) ? iso.slice(0, 10) : heatDay(iso, timeZone)
+}
+
 /** A badge's picture, or its own color with the first two letters of its icon key. */
 function BadgeDot({ image, name, color, iconKey }: { image: string | null; name: string; color: string; iconKey: string }) {
   if (image) {
@@ -88,25 +98,8 @@ interface Props {
   initialTab?: 'heats' | 'cycles' | 'badges'
 }
 
-export default function AdminIncentivesClient({ currentUserId, initialTab = 'heats' }: Props) {
+export default function AdminIncentivesClient({ currentUserId, initialTab: tab = 'heats' }: Props) {
   const timeZone = useOrgTimeZone()
-  const router = useRouter()
-  const pathname = usePathname()
-  const [activeTab, setActiveTab] = useState<'heats' | 'cycles' | 'badges'>(initialTab)
-
-  // Hub nav uses ?tab=badges; soft navigation reuses this client instance without remounting.
-  useEffect(() => {
-    setActiveTab(initialTab)
-  }, [initialTab])
-
-  function selectTab(tab: 'heats' | 'cycles' | 'badges') {
-    setActiveTab(tab)
-    if (tab === 'badges') {
-      router.replace(`${pathname}?tab=badges`, { scroll: false })
-    } else {
-      router.replace(pathname, { scroll: false })
-    }
-  }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -189,6 +182,13 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
     loadAll()
   }, [loadAll])
 
+  // The tab row above (the Sisu layout) shows how many there are.
+  useEffect(() => {
+    if (loading || error) return
+    showSisuCounts({ heats: heats.length, cycles: cycles.length, badges: badges.length })
+    return () => showSisuCounts(null)
+  }, [loading, error, heats.length, cycles.length, badges.length])
+
   // ── Heat actions ─────────────────────────────────────────────────────────
 
   const openNewHeat = () => {
@@ -211,8 +211,8 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       eligible_roles: s.eligible_roles ?? [],
       is_public: s.is_public,
       // Calendar days in the company's zone (from the server), never a UTC slice of the stored instant.
-      starts_at: s.starts_on ?? s.starts_at.split('T')[0],
-      ends_at: s.ends_on ?? s.ends_at.split('T')[0],
+      starts_at: s.starts_on ?? heatDay(s.starts_at, timeZone),
+      ends_at: s.ends_on ?? heatDay(s.ends_at, timeZone),
       status: s.status,
     })
     setHeatStep(1)
@@ -222,7 +222,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const validateHeat = (): string | null => {
     if (!heatForm.name.trim()) return 'Name is required'
     if (!heatForm.threshold || isNaN(parseFloat(heatForm.threshold)))
-      return 'Threshold is required'
+      return 'Goal is required'
     if (!rewardHasNoAmount(heatForm.reward_type) && !heatForm.reward_amount)
       return 'Reward amount is required'
     if (heatForm.reward_type === 'prize' && !heatForm.reward_note.trim()) return 'Name the prize'
@@ -599,15 +599,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   }
 
   return (
-    <Tabs activationMode="manual" value={activeTab} onValueChange={(v) => selectTab(v as 'heats' | 'cycles' | 'badges')} className={PHONE_FIELDS}>
-      <TabsList aria-label="Heats, cycles and badges">
-        <TabsTrigger value="heats">{`Heats (${heats.length})`}</TabsTrigger>
-        <TabsTrigger value="cycles">{`Cycles (${cycles.length})`}</TabsTrigger>
-        <TabsTrigger value="badges">{`Badges (${badges.length})`}</TabsTrigger>
-      </TabsList>
-
+    <div className={PHONE_FIELDS}>
       {/* ═══════════════════════════ TAB: Heats ═══════════════════════════ */}
-      <TabsContent value="heats" className="mt-4 space-y-4">
+      {tab === 'heats' && <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented
             label="Show heats"
@@ -626,7 +620,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             <table className={cn('w-full', PHONE_CARDS)}>
               <thead className="border-b border-surface-line">
                 <tr>
-                  {['Name', 'Metric', 'Threshold', 'Reward', 'Dates', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
+                  {['Name', 'What counts', 'Goal', 'Reward', 'Dates', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
                   <th className={cn(TH, 'text-right')}>Actions</th>
                 </tr>
               </thead>
@@ -639,11 +633,11 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                         <p className="mt-0.5 line-clamp-1 text-ui-sm text-ink-muted">{s.description}</p>
                       )}
                     </td>
-                    <td data-label="Metric" className={TD}>{TRIGGER_METRIC_LABELS[s.trigger_metric]}</td>
-                    <td data-label="Threshold" className={cn(TD, 'tabular-nums')}>{s.threshold}</td>
+                    <td data-label="What counts" className={TD}>{TRIGGER_METRIC_LABELS[s.trigger_metric]}</td>
+                    <td data-label="Goal" className={cn(TD, 'tabular-nums')}>{s.threshold}</td>
                     <td data-label="Reward" className={cn(TD, 'tabular-nums')}>{rewardSummary(s)}</td>
                     <td data-label="Dates" className={TD}>
-                      <span>{formatDate(s.starts_at.split('T')[0])} to {formatDate(s.ends_at.split('T')[0])}</span>
+                      <span>{formatDate(s.starts_on ?? heatDay(s.starts_at, timeZone))} to {formatDate(s.ends_on ?? heatDay(s.ends_at, timeZone))}</span>
                     </td>
                     <td data-label="Status" className={TD}>{statusBadge(s.status)}</td>
                     <td className={cn(TD, 'text-right')}>
@@ -660,10 +654,10 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             </table>
           </div>
         )}
-      </TabsContent>
+      </div>}
 
       {/* ═══════════════════════════ TAB: Cycles ════════════════════════════ */}
-      <TabsContent value="cycles" className="mt-4 space-y-4">
+      {tab === 'cycles' && <div className="space-y-4">
         <div className="flex justify-end">
           <Button onClick={openNewCycle} className="max-sm:w-full">+ New Cycle</Button>
         </div>
@@ -675,7 +669,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             <table className={cn('w-full', PHONE_CARDS)}>
               <thead className="border-b border-surface-line">
                 <tr>
-                  {['Label', 'Cadence', 'Start', 'End', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
+                  {['Label', 'How often', 'Start', 'End', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
                   <th className={cn(TH, 'text-right')}>Actions</th>
                 </tr>
               </thead>
@@ -683,9 +677,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 {cycles.map((c) => (
                   <tr key={c.id}>
                     <td className={cn(TD, 'break-words text-ui-base font-semibold')}>{c.label}</td>
-                    <td data-label="Cadence" className={cn(TD, 'capitalize')}>{c.cadence}</td>
-                    <td data-label="Start" className={TD}>{formatDate(c.starts_at.split('T')[0])}</td>
-                    <td data-label="End" className={TD}>{formatDate(c.ends_at.split('T')[0])}</td>
+                    <td data-label="How often" className={TD}><span className="capitalize">{c.cadence}</span></td>
+                    <td data-label="Start" className={TD}>{formatDate(cycleDay(c.starts_at, timeZone))}</td>
+                    <td data-label="End" className={TD}>{formatDate(cycleDay(c.ends_at, timeZone))}</td>
                     <td data-label="Status" className={TD}>
                       {c.locked_at ? <Badge tone="neutral">Locked</Badge> : <Badge tone="success">Open</Badge>}
                     </td>
@@ -705,10 +699,10 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             </table>
           </div>
         )}
-      </TabsContent>
+      </div>}
 
       {/* ═══════════════════════════ TAB: Badges ════════════════════════════ */}
-      <TabsContent value="badges" className="mt-4 space-y-4">
+      {tab === 'badges' && <div className="space-y-4">
         <div className="flex justify-end">
           <Button onClick={openNewBadge} className="max-sm:w-full">+ New Badge</Button>
         </div>
@@ -721,7 +715,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {badges.map((b) => (
-              <div key={b.id} className={cn(BOX, 'flex flex-col p-4', !b.is_active && 'bg-gray-100')}>
+              <div key={b.id} data-tint="none" className={cn(BOX, 'flex flex-col p-4')}>
                 <div className="mb-3 flex items-start gap-3">
                   <BadgeDot image={b.image_url} name={b.name} color={b.color_hex} iconKey={b.icon_key} />
                   <div className="min-w-0 flex-1">
@@ -756,7 +750,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             ))}
           </div>
         )}
-      </TabsContent>
+      </div>}
 
       {/* ══════════════════════ MODAL: Heat wizard ══════════════════════════ */}
       <Dialog open={showHeatModal}>
@@ -817,7 +811,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       {/* ══════════════════════ MODAL: New Cycle ═════════════════════════════ */}
       <Dialog open={showCycleModal}>
         <DialogContent {...STAYS_OPEN} title="New Incentive Cycle" className={PHONE_FIELDS}>
-          <Field label="Cadence">
+          <Field label="How often">
             {(f) => (
               <Select {...f} value={cycleForm.cadence} onChange={(e) => setCycleForm((p) => ({ ...p, cadence: e.target.value as IncentiveCycleCadence }))}>
                 <option value="weekly">Weekly</option>
@@ -913,21 +907,15 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 Badge image <span className="font-normal text-ink-muted">(optional, replaces color circle)</span>
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <label className={cn(buttonVariants({ variant: 'secondary' }), 'relative cursor-pointer focus-within:ring-2 focus-within:ring-accent', badgeImageUploading && 'pointer-events-none')}>
-                  <Upload aria-hidden="true" className="h-4 w-4" />
-                  {badgeImageUploading ? 'Uploading…' : 'Upload image'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    className="sr-only left-0"
-                    disabled={badgeImageUploading}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      if (file) void uploadBadgeImage(editingBadge.id, file)
-                      e.target.value = ''
-                    }}
-                  />
-                </label>
+                <FileDropZone
+                  compact
+                  multiple={false}
+                  className="min-w-0 flex-1"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  label={badgeImageUploading ? 'Uploading…' : 'Drop the picture here, or tap to upload'}
+                  disabled={badgeImageUploading}
+                  onFiles={(f) => { if (f[0]) void uploadBadgeImage(editingBadge.id, f[0]) }}
+                />
                 {badgeImagePreview && (
                   <Button variant="ghost" className="text-red-800" onClick={() => void removeBadgeImage(editingBadge.id)} disabled={badgeImageUploading}>
                     Remove
@@ -949,7 +937,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             {(f) => <Textarea {...f} value={badgeForm.description} onChange={(e) => setBadgeForm((p) => ({ ...p, description: e.target.value }))} rows={2} />}
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Icon key">
+            <Field label="Icon name">
               {(f) => <Input {...f} type="text" value={badgeForm.icon_key} onChange={(e) => setBadgeForm((p) => ({ ...p, icon_key: e.target.value }))} placeholder="star" />}
             </Field>
             <Field label="Color">
@@ -967,7 +955,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
               )}
             </Field>
           </div>
-          <Field label="Criteria type">
+          <Field label="Given for">
             {(f) => (
               <Select {...f} value={badgeForm.criteria_type} onChange={(e) => setBadgeForm((p) => ({ ...p, criteria_type: e.target.value as BadgeCriteriaType }))}>
                 {(Object.entries(BADGE_CRITERIA_LABELS) as [BadgeCriteriaType, string][]).map(([value, label]) => (
@@ -1004,7 +992,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                   <option value="">Select a team member...</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.full_name} ({u.role})
+                      {u.full_name} ({getRoleDisplayName(u.role as UserRole)})
                     </option>
                   ))}
                 </Select>
@@ -1020,6 +1008,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
           </DialogContent>
         )}
       </Dialog>
-    </Tabs>
+    </div>
   )
 }
