@@ -1,7 +1,7 @@
 /**
  * "Paid as" (W-2, 1099, owner draws) and W-9 on file. The people who may change pay plans, nobody else.
  * GET    ?user=id                          one person: today's answer, every start day, W-9, paid by the hour
- * POST   { userIds, paidAs, startsOn? }    set one or many (no start day = from the start)
+ * POST   { userIds, paidAs, startsOn?, onlyNotSet? }  set one or many (no start day = from the start; onlyNotSet = leave anyone already answered alone)
  * PATCH  { userId, w9OnFile }              W-9 yes / no
  * DELETE { userId, startsOn }              take one start day off
  */
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   const a = await gate()
   if ('error' in a) return a.error
   const b = await bodyOf(request)
-  return answer(await savePaidAs(a.admin, a.profile.org_id, a.profile.id, { userIds: b.userIds, paidAs: b.paidAs, startsOn: b.startsOn }))
+  return answer(await savePaidAs(a.admin, a.profile.org_id, a.profile.id, { userIds: b.userIds, paidAs: b.paidAs, startsOn: b.startsOn, onlyNotSet: b.onlyNotSet }))
 }
 
 export async function PATCH(request: NextRequest) {

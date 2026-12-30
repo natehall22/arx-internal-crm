@@ -13,7 +13,7 @@ import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import { formatDatesInText, formatDateWeekday, formatMoney } from '@/lib/format'
 import type { MyPay, MyPayJob } from '@/lib/my-pay'
-import { PAID_AS_LABEL, payTaxLine, type PaidAs } from '@/lib/paid-as'
+import { hasAdvanceBack, PAID_AS_LABEL, payTaxLine, type PaidAs } from '@/lib/paid-as'
 import { disputeLabelFor, sameDisputeLine } from '@/lib/my-pay-dispute-key'
 
 const STATUS_TEXT: Record<string, string> = {
@@ -116,7 +116,7 @@ export default function MyPayClient() {
       <Card className="p-4 sm:p-5">
         <p className="text-[2.5rem] font-extrabold leading-tight tabular-nums text-ink">{formatMoney(h.amount)}</p>
         <p className="text-ui-base text-ink">{h.state === 'approved' ? `Approved · paid ${formatDateWeekday(h.payDate)}` : `This week so far · paid ${formatDateWeekday(h.payDate)}`}</p>
-        {data.paidAs ? <p className="mt-1 text-ui-base text-ink">You are paid as: {PAID_AS_LABEL[data.paidAs]}. {payTaxLine(data.paidAs)}</p> : null}
+        {data.paidAs ? <p className="mt-1 text-ui-base text-ink">For this check you are paid as: {PAID_AS_LABEL[data.paidAs]}. {payTaxLine(data.paidAs, hasAdvanceBack(data.thisWeek))}</p> : null}
         {data.nextWeekFixes.length ? (
           <p className="mt-3 border-t border-surface-line pt-3 text-ui-base text-ink">
             <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${formatDatesInText([f.label, f.reason].filter(Boolean).join(' — '))})` : ''}`).join('; ')}

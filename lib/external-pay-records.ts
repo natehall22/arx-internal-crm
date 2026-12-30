@@ -121,10 +121,10 @@ export async function listExternalPayments(admin: SupabaseClient, actor: Externa
  * Every live outside payment of a calendar year, by the day it was paid. For the year by person only (never a pay week, stub, export or My
  * pay). Owners only, like everything here: null for anyone else. No table yet = none. A failed read throws.
  */
-export async function outsidePayOfYear(admin: SupabaseClient, orgId: string, viewer: SuperAdminProfile, year: number): Promise<Array<Pick<ExternalPayRecord, 'user_id' | 'amount' | 'paid_on'>> | null> {
+export async function outsidePayOfYear(admin: SupabaseClient, orgId: string, viewer: SuperAdminProfile, year: number): Promise<Array<Pick<ExternalPayRecord, 'id' | 'job_id' | 'user_id' | 'payee_name' | 'amount' | 'paid_on'>> | null> {
   if (!mayManageExternalPay(viewer)) return null
   try {
-    return await fetchSupabaseAllPages((from, to) => orgDb(admin, orgId).from('external_pay_records').select('id, user_id, amount, paid_on').is('voided_at', null).gte('paid_on', `${year}-01-01`).lte('paid_on', `${year}-12-31`).order('id').range(from, to))
+    return await fetchSupabaseAllPages((from, to) => orgDb(admin, orgId).from('external_pay_records').select('id, job_id, user_id, payee_name, amount, paid_on').is('voided_at', null).gte('paid_on', `${year}-01-01`).lte('paid_on', `${year}-12-31`).order('id').range(from, to))
   } catch (e) {
     if (isMissingTable(e as { code?: string })) return []
     throw e

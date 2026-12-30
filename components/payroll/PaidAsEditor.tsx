@@ -21,6 +21,7 @@ async function send(method: 'POST' | 'PATCH' | 'DELETE', body: unknown) {
   const r = await fetch(API, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const b = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(b?.error || 'Could not save that. Try again.')
+  return b as { changed?: number }
 }
 
 /** The small mark beside a name. */
@@ -30,7 +31,7 @@ export function PaidAsTag({ paidAs, className }: { paidAs: PaidAs | null | undef
 
 function Choices({ value, onChange, name }: { value: PaidAs | null; onChange: (v: PaidAs) => void; name: string }) {
   return (
-    <div role="radiogroup" aria-label={name} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+    <div role="radiogroup" aria-label={name} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11.5rem),1fr))] gap-2">
       {PAID_AS.map((t) => (
         <button key={t} type="button" role="radio" aria-checked={value === t} onClick={() => onChange(t)} className={cn('min-h-tap rounded-ui border px-3 py-2 text-ui-base font-semibold', value === t ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink')}>{PAID_AS_LABEL[t]}</button>
       ))}
@@ -41,31 +42,37 @@ function Choices({ value, onChange, name }: { value: PaidAs | null; onChange: (v
 /** From when: from the start, or a day. '' = from the start. */
 function StartDay({ value, onChange, today }: { value: string; onChange: (v: string) => void; today: string }) {
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
       <Field label="Starting">{(f) => (
         <Select {...f} value={value === '' ? 'start' : 'day'} onChange={(e) => onChange(e.target.value === 'start' ? '' : today)}>
           <option value="start">From the start (all their pay)</option>
           <option value="day">From a date</option>
         </Select>
       )}</Field>
-      {value !== '' ? <Field label="Date" hint="Counts from the pay week this day is in. Pay from before keeps its old type.">{(f) => <Input {...f} type="date" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} />}</Field> : null}
+      {value !== '' ? <Field label="Date" hint="Counts from the pay week this day is in. A check for a week before that keeps its old type, even when it is paid later.">{(f) => <Input {...f} type="date" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} />}</Field> : null}
     </div>
   )
 }
 
 /**
  * How one person is paid, with its history and their W-9. Shows nothing to someone who may not change pay, and nothing before the
- * database update. Used on Users and inside `PaidAsDialog`.
+ * database update. A new choice is saved by the WINDOW it sits in (`ref.save`, called by that window's one Save button), so it can never be
+ * left behind by pressing the wrong Save. Used on Users and inside `PaidAsDialog`.
  */
-export function PaidAsEditor({ userId, onSaved }: { userId: string; onSaved?: () => void }) {
+export type PaidAsHandle = { /** Saves an unsaved choice. Throws in plain words when it could not; does nothing when there is none. */ save: () => Promise<void> }
+export const PaidAsEditor = React.forwardRef<PaidAsHandle, { userId: string; onSaved?: () => void; /** The choice not saved yet, or null. */ onPick?: (v: PaidAs | null) => void }>(function PaidAsEditor({ userId, onSaved, onPick }, ref) {
   const [data, setData] = React.useState<PersonPaidAs | null>(null)
   const [failed, setFailed] = React.useState(false)
-  const [pick, setPick] = React.useState<PaidAs | null>(null)
+  const [pick, setPickOnly] = React.useState<PaidAs | null>(null)
+  const onPickRef = React.useRef(onPick)
+  onPickRef.current = onPick
+  const setPick = React.useCallback((v: PaidAs | null) => { setPickOnly(v); onPickRef.current?.(v) }, [])
   const [startsOn, setStartsOn] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const busyRef = React.useRef(false)
 
-  const load = React.useCallback(async () => {
+  /** `keep` = a choice not saved yet stays (the W-9 box and Take off save by themselves and must not drop it). */
+  const load = React.useCallback(async (keep = false) => {
     setFailed(false)
     try {
       const r = await fetch(`${API}?user=${encodeURIComponent(userId)}`, { cache: 'no-store' })
@@ -74,16 +81,26 @@ export function PaidAsEditor({ userId, onSaved }: { userId: string; onSaved?: ()
       if (!r.ok) throw new Error()
       const d = (await r.json()) as PersonPaidAs
       setData(d)
+      if (keep) return
       setPick(null)
       // The first answer is for all their pay; a change after that has a day.
       setStartsOn(d.lines?.length ? d.today : '')
     } catch {
       setFailed(true)
     }
-  }, [userId])
+  }, [userId, setPick])
   React.useEffect(() => { void load() }, [load])
 
-  const run = async (work: () => Promise<void>, done: string) => {
+  React.useImperativeHandle(ref, () => ({
+    save: async () => {
+      if (!pick) return
+      await send('POST', { userIds: [userId], paidAs: pick, startsOn: startsOn || null })
+      onSaved?.()
+      await load()
+    },
+  }), [pick, startsOn, userId, onSaved, load])
+
+  const run = async (work: () => Promise<unknown>, done: string) => {
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
@@ -91,7 +108,7 @@ export function PaidAsEditor({ userId, onSaved }: { userId: string; onSaved?: ()
       await work()
       toast.success(done)
       onSaved?.()
-      await load()
+      await load(true)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -115,11 +132,7 @@ export function PaidAsEditor({ userId, onSaved }: { userId: string; onSaved?: ()
       {pick ? (
         <>
           <StartDay value={startsOn} onChange={setStartsOn} today={data.today} />
-          <p className="text-ui-sm text-ink">This changes no pay amount.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" loading={busy} onClick={() => run(() => send('POST', { userIds: [userId], paidAs: pick, startsOn: startsOn || null }), 'Saved')}>Save {PAID_AS_SHORT[pick]}</Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setPick(null)}>Cancel</Button>
-          </div>
+          <p className="text-ui-sm text-ink"><b>Not saved yet.</b> It saves with this window. No pay amount changes. <button type="button" onClick={() => setPick(null)} className="min-h-tap font-semibold text-brand-700 underline underline-offset-2">Undo</button></p>
         </>
       ) : null}
       {shown === '1099' && data.hourly ? <p className="text-ui-base text-ink">{HOURLY_1099_NOTE}</p> : null}
@@ -145,14 +158,34 @@ export function PaidAsEditor({ userId, onSaved }: { userId: string; onSaved?: ()
       ) : null}
     </section>
   )
-}
+})
 
 export function PaidAsDialog({ person, onClose, onSaved }: { person: { id: string; name: string } | null; onClose: () => void; onSaved: () => void }) {
+  const editor = React.useRef<PaidAsHandle>(null)
+  const [pick, setPick] = React.useState<PaidAs | null>(null)
+  const [saving, setSaving] = React.useState(false)
+  const close = () => { setPick(null); onClose() }
+  const save = async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await editor.current?.save()
+      toast.success('Saved. No pay amount changed.')
+      close()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
-    <Dialog open={!!person} onOpenChange={(o) => { if (!o) onClose() }}>
+    <Dialog open={!!person} onOpenChange={(o) => { if (!o && !saving) close() }}>
       <DialogContent title={person?.name ?? ''} description="Employee, contractor or owner. For your records and your accountant.">
-        {person ? <PaidAsEditor userId={person.id} onSaved={onSaved} /> : null}
-        <DialogFooter><Button variant="secondary" onClick={onClose}>Done</Button></DialogFooter>
+        {person ? <PaidAsEditor ref={editor} userId={person.id} onSaved={onSaved} onPick={setPick} /> : null}
+        <DialogFooter>
+          <Button variant="secondary" disabled={saving} onClick={close}>{pick ? 'Cancel' : 'Close'}</Button>
+          {pick ? <Button loading={saving} onClick={save}>Save {PAID_AS_SHORT[pick]}</Button> : null}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -192,8 +225,9 @@ export function PaidAsAsk({ ask, today, onSaved }: { ask: WeekPaidAs['ask']; tod
     if (!type || !ids.length || busy) return
     setBusy(true)
     try {
-      await send('POST', { userIds: ids, paidAs: type, startsOn: startsOn || null })
-      toast.success('Saved. No pay amount changed.')
+      const { changed = ids.length } = await send('POST', { userIds: ids, paidAs: type, startsOn: startsOn || null, onlyNotSet: true })
+      const left = ids.length - changed
+      toast.success(left > 0 ? `Saved. ${left} ${left === 1 ? 'person was' : 'people were'} already set and left alone.` : 'Saved. No pay amount changed.')
       setOpen(false)
       onSaved()
     } catch (e) {

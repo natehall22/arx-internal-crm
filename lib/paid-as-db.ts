@@ -19,6 +19,7 @@ import type { PayWeek } from '@/lib/payroll-pay-week'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { orgDb } from '@/lib/supabase/org-db'
+import { withTimeout } from '@/lib/host-handoff'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { isCalendarDateString } from '@/lib/time-frames'
@@ -53,10 +54,13 @@ export async function loadPaidAs(admin: SupabaseClient, orgId: string, userId?: 
   return { ready: true, byUser }
 }
 
+/** The longest a pay screen or document waits for the labels. After that it goes out without them. */
+export const LABEL_WAIT_MS = 3000
+
 /** For screens and documents that must work without it: a failed read is logged and reads as "not known", never an error. */
 export async function loadPaidAsOrNone(admin: SupabaseClient, orgId: string, userId?: string): Promise<PaidAsBook> {
   try {
-    return await loadPaidAs(admin, orgId, userId)
+    return await withTimeout(loadPaidAs(admin, orgId, userId), LABEL_WAIT_MS)
   } catch (e) {
     console.error('[paid as] not read', { orgId, error: e })
     return { ready: false, byUser: new Map() }
@@ -73,27 +77,32 @@ export type WeekPaidAs = {
 }
 export const NO_WEEK_PAID_AS: WeekPaidAs = { ready: false, types: {}, totals: [], ask: [] }
 
-/** The types for one pay week. Read beside the finished week and never by it: a week adds up and approves the same with or without this. */
+/** `readWeekPaidAs` that never fails and never holds up the pay week: after `LABEL_WAIT_MS` the week shows without labels. */
 export async function loadWeekPaidAs(admin: SupabaseClient, orgId: string, week: Pick<PayWeek, 'period' | 'people'>): Promise<WeekPaidAs> {
   try {
-    const book = await loadPaidAs(admin, orgId)
-    if (!book.ready) return NO_WEEK_PAID_AS
-    const types: Record<string, PaidAs> = {}
-    for (const p of week.people) {
-      const t = paidAsOn(book.byUser.get(p.userId), week.period.weekEnding)
-      if (t) types[p.userId] = t
-    }
-    const users = await fetchSupabaseAllPages<{ id: string; full_name: string | null; role: string | null; active: boolean | null }>((from, to) =>
-      orgDb(admin, orgId).from('users').select('id, full_name, role, active').order('full_name').order('id').range(from, to))
-    const onWeek = new Set(week.people.map((p) => p.userId))
-    const ask = users
-      .filter((u) => u.role !== SUB_LOGIN_ROLE && !book.byUser.has(u.id) && (onWeek.has(u.id) || (u.active !== false && COMMISSION_ROLES.has(String(u.role)))))
-      .map((u) => ({ id: u.id, name: u.full_name || 'Unnamed', roleLabel: u.role ? compPlanRoleLabel(u.role) : '', salesRep: u.role === 'sales_rep' || u.role === 'closer' }))
-    return { ready: true, types, totals: totalsByPaidAs(week.people.filter((p) => p.total > 0).map((p) => ({ paidAs: types[p.userId] ?? null, amount: p.total }))), ask }
+    return await withTimeout(readWeekPaidAs(admin, orgId, week), LABEL_WAIT_MS)
   } catch (e) {
     console.error('[paid as] week not read', { orgId, error: e })
     return NO_WEEK_PAID_AS
   }
+}
+
+/** The types for one pay week. Read beside the finished week and never by it: a week adds up and approves the same with or without this. */
+async function readWeekPaidAs(admin: SupabaseClient, orgId: string, week: Pick<PayWeek, 'period' | 'people'>): Promise<WeekPaidAs> {
+  const book = await loadPaidAs(admin, orgId)
+  if (!book.ready) return NO_WEEK_PAID_AS
+  const types: Record<string, PaidAs> = {}
+  for (const p of week.people) {
+    const t = paidAsOn(book.byUser.get(p.userId), week.period.weekEnding)
+    if (t) types[p.userId] = t
+  }
+  const users = await fetchSupabaseAllPages<{ id: string; full_name: string | null; role: string | null; active: boolean | null }>((from, to) =>
+    orgDb(admin, orgId).from('users').select('id, full_name, role, active').order('full_name').order('id').range(from, to))
+  const onWeek = new Set(week.people.map((p) => p.userId))
+  const ask = users
+    .filter((u) => u.role !== SUB_LOGIN_ROLE && !book.byUser.has(u.id) && (onWeek.has(u.id) || (u.active !== false && COMMISSION_ROLES.has(String(u.role)))))
+    .map((u) => ({ id: u.id, name: u.full_name || 'Unnamed', roleLabel: u.role ? compPlanRoleLabel(u.role) : '', salesRep: u.role === 'sales_rep' || u.role === 'closer' }))
+  return { ready: true, types, totals: totalsByPaidAs(week.people.filter((p) => p.total > 0).map((p) => ({ paidAs: types[p.userId] ?? null, amount: p.total }))), ask }
 }
 
 /** W-9 on file per person. A person who is also a crew keeps ONE answer, the crew's (`sub_contractors.w9_on_file`). A failed read throws. */
@@ -144,7 +153,7 @@ async function allMine(admin: SupabaseClient, orgId: string, ids: string[]): Pro
 }
 
 /** Set one or many people to a type from a day (`startsOn` null = from the start). Someone who already has that type on that day is left alone, so a double tap adds nothing. */
-export async function savePaidAs(admin: SupabaseClient, orgId: string, actorId: string, input: { userIds: unknown; paidAs: unknown; startsOn?: unknown }): Promise<PaidAsWrite> {
+export async function savePaidAs(admin: SupabaseClient, orgId: string, actorId: string, input: { userIds: unknown; paidAs: unknown; startsOn?: unknown; /** Leave alone anyone who has any answer by now (the "who isn't set" question). */ onlyNotSet?: unknown }): Promise<PaidAsWrite> {
   const ids = Array.isArray(input.userIds) ? Array.from(new Set(input.userIds)) : []
   if (!ids.length || ids.length > 200 || !ids.every((x): x is string => typeof x === 'string' && isUuid(x))) return fail(400, 'Choose who this is for.')
   if (!isPaidAs(input.paidAs)) return fail(400, 'Choose W-2, 1099 or owner.')
@@ -155,7 +164,7 @@ export async function savePaidAs(admin: SupabaseClient, orgId: string, actorId: 
     if (!(await allMine(admin, orgId, ids))) return fail(404, 'Person not found')
     const book = await loadPaidAs(admin, orgId)
     if (!book.ready) return fail(409, NOT_READY)
-    const rows = ids.filter((id) => paidAsOn(book.byUser.get(id), startsOn) !== paidAs).map((user_id) => ({ user_id, paid_as: paidAs, starts_on: startsOn, created_by: actorId }))
+    const rows = ids.filter((id) => (input.onlyNotSet !== true || !book.byUser.has(id)) && paidAsOn(book.byUser.get(id), startsOn) !== paidAs).map((user_id) => ({ user_id, paid_as: paidAs, starts_on: startsOn, created_by: actorId }))
     if (!rows.length) return { ok: true, changed: 0 }
     const { error } = await orgDb(admin, orgId).from('user_paid_as').insert(rows)
     return error ? refused(error) : { ok: true, changed: rows.length }

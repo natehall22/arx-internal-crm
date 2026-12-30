@@ -3,7 +3,7 @@ import { PRODUCT_NAME } from '@/lib/product'
 import { getAppUrl, type AppUrlOrg } from '@/lib/app-url'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { formatPayrollMoney } from '@/lib/payroll-format'
-import { payTaxLine, payTotalWord } from '@/lib/paid-as'
+import { hasAdvanceBack, payTaxLine, payTotalWord } from '@/lib/paid-as'
 import { payWord } from '@/lib/payroll-pay-sheet'
 import {
   buildPayrollStatementPdfBuffer,
@@ -46,7 +46,7 @@ export function buildPayrollStatementEmailHtml(input: {
   const head: Array<{ label: string; value: string }> = [
     { label: 'Pay period', value: period.label },
     { label: 'Pay date', value: period.payDate },
-    { label: payTotalWord(statement.paidAs, 'Net payout'), value: formatPayrollMoney(totals.netPayout) },
+    { label: payTotalWord(statement.paidAs, 'Net payout', hasAdvanceBack(statement.adjustments)), value: formatPayrollMoney(totals.netPayout) },
   ]
   const cell = 'padding: 8px 0; vertical-align: top;'
   const rowHtml = (label: string, value: string, detail?: string) =>
@@ -65,7 +65,7 @@ export function buildPayrollStatementEmailHtml(input: {
     ? `<p style="color: #B91C1C; font-weight: 600;">Note: ${escapeHtml(payWord('commission_adjustments', input.labels).toLowerCase())} exceed earnings this period.</p>`
     : ''
 
-  const taxLine = payTaxLine(statement.paidAs)
+  const taxLine = payTaxLine(statement.paidAs, hasAdvanceBack(statement.adjustments))
   const taxHtml = taxLine ? `<p style="color: #111827;">${escapeHtml(taxLine)}</p>` : ''
 
   const attachmentNote = pdfAttached

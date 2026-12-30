@@ -138,6 +138,11 @@ export function redactStatementReasons(s: PayrollStatementPayload, showMath: boo
   }
 }
 
+/** How somebody is paid is for them and the payroll office. A manager reading a team statement gets it without. Pure. */
+export function withoutPaidAs({ paidAs: _, ...rest }: PayrollStatementPayload): PayrollStatementPayload {
+  return rest
+}
+
 export function computeNetPayout(parts: { commission: number; hourly: number; units: number; bonus: number; chargebacks: number; adjustments?: number }): number {
   return parts.commission + parts.hourly + parts.units + parts.bonus + (parts.adjustments ?? 0) - parts.chargebacks
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import * as React from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -10,7 +11,7 @@ import { Select } from '@/components/ui/field'
 import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/cn'
-import { formatMoney } from '@/lib/format'
+import { formatDate, formatMoney } from '@/lib/format'
 import { NOT_SET, PAID_AS_LABEL, PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
 import type { PayYear, PayYearRow } from '@/lib/pay-year'
 
@@ -86,15 +87,58 @@ export default function PayYearClient() {
           {rows.map((r) => <PersonRow key={`${r.userId}-${r.paidAs ?? ''}`} r={r} limit={data.limit} onOpen={data.ready ? () => setEditing({ id: r.userId, name: r.name }) : undefined} />)}
         </Card>
       )}
+      <NotCounted data={data} />
       <ul className="flex list-disc flex-col gap-1 pl-5 text-ui-sm text-ink">
         {data.ready ? null : <li>W-2 and 1099 can be set here after one database update that is waiting for the owner to approve.</li>}
         <li>Only approved weeks count. Pay that was never entered in the CRM is not here.</li>
         {data.outside === null ? <li>Pay recorded as made outside the CRM is left out. An owner sees it.</li> : null}
-        {data.outside?.unmatched ? <li><b>{data.outside.unmatched} outside {data.outside.unmatched === 1 ? 'payment' : 'payments'} ({formatMoney(data.outside.unmatchedAmount)}) {data.outside.unmatched === 1 ? 'is' : 'are'} not matched to a person</b>, so {data.outside.unmatched === 1 ? 'it is' : 'they are'} in nobody’s total.</li> : null}
+        {data.outside?.byDayPaid ? <li>{data.outside.byDayPaid} outside {data.outside.byDayPaid === 1 ? 'payment goes' : 'payments go'} by the day paid, because the job’s finish date is not known.</li> : null}
+        <li>An advance counts when it comes back out of a check, not on the day it was given.</li>
+        {data.liveUnits.weeks ? <li>Per-unit pay for {data.liveUnits.weeks} older {data.liveUnits.weeks === 1 ? 'week' : 'weeks'} ({formatMoney(data.liveUnits.amount)}) is worked out live, so it can move a little.</li> : null}
         <li>Crews and suppliers you pay by bill are not here.</li>
       </ul>
       <PaidAsDialog person={editing} onClose={() => setEditing(null)} onSaved={load} />
     </div>
+  )
+}
+
+/** Money and weeks that are in nobody's total, or may belong to the other year. Named one by one, on the page and in the file. */
+function NotCounted({ data }: { data: PayYear }) {
+  const un = data.outside?.unmatched ?? []
+  const box = 'rounded-ui border border-amber-400 bg-amber-50 p-3 text-ui-base text-ink'
+  return (
+    <>
+      {un.length ? (
+        <section className={box} aria-label="Not split by person">
+          <p className="font-semibold">{formatMoney(data.outside!.unmatchedAmount)} in {un.length} {un.length === 1 ? 'payment' : 'payments'} isn’t split by person yet.</p>
+          <p className="text-ui-sm">It is in nobody’s total, so somebody’s 1099 may be short.</p>
+          <ul className="mt-1 divide-y divide-amber-200">
+            {un.map((u) => (
+              <li key={u.id} className="flex items-start justify-between gap-3 py-1 text-ui-sm">
+                <span className="min-w-0 break-words">{u.jobId ? <Link href={`/ops/jobs/${u.jobId}?tab=money`} className="flex min-h-tap items-center font-semibold underline underline-offset-2">Job {u.jobNumber ?? 'with no number'}</Link> : null}<span className="block">{formatDate(u.paidOn)} · {u.payee || 'No name typed'}</span></span>
+                <span className="flex min-h-tap shrink-0 items-center font-semibold tabular-nums">{formatMoney(u.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {data.notApproved.length ? (
+        <section className={box} aria-label="Never approved">
+          <p className="font-semibold">{data.notApproved.length} {data.notApproved.length === 1 ? 'week is' : 'weeks are'} past payday and not approved, so not counted.</p>
+          <ul className="mt-1 list-disc pl-5 text-ui-sm">{data.notApproved.map((w) => <li key={`${w.payDate}-${w.weekEnding}`}>Week ending {formatDate(w.weekEnding)}, payday {formatDate(w.payDate)}</li>)}</ul>
+        </section>
+      ) : null}
+      {data.newYear.length ? (
+        <section className={box} aria-label="Around New Year">
+          <p className="font-semibold">Paydays of Jan 1 to 5 count in the new year, unless the money really went out in December.</p>
+          <ul className="mt-1 flex flex-col gap-1 text-ui-sm">
+            {data.newYear.map((w, i) => (
+              <li key={i}><b>{formatDate(w.payDate)}</b> counts in {w.countsIn}{w.approved ? '' : ' (not approved yet)'}{w.checks.length ? `: ${w.checks.map((c) => `${c.name} ${formatMoney(c.amount)}`).join(', ')}` : ''}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
   )
 }
 
@@ -106,7 +150,7 @@ function PersonRow({ r, limit, onOpen }: { r: PayYearRow; limit: number | null; 
       <div className="min-w-0">
         {onOpen ? <button type="button" onClick={onOpen} className="min-h-tap break-words text-left font-semibold text-ink underline underline-offset-2">{r.name}</button> : <p className="flex min-h-tap items-center break-words font-semibold text-ink">{r.name}</p>}
         <p className="flex flex-wrap items-center gap-1.5">
-          {r.limit === 'over' ? <Badge tone="warning">{cap} or more: send a 1099</Badge> : r.limit === 'extras' ? <Badge tone="warning">{cap} or more if gifts count</Badge> : null}
+          {r.limit === 'over' ? <Badge tone="warning">{cap} or more: send a 1099</Badge> : r.limit === 'extras' ? <Badge tone="warning">{cap} or more if gifts count</Badge> : r.limit === 'hidden' ? <Badge tone="warning">1099 limit not known: outside pay is hidden</Badge> : null}
           {r.paidAs === '1099' ? <Badge tone={r.w9.onFile ? 'success' : 'warning'}>{r.w9.onFile ? 'W-9 on file' : 'No W-9'}</Badge> : null}
           {r.paidAs === null && onOpen ? <span className="text-ui-sm text-ink">Tap the name to set W-2 or 1099.</span> : r.paidAs && r.paidAs !== '1099' ? <span className="text-ui-sm text-ink">{PAID_AS_LABEL[r.paidAs]}</span> : null}
         </p>

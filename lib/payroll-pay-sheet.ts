@@ -6,7 +6,7 @@
  * pay-type labels are per company, in `orgs.settings.paySheet`; nothing about any one company is in code.
  */
 import type { PayWeek, PayWeekLine, PayWeekPerson } from '@/lib/payroll-pay-week'
-import { payTaxLine, payTotalWord, type PaidAs } from '@/lib/paid-as'
+import { hasAdvanceBack, payTaxLine, payTotalWord, type PaidAs } from '@/lib/paid-as'
 import { payoutRoleWord } from '@/lib/payroll-role-words'
 
 export const PAY_SHEET_SETTINGS_KEY = 'paySheet'
@@ -54,6 +54,9 @@ const DEFAULT_LABELS: Record<string, string> = {
   Minimum: 'Weekly Minimum',
   Bonus: 'Bonus',
   fix: 'Adjustment',
+  // A fix tied to a job. "Withholding" for money taken back is the owner's own word (2026-12-03) and can read like tax: change it HERE only.
+  job_fix: 'Commission',
+  job_take_back: 'Withholding',
   balance: 'Balance Carried Over',
   advance: 'Advance',
   advance_recovery: 'Advance Repaid',
@@ -97,7 +100,7 @@ export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): st
 export function adjustmentPayTypeLabel(a: { kind: string; jobId?: string | null; amount: number }, labels: Record<string, string>): string {
   const key = a.kind === 'weekly_minimum' ? 'Minimum' : a.kind || 'fix'
   if (labels[key]) return labels[key]
-  if (a.jobId && !SYSTEM_ADJUSTMENTS.has(a.kind)) return a.amount < 0 ? 'Withholding' : 'Commission'
+  if (a.jobId && !SYSTEM_ADJUSTMENTS.has(a.kind)) return payWord(a.amount < 0 ? 'job_take_back' : 'job_fix', labels)
   if (key === 'fix' && a.amount < 0) return 'Correction'
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
 }
@@ -161,8 +164,9 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
   // Employee copy (pay preview emails leave the CRM): same lines and totals, but no customer, street, office reason or math that can
   // carry a job's price (commission base); only an hourly line keeps its own hours × rate when the company shows math.
   const emp = opts.employeeCopy === true
-  const taxLine = payTaxLine(opts.paidAs)
-  const totalWord = payTotalWord(opts.paidAs, '')
+  const advanceBack = hasAdvanceBack(p.lines)
+  const taxLine = payTaxLine(opts.paidAs, advanceBack)
+  const totalWord = payTotalWord(opts.paidAs, '', advanceBack)
   let running = 0
   const rows: PaySheetRow[] = []
   const notes: string[] = []

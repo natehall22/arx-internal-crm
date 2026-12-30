@@ -25,13 +25,13 @@ jest.mock('@/lib/org-features-server', () => ({ ...jest.requireActual('@/lib/org
 
 import * as route from '@/app/api/admin/payroll/paid-as/route'
 import { contractorLimitCents, paidAsOn, payTaxLine, payTotalWord, totalsByPaidAs } from '@/lib/paid-as'
-import { loadPaidAs, loadPaidAsOrNone, loadPersonPaidAs, loadW9, loadWeekPaidAs, removePaidAs, savePaidAs, saveW9 } from '@/lib/paid-as-db'
+import { LABEL_WAIT_MS, loadPaidAs, loadPaidAsOrNone, loadPersonPaidAs, loadW9, loadWeekPaidAs, removePaidAs, savePaidAs, saveW9 } from '@/lib/paid-as-db'
 import { payPreviewBody } from '@/lib/payroll-pay-preview'
 import { buildPaySheet, DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
 import { payWeekCsv, type PayWeek, type PayWeekPerson } from '@/lib/payroll-pay-week'
 import { buildProviderExport, readAdpSettings } from '@/lib/payroll-provider-export'
 import { buildPayrollStatementEmailHtml } from '@/lib/payroll-statement-email'
-import type { PayrollStatementPayload } from '@/lib/payroll-statement'
+import { withoutPaidAs, type PayrollStatementPayload } from '@/lib/payroll-statement'
 import { buildPersonPaySheetPdf } from '@/lib/pdf/payroll-person-sheet'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -136,6 +136,12 @@ describe('setting it', () => {
     expect(await savePaidAs(db(), ORG, BOSS, { userIds: [REP, HAND], paidAs: '1099' })).toEqual({ ok: true, changed: 0 })
     expect(mockDb.tables.user_paid_as).toHaveLength(2)
     expect(mockDb.tables.user_paid_as[0]).toMatchObject({ org_id: ORG, user_id: REP, paid_as: '1099', starts_on: '2000-01-01', created_by: BOSS })
+  })
+  it('"who isn’t set" never overwrites an answer somebody gave in the meantime, even one from a later day', async () => {
+    mockDb = world({ user_paid_as: [line(REP, 'w2', '2026-07-01')] })
+    const r = await POST(req({ userIds: [REP, HAND], paidAs: '1099', onlyNotSet: true }))
+    expect(await r.json()).toEqual({ ok: true, changed: 1 })
+    expect((await loadPaidAs(db(), ORG)).byUser.get(REP)).toEqual([{ paidAs: 'w2', startsOn: '2026-07-01' }])
   })
   it('a correction on the same day wins, and taking the day off does not bring the mistake back', async () => {
     mockDb = world({ user_paid_as: [line(REP, 'w2', '2000-01-01', { created_at: '2026-06-01T00:00:00Z' }), line(REP, '1099', '2000-01-01', { created_at: '2026-06-02T00:00:00Z' })] })
@@ -252,6 +258,30 @@ describe('before the database update', () => {
     await expect(loadPaidAs(broken, ORG)).rejects.toThrow('connection lost')
     expect(log).toHaveBeenCalled()
     log.mockRestore()
+  })
+})
+
+describe('it never holds up or misleads', () => {
+  it('a label read that hangs: the pay week and a pay document go on without it', async () => {
+    jest.useFakeTimers()
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const chain: unknown = new Proxy(() => chain, { get: (_t, k) => (k === 'then' ? () => new Promise(() => undefined) : () => chain) })
+    const both = Promise.all([loadWeekPaidAs({ from: () => chain } as never, ORG, week([person(REP, 'Rex', 5)])), loadPaidAsOrNone({ from: () => chain } as never, ORG)])
+    await jest.advanceTimersByTimeAsync(LABEL_WAIT_MS + 1)
+    const [w, d] = await both
+    expect([w.ready, d.ready]).toEqual([false, false])
+    log.mockRestore()
+    jest.useRealTimers()
+  })
+  it('an advance repayment on a W-2 check: the total is not called simply "before taxes"', () => {
+    const p = { ...person(REP, 'Rex Rep', 80), lines: [...person(REP, 'Rex Rep', 100).lines, { kind: 'Adjustment' as const, what: 'Advance repaid', math: '', amount: -20, adjustmentKind: 'advance_recovery' }] }
+    const s = buildPaySheet(week([p]), p, { labels: {}, showMath: false }, { paidAs: 'w2' })
+    expect(s.taxLine).toBe('No taxes have been taken out yet. Your advance repayment already came out of this total.')
+    expect(s.totalWord).toBe('Total, taxes not out yet')
+    expect(s.total).toBe(80)
+  })
+  it('a manager’s team statement does not say how somebody is paid', () => {
+    expect(withoutPaidAs({ rep: { id: REP, name: 'Rex' }, paidAs: 'w2' } as never)).toEqual({ rep: { id: REP, name: 'Rex' } })
   })
 })
 

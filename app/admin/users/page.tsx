@@ -12,7 +12,7 @@ import EmployeeAgreementPanel from '@/components/employee-agreements/EmployeeAgr
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { PaidAsEditor } from '@/components/payroll/PaidAsEditor'
+import { PaidAsEditor, type PaidAsHandle } from '@/components/payroll/PaidAsEditor'
 import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
 import { Input, Select } from '@/components/ui/field'
 import { Badge } from '@/components/ui/badge'
@@ -391,11 +391,23 @@ export default function UsersPage() {
     if (user) void handleEdit(user)
   }, [users]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Paid as" in the edit window saves with the window's own Save.
+  const paidAsRef = useRef<PaidAsHandle>(null)
+
   const handleSave = async () => {
     if (!editingUser) return
 
     setSaving(true)
     setError(null)
+
+    // First, so a refusal keeps the window open with everything still in it.
+    try {
+      await paidAsRef.current?.save()
+    } catch (e) {
+      setError(`How they are paid was not saved, and nothing else was. ${(e as Error).message}`)
+      setSaving(false)
+      return
+    }
 
     try {
       const response = await fetch('/api/admin/users', {
@@ -1336,7 +1348,7 @@ export default function UsersPage() {
                   user={{ id: editingUser.id, full_name: editingUser.full_name, email: editingUser.email }}
                 />
 
-                <PaidAsEditor key={editingUser.id} userId={editingUser.id} />
+                <PaidAsEditor key={editingUser.id} ref={paidAsRef} userId={editingUser.id} />
 
                 {editNoLogin && (
                   <div className="rounded-ui border border-gray-300 p-4">

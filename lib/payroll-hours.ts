@@ -66,16 +66,19 @@ export type WeekPerson = { id: string; full_name: string; role: string; active: 
  */
 export async function loadWeekPeople(supabase: SupabaseClient, orgId: string, period: { id: string; cutoff_at: string | null } & { clock?: WeekClock }): Promise<WeekPerson[]> {
   const { start, end } = payWeekDays(period.cutoff_at, period.clock)
-  const [{ data: activeUsers }, { data: savedRows }, { data: overlapping }] = await Promise.all([
+  const [{ data: activeUsers, error: activeError }, { data: savedRows, error: savedError }, { data: overlapping, error: overlapError }] = await Promise.all([
     supabase.from('users').select('id, full_name, role, active').eq('org_id', orgId).eq('active', true).order('full_name'),
     supabase.from('payroll_rep_hours').select('user_id').eq('org_id', orgId).eq('payroll_period_id', period.id),
     supabase.from('user_comp_plans').select('user_id').eq('org_id', orgId).lte('effective_from', end).or(`effective_to.is.null,effective_to.gte.${start}`),
   ])
+  // A person left out by a failed read would be paid short without a word.
+  if (activeError || savedError || overlapError) throw activeError || savedError || overlapError
   const people = new Map<string, WeekPerson>()
   for (const u of activeUsers || []) people.set(u.id as string, { id: u.id as string, full_name: (u.full_name as string) || (u.id as string), role: u.role as string, active: true })
   const extra = Array.from(new Set([...(savedRows || []).map((r) => r.user_id as string), ...(overlapping || []).map((r) => r.user_id as string)])).filter((id) => !people.has(id))
   if (extra.length) {
-    const { data: others } = await supabase.from('users').select('id, full_name, role, active').eq('org_id', orgId).in('id', extra)
+    const { data: others, error: othersError } = await supabase.from('users').select('id, full_name, role, active').eq('org_id', orgId).in('id', extra)
+    if (othersError) throw othersError
     for (const u of others || []) people.set(u.id as string, { id: u.id as string, full_name: (u.full_name as string) || (u.id as string), role: u.role as string, active: u.active !== false })
   }
   return Array.from(people.values()).sort((a, b) => a.full_name.localeCompare(b.full_name))

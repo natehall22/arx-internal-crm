@@ -13,6 +13,7 @@ jest.mock('@/lib/org-features-server', () => ({ ...jest.requireActual('@/lib/org
 
 import * as route from '@/app/api/admin/payroll/pay-year/route'
 import { loadPayYear, payYearCsv } from '@/lib/pay-year'
+import { loadWeekPeople } from '@/lib/payroll-hours'
 
 const GET = route.GET as unknown as (r: never) => Promise<Response>
 const ORG = 'org-a'
@@ -107,14 +108,19 @@ describe('by how they are paid', () => {
 describe('money that did not go through a check', () => {
   const out = (id: string, amount: number, paid_on: string, more: Row = {}): Row => ({ id, org_id: ORG, user_id: 'con', amount, paid_on, voided_at: null, ...more })
   it('pay recorded outside the CRM counts by its own day; a voided one does not; one with no person is called out', async () => {
-    const y = await load({ external_pay_records: [out('1', 1500, '2026-10-01'), out('2', 600, '2025-12-31'), out('3', 5000, '2026-10-01', { voided_at: 'x' }), out('4', 80, '2026-03-09', { user_id: null })], payroll_payout_lines: [pay('jun', 'con', 500)] })
+    const y = await load({ external_pay_records: [out('1', 1500, '2026-10-01'), out('2', 600, '2025-12-31'), out('3', 5000, '2026-10-01', { voided_at: 'x' }), out('4', 80, '2026-03-09', { user_id: null, job_id: 'jx', payee_name: 'Setter and closer' })], production_jobs: [{ id: 'jx', org_id: ORG, job_number: '26-0009', completed_at: null }], payroll_payout_lines: [pay('jun', 'con', 500)] })
     expect(row(y, 'con')).toMatchObject({ payroll: 500, outside: 1500, paid: 2000, limit: 'over' })
-    expect(y.outside).toEqual({ unmatched: 1, unmatchedAmount: 80 })
+    expect(y.outside).toEqual({ unmatched: [{ id: '4', paidOn: '2026-03-09', jobId: 'jx', jobNumber: '26-0009', payee: 'Setter and closer', amount: 80 }], unmatchedAmount: 80, byDayPaid: 0 })
+    const csv = payYearCsv(y)
+    expect(csv).toContain("2026-03-09,Job 26-0009,Setter and closer,80.00,Not matched to a person. In nobody’s total.")
+    // Never held against the limit: it can be several people's money.
+    expect(y.rows).toHaveLength(1)
   })
   it('only an owner sees it, as on the job', async () => {
     const y = await load({ external_pay_records: [out('1', 1500, '2026-10-01')], payroll_payout_lines: [pay('jun', 'con', 500)] }, 2026, { ...SEE, viewer: { is_super_admin: false, active: true } })
-    expect(row(y, 'con')).toMatchObject({ outside: 0, paid: 500 })
+    expect(row(y, 'con')).toMatchObject({ outside: 0, paid: 500, limit: 'hidden' })
     expect(y.outside).toBeNull()
+    expect(payYearCsv(y)).toContain('"Not known, outside pay is hidden"')
   })
   it('an advance given outside payroll and taken back on a check is still pay earned; one paid on a check is not counted twice', async () => {
     const back = (id: string, advance_id: string): Row => ({ id, org_id: ORG, payroll_period_id: 'dec', user_id: 'con', amount: -300, status: 'applied', kind: 'advance_recovery', advance_id })
@@ -143,6 +149,39 @@ describe('money that did not go through a check', () => {
   it('without the money permission: how many, never how much', async () => {
     const y = await load(sisu, 2026, { ...SEE, prizeDollars: false })
     expect(row(y, 'con')).toMatchObject({ extras: { count: 4, amount: null }, limit: 'under' })
+  })
+})
+
+describe('what is not in a total is named', () => {
+  const NOW = new Date('2026-12-30T17:00:00Z')
+  const at = async (over: Record<string, Row[]>, year: number) => { mockDb = createFakeDb({ ...base(), ...over }); return loadPayYear(mockDb.client as never, ORG, year, SEE, NOW) }
+  it('weeks past payday that nobody approved, by date; one whose payday is still ahead is not late', async () => {
+    const y = await at({ payroll_periods: [...base().payroll_periods, wk('late', '2026-11-09T04:59:59Z', '2026-11-13', { status: 'open' }), wk('next', '2026-12-28T04:59:59Z', '2026-12-31', { status: 'open' }), wk('gone', '2026-11-02T04:59:59Z', '2026-11-06', { status: 'cancelled' })] }, 2026)
+    expect(y.notApproved).toEqual([{ payDate: '2026-11-13', weekEnding: '2026-11-08' }, { payDate: '2026-12-25', weekEnding: '2026-12-20' }])
+    expect(payYearCsv(y)).toContain('2026-11-13,Week ending 2026-11-08,,,Past its payday and never approved.')
+  })
+  it('checks scheduled Jan 1 to 5 are named on both sides of the year, and only this year’s are counted', async () => {
+    const over = { payroll_periods: [wk('a', '2025-12-29T04:59:59Z', '2026-01-02'), wk('b', '2026-12-28T04:59:59Z', '2027-01-01'), wk('c', '2027-01-04T04:59:59Z', '2027-01-08')], payroll_payout_lines: [pay('a', 'con', 100), pay('b', 'con', 250), pay('c', 'con', 9)] }
+    const y = await at(over, 2026)
+    expect(row(y, 'con')?.paid).toBe(100)
+    expect(y.newYear).toEqual([{ payDate: '2026-01-02', countsIn: 2026, approved: true, checks: [{ name: 'Cora Contractor', amount: 100 }] }, { payDate: '2027-01-01', countsIn: 2027, approved: true, checks: [{ name: 'Cora Contractor', amount: 250 }] }])
+    expect(payYearCsv(y)).toContain('2027-01-01,Payday Jan 1 to 5,Cora Contractor,250.00,Counts in 2027 unless it was really paid in December.')
+    expect(row(await at(over, 2027), 'con')?.paid).toBe(259)
+  })
+  it('outside pay around a switch goes by the week the job was finished; not known = the day paid, and it says so', async () => {
+    const ext = (id: string, job_id: string): Row => ({ id, org_id: ORG, user_id: 'sw', job_id, amount: 10, paid_on: '2026-07-20', voided_at: null })
+    const y = await at({ external_pay_records: [ext('1', 'done'), ext('2', 'unknown')], production_jobs: [{ id: 'done', org_id: ORG, job_number: '1', completed_at: '2026-06-24T15:00:00Z' }, { id: 'unknown', org_id: ORG, job_number: '2', completed_at: null }] }, 2026)
+    expect(row(y, 'sw', '1099')?.outside).toBe(10) // finished in June, paid in July: still contractor work
+    expect(row(y, 'sw', 'w2')?.outside).toBe(10)
+    expect(y.outside?.byDayPaid).toBe(1)
+  })
+  it.each(['users', 'payroll_rep_hours', 'user_comp_plans'])('an older week with a failed read of %s is an error, never a short total', async (table) => {
+    mockDb = createFakeDb({ ...base(), payroll_periods: [wk('jun', '2026-06-08T03:59:59Z', '2026-06-12', { units_frozen_at: null })] })
+    const bad = { data: null, error: { code: '57014', message: 'statement timeout' } }
+    const chain: unknown = new Proxy(() => chain, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok(bad) : () => chain) })
+    const client = { from: (t: string) => (t === table ? chain : (mockDb.client as { from: (t: string) => unknown }).from(t)) }
+    await expect(loadWeekPeople(client as never, ORG, { id: 'jun', cutoff_at: '2026-06-08T03:59:59Z' })).rejects.toMatchObject({ code: '57014' })
+    await expect(loadPayYear(client as never, ORG, 2026, SEE, NOW)).rejects.toMatchObject({ message: 'statement timeout' })
   })
 })
 

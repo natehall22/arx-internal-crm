@@ -2,7 +2,7 @@
  * "Paid as": employee (W-2), contractor (1099) or an owner who takes draws. Client-safe, pure. The reads and writes are in
  * lib/paid-as-db.ts.
  *
- * A LABEL ONLY: no pay calculation, week total, approval or commission reads it (test-locked in lib/__tests__/paid-as-no-amounts.test.ts).
+ * A LABEL ONLY: no pay calculation, week total, approval or commission reads it (test-locked in lib/__tests__/paid-as.test.ts and payroll-pay-week-parity.test.ts).
  * It is kept per person with a start day. Pay takes the type in force on the LAST day of the pay week it was earned in, so a switch
  * counts from the pay week its day falls in and every check from before keeps its old type, whatever day that check is paid.
  */
@@ -28,15 +28,21 @@ export function paidAsOn(lines: readonly PaidAsLine[] | undefined, day: string):
   return best?.paidAs ?? null
 }
 
-/** The line under the total on pay documents. True for what the CRM does: it never takes tax out. Nothing for owners or nobody set. */
-export function payTaxLine(paidAs: PaidAs | null | undefined): string | null {
+/**
+ * The line under the total on pay documents. True for what the CRM does: it never takes tax out. Nothing for owners or nobody set.
+ * `advanceBack` = an advance repayment came off this check, so the total is no longer simply "pay before taxes".
+ */
+export function payTaxLine(paidAs: PaidAs | null | undefined, advanceBack = false): string | null {
   if (paidAs === '1099') return 'No taxes were taken out. You are responsible for your own taxes.'
-  if (paidAs === 'w2') return 'This is your pay before taxes.'
+  if (paidAs === 'w2') return advanceBack ? 'No taxes have been taken out yet. Your advance repayment already came out of this total.' : 'This is your pay before taxes.'
   return null
 }
 
 /** The word beside the total: an employee's total is not what lands in the bank, so it never reads "net" or "to pay". */
-export const payTotalWord = (paidAs: PaidAs | null | undefined, usual: string): string => (paidAs === 'w2' ? 'Total before taxes' : usual)
+export const payTotalWord = (paidAs: PaidAs | null | undefined, usual: string, advanceBack = false): string => (paidAs === 'w2' ? (advanceBack ? 'Total, taxes not out yet' : 'Total before taxes') : usual)
+
+/** An advance repayment is on the check (a pay line's `adjustmentKind`, a statement adjustment's `kind`). */
+export const hasAdvanceBack = (lines: ReadonlyArray<{ adjustmentKind?: string; kind?: string }> | undefined): boolean => (lines ?? []).some((l) => (l.adjustmentKind ?? l.kind) === 'advance_recovery')
 
 export const HOURLY_1099_NOTE = 'Hourly pay usually means W-2. Check with your accountant.'
 
