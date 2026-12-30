@@ -130,7 +130,12 @@ function toSignIn(request: NextRequest): NextResponse {
   loginUrl.pathname = '/login'
   const { pathname } = request.nextUrl
   if (pathname === '/today') loginUrl.searchParams.delete('next') // nor one typed onto it
-  else loginUrl.searchParams.set('next', pathname)
+  else {
+    // The query belongs to the page asked for (its tab), so it travels inside `next`, not beside it. Sign-in only ever follows
+    // a path on this site (lib/safe-next-path.ts).
+    loginUrl.search = ''
+    loginUrl.searchParams.set('next', `${pathname}${request.nextUrl.search}`)
+  }
   return NextResponse.redirect(loginUrl)
 }
 

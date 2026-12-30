@@ -3,7 +3,7 @@
  * the rule of that screen's own data route. Client-safe.
  */
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
-import { canEditPriceLists, canViewProposalSettings } from '@/lib/price-list-access'
+import { canEditServiceTypes, canViewProposalSettings } from '@/lib/price-list-access'
 
 export const ROLES_HREF = '/admin/roles'
 export const PRESETS_HREF = `${ROLES_HREF}?tab=presets`
@@ -25,7 +25,7 @@ export function rolesTabsFor(role: string | null | undefined): RolesTab[] {
 export function pricingTabsFor(role: string | null | undefined): PricingTab[] {
   const tabs: PricingTab[] = []
   if (canViewProposalSettings(role)) tabs.push('price-book')
-  if (canEditPriceLists(role)) tabs.push('services')
+  if (canEditServiceTypes(role)) tabs.push('services')
   return tabs
 }
 
