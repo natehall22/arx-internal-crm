@@ -13,6 +13,8 @@ export type ConfirmOptions = {
   cancelLabel?: string
   /** Red confirm button for destructive actions. */
   destructive?: boolean
+  /** The safe answer is the likely one: Cancel is the main (gold) button and confirm the plain one. Escape and Enter still mean Cancel. */
+  cancelIsMain?: boolean
   /** Optional picture / summary shown above the title (e.g. the prize being requested). */
   media?: React.ReactNode
   /** Full-width confirm with Cancel as a plain text button under it (shorter sheet on small phones). */
@@ -22,6 +24,9 @@ export type ConfirmOptions = {
   /** With `stacked`: the confirm button's own classes (a screen that draws its primary in the company's main color). */
   confirmClassName?: string
 }
+
+/** A long label (a supplier's full name) takes more lines; it never leaves the dialog. */
+const FITS = 'max-w-full whitespace-normal break-words'
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void }
 let open: ((p: Pending) => void) | null = null
@@ -57,6 +62,8 @@ export function ConfirmHost() {
     pending?.resolve(ok)
     setPending(null)
   }
+  const cancel = <Button key="cancel" ref={cancelRef} className={FITS} variant={pending?.cancelIsMain ? 'primary' : 'secondary'} onClick={() => finish(false)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
+  const confirm = <Button key="confirm" className={FITS} variant={pending?.destructive ? 'danger' : pending?.cancelIsMain ? 'secondary' : 'primary'} onClick={() => finish(true)}>{pending?.confirmLabel ?? 'Confirm'}</Button>
   return (
     <AlertDialog.Root open={!!pending} onOpenChange={(o) => !o && finish(false)}>
       <AlertDialog.Portal>
@@ -66,18 +73,18 @@ export function ConfirmHost() {
           onOpenAutoFocus={(e) => { e.preventDefault(); cancelRef.current?.focus() }}
           className="fixed inset-x-0 bottom-0 z-[60] flex flex-col gap-3 rounded-t-2xl bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-ink shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-ui sm:pb-5">
           {pending?.media}
-          <AlertDialog.Title className="text-ui-lg font-semibold">{head}</AlertDialog.Title>
+          <AlertDialog.Title className="break-words text-ui-lg font-semibold">{head}</AlertDialog.Title>
           {pending?.emphasis && <p className="text-ui-lg font-bold tabular-nums">{pending.emphasis}</p>}
-          <AlertDialog.Description className="whitespace-pre-line text-ui-base text-ink">{body}</AlertDialog.Description>
+          <AlertDialog.Description className="whitespace-pre-line break-words text-ui-base text-ink">{body}</AlertDialog.Description>
           {pending?.stacked ? (
             <div className="mt-1 flex flex-col gap-1">
-              <Button size="lg" className={cn('w-full', pending.confirmClassName)} variant={pending.destructive ? 'danger' : pending.confirmClassName ? 'ghost' : 'primary'} onClick={() => finish(true)}>{pending.confirmLabel ?? 'Confirm'}</Button>
-              <Button ref={cancelRef} variant="ghost" className="w-full underline" onClick={() => finish(false)}>{pending.cancelLabel ?? 'Cancel'}</Button>
+              <Button size="lg" className={cn(FITS, 'w-full', pending.confirmClassName)} variant={pending.destructive ? 'danger' : pending.confirmClassName ? 'ghost' : 'primary'} onClick={() => finish(true)}>{pending.confirmLabel ?? 'Confirm'}</Button>
+              <Button ref={cancelRef} variant="ghost" className={cn(FITS, 'w-full underline')} onClick={() => finish(false)}>{pending.cancelLabel ?? 'Cancel'}</Button>
             </div>
           ) : (
-            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button ref={cancelRef} variant="secondary" onClick={() => finish(false)}>{pending?.cancelLabel ?? 'Cancel'}</Button>
-              <Button variant={pending?.destructive ? 'danger' : 'primary'} onClick={() => finish(true)}>{pending?.confirmLabel ?? 'Confirm'}</Button>
+            // The main button is last: on the right, or on top when the two do not fit side by side.
+            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap-reverse sm:justify-end">
+              {pending?.cancelIsMain ? [confirm, cancel] : [cancel, confirm]}
             </div>
           )}
         </AlertDialog.Content>

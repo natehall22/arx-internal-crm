@@ -103,7 +103,7 @@ export default function BillForm({ jobId, onClose, onSaved, onOpen }: { jobId: s
   }
   const addSupplier = async (name: string) => {
     const near = form?.suppliers.find((s) => nearlySameName(s.name, name))
-    if (near && !(await confirmDialog({ title: `Is it ${near.name}?`, description: `${near.name} is already on your list. A second name splits what you owe them.`, confirmLabel: `No, add “${name}”`, cancelLabel: `Use ${near.name}` }))) return pickSupplier(near)
+    if (near && !(await confirmDialog({ title: `Is it ${near.name}?`, description: `${near.name} is already on your list. A second name splits what you owe them.`, confirmLabel: `No, add “${name}”`, cancelLabel: `Use ${near.name}`, cancelIsMain: true }))) return pickSupplier(near)
     setNewSupplier(name); setSupplier(null); changed()
     setCostType('material')
   }

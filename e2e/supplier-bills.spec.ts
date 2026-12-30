@@ -217,9 +217,69 @@ test('a new supplier: a name nearly the same asks first', async ({ page }) => {
   await page.getByRole('option', { name: /as a new supplier/ }).getByRole('button').click()
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('Is it Tryon Building Supply?')
+  // The likely answer is the gold one, and a stray Enter lands on it.
+  const [use, add] = [ask.getByRole('button', { name: 'Use Tryon Building Supply' }), ask.getByRole('button', { name: /^No, add/ })]
+  await expect(use).toHaveClass(/look-btn-primary/)
+  await expect(add).toHaveClass(/look-btn-secondary/)
+  await expect(use).toBeFocused()
   await ask.getByRole('button', { name: 'Use Tryon Building Supply' }).click()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Change supplier' })).toBeVisible()
   await expect(page.getByText('New supplier')).toHaveCount(0)
+})
+test('two long answers stay inside the question at every width', async ({ page }) => {
+  await mockSupplierBills(page)
+  await open(page)
+  await page.getByRole('button', { name: '+ Add bill' }).click()
+  await page.getByRole('combobox', { name: 'Supplier', exact: true }).fill('Queen City Gutters, Siding and Sheet Metal Co')
+  await page.getByRole('option', { name: /as a new supplier/ }).getByRole('button').click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toBeVisible()
+  for (const width of [320, 390, 639, 640, 768, 1024, 1352, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    const d = (await ask.boundingBox())!
+    const rects = []
+    for (const b of await ask.getByRole('button').all()) {
+      const r = (await b.boundingBox())!
+      expect(r.x, `left at ${width}`).toBeGreaterThanOrEqual(d.x + 16)
+      expect(r.x + r.width, `right at ${width}`).toBeLessThanOrEqual(d.x + d.width - 16)
+      expect(await b.evaluate((e) => e.scrollWidth - e.clientWidth), `label cut off at ${width}`).toBeLessThanOrEqual(0)
+      rects.push(r)
+    }
+    const [plain, main] = rects
+    expect(main.y + main.height, `one over the other at ${width}`).toBeLessThanOrEqual(plain.y) // the main one on top
+  }
+})
+test('two short answers still sit side by side, the main one on the right', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 800 })
+  await page.goto('/dev-harness/ui-kit')
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const ask = page.getByRole('alertdialog')
+  const [no, yes] = [(await ask.getByRole('button', { name: 'Cancel' }).boundingBox())!, (await ask.getByRole('button', { name: 'Confirm' }).boundingBox())!]
+  expect(yes.y).toBeCloseTo(no.y, 0)
+  expect(yes.x).toBeGreaterThan(no.x + no.width)
+})
+test('arrow down and Enter pick the supplier that is there, not "add new"', async ({ page }) => {
+  await mockSupplierBills(page)
+  await open(page)
+  await page.getByRole('button', { name: '+ Add bill' }).click()
+  const box = page.getByRole('combobox', { name: 'Supplier', exact: true })
+  const change = page.getByRole('button', { name: 'Change supplier' })
+  for (const keys of [['ArrowDown', 'Enter'], ['Enter']]) {
+    await box.fill('tryon')
+    await expect(page.getByRole('listbox', { name: 'Supplier' }).getByRole('option')).toHaveCount(2)
+    for (const k of keys) await box.press(k)
+    await expect(change).toBeVisible()
+    await expect(page.getByText('New supplier')).toHaveCount(0)
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await change.click()
+  }
+  // Nothing typed and nothing chosen: Enter picks nobody. Two down is still "add new".
+  await box.press('Enter')
+  await expect(box).toBeVisible()
+  await box.fill('tryon')
+  await box.press('ArrowDown')
+  await box.press('ArrowDown')
+  await expect(page.getByRole('option', { name: /as a new supplier/ })).toHaveAttribute('aria-selected', 'true')
 })
 test('dated before QuickBooks starts, or not connected: the form says it stays here', async ({ page }) => {
   await mockSupplierBills(page, { goesTo: { state: 'on', startDate: '2027-01-01' } })
