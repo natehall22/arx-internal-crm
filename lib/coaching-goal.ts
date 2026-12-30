@@ -88,10 +88,11 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
   if (state === 'met') return plan('met', [`Goal reached: ${dollars ? usd(f.sold!.soFar) : unit(done)} this month.`])
   if (state === 'likely') return plan('on_track', [`On track for ${goal} this month.`])
 
-  const noRate = (what: string, records: number, of: string) => plan('no_rate', [`Too few ${of} yet to know ${your} own ${what} (${n(records)} of the 20 it takes). Type one below to see what ${count === null ? plural(sales!, 'sale') : unit(count)} a month takes.`])
+  /** 20 or more on record and not one: a known 0%, never "too few". */
+  const noRate = (what: string, records: number, of: string, none: string) => plan('no_rate', [records >= 20 ? `None of ${n(records)} ${of} has ${none} yet. Type a rate below to plan with.` : `Too few ${of} yet to know ${your} own ${what} (${n(records)} of the 20 it takes). Type one below to see what ${count === null ? plural(sales!, 'sale') : unit(count)} a month takes.`])
   if (sales === null) return plan('no_rate', ['Type an average deal value below to see how many sales that goal takes.'])
-  if (!close) return byQuote ? noRate('approval rate', f.rates.quoteToSale?.sample ?? 0, 'quotes') : noRate('close rate', f.rates.sitToSale?.sample ?? 0, low(w.sits))
-  if (count === null) return noRate('sit rate', f.rates.setToSit?.sample ?? 0, low(w.sets))
+  if (!close) return byQuote ? noRate('approval rate', f.rates.quoteToSale?.sample ?? 0, 'quotes', 'been approved') : noRate('close rate', f.rates.sitToSale?.sample ?? 0, low(w.sits), 'signed')
+  if (count === null) return noRate('sit rate', f.rates.setToSit?.sample ?? 0, low(w.sets), 'happened')
 
   // ── The rest of this month, or next month when this one is past helping. ──
   const next = planNextMonth(f.month.workdays, state)
@@ -109,12 +110,15 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
   const rateName = byQuote ? 'approval rate' : 'close rate'
   const visit = low(w.visits).replace(/s$/, '')
   const rateSaid = close.typed ? `the ${pct(close.value)} ${rateName} typed below${close.own === null ? '' : ` (${your} own is about ${pct(close.own)})`}`
-    : `${your} ${rateName} of about ${pct(close.value)}${close.noSit ? `, counting ${plural(close.noSit, 'sale')} with no ${visit} saved` : ''}`
+    : `${your} ${pct(close.value)} ${rateName}${close.noSit ? `, counting ${plural(close.noSit, 'sale')} with no ${visit} saved` : ''}`
   const typedForSets = setter ? [close.typed ? `${pct(close.value)} close rate` : null, show?.typed ? `${pct(show.value)} sit rate` : null].filter(Boolean).join(' and ') : ''
   const start = `${name}: ${next ? unit(count) : `${n(need)} more ${setter ? low(w.sets) : need === 1 ? 'sale' : 'sales'}`}`
-  const takes = setter ? `${start}, about ${one(weekly(total))} a week${typedForSets ? `, from the ${typedForSets} typed below` : ''}.` : `${start} takes about ${n(total)} ${what}, about ${one(weekly(total))} a week. That is at ${rateSaid}.`
-  const now = `Lately: ${one(recent(lately))} a week.`
-  if (recent(lately) >= weekly(total)) return plan('enough_pace', [`${takes} ${now} ${Your} pace is enough.`])
+  const booked = key === 'sits' ? stage(need, rates, days, 'sets') : null
+  const uses = `That uses ${rateSaid}${booked !== null && show?.typed ? `, and the ${pct(show.value)} sit rate typed below` : ''}.`
+  const aWeek = one(weekly(total))
+  const now = `Lately: ${one(recent(lately))}${setter ? ' a week' : ''}.`
+  const takes = setter ? `${start}, about ${one(weekly(total))} a week${typedForSets ? `, from the ${typedForSets} typed below` : ''}.` : `${start} takes about ${n(total)} ${what}${booked === null ? '' : `, or ${n(booked)} booked ${low(w.visits)}`} (${aWeek}${booked === null || aWeek === '1' ? '' : ` ${what}`} a week).`
+  if (recent(lately) >= weekly(total)) return plan('enough_pace', [`${takes} ${now}${setter ? '' : ` ${uses}`} ${Your} pace is enough.`])
 
   // ── The one gap. A rate that is clearly behind comes first only when fixing it closes at least half of what is really missing. ──
   const missing = { sales: count - monthly(f.lately.counts.sales), sets: count - monthly(f.lately.counts.sets), sits: setter ? (count - monthly(f.lately.counts.sets)) * (show?.value ?? 1) : (stage(count, rates, 0, 'sits') ?? count) - monthly(f.lately.counts.sits) }
@@ -135,11 +139,8 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
     // workBack's last link alone: sets back to doors.
     const knock = f.rates.doorToSet?.rate ? stage(need, { sitToSale: 1, setToSit: 1, doorToSet: f.rates.doorToSet.rate }, days, 'doors') : null
     gap = knock === null ? now : `That means about ${n(knock < 1000 ? knock : Math.round(knock / 100) * 100)} doors, about ${n(Math.round(weekly(knock)))} a week. Lately: ${one(recent(lately))} ${low(w.sets)} and ${n(Math.round(recent(f.lately.doors)))} doors a week.`
-  } else if (byQuote) gap = `${now} The gap is mostly quotes sent.`
-  else {
-    const booked = stage(need, rates, days, 'sets')
-    gap = `${booked === null ? '' : `That means about ${n(booked)} booked ${low(w.visits)}${show?.typed ? ` at the ${pct(show.value)} sit rate typed below` : ''}. `}Lately: ${one(recent(lately))} ${what} a week. The gap is mostly bookings: ${your} own doors, setters and referrals.` // roofing-ok: only for a company that knocks doors (shape 'field')
-  }
+  } else if (byQuote) gap = `${now} ${uses} The gap is mostly quotes sent.`
+  else gap = `${now} ${uses} The gap is mostly bookings: ${your} own doors, setters and referrals.` // roofing-ok: only for a company that knocks doors (shape 'field')
   return plan('short', [...(lead ? [lead] : []), `${takes} ${gap}`], setter ? w.sets : byQuote ? 'Quotes sent' : `Booked ${low(w.visits)}`)
 }
 

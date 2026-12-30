@@ -16,4 +16,6 @@ export function matchedCloseRate(people: readonly CoachingPerson[], h: Pick<Fore
   const { rate, sample, days } = learnFunnel({ doors: [], sets: [], payments: [], sits, sales: h.sales }, now, []).steps.find((s) => s.key === 'sitToSale')!
   return { rate, sample, days }
 }
+/** Said above the ranked table and in the export: the counts follow the period picker, this rate does not. */
+export const CLOSE_RATE_NOTE = 'Close rate looks back up to a year, not just the dates above.'
 export const closeRateText = (c: CloseRate | null | undefined): string => (c?.rate == null ? '—' : `${Math.round(c.rate * 100)}%`)

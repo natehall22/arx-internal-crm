@@ -1,7 +1,7 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
-import { closeRateText, type CloseRate } from '@/lib/coaching-rate'
+import { CLOSE_RATE_NOTE, closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
@@ -437,6 +437,7 @@ export default function CoachingClient({
             {selectedRegionId
               ? regionDrillCombined && <TeamTiles total={regionDrillCombined} open="See the region’s trend" onOpen={() => setSelectedMember(regionDrillCombined)} />
               : teamCombined && <TeamTiles total={teamCombined} open={isRegionalManager ? 'See the region’s trend' : 'See the team’s trend'} onOpen={() => setSelectedMember(teamCombined)} />}
+            <p className="text-ui-sm text-ink">{CLOSE_RATE_NOTE}</p>
             {showAdminRegionCards && !selectedRegionId ? (
               <RankTable
                 label="Regions"

@@ -125,6 +125,9 @@ async function closeAnswersAsInspections(supabase: SupabaseClient, orgId: string
   return rows.map((r) => ({ id: r.id, opportunity_id: r.opportunity_id, lead_id: null, outcome: closeOutcomeAsInspection(outcomes, r.outcome), created_at: r.outcome_submitted_at }))
 }
 
+/** Chunked reads come back in the order of the ids: put in id order again, the order one read gave (it settles equal times). */
+const byId = <T extends { id?: unknown }>(rows: T[]): T[] => rows.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))
+
 /**
  * Bounded historical lookup for a known set of opportunities. Used to prevent a
  * setter sit and a later inside-sales sit from paying the same person on the same
@@ -137,45 +140,42 @@ export async function fetchFirstQualifyingSitOpportunitiesByIds(
   const ids = Array.from(new Set(opts.opportunityIds.filter(Boolean)))
   if (ids.length === 0 || opts.sitOutcomeIdSet.size === 0) return []
 
-  const opportunities = await fetchSupabaseAllPages<OpportunityRowForSitMetrics>(async (from, to) =>
+  const opportunities = byId(await selectIn<OpportunityRowForSitMetrics>(ids, (chunk) =>
     supabase
       .from('opportunities')
       .select('id, lead_id, setter_user_id, owner_user_id, inspection_outcome, inspection_outcome_at, inspection_notes, updated_at, created_at')
       .eq('org_id', opts.orgId)
-      .in('id', ids)
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
+      .in('id', chunk)
+  ))
 
   const leadIds = Array.from(
     new Set(opportunities.map((opp) => opp.lead_id).filter((id): id is string => Boolean(id)))
   )
-  const statusRows = await fetchSupabaseAllPages<InspectionStatusRowLike & Record<string, unknown>>(
-    async (from, to) => {
-      let query = supabase
+  const statusRowsFor = (column: 'opportunity_id' | 'lead_id', of: string[]) =>
+    selectIn<InspectionStatusRowLike & Record<string, unknown>>(of, (chunk, from, to) =>
+      supabase
         .from('inspection_status_updates')
         .select('id, opportunity_id, lead_id, outcome, notes, created_at')
         .eq('org_id', opts.orgId)
-      query = leadIds.length > 0
-        ? query.or(`opportunity_id.in.(${ids.join(',')}),lead_id.in.(${leadIds.join(',')})`)
-        : query.in('opportunity_id', ids)
-      return query.order('id', { ascending: true }).range(from, to)
-    }
-  )
+        .in(column, chunk)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+  const [byDeal, byLead] = await Promise.all([statusRowsFor('opportunity_id', ids), statusRowsFor('lead_id', leadIds)])
+  // A row found by its deal and by its lead is one row.
+  const statusRows = byId(Array.from(new Map([...byDeal, ...byLead].map((r) => [String(r.id), r])).values()))
 
   statusRows.push(...(await closeAnswersAsInspections(supabase, opts.orgId, ids)) as typeof statusRows)
 
-  const siblingRows = leadIds.length > 0
-    ? await fetchSupabaseAllPages<{ id: string; lead_id: string | null }>(async (from, to) =>
-        supabase
-          .from('opportunities')
-          .select('id, lead_id')
-          .eq('org_id', opts.orgId)
-          .in('lead_id', leadIds)
-          .order('id', { ascending: true })
-          .range(from, to)
-      )
-    : []
+  const siblingRows = await selectIn<{ id: string; lead_id: string | null }>(leadIds, (chunk, from, to) =>
+    supabase
+      .from('opportunities')
+      .select('id, lead_id')
+      .eq('org_id', opts.orgId)
+      .in('lead_id', chunk)
+      .order('id', { ascending: true })
+      .range(from, to)
+  )
   const leadCounts = new Map<string, number>()
   for (const row of siblingRows) {
     if (row.lead_id) leadCounts.set(row.lead_id, (leadCounts.get(row.lead_id) ?? 0) + 1)
@@ -312,12 +312,13 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
   }
 
   if (leadIdSet.size > 0) {
-    const oppsByLead = await fetchSupabaseAllPages<OpportunityRowForSitMetrics>(async (from, to) =>
+    // Newest first within a chunk is enough: a lead's deals are all in its own chunk, and each lead is judged alone below.
+    const oppsByLead = await selectIn<OpportunityRowForSitMetrics>(Array.from(leadIdSet), (chunk, from, to) =>
       supabase
         .from('opportunities')
         .select(OPP_COLUMNS)
         .eq('org_id', orgId)
-        .in('lead_id', Array.from(leadIdSet))
+        .in('lead_id', chunk)
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
         .range(from, to)
@@ -348,33 +349,23 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
 
   if (oppIdSet.size === 0) return []
 
-  const opportunities = await fetchSupabaseAllPages<OpportunityRowForSitMetrics>(async (from, to) =>
-    supabase
-      .from('opportunities')
-      .select(OPP_COLUMNS)
-      .eq('org_id', orgId)
-      .in('id', Array.from(oppIdSet))
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
-
-  const oppRows = opportunities as OpportunityRowForSitMetrics[]
+  const oppRows = byId(await selectIn<OpportunityRowForSitMetrics>(Array.from(oppIdSet), (chunk) =>
+    supabase.from('opportunities').select(OPP_COLUMNS).eq('org_id', orgId).in('id', chunk)
+  ))
   const allLeadIds = Array.from(
     new Set(oppRows.map((o) => o.lead_id).filter(Boolean) as string[])
   )
 
-  const statusRowsFor = (column: 'opportunity_id' | 'lead_id', ids: string[]) =>
-    ids.length === 0
-      ? Promise.resolve([])
-      : fetchSupabaseAllPages<InspectionStatusRowLike & Record<string, unknown>>(async (from, to) =>
-          supabase
-            .from('inspection_status_updates')
-            .select(STATUS_COLUMNS)
-            .eq('org_id', orgId)
-            .in(column, ids)
-            .order('id', { ascending: true })
-            .range(from, to)
-        )
+  const statusRowsFor = async (column: 'opportunity_id' | 'lead_id', ids: string[]) =>
+    byId(await selectIn<InspectionStatusRowLike & Record<string, unknown>>(ids, (chunk, from, to) =>
+      supabase
+        .from('inspection_status_updates')
+        .select(STATUS_COLUMNS)
+        .eq('org_id', orgId)
+        .in(column, chunk)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ))
   // Read together, kept in this order (the sort below is stable).
   const [byOpportunity, byLead] = await Promise.all([statusRowsFor('opportunity_id', Array.from(oppIdSet)), statusRowsFor('lead_id', allLeadIds)])
   const fromCloses = eligibilityMode === 'first_qualifying' ? await closeAnswersAsInspections(supabase, orgId, Array.from(oppIdSet)) : []

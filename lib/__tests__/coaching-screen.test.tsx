@@ -44,6 +44,11 @@ it('a failed save shows the server’s reason; a good one says Saved!', async ()
   await screen.findByText('Saved!')
   expect(screen.queryByRole('alert')).toBeNull()
 })
+it('says above the table that the close rate does not follow the dates', async () => {
+  show()
+  await screen.findByRole('button', { name: /Ana/ })
+  expect(screen.getByText('Close rate looks back up to a year, not just the dates above.')).toBeTruthy()
+})
 it('the next person’s form starts empty, not with the last one’s goal', async () => {
   show()
   await open(/Ana/)

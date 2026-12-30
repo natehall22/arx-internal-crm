@@ -3871,7 +3871,7 @@ test('team coaching / far from the goal at the end of a month: what next month t
   const box = page.getByTestId('coach-step')
   await expect(box).toContainText('Coach this: Booked inspections')
   await expect(box).toContainText('Their best month was 14 sits (June). At that pace they would sell about 3 or 4. Start there, or change the goal.')
-  await expect(box).toContainText('January: 5 sales takes about 19 sits, about 4.5 a week. That is at their close rate of about 27%, counting 2 sales with no inspection saved. That means about 31 booked inspections. Lately: 0.5 sits a week.')
+  await expect(box).toContainText('January: 5 sales takes about 19 sits, or 31 booked inspections (4.5 sits a week). Lately: 0.5. That uses their 27% close rate, counting 2 sales with no inspection saved.')
   await expect(box).toContainText('The gap is mostly bookings')
   await expect(box).not.toContainText('Not clearly behind')
   await expect(page.getByText('Too close to month end to guess')).toBeVisible()
@@ -3887,6 +3887,7 @@ test('team coaching / the table: the matched close rate, a dash when it is too e
   await expect(page.getByRole('button', { name: /Alex Field/ })).toContainText('20% close')
   await expect(page.getByRole('button', { name: /Sam New/ })).toContainText('— close')
   await expect(page.getByText('12 of 60 sits signed, last 180 days')).toBeVisible()
+  await expect(page.getByText('Close rate looks back up to a year, not just the dates above.')).toBeVisible()
   await expectNoSidewaysScroll(page)
 })
 const COACH_FAR = { step: null, compared: ['past'], month: { ...COACH_MONTH.month, daysLeft: 1, workdays: 1 }, outlook: { likely: null, high: null, bestStretch: 1 } }
