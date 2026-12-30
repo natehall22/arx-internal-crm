@@ -43,7 +43,9 @@ function problems(page: Page) {
       const main = select.closest('main')!.getBoundingClientRect()
       if (select.getBoundingClientRect().right > main.right + 1) bad.push(`filter "${text}" is off the page`)
     }
-    if (document.documentElement.scrollWidth > window.innerWidth + 1) bad.push('the page scrolls sideways')
+    const over = document.documentElement.scrollWidth - window.innerWidth
+    // Says by how much and what sticks out: this has failed on the CI build only.
+    if (over > 1) bad.push(`the page scrolls sideways by ${over}px: ${Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 8).map((el) => `${el.tagName}.${el.getAttribute('class')?.slice(0, 60)} right=${Math.round(el.getBoundingClientRect().right)} "${el.textContent?.trim().slice(0, 30)}"`).join(' | ')}`)
     return Array.from(new Set(bad))
   })
 }

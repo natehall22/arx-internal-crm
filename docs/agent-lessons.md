@@ -561,3 +561,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · A word check without word edges matches inside other words ("client" holds "lien"). Give it edges, count an underscore as one, and test a name that only contains the letters.
 - 2026-12-29 · A rule that reads a box's words needs word edges ("late" was found inside "Plate"), and the box's TONE and number must beat its name: test name + tone + value together (negative margin, $0 overdue, a failed read).
 - 2026-12-29 · No regex lookbehind in code a browser loads: Safari before 16.4 drops the whole file (lib/__tests__/no-lookbehind.test.ts).
+- 2026-12-29 · An import() inside a Playwright test does not get the "@/" paths: it passed only when an earlier spec in the same worker had loaded the file. Import fixtures at the top.
