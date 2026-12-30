@@ -9,6 +9,7 @@ import type { CardData } from '@/lib/dashboard-cards'
 import { resolveTodayViewer } from '@/lib/needs-doing'
 import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
+import { mayOpenBills } from '@/lib/trade-bills-access'
 import { quickCreateFor, type QuickCreateData } from '@/lib/home-actions'
 import { menuGroups, visibleNav, type MenuItem } from '@/lib/nav-config'
 import { navContextFor } from '@/lib/nav-context'
@@ -27,6 +28,7 @@ function navFor({ profile, perms, orgProfile }: NavArgs) {
     customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName,
     features: orgProfile.features, profile: clientOrgProfile(orgProfile), payWeek: isPayWeekEnabled(),
     jobProfit: mayOpenJobProfit(profile as never, perms),
+    bills: orgProfile.features.tradeBills && mayOpenBills(profile as never, perms).see,
   })
   return { ctx, ...visibleNav(ctx) }
 }

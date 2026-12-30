@@ -24,6 +24,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A new way in must be asked about from the OLD way in too: the page asked "already entered?", the order card did not, and one paper counted twice. For every duplicate check, enter it through door A then B, and B then A.
+- 2026-12-29 · "The same key again" was looked up together with the supplier, so changing the supplier made a second bill. Look a form's key up by company and key ONLY, and compare everything the form said.
+- 2026-12-29 · A retry after a lost answer must send the SAME answers as the first try: the form cleared "yes, it is that cost" on any error, so the retry looked like another bill. Keep the answers on no answer or a 5xx, and test the second send with the first one saved.
 - 2026-12-29 · The owner's "no price per line" rule was on the quote and not on the invoice made from it. When a rule says what a customer may see, list every document they get for the same job, and strip the value where the document is loaded, not where it is drawn.
 - 2026-12-29 · "Undo payment" is a second, negative row dated the day of the undo. Anything that adds payments up BY DAY must drop the pair first (`undoKey`), or the wrong day comes back; test wrong day / undo / right day.
 - 2026-12-29 · An email picture sized with max-width / max-height shows full size in classic Outlook, and SVG or WebP shows nothing in Gmail. Write real width and height from the file itself, and test a huge one, a wrong type and one that never loads.

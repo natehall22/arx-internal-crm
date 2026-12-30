@@ -43,6 +43,7 @@ import { isRetryable, plainReason, type QbCallError, type QbResult } from './fau
 import type { QbLinks } from './links'
 import type { QbSettings } from './mapping'
 import type { OutboxRow } from './outbox'
+import { enqueueRecordEvent } from '@/lib/integrations'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type Outcome =
@@ -708,9 +709,31 @@ const paymentHandler = (refund: 'auto' | 'disputed'): EventHandler => async (ctx
   return done('Payment', obj, warning)
 }
 
+/**
+ * A bill matched to a cost whose earlier bill already went to QuickBooks and was voided here since: true until an owner says that one is gone
+ * there (Skip on its line). Sending before that would put the same cost in the books twice.
+ */
+async function earlierCopyStands(ctx: HandlerCtx, b: { id: string; tiedCostId?: string | null }): Promise<boolean> {
+  if (!b.tiedCostId) return false
+  const db = orgDb(ctx.admin, ctx.orgId)
+  const { data, error } = await db.from('purchase_order_bills').select('id').eq('cost_line_id', b.tiedCostId).eq('status', 'void').neq('id', b.id)
+  if (error) throw new Error(`earlier bills: ${error.message}`)
+  for (const old of (data ?? []) as Array<{ id: string }>) {
+    if (!(await ctx.links.get('purchase_order_bills', old.id, 'Bill'))) continue
+    const line = await db.from('integration_outbox').select('id, status, skipped_by').eq('provider', 'quickbooks').eq('entity_table', 'purchase_order_bills').eq('entity_id', old.id).eq('event_type', 'bill.voided').order('created_at', { ascending: false }).limit(1)
+    if (line.error) throw new Error(`earlier bills: ${line.error.message}`)
+    const said = (line.data ?? [])[0] as { status: string; skipped_by: string | null } | undefined
+    if (said?.status === 'skipped' && said.skipped_by) continue
+    // Its line was never made, or closed itself before the bill had gone: make it (again), so there is something for the owner to skip.
+    if (!said || said.status === 'skipped') await enqueueRecordEvent(ctx.admin, ctx.orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: old.id })
+    return true
+  }
+  return false
+}
+
 const billRecorded: EventHandler = async (ctx, row) => {
   if (row.entity_table !== 'purchase_order_bills') return badEvent(row)
-  if (!ctx.settings.bills.enabled) return { kind: 'skipped', code: 'bills_off', message: 'Vendor bills are turned off for QuickBooks.' }
+  if (!ctx.settings.bills.enabled) return { kind: 'skipped', code: 'bills_off', message: 'Supplier bills are turned off for QuickBooks.' }
   const b = await loadBill(ctx.admin, ctx.orgId, row.entity_id)
   if (!b) return needsYou('not_found', 'This bill is no longer in the CRM.')
   if (b.voided) return { kind: 'skipped', code: 'voided', message: 'This bill was voided in the CRM before it was sent.' }
@@ -719,6 +742,7 @@ const billRecorded: EventHandler = async (ctx, row) => {
   const kind: QbRefKind = b.isCredit ? 'cred' : 'bill'
   const link = await ctx.links.get('purchase_order_bills', b.id, qbType)
   if (link) return { kind: 'done', qbType, qbId: link.qb_id }
+  if (await earlierCopyStands(ctx, b)) return needsYou('earlier_bill', 'An earlier bill for this same cost is still in QuickBooks. Delete or void that one there and press Skip on its line, then press Retry here.')
   const vendorRef = await ensureVendor(ctx, b.vendorId)
   const job = b.jobId ? await loadJob(ctx.admin, ctx.orgId, b.jobId) : null
   // A bill for a job lands on the job's sub-customer (job costing in QuickBooks); a job we cannot place there still posts, unassigned.

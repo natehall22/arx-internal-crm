@@ -31,7 +31,7 @@ export type CrmInvoice = {
   extraTaxCents: number
 }
 export type CrmPayment = { id: string; jobId: string | null; customerId: string | null; paidAt: string; amountCents: number; method: string | null; paymentType: string | null; note: string | null; applications: Array<{ invoiceId: string; appliedCents: number }> }
-export type CrmBill = { id: string; vendorId: string; jobId: string | null; billNumber: string | null; billDate: string; amountCents: number; isCredit: boolean; costType: string; notes: string | null; voided: boolean; poNumber: string | null }
+export type CrmBill = { id: string; vendorId: string; jobId: string | null; billNumber: string | null; billDate: string; amountCents: number; isCredit: boolean; costType: string; notes: string | null; voided: boolean; poNumber: string | null; /** When it is due, as saved on the bill. Null = QuickBooks decides, as before. */ dueDate?: string | null; /** The cost it was matched to, which was on the job before it. */ tiedCostId?: string | null }
 export type CrmVendor = { id: string; name: string; email: string | null; phone: string | null }
 
 const cents = (dollars: unknown): number => Math.round((Number(dollars) || 0) * 100)
@@ -194,7 +194,8 @@ export async function loadVendor(admin: SupabaseClient, orgId: string, id: strin
 }
 
 export async function loadBill(admin: SupabaseClient, orgId: string, id: string): Promise<CrmBill | null> {
-  const { data } = await orgDb(admin, orgId).from('purchase_order_bills').select('id, vendor_id, job_id, bill_number, bill_date, amount, is_credit, cost_type, notes, status, supplier_order_id, created_at').eq('id', id).maybeSingle()
+  // Every column: due_date and tied_cost each came with a later database update, and a bill must be read without them too.
+  const { data } = await orgDb(admin, orgId).from('purchase_order_bills').select('*').eq('id', id).maybeSingle()
   if (!data) return null
   const b = data as Record<string, unknown>
   const { data: po } = b.supplier_order_id ? await orgDb(admin, orgId).from('supplier_orders').select('po_number').eq('id', String(b.supplier_order_id)).maybeSingle() : { data: null }
@@ -210,5 +211,7 @@ export async function loadBill(admin: SupabaseClient, orgId: string, id: string)
     notes: s(b.notes),
     voided: b.status === 'void',
     poNumber: s((po as { po_number?: unknown } | null)?.po_number),
+    dueDate: day(b.due_date),
+    tiedCostId: b.tied_cost && !(b.tied_cost as { part?: unknown }).part ? s(b.cost_line_id) : null,
   }
 }
