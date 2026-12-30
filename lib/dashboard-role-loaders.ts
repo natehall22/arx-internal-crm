@@ -299,18 +299,25 @@ async function revenuePerCrewHour(ctx: RoleCtx, card: DashboardCard, goal: numbe
 /** Twelve whole calendar months, this one first: 365 days from the middle of a month touch thirteen, and a monthly plan would count thirteen times. */
 export const contractYear = (today: string): { from: string; to: string } => ({ from: `${today.slice(0, 7)}-01`, to: lastDayOf(addGoalMonths(today.slice(0, 7), 11)) })
 
-/** What active recurring plans bill between two days (both included), the ONE reading of it. A one-off visit is not recurring. null = the pauses could not be read. */
-export async function loadContractedValue(admin: SupabaseClient, orgId: string, plans: readonly ServicePlan[], from: string, to: string, timeZone: string): Promise<{ total: number; counted: number; hourly: number; unpriced: number } | null> {
+/**
+ * A plan's year from a day on. Billed by the month: twelve calendar months, that one first. Billed by the visit or the year: 365 days, so a
+ * visit already done is not in it.
+ */
+export const planYear = (p: Pick<ServicePlan, 'billing_basis'>, day: string): { from: string; to: string } => (p.billing_basis === 'per_month' ? contractYear(day) : { from: day, to: addDaysYmd(day, 364) })
+
+/** What active recurring plans bill over the 12 months from this month ({@link planYear}), the ONE reading of it. A one-off visit is not recurring; a plan whose last day has passed is over, even before the nightly job says so. null = the pauses could not be read. */
+export async function loadContractedValue(admin: SupabaseClient, orgId: string, plans: readonly ServicePlan[], today: string, timeZone: string): Promise<{ total: number; counted: number; hourly: number; unpriced: number } | null> {
   let total = 0
   let counted = 0
   let hourly = 0
   let unpriced = 0
-  const active = plans.filter((x) => x.status === 'active' && !isOneOffPlan(x))
+  const active = plans.filter((x) => x.status === 'active' && !isOneOffPlan(x) && (!x.end_date || x.end_date >= today))
   const pkgIds = active.filter((x) => x.billing_basis === 'per_month' && x.included_services?.length).map((x) => x.id)
   const pauses = pkgIds.length ? await loadPausePeriods(admin, orgId, pkgIds, timeZone) : new Map<string, PausePeriod[]>()
   if (!pauses) return null
   for (const p of active) {
     if (p.billing_basis === 'per_hour') { hourly += 1; continue }
+    const { from, to } = planYear(p, today)
     const r = planContractValue(p, from, to, pauses.get(p.id) ?? [])
     if (!r.counted) { unpriced += 1; continue }
     total += r.value
@@ -319,11 +326,10 @@ export async function loadContractedValue(admin: SupabaseClient, orgId: string, 
   return { total, counted, hourly, unpriced }
 }
 
-/** Active plans' contracted value over the next 12 months. */
+/** Active plans' contracted value over the 12 months from this month. */
 async function contractedRecurring(ctx: RoleCtx, card: DashboardCard, goal: number | null): Promise<TileData> {
   const { ready, plans } = await ctx.plans()
-  const year = contractYear(ctx.win.today)
-  const v = ready ? await loadContractedValue(ctx.admin, ctx.orgId, plans, year.from, year.to, ctx.win.timeZone) : null
+  const v = ready ? await loadContractedValue(ctx.admin, ctx.orgId, plans, ctx.win.today, ctx.win.timeZone) : null
   if (!v) return tile(card, goal, null)
   const { total, counted, hourly, unpriced } = v
   const notes = [hourly ? `${hourly} per-hour plan${hourly === 1 ? '' : 's'} not counted` : null, unpriced ? `${unpriced} with no price not counted` : null].filter(Boolean)
@@ -740,7 +746,7 @@ async function renewals(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
   if (measure === 'nextSeason') {
     const upcoming = plans.filter((p) => p.status === 'active' && p.start_date > ctx.win.today)
     const money = ctx.viewer.financials
-    const total = upcoming.reduce((t, p) => t + planContractValue(p, p.start_date, addDaysYmd(p.start_date, 364)).value, 0)
+    const total = upcoming.reduce((t, p) => { const { from, to } = planYear(p, p.start_date); return t + planContractValue(p, from, to).value }, 0)
     return tile(card, goal, upcoming.length, upcoming.length && money ? { sub: `${usd(total)} over their first 12 months` } : {})
   }
   const due = plansToRenew(plans, ctx.win.today)

@@ -180,7 +180,7 @@ const OWN_DATES: Record<string, string> = {
   'quotes-sent-week': 'This week', 'quotes-won-week': 'This week', 'dollars-sold-week': 'This week', 'my-sales-goal': 'This week', salespeople: 'This week', crews: 'This week',
   'projects-cost-vs-estimate': 'Right now', 'qb-problems': 'Right now', 'renewals-open': 'Right now', 'next-season-plans': 'Right now', 'offseason-unpaid': 'Right now', 'weather-work': 'Next 7 days',
   'unbilled-visits': `Last ${BILLING_LOOKBACK_DAYS} days`, 'appointments-week': 'This week', 'inspections-set-week': 'This week',
-  'active-plans': 'Right now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
+  'active-plans': 'Right now', 'financial-performance': 'Its own periods', mrr: '12 months from this month', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
 }
 export function ownDatesNote(card: Pick<DashboardCard, 'key' | 'label'>): string {
   if (OWN_DATES[card.key]) return OWN_DATES[card.key]

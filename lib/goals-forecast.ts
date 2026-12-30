@@ -87,6 +87,8 @@ export type ForecastHistory = {
   doors: string[]
   sets: HistorySet[]
   sits: HistorySit[]
+  /** One person's history only: every sit of the company, to look a set's result up in. A visit and its deal can credit different people, so `sits` (theirs) would call it "did not happen". */
+  everySit?: HistorySit[]
   sales: HistorySale[]
   /** Signed change orders (their signed delta, on the day signed): part of revenue sold, never a sale. Optional for older callers. */
   changeOrders?: HistorySale[]
@@ -120,7 +122,7 @@ export const MIN_RATE_SAMPLE = 20
 const MIN_MEDIAN_SAMPLE = 10
 
 /** Doors are high-volume, so the door→set ratio needs a proportionally larger denominator. */
-const MIN_DOOR_SAMPLE = 100
+export const MIN_DOOR_SAMPLE = 100
 
 /** Below this many observed lags, the CDF falls back to a linear ramp. */
 const MIN_LAG_CDF_SAMPLE = 8
@@ -737,10 +739,10 @@ const countRecords = (records: StepRecord[]): StepCount => (from, to) => {
   return { through, entered }
 }
 
-/** Is the difference between two rates more than chance makes? About one in five differences this size would show up with nothing really different; smaller ones are "about the same". */
-export function realGap(a: { rate: number; sample: number }, b: { rate: number; sample: number }): boolean {
+/** Is the difference between two rates more than chance makes? At the usual `bar`, about one in five differences this size would show up with nothing really different; smaller ones are "about the same". */
+export function realGap(a: { rate: number; sample: number }, b: { rate: number; sample: number }, bar = 1.28): boolean {
   const all = (a.rate * a.sample + b.rate * b.sample) / (a.sample + b.sample)
-  return Math.abs(a.rate - b.rate) > Math.sqrt(all * (1 - all) * (1 / a.sample + 1 / b.sample)) * 1.28
+  return Math.abs(a.rate - b.rate) > Math.sqrt(all * (1 - all) * (1 / a.sample + 1 / b.sample)) * bar
 }
 
 /** The windows and minimum samples are the ones `pickConversionRate` uses, so this and the Goals page can never disagree on a rate. */
@@ -787,7 +789,7 @@ export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonl
   const sets = countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false })))
   const steps = [
     learnStep('doorToSet', (from, to) => ({ through: sets(from, to).entered, entered: doors(from, to).entered }), asOf, 0, MIN_DOOR_SAMPLE, spans),
-    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
+    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.everySit ?? history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
     learnStep('sitToSale', countRecords(sitToSaleRecords(history.sits, salesByOpp)), asOf, sitMaturityDays(sitToSaleLagSamples(history.sits, salesByOpp)), MIN_RATE_SAMPLE, spans),
   ]
   const half = daysAgo(asOf, 180).getTime()

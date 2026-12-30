@@ -2,57 +2,67 @@
  * Team Coaching, one person: the ONE step to work on. Pure and client-safe. The rates are `learnFunnel` / `learnQuotes` over that
  * person's own records (never a second counting rule); this file only compares them and says the result in words.
  *
- * A step is named when the person is behind by more than chance makes (`realGap`): behind the rest of the team they are coached with, or
- * behind their own earlier rate or pace. Of those, the one whose fix would bring the most. Too few records = no rate and no step.
+ * A step is named when the person is behind by more than chance makes (`realGap` at PERSON_BAR): behind the rest of the team they are coached with, or
+ * behind their own earlier rate. Of those, the one whose fix would bring the most. Too few records = no rate and no step. How MUCH they do is
+ * never a step: a closer does not book their own visits, and a season moves everyone (`fewerThanTeam` says it as a fact).
  */
 import type { CoachingCounts } from '@/lib/coaching-trend'
-import { MIN_RATE_SAMPLE, realGap, type Credited, type ForecastHistory, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
+import { MIN_DOOR_SAMPLE, MIN_RATE_SAMPLE, realGap, type Credited, type ForecastHistory, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
 import { about, pct, plural, usd } from '@/lib/forecast-words'
 
 export type CoachKind = 'setter' | 'closer'
 /** What a step ends in. A setter's work ends at a sit; a closer's at a sale. */
 export type CoachUnit = 'sets' | 'sits' | 'sales'
-export type CoachVolume = 'sets' | 'sits' | 'quotes'
 
 export type CoachStep = {
-  key: LearnedStepKey | CoachVolume
+  key: LearnedStepKey
   against: 'team' | 'past'
-  /** A rate: value 0-1, `sample` = how many it rests on. A pace: value = how many a 30-day month, `sample` = how many were counted. */
+  /** value 0-1, `sample` = how many it rests on. */
   now: { value: number; sample: number; days: number | null }
   then: { value: number; sample: number; days: number | null }
   gain: { count: number; of: CoachUnit; dollars: number | null }
 }
 
-export type CoachWords = { sets: string; sits: string }
+export type CoachWords = { sets: string; sits: string; /** "inspections", "estimate visits". */ visits: string }
 
-/** The people's own records: a setter's by who set it, a closer's by who closes it, as the boards credit them. Each record once. */
+/**
+ * The people's own records: a setter's by who set it, a closer's by who closes it, as the boards credit them. Each record once. Only what
+ * ENTERS a step is cut to them; what it is matched with stays whole, since a visit, its deal and its sale can credit different people.
+ */
 export function creditedHistory(history: ForecastHistory, people: ReadonlySet<string>, kind: CoachKind, doors: readonly { user_id: string; at: string }[]): ForecastHistory {
   const theirs = (r: Credited) => { const id = kind === 'setter' ? r.setterId : r.closerId; return !!id && people.has(id) }
   return {
     doors: kind === 'setter' ? doors.filter((d) => people.has(d.user_id)).map((d) => d.at) : [],
-    sets: history.sets.filter(theirs), sits: history.sits.filter(theirs), sales: history.sales.filter(theirs), changeOrders: [], payments: [],
+    sets: history.sets.filter(theirs), sits: history.sits.filter(theirs), everySit: history.sits, sales: history.sales, changeOrders: [], payments: [],
   }
 }
-
-/** How many in the last 90 days and in the time before it (null days = too short a past to compare with). */
-export type CoachPace = { recent: number; recentDays: number; before: number; beforeDays: number }
-/** The past must hold this many days for a pace to be compared with it (half a quarter, as the Forecast's quarters). */
-export const MIN_PAST_DAYS = 45
 
 const UNIT_AFTER: Record<LearnedStepKey, CoachUnit> = { doorToSet: 'sets', setToSit: 'sits', sitToSale: 'sales', quoteToSale: 'sales' }
 const STEPS_OF: Record<CoachKind, LearnedStepKey[]> = { setter: ['doorToSet', 'setToSit'], closer: ['setToSit', 'sitToSale', 'quoteToSale'] }
 
+/**
+ * How far behind counts as behind, for ONE person's card. A card makes up to four comparisons (two rates, each with the team and with
+ * their past), so each needs a higher bar than the Forecast's: with this one, about 1 card in 20 names a step for someone who is not
+ * behind at all (coaching-step.test.ts plays it out).
+ */
+export const PERSON_BAR = 2.3
+/** The past must hold this many days for a count to be compared with it (half a quarter, as the Forecast's quarters). */
+export const MIN_PAST_DAYS = 45
+/** A "team" is at least this many other people with work in the step. */
+export const MIN_TEAM = 2
+
+export type CoachAnswer = { step: CoachStep | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
+
 export function coachStep(p: {
   kind: CoachKind
   steps: readonly LearnedStep[]
-  /** The same rates over the rest of the people this viewer coaches; none = the viewer sees only this person. */
-  team: readonly LearnedStep[] | null
-  /** What entered each step in the last 90 days: doors, sets (booked for a closer), sits or quotes. */
-  entered: Partial<Record<LearnedStepKey, number>>
-  pace: { key: CoachVolume } & CoachPace
+  /** The same rates over the rest of the team; a step fewer than MIN_TEAM of them do is left out by the caller. */
+  team: readonly LearnedStep[]
+  /** What enters each step in 30 days, by their own recent time: doors, sets (booked for a closer), sits or quotes. */
+  perMonth: Partial<Record<LearnedStepKey, number>>
   /** null = dollars are not shown to this viewer, or too few sales to know the average. */
   averageSale: number | null
-}): CoachStep | null {
+}): CoachAnswer {
   const mine = STEPS_OF[p.kind]
   const rateOf = (k: LearnedStepKey) => p.steps.find((s) => s.key === k)?.rate ?? null
   /** Carried on through this person's own later rates, as far as they are known. */
@@ -68,29 +78,36 @@ export function coachStep(p: {
     return { count: n, of, dollars: of === 'sales' && p.averageSale !== null ? n * p.averageSale : null }
   }
   const found: CoachStep[] = []
+  const compared = new Set<'team' | 'past'>()
   for (const s of p.steps) {
     if (!mine.includes(s.key) || s.rate === null) continue
-    const now = { value: s.rate, sample: s.sample, days: s.days }
-    const perMonth = (p.entered[s.key] ?? 0) / 3
-    const add = (against: 'team' | 'past', then: CoachStep['then']) => found.push({ key: s.key, against, now, then, gain: gainFrom(perMonth * (then.value - s.rate!), UNIT_AFTER[s.key]) })
-    const t = p.team?.find((x) => x.key === s.key)
-    if (t && t.rate !== null && t.rate > s.rate && realGap({ rate: s.rate, sample: s.sample }, { rate: t.rate, sample: t.sample })) add('team', { value: t.rate, sample: t.sample, days: t.days })
-    if (s.move === 'down' && s.before) add('past', { value: s.before.rate, sample: s.before.sample, days: null })
-  }
-  const v = p.pace
-  if (v.before >= MIN_RATE_SAMPLE && v.beforeDays >= MIN_PAST_DAYS && v.recentDays > 0) {
-    const [now, then] = [v.recent / v.recentDays, v.before / v.beforeDays]
-    // The same "more than chance" test as a rate's, for a count over days.
-    const noise = Math.sqrt(((v.recent + v.before) / (v.recentDays + v.beforeDays)) * (1 / v.recentDays + 1 / v.beforeDays)) * 1.28
-    if (then - now > noise) {
-      const more = (then - now) * 30
-      const quoteRate = rateOf('quoteToSale')
-      const gain = v.key !== 'quotes' ? gainFrom(more, v.key) : { count: more * (quoteRate ?? 0), of: 'sales' as const, dollars: p.averageSale !== null && quoteRate !== null ? more * quoteRate * p.averageSale : null }
-      found.push({ key: v.key, against: 'past', now: { value: now * 30, sample: v.recent, days: v.recentDays }, then: { value: then * 30, sample: v.before, days: v.beforeDays }, gain })
+    const rate = s.rate
+    const now = { value: rate, sample: s.sample, days: s.days }
+    const look = (against: 'team' | 'past', then: { rate: number; sample: number; days: number | null }) => {
+      compared.add(against)
+      if (then.rate <= rate || !realGap({ rate, sample: s.sample }, then, PERSON_BAR)) return
+      found.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days }, gain: gainFrom((p.perMonth[s.key] ?? 0) * (then.rate - rate), UNIT_AFTER[s.key]) })
     }
+    const t = p.team.find((x) => x.key === s.key)
+    if (t && t.rate !== null) look('team', { rate: t.rate, sample: t.sample, days: t.days })
+    if (s.before) look('past', { ...s.before, days: null })
   }
-  // Under a tenth of one a month is not worth naming. (A quote pace whose approval rate is not known has no gain to say, and stays.)
-  return found.filter((f) => f.gain.count >= 0.1 || f.key === 'quotes').sort((a, b) => b.gain.count - a.gain.count)[0] ?? null
+  // Under a tenth of one a month is not worth naming.
+  return { step: found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null, compared: Array.from(compared) }
+}
+
+export type RecentAndBefore = { recent: number; before: number }
+/** Said as a fact, never as a step: a closer does not control what is booked for them. */
+export type FewerFact = RecentAndBefore & { recentDays: number; beforeDays: number }
+/**
+ * Did their work fall MORE than the rest of the team's over the same days? Measured that way, so a slow season is never held against
+ * anyone. null = no, or too little to say.
+ */
+export function fewerThanTeam(own: FewerFact, team: RecentAndBefore & { people: number }): FewerFact | null {
+  const [mine, theirs] = [own.recent + own.before, team.recent + team.before]
+  if (own.beforeDays < MIN_PAST_DAYS || mine < MIN_RATE_SAMPLE || theirs < MIN_RATE_SAMPLE || team.people < MIN_TEAM) return null
+  const [a, b] = [{ rate: own.recent / mine, sample: mine }, { rate: team.recent / theirs, sample: theirs }]
+  return a.rate < b.rate && realGap(a, b, PERSON_BAR) ? own : null
 }
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -107,6 +124,8 @@ export type CoachForecast = {
   /** null = this viewer sees no dollars here. `likely` null = `why` says it. */
   sold: { soFar: number; likely: number | null; low: number | null; high: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
   step: CoachStep | null
+  compared: CoachAnswer['compared']
+  fewer: FewerFact | null
   /** Rates this person has too few records for: what there is, and what it takes. */
   thin: { key: LearnedStepKey; sample: number }[]
   /** Nothing at all in the last year. */
@@ -120,65 +139,79 @@ const STAGE_BEFORE: Record<LearnedStepKey, (w: CoachWords) => string> = { doorTo
 const BECOMES: Record<LearnedStepKey, (w: CoachWords) => string> = { doorToSet: (w) => `end in ${low(w.sets)}`, setToSit: () => 'happen', sitToSale: () => 'end in a sale', quoteToSale: () => 'get approved' }
 const TITLE: Record<CoachStep['key'], (w: CoachWords) => string> = {
   doorToSet: (w) => `Doors to ${low(w.sets)}`, setToSit: (w) => `${w.sets} that happen`, sitToSale: () => 'Close rate', quoteToSale: () => 'Quotes approved',
-  sets: (w) => w.sets, sits: (w) => w.sits, quotes: () => 'Quotes sent',
 }
 export const stepTitle = (s: CoachStep, w: CoachWords): string => TITLE[s.key](w)
-const isPace = (s: CoachStep) => s.key === 'sets' || s.key === 'sits' || s.key === 'quotes'
 const one = (v: number) => (v < 9.95 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v).toString())
 const through = (r: { value: number; sample: number }) => `${Math.round(r.value * r.sample).toLocaleString('en-US')} of ${r.sample.toLocaleString('en-US')}`
 const window = (days: number | null) => (days ? `, last ${days} days` : '')
 
-/** "18% of sits end in a sale (9 of 50, last 180 days). The rest of the team: 31% (40 of 129)." */
+/** "18% of sits end in a sale (9 of 50, last 180 days). The rest of the team: 31% (40 of 129). The newest are left out: they are still being decided." */
 export function stepLine(s: CoachStep, w: CoachWords): string {
-  if (isPace(s)) return `About ${one(s.now.value)} a month lately (${s.now.sample} in ${plural(s.now.days ?? 0, 'day')}), down from about ${one(s.then.value)} a month before that (${s.then.sample} in ${plural(s.then.days ?? 0, 'day')}).`
-  const k = s.key as LearnedStepKey
-  return `${pct(s.now.value)} of ${STAGE_BEFORE[k](w)} ${BECOMES[k](w)} (${through(s.now)}${window(s.now.days)}). ${s.against === 'team' ? 'The rest of the team' : 'Before that'}: ${pct(s.then.value)} (${through(s.then)}${s.against === 'team' ? window(s.then.days) : ''}).`
+  return `${pct(s.now.value)} of ${STAGE_BEFORE[s.key](w)} ${BECOMES[s.key](w)} (${through(s.now)}${window(s.now.days)}). ${s.against === 'team' ? 'The rest of the team' : 'Before that'}: ${pct(s.then.value)} (${through(s.then)}${s.against === 'team' ? window(s.then.days) : ''}).${s.key === 'doorToSet' ? '' : ' The newest are left out: they are still being decided.'}`
 }
 
 /** "Matching the team is about 1.3 more sales a month (about $21,000), if the rest stays the same." */
-export function gainLine(s: CoachStep, w: CoachWords): string | null {
-  if (s.gain.count < 0.1) return null
+export function gainLine(s: CoachStep, w: CoachWords): string {
   const what = s.gain.of === 'sales' ? (one(s.gain.count) === '1' ? 'more sale' : 'more sales') : `more ${low(s.gain.of === 'sets' ? w.sets : w.sits)}`
   return `${s.against === 'team' ? 'Matching the team' : 'Getting back to that'} is about ${one(s.gain.count)} ${what} a month${s.gain.dollars === null ? '' : ` (${about(s.gain.dollars)})`}, if the rest stays the same.`
 }
 
-/** Said in place of a step. */
-export function noStepLine(f: Pick<CoachForecast, 'step' | 'thin' | 'words' | 'empty' | 'kind'>): string | null {
-  if (f.step) return null
-  if (f.empty) return 'Nothing recorded in the last year, so there is nothing to coach from yet.'
-  if (f.thin.length) {
-    const t = f.thin[f.thin.length - 1]
-    return `Too early to pick a step: ${t.sample.toLocaleString('en-US')} ${STAGE_BEFORE[t.key](f.words)} so far, and a rate takes ${t.key === 'doorToSet' ? 100 : MIN_RATE_SAMPLE}. Coach the amount of work first.`
-  }
-  return 'No step is clearly behind. Keep the pace up.'
+/** What a rate is short of. The boxes above count everything made lately; a rate counts only what has had time to be decided. */
+function thinLine(t: { key: LearnedStepKey; sample: number }, w: CoachWords): string {
+  const n = t.sample.toLocaleString('en-US')
+  if (t.key === 'doorToSet') return `Only ${n} doors in the last year; a rate takes ${MIN_DOOR_SAMPLE}.`
+  if (t.key === 'setToSit') return `Only ${n} ${low(w.sets)} in the last year ${t.sample === 1 ? 'has' : 'have'} a result saved; a rate takes ${MIN_RATE_SAMPLE}.`
+  return `Only ${n} ${t.key === 'sitToSale' ? `${low(w.sits)} in the last year` : 'quotes'} ${t.sample === 1 ? 'is' : 'are'} old enough to judge; a rate takes ${MIN_RATE_SAMPLE}.`
 }
 
-/** "Goal: $40,000 this month. $12,500 to go." Their Sisu goal first; without one, what their income goal works out to. */
-export function goalLine(f: Pick<CoachForecast, 'goal' | 'kind' | 'words' | 'sold' | 'month'>, income: { sales: number; sets: number | null } | null): string | null {
-  const line = (goal: string, short: number, togo: string, from: string) => `Goal: ${goal} this month, ${from}. ${short <= 0 ? 'Reached.' : `${togo} to go.`}`
+/** Said in place of a step. Nothing is called fine unless it was really compared. */
+export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' | 'words' | 'empty'>): string | null {
+  if (f.step) return null
+  if (f.empty) return 'Nothing recorded in the last year, so there is nothing to coach from yet.'
+  const short = f.thin.length ? ` ${thinLine(f.thin[f.thin.length - 1], f.words)}` : ''
+  if (!f.compared.length) return `Too early to tell.${short || ' There is no earlier rate and no team to compare with yet.'}`
+  return `Not clearly behind ${f.compared.map((c) => (c === 'team' ? 'the team' : 'their own past')).join(' or ')}.${short}`
+}
+
+/** "Fewer inspections were booked for them: 5 in the last 90 days, 150 in the 190 days before. The rest of the team did not drop as much." */
+export function fewerLine(f: Pick<CoachForecast, 'fewer' | 'kind' | 'shape' | 'words'>, self: boolean): string | null {
+  if (!f.fewer) return null
+  const { recent, recentDays, before, beforeDays } = f.fewer
+  const what = f.kind === 'setter' ? `Fewer ${low(f.words.visits)} set` : f.shape === 'quotes' ? 'Fewer quotes sent' : `Fewer ${low(f.words.visits)} were booked for ${self ? 'you' : 'them'}`
+  return `${what}: ${recent.toLocaleString('en-US')} in the last ${plural(recentDays, 'day')}, ${before.toLocaleString('en-US')} in the ${plural(beforeDays, 'day')} before. The rest of the team did not drop as much.`
+}
+
+export type CoachRow = { value: string; note: string }
+/** The goal and how far it is. Their Sisu goal first; without one, what their income goal works out to. */
+export function goalRow(f: Pick<CoachForecast, 'goal' | 'kind' | 'words' | 'sold' | 'month'>, income: { sales: number; sets: number | null } | null): CoachRow | null {
   const n = (v: number) => v.toLocaleString('en-US')
-  if (f.goal?.dollars && f.sold) { const short = f.goal.dollars - f.sold.soFar; return line(usd(f.goal.dollars), short, usd(short), 'from Sisu') }
+  const row = (value: string, short: number, togo: string, from: string): CoachRow => ({ value, note: `${short <= 0 ? 'Reached' : `${togo} to go`}, from ${from}` })
+  if (f.goal?.dollars && f.sold) { const short = f.goal.dollars - f.sold.soFar; return row(usd(f.goal.dollars), short, usd(short), 'Sisu') }
   const { counts } = f.month
-  if (f.goal?.sales) return line(plural(f.goal.sales, 'sale'), f.goal.sales - counts.sales, n(f.goal.sales - counts.sales), 'from Sisu')
+  if (f.goal?.sales) return row(plural(f.goal.sales, 'sale'), f.goal.sales - counts.sales, n(f.goal.sales - counts.sales), 'Sisu')
   if (!income) return null
-  const [goal, done, what] = f.kind === 'closer' ? [income.sales, counts.sales, income.sales === 1 ? 'sale' : 'sales'] : [income.sets, counts.sets, low(f.words.sets)]
-  return goal ? line(`${n(goal)} ${what}`, goal - done, n(goal - done), 'from the income goal below') : null
+  if (f.kind === 'closer') return row(plural(income.sales, 'sale'), income.sales - counts.sales, n(income.sales - counts.sales), 'the income goal below')
+  return income.sets ? row(`${n(income.sets)} ${low(f.words.sets)}`, income.sets - counts.sets, n(income.sets - counts.sets), 'the income goal below') : null
 }
 
 export const paceHint = (n: number, days: number): string => (n >= 5 && days >= MIN_PAST_DAYS ? `About ${one((n / days) * 30)} a month lately` : `${n} in ${plural(days, 'day')}`)
 
-/** Sold so far, the likely finish when it is earned, else why there is none. */
-export function soldLine(sold: NonNullable<CoachForecast['sold']>, month: { daysLeft: number }): string {
-  const left = month.daysLeft === 0 ? 'on the last day' : `with ${plural(month.daysLeft, 'day')} left`
-  const at = `Sold ${usd(sold.soFar)} so far this month, ${left}.`
-  if (sold.likely !== null) return `${at} Likely finish: about ${about(sold.likely)}.`
-  const why = {
-    few_sales: 'No likely finish yet: it takes at least 5 signed sales to go by.',
-    short_history: 'No likely finish yet: it takes about two months of sales to go by.',
-    too_far: 'No likely finish yet: the sales history is too short for the days left.',
-    untested: 'No likely finish yet: too few past months to test it on.',
-    no_better: 'No likely finish: with this many days left, a guess has been no better than what is already sold.',
-  }
-  return `${at} ${sold.why ? why[sold.why] : ''}`.trim()
+/** "Sold $14,200 so far this month, with 11 days left." */
+export function monthLine(f: Pick<CoachForecast, 'sold' | 'month' | 'kind'>): string {
+  const { daysLeft, counts } = f.month
+  if (f.kind === 'setter') return daysLeft === 0 ? 'The last day.' : `${plural(daysLeft, 'day')} left.`
+  return `${f.sold ? `Sold ${usd(f.sold.soFar)}` : plural(counts.sales, 'sale')} so far this month, ${daysLeft === 0 ? 'on the last day' : `with ${plural(daysLeft, 'day')} left`}.`
 }
-export const soldTested = (sold: NonNullable<CoachForecast['sold']>): string | null => (sold.likely === null || !sold.tested ? null : `Range ${about(Math.max(sold.soFar, sold.low ?? sold.soFar))} to ${about(sold.high ?? sold.likely)}. On the last ${sold.tested.months} full months it was off by about ${about(sold.tested.averageMiss)}.`)
+
+/** The likely finish when it is earned, else why there is none. */
+export function finishRow(sold: NonNullable<CoachForecast['sold']>): CoachRow {
+  if (sold.likely !== null) return { value: about(sold.likely), note: `${about(Math.max(sold.soFar, sold.low ?? sold.soFar))} to ${about(sold.high ?? sold.likely)}${sold.tested ? `. Off by about ${about(sold.tested.averageMiss)} on the last ${sold.tested.months} full months` : ''}` }
+  const why = {
+    few_sales: 'It takes at least 5 signed sales to go by',
+    short_history: 'It takes about two months of sales to go by',
+    too_far: 'The sales history is too short for the days left',
+    untested: 'Too few past months to test it on',
+    no_better: 'With this many days left, a guess has been no better than what is already sold',
+  }
+  return { value: 'No guess', note: sold.why ? why[sold.why] : '' }
+}

@@ -3784,7 +3784,7 @@ test('reports forecast / a quoting company with little history: no doors, no gue
   await page.route('**/api/reports/forecast', (route) => route.fulfill(json(FORECAST_QUOTES)))
   await page.goto('/dev-harness/reports-home?tab=forecast')
   await expect(page.getByText(/Not enough sales yet/)).toBeVisible()
-  await expect(page.getByText(/12 active recurring plans/)).toBeVisible()
+  await expect(page.getByText('Recurring plans (12 active)')).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/door|inspection/i)
   await expectNoSidewaysScroll(page)
 })
@@ -3802,13 +3802,16 @@ test('reports forecast / a company with builders and plans: the parts, builder w
   const card = page.getByTestId('forecast-split')
   await expect(card).toContainText('Not set')
   await expect(card.getByText('Sold so far')).toHaveCount(2)
-  await expect(page.getByTestId('forecast-builder')).toContainText('Builder work, not in Sold: $21,450 on 9 lot jobs')
-  await expect(card).toContainText('started 4 ($760 a month), ended 1 ($140 a month)')
+  const left = page.getByTestId('forecast-not-in-sold')
+  await expect(left).toContainText('Builder work (9 lot jobs)$21,450')
+  await expect(left).toContainText('Lot jobs with no price yet2')
+  await expect(left).toContainText('Started this month (4)$760 a month')
+  await expect(left).toContainText('Ended this month (1)$140 a month')
   await expectNoSidewaysScroll(page)
   // A period with nothing to tell apart keeps only the plans.
   await page.getByLabel('Forecast period').selectOption('quarter')
   await expect(card.getByText('Sold so far')).toHaveCount(0)
-  await expect(card).toContainText('38 active recurring plans')
+  await expect(card).toContainText('Recurring plans (38 active)')
 })
 test('reports forecast / a new company with nothing sold: says what it needs', async ({ page }) => {
   await mockApi(page)
@@ -3831,7 +3834,7 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
 const COACH_COUNTS = { sets: 0, booked: 6, sits: 4, sales: 1 }
 const COACH_REP = { id: 'r1', name: 'Alex Field', role: 'rep', trend: 'flat', totals: COACH_COUNTS, buckets: [{ label: 'Dec', ...COACH_COUNTS }], team_id: null, region_id: null, region_name: null }
 const COACH_MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits' }, month: { label: 'December 2026', daysLeft: 11, counts: COACH_COUNTS, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, month: { label: 'December 2026', daysLeft: 11, counts: COACH_COUNTS, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
   sold: { soFar: 14200, likely: 31000, low: 14200, high: 52000, why: null, tested: { months: 6, averageMiss: 9400 } }, thin: [], empty: false, goal: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: 30000 } },
 }
@@ -3845,15 +3848,17 @@ async function openCoachedRep(page: Page, month: unknown) {
 }
 test('team coaching / one closer: the month, the goal and the one step to coach', async ({ page }) => {
   await openCoachedRep(page, COACH_MONTH)
-  await expect(page.getByTestId('coach-month')).toHaveText('Sold $14,200 so far this month, with 11 days left. Likely finish: about $31,000.')
-  await expect(page.getByText('Goal: 5 sales this month, from the income goal below. 4 to go.')).toBeVisible()
+  await expect(page.getByTestId('coach-month')).toHaveText('Sold $14,200 so far this month, with 11 days left.')
+  await expect(page.getByText('Likely finish')).toBeVisible()
+  await expect(page.getByText('$31,000', { exact: true })).toBeVisible()
+  await expect(page.getByText('4 to go, from the income goal below')).toBeVisible()
   await expect(page.getByTestId('coach-step')).toContainText('Coach this: Close rate')
   await expect(page.getByTestId('coach-step')).toContainText('about 2.5 more sales a month ($30,000)')
   await expectNoSidewaysScroll(page)
 })
 test('team coaching / a new setter: counts only, no money, why there is no step', async ({ page }) => {
-  await openCoachedRep(page, { ...COACH_MONTH, kind: 'setter', sold: null, step: null, thin: [{ key: 'setToSit', sample: 8 }] })
-  await expect(page.getByTestId('coach-step')).toContainText('Too early to pick a step: 8 sets so far, and a rate takes 20')
+  await openCoachedRep(page, { ...COACH_MONTH, kind: 'setter', sold: null, step: null, compared: [], thin: [{ key: 'setToSit', sample: 8 }] })
+  await expect(page.getByTestId('coach-step')).toContainText('Too early to tell. Only 8 sets in the last year have a result saved; a rate takes 20.')
   await expect(page.getByTestId('coach-month')).not.toContainText('$')
   await expect(page.getByTestId('coach-step')).not.toContainText('$')
   await expectNoSidewaysScroll(page)

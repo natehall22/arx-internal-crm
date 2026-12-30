@@ -10,16 +10,17 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.clien
 
 import { GET } from '@/app/api/reports/forecast/route'
 import { DEFAULT_CATEGORIES } from '@/lib/categories'
+import { loadContractedValue, planYear } from '@/lib/dashboard-role-loaders'
 import { loadForecastPage, planMoves } from '@/lib/forecast-page'
 import { splitPeriod, usesTypes, type SplitSale } from '@/lib/forecast-split'
-import { builderLine, emptySplitLine, partHint, recurringLines } from '@/lib/forecast-words'
+import { emptySplitLine, notInSoldRows, partHint } from '@/lib/forecast-words'
 import { soldOutlook } from '@/lib/sold-outlook'
 
 const NOW = new Date('2026-12-14T17:00:00Z')
 type Row = Record<string, unknown>
 const own = (rows: Row[]) => rows.map((r) => ({ org_id: 'o', ...r }))
 const CATS = { items: [{ slug: 'residential', label: 'Residential', sort: 10, active: true }, { slug: 'commercial', label: 'Commercial', sort: 20, active: true }, { slug: 'new_build', label: 'Builder', sort: 30, active: true }] }
-const LAWN = { profile: { id: 'lawn_landscape', version: 6 }, categories: CATS }
+const LAWN = { profile: { id: 'lawn_landscape', version: 6 }, features: { projectTools: true }, categories: CATS }
 const plan = (id: string, start_date: string, o: Row = {}): Row => ({ id, customer_id: 'k9', property_id: 'p', trade: 'lawn', name: 'Mow', price: 120, billing_basis: 'per_month', status: 'active', start_date, end_date: null, seasons: [{ from: '01-01', to: '12-31', frequency: 'weekly' }], one_off: false, created_at: `${start_date}T15:00:00Z`, ...o })
 
 /** Four customers, five sales in December and one before it, a change order, two lots and three plans. */
@@ -49,7 +50,7 @@ const lawn = (settings: Row = LAWN) => createFakeDb({
     { id: 'l1', job_id: 'lotB', qty: 2.5, unit_price_cents: 10000, line_date: '2026-12-09', removed_at: null }, { id: 'l2', job_id: 'lotB', qty: 1, unit_price_cents: 99900, line_date: '2026-12-09', removed_at: '2026-12-10T00:00:00Z' },
     { id: 'l3', job_id: 'lotB', qty: 1, unit_price_cents: 5000, line_date: '2026-11-30', removed_at: null }, { id: 'l4', job_id: 'j2', qty: 1, unit_price_cents: 5000, line_date: '2026-12-09', removed_at: null }, { id: 'l5', job_id: 'lotGone', qty: 1, unit_price_cents: 5000, line_date: '2026-12-09', removed_at: null },
   ]),
-  service_plans: own([plan('p1', '2026-06-01'), plan('p2', '2026-12-03'), plan('p3', '2026-05-01', { status: 'ended', end_date: '2026-12-05' }), plan('p4', '2026-12-04', { one_off: true, end_date: '2026-12-20' }), plan('p5', '2026-04-01', { status: 'ended' })]),
+  service_plans: own([plan('p1', '2026-06-01'), plan('p2', '2026-12-03'), plan('p3', '2026-05-01', { property_id: 'p-3', status: 'ended', end_date: '2026-12-05' }), plan('p4', '2026-12-04', { one_off: true, end_date: '2026-12-20' }), plan('p5', '2026-04-01', { status: 'ended' })]),
 })
 beforeEach(() => { role = 'admin'; limit = null; jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'queueMicrotask'] }); jest.spyOn(console, 'error').mockImplementation(() => undefined) })
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
@@ -81,7 +82,7 @@ describe('a company that sells by quote', () => {
     const sold = p.periods.month.soFar
     expect(p.split!.periods.month.builder).toEqual({ amount: 2650, jobs: 2, unpriced: 1 })
     expect(p.split!.periods.year.builder).toEqual({ amount: 2700, jobs: 2, unpriced: 1 })
-    expect(builderLine(p.split!.periods.month.builder!)).toBe('Builder work, not in Sold: $2,650 on 2 lot jobs. Sold counts signed agreements, and these jobs have none of their own. 1 lot job has no price yet.')
+    expect(notInSoldRows(p.split!.periods.month.builder, null)).toEqual([{ key: 'builder', label: 'Builder work (2 lot jobs)', value: '$2,650', note: 'Not covered by a signed sale' }, { key: 'unpriced', label: 'Lot jobs with no price yet', value: '1' }])
     // Once that lot's job has its own signed agreement it is in Sold, and leaves this figure.
     db.tables.production_jobs[1].project_id = 'lotSignedP'
     db.tables.rpt_sales.push({ org_id: 'o', contract_id: 'cb', opportunity_id: 'db', agreement_type: 'installation', amount: 2400, signed_at: '2026-12-08T15:00:00Z' })
@@ -89,10 +90,27 @@ describe('a company that sells by quote', () => {
     expect(p.periods.month.soFar).toBeCloseTo(sold + 2400)
     expect(p.split!.periods.month.builder!.amount).toBe(250)
   })
+  it('builder work stops at today, and only a builder\'s lots are builder work', async () => {
+    db.tables.production_jobs[1].sale_date = '2026-12-15'
+    db.tables.lot_work_lines[0].line_date = '2026-12-20'
+    db.tables.production_jobs[3].created_at = '2026-12-01T16:00:00Z'
+    expect((await load()).split!.periods.month.builder).toEqual({ amount: 0, jobs: 0, unpriced: 1 })
+    db = lawn()
+    db.tables.customers.find((c) => c.id === 'kb')!.category = 'residential'
+    expect((await load()).split!.periods.month.builder).toBeNull()
+    db = lawn({ ...LAWN, features: { projectTools: false } })
+    expect((await load()).split!.periods.month.builder).toBeNull()
+  })
+  it('everything sold is one type: that one row, but "Not set" alone is not a type', async () => {
+    db.tables.rpt_sales = db.tables.rpt_sales.filter((x) => ['c1', 'c4'].includes(String(x.contract_id)))
+    const p = await load()
+    expect(p.split!.periods.month.types!.map((x) => [x.label, x.sales])).toEqual([['Residential', 2]])
+    expect(sum(p.split!.periods.month.types)).toBeCloseTo(p.periods.month.soFar)
+  })
   it('recurring plans: active, started and ended this month; a one-off visit and an old plan with no end day are neither', async () => {
     const { recurring } = await load()
     expect(recurring).toEqual({ plans: 2, perMonth: 240, started: { plans: 1, perMonth: 120 }, ended: { plans: 1, perMonth: 120 } })
-    expect(recurringLines({ plans: 2, perMonth: 240, started: { plans: 1, perMonth: 120 }, ended: { plans: 0, perMonth: 0 } })).toEqual(['2 active recurring plans, about $240 a month over the next year. Not in Sold.', 'This month: started 1 ($120 a month), ended 0.'])
+    expect(notInSoldRows(null, { plans: 2, perMonth: 240, started: { plans: 1, perMonth: 120 }, ended: { plans: 0, perMonth: 0 } }).map((x) => [x.label, x.value])).toEqual([['Recurring plans (2 active)', '$240 a month'], ['Started this month (1)', '$120 a month']])
   })
   it('another company\'s customers, lots and plans never count', async () => {
     const before = await load()
@@ -162,7 +180,7 @@ it('a roofing company\'s page stays as it is: one stray type is not a split, two
 describe('the sorting', () => {
   const sale = (day: string, amount: number, category: string | null): SplitSale => ({ day, amount, sale: true, customerId: 'k', category })
   const span = { start: '2026-11-01', end: '2026-11-30' }
-  const base = { span, today: '2026-11-10', categories: DEFAULT_CATEGORIES, byType: true, since: null, lots: null }
+  const base = { span, today: '2026-11-10', categories: DEFAULT_CATEGORIES, byType: true, since: null, lots: null, oneTypeShown: true }
   it('a type gets a likely finish only with its own history, by the one projection', () => {
     const many = Array.from({ length: 40 }, (_, i) => sale(new Date(Date.UTC(2026, 5, 1) + i * 4 * 86_400_000).toISOString().slice(0, 10), 1000, 'residential'))
     const sales = [...many, sale('2026-11-02', 5000, 'commercial')]
@@ -177,7 +195,7 @@ describe('the sorting', () => {
   })
   it('a type turned off or taken from the list keeps its sales', () => {
     expect(splitPeriod({ ...base, sales: [sale('2026-11-02', 1, 'old_kind'), sale('2026-11-02', 2, 'residential')] }).types!.map((t) => t.label)).toEqual(['Residential', 'Old kind'])
-    expect(usesTypes([sale('2026-11-02', 1, 'a')], false)).toBe(false)
+    expect([true, false].map((roofing) => usesTypes([sale('2026-11-02', 1, 'a')], false, roofing))).toEqual([false, true])
   })
 })
 
@@ -200,4 +218,16 @@ it('plans at a month\'s edge: ended on the last day of the month before is not t
   expect(at({ start_date: '2026-12-01' }).started.plans).toBe(1)
   expect(at({ start_date: '2026-11-30' }).started.plans).toBe(0)
   expect(at({ start_date: '2026-12-20' }).started.plans).toBe(0)
+  // A new price: the old plan ends and another begins at the same place. Neither started nor ended.
+  const two = (o: Row) => planMoves([{ ...plan('old', '2026-01-01'), included_services: [], steps: [], status: 'ended', end_date: '2026-12-05' }, { ...plan('new', '2026-12-06'), included_services: [], steps: [], ...o }] as never, '2026-12-01', '2026-12-14')
+  expect([two({}).started.plans, two({}).ended.plans]).toEqual([0, 0])
+  expect([two({ property_id: 'p2' }).started.plans, two({ property_id: 'p2' }).ended.plans]).toEqual([1, 1])
+})
+
+it('a year of a plan: twelve monthly payments, no visit already done, nothing once its last day has passed', async () => {
+  const value = async (o: Row) => (await loadContractedValue({} as never, 'o', [{ ...plan('p', '2026-01-01'), included_services: [], steps: [], ...o } as never], '2026-12-14', 'America/New_York'))!
+  expect(await value({})).toMatchObject({ total: 1440, counted: 1 })
+  expect(await value({ end_date: '2026-12-13' })).toMatchObject({ total: 0, counted: 0 })
+  expect(planYear({ billing_basis: 'per_month' }, '2027-03-20')).toEqual({ from: '2027-03-01', to: '2028-02-29' })
+  expect(planYear({ billing_basis: 'per_visit' }, '2026-12-14')).toEqual({ from: '2026-12-14', to: '2027-12-13' })
 })

@@ -16,7 +16,7 @@ import { formatDateShort } from '@/lib/format'
 import { levers, workBack, workForward, type LeverKey, type Rates } from '@/lib/forecast-plan'
 import { QUIET_ALL_KEY, QUIET_DAYS, forecastRowHref, forecastRowLabel, type ForecastPeriod } from '@/lib/forecast-row-keys'
 import {
-  MOVE_WORD, STAGE_LABEL, builderLine, emptySplitLine, partHint, recurringLines, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
+  MOVE_WORD, STAGE_LABEL, NOT_IN_SOLD_LINE, emptySplitLine, notInSoldRows, partHint, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
   stageLine, stepBasis, trendLine, usd, whyNoGuess, widenedLine, type DealRow, type ForecastData,
 } from '@/lib/forecast-words'
 import type { LearnedStepKey } from '@/lib/goals-forecast'
@@ -242,7 +242,8 @@ function Split({ data, period }: { data: ForecastData; period: ForecastPeriod })
   const groups = [s?.types ? { title: 'By type', parts: s.types } : null, s?.accounts ? { title: 'New or existing', parts: s.accounts } : null].filter((g): g is NonNullable<typeof g> => g !== null)
   const empty = data.shape === 'quotes' && !!data.split && !data.months.some((m) => m.sales > 0)
   const noTypes = !!data.split?.noTypes
-  if (!groups.length && !s?.builder && !data.recurring && !empty && !noTypes) return null
+  const left = notInSoldRows(s?.builder, data.recurring)
+  if (!groups.length && !left.length && !empty && !noTypes) return null
   const sold = data.periods[period].soFar
   const guessed = groups.some((g) => g.parts.some((p) => p.likely !== null))
   return (
@@ -270,8 +271,21 @@ function Split({ data, period }: { data: ForecastData; period: ForecastPeriod })
       ) : null}
       {guessed ? <p className="m-0 mt-1 text-ui-sm">Each type is guessed from its own sales, so they may not add up to the likely finish above.</p> : null}
       {noTypes && !empty ? <p className="m-0 mt-2 text-ui-base">None of these customers has a type yet. Set it on the customer to see sales by type.</p> : null}
-      {s?.builder ? <p className="m-0 mt-2 text-ui-base" data-testid="forecast-builder">{builderLine(s.builder)}</p> : null}
-      {data.recurring ? recurringLines(data.recurring).map((line) => <p key={line} className="m-0 mt-2 text-ui-base">{line}</p>) : null}
+      {left.length ? (
+        <div className="mt-3" data-testid="forecast-not-in-sold">
+          <h3 className="m-0 text-ui-base font-semibold">Not in Sold</h3>
+          <dl className="m-0 mt-1">
+            {left.map((r) => (
+              <div key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-surface-line py-2 text-ui-base">
+                <dt className="min-w-0 break-words">{r.label}</dt>
+                <dd className="m-0 whitespace-nowrap text-right font-semibold tabular-nums">{r.value}</dd>
+                {r.note ? <dd className="col-span-2 m-0 text-ui-sm">{r.note}</dd> : null}
+              </div>
+            ))}
+          </dl>
+          <p className="m-0 mt-2 text-ui-sm">{NOT_IN_SOLD_LINE}</p>
+        </div>
+      ) : null}
     </Card>
   )
 }

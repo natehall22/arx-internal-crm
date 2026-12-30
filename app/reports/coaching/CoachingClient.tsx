@@ -2,6 +2,7 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
+import type { CoachForecast } from '@/lib/coaching-step'
 import { PersonMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
@@ -279,6 +280,9 @@ export default function CoachingClient({
   const [saveNote, setSaveNote] = useState<string | null>(null)
   const [goalsLoaded, setGoalsLoaded] = useState(false)
 
+  /** One person's month, kept while this page is open. */
+  const kept = useRef(new Map<string, CoachForecast>())
+
   /** The newest request of each kind: an older, slower answer is dropped. */
   const goalsAsk = useRef(0)
   const trendAsk = useRef(0)
@@ -540,6 +544,7 @@ export default function CoachingClient({
           {!isCoachingAggregateId(selectedMember?.id) ? (
             <PersonMonth
               userId={selectedMember?.id || currentUserId}
+              kept={kept.current}
               self={(selectedMember?.id || currentUserId) === currentUserId}
               goal={targets && goalsFor === (selectedMember?.id || currentUserId) ? { sales: targets.salesPerMonth, sets: targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null } : null}
             />

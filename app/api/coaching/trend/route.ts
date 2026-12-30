@@ -6,7 +6,7 @@ import {
   getSitOutcomeNormalizedIdSet,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
-import { coachingPeople, isCoachingManager, mayCoach } from '@/lib/coaching-access'
+import { coachingPeople, isCoachingManager, mayCoach, shownMembers, type CoachedMember } from '@/lib/coaching-access'
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
@@ -111,18 +111,12 @@ export async function GET(request: NextRequest) {
     }
 
     // Whose rows: the one asked for, else everyone this person coaches who is active and shown in reports. (team_id -> region for the admin drill-down)
-    type Member = { id: string; full_name: string | null; role: string; team_id: string | null }
     const db = orgDb(supabase, profile.org_id)
     const people = userId ? [userId] : await coachingPeople(supabase, profile)
     const manages = !userId && isCoachingManager(profile.role) && !(people?.length === 1 && people[0] === profile.id)
-    const read = (idsIn: string[] | null) =>
-      fetchSupabaseAllPages<Member>((from, to) => {
-        let q = db.from('users').select('id, full_name, role, team_id')
-        if (idsIn) q = q.in('id', idsIn)
-        if (manages) q = q.eq('active', true).neq('show_in_reports', false)
-        return q.order('id').range(from, to)
-      })
-    let memberDetails = people ? (await Promise.all(chunks(people).map(read))).flat() : await read(null)
+    const memberDetails = manages
+      ? await shownMembers(supabase, profile, people)
+      : (await Promise.all(chunks(people ?? []).map(part => fetchSupabaseAllPages<CoachedMember>((from, to) => db.from('users').select('id, full_name, role, team_id').in('id', part).order('id').range(from, to))))).flat()
 
     if (memberDetails.length === 0) {
       return NextResponse.json({ members: [], lookback, bucketCount: getBuckets(lookback).length })
@@ -145,9 +139,6 @@ export async function GET(request: NextRequest) {
         }
       }
     }
-
-    // A regional manager is listed only when they are on one of the region's teams, as before.
-    if (manages && profile.role === 'regional_manager') memberDetails = memberDetails.filter(m => m.id !== profile.id || (!!m.team_id && teamToRegion[m.team_id] === profile.region_id))
 
     let viewerRegion: { id: string; name: string } | null = null
     if (profile.role === 'regional_manager' && profile.region_id) {

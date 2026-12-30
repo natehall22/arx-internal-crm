@@ -181,17 +181,18 @@ export function dealWorth(r: DealRow): string {
 // ── Where it comes from ──
 /** "3 sales · likely about $40,000". */
 export const partHint = (p: SplitPart): string => `${plural(p.sales, 'sale')}${p.likely === null ? '' : ` · likely about ${about(Math.max(p.amount, p.likely))}`}`
-export function builderLine(b: BuilderWork): string {
-  const none = b.unpriced ? ` ${plural(b.unpriced, 'lot job has', 'lot jobs have')} no price yet.` : ''
-  if (!b.jobs) return `Builder work: ${plural(b.unpriced, 'lot job')} with no price yet.`
-  return `Builder work, not in Sold: ${usd(b.amount)} on ${plural(b.jobs, 'lot job')}. Sold counts signed agreements, and these jobs have none of their own.${none}`
-}
-/** The plans' own figure: what they bring in a month, and what started and ended this month. */
-export function recurringLines(r: NonNullable<ForecastPage['recurring']>): string[] {
-  const move = (n: { plans: number; perMonth: number }) => (n.plans ? `${n.plans.toLocaleString('en-US')} (${usd(n.perMonth)} a month)` : '0')
+export type NotInSoldRow = { key: string; label: string; value: string; note?: string }
+export const NOT_IN_SOLD_LINE = 'Sold counts signed agreements only.'
+/** Real work that Sold leaves out, one figure a row: builder lots, then recurring plans. */
+export function notInSoldRows(b: BuilderWork | null | undefined, r: ForecastPage['recurring']): NotInSoldRow[] {
+  const n = (v: number) => v.toLocaleString('en-US')
+  const plans = (key: string, label: string, v: { plans: number; perMonth: number } | undefined) => (v?.plans ? [{ key, label: `${label} (${n(v.plans)})`, value: `${usd(v.perMonth)} a month` }] : [])
   return [
-    `${plural(r.plans, 'active recurring plan')}, about ${usd(r.perMonth)} a month over the next year. Not in Sold.`,
-    ...(r.started && r.ended ? [`This month: started ${move(r.started)}, ended ${move(r.ended)}.`] : []),
+    ...(b?.jobs ? [{ key: 'builder', label: `Builder work (${plural(b.jobs, 'lot job')})`, value: usd(b.amount), note: 'Not covered by a signed sale' }] : []),
+    ...(b?.unpriced ? [{ key: 'unpriced', label: 'Lot jobs with no price yet', value: n(b.unpriced) }] : []),
+    ...(r ? [{ key: 'plans', label: `Recurring plans (${n(r.plans)} active)`, value: `${usd(r.perMonth)} a month`, note: 'Average over the 12 months from this month' }] : []),
+    ...plans('started', 'Started this month', r?.started),
+    ...plans('ended', 'Ended this month', r?.ended),
   ]
 }
 /** For a company with nothing sold yet: what will show, and what it needs. */
@@ -213,8 +214,7 @@ export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | nul
       p.low !== null && p.high !== null && p.low !== p.high ? `Likely range: ${rangeText({ low: p.low, high: p.high, soFar: p.soFar })}.` : whyNoGuess(p),
       widenedLine(p),
       ...[...(split?.types ?? []), ...(split?.accounts ?? [])].map((x) => `${x.label}: ${usd(x.amount)} (${partHint(x)}).`),
-      split?.builder ? builderLine(split.builder) : null,
-      ...(d.recurring ? recurringLines(d.recurring) : []),
+      ...notInSoldRows(split?.builder, d.recurring).map((x) => `Not in Sold: ${x.label}: ${x.value}${x.note ? ` (${x.note.charAt(0).toLowerCase()}${x.note.slice(1)})` : ''}.`),
       ...d.steps.map((s) => `${STEP_LABEL[s.key]}: ${s.rate === null ? 'not enough yet' : pct(s.rate)} (${stepBasis(s)}).${s.before ? ` Before that: ${pct(s.before.rate)} (${s.before.sample.toLocaleString('en-US')}).` : ''}`),
       d.averageSale.value === null ? null : `Average sale: ${usd(d.averageSale.value)} (${plural(d.averageSale.sales, 'sale')}).`,
       plan ? `${plan.title}: ${plan.stages.map((s) => `${STAGE_LABEL[s.stage]} ${stageLine(s, undefined).need} (${stageLine(s, undefined).each} a working day)`).join(', ')}.` : null,

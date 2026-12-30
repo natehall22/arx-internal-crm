@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { coachingPeople, mayCoach } from '@/lib/coaching-access'
+import { coachingPeople, mayCoach, shownMembers } from '@/lib/coaching-access'
 import { loadCoachForecast } from '@/lib/coaching-forecast'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -37,8 +37,10 @@ export async function GET(request: NextRequest) {
     const own = userId === profile.id && isCloserScoped(profile)
     const dollars = !fieldRole && !categoryScopeOf(profile).limited && (own || (!isCloserScoped(profile) && hasFinancials(perms)))
 
-    // The team's rate is made only of people this person already sees on the page. Someone who sees only themselves gets none.
-    return NextResponse.json(await loadCoachForecast(supabase, profile.org_id, person as { id: string; role: string }, { others: people === null ? null : people.filter((id) => id !== userId), dollars }))
+    // The team's rate is made only of people on this person's own page (active, shown in reports). Someone who sees only themselves gets none.
+    const alone = people?.length === 1 && people[0] === profile.id
+    const others = alone ? [] : (await shownMembers(supabase, profile, people)).filter((m) => m.id !== userId)
+    return NextResponse.json(await loadCoachForecast(supabase, profile.org_id, person as { id: string; role: string }, { others, dollars }))
   } catch (error) {
     console.error('[coaching/forecast]', error)
     return NextResponse.json({ error: 'The numbers could not be loaded. Try again.' }, { status: 500 })

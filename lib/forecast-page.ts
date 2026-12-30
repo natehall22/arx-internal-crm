@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { contractYear, loadContractedValue, planContractValue } from '@/lib/dashboard-role-loaders'
+import { loadContractedValue, planContractValue, planYear } from '@/lib/dashboard-role-loaders'
 import { buildForecastRows, liveRows, loadForecastDealList, quietRows, saidNoRow, startForecastReads, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
 import { loadForecastSplit, type ForecastSplit } from '@/lib/forecast-split-db'
 import { workdays, type Pace, type StageKey } from '@/lib/forecast-plan'
@@ -37,18 +37,25 @@ export type AverageSale = { value: number | null; sales: number; days: number | 
 type PlanCount = { plans: number; perMonth: number }
 export type RecurringView = PlanCount & { started?: PlanCount; ended?: PlanCount }
 
-/** Plans that began and stopped since the month began, by their own dates (`recurringPlanInForceOn`), each at its value over a full year. */
+/** Plans that began and stopped since the month began, by their own dates (`recurringPlanInForceOn`), each at its value over a full
+ * year. A plan replaced by another at the same place (a new price, a new template) neither started nor ended. */
 export function planMoves(plans: readonly ServicePlan[], monthStart: string, today: string): { started: PlanCount; ended: PlanCount } {
   const dayBefore = addDaysYmd(monthStart, -1)
-  const sum = (list: ServicePlan[], day: string): PlanCount => {
-    const { from, to } = contractYear(day)
-    // A plan that began this month is valued as if it had run the whole year; one that ended, as if it had gone on.
-    return { plans: list.length, perMonth: Math.round(list.reduce((t, p) => t + planContractValue({ ...p, status: 'active', start_date: p.start_date > from ? from : p.start_date, end_date: null, paused_until: null }, from, to).value, 0) / 12) }
-  }
-  return {
-    started: sum(plans.filter((p) => recurringPlanInForceOn(p, today) === true && recurringPlanInForceOn(p, dayBefore) === false), today),
-    ended: sum(plans.filter((p) => recurringPlanInForceOn(p, dayBefore) === true && recurringPlanInForceOn(p, today) === false), dayBefore),
-  }
+  const sum = (list: ServicePlan[], day: string): PlanCount => ({
+    plans: list.length,
+    perMonth: Math.round(list.reduce((t, p) => {
+      const { from, to } = planYear(p, day)
+      // A plan that began this month is valued as if it had run the whole year; one that ended, as if it had gone on.
+      return t + planContractValue({ ...p, status: 'active', start_date: p.start_date > from ? from : p.start_date, end_date: null, paused_until: null }, from, to).value
+    }, 0) / 12),
+  })
+  const started = plans.filter((p) => recurringPlanInForceOn(p, today) === true && recurringPlanInForceOn(p, dayBefore) === false)
+  const ended = plans.filter((p) => recurringPlanInForceOn(p, dayBefore) === true && recurringPlanInForceOn(p, today) === false).filter((old) => {
+    const next = started.findIndex((p) => p.customer_id === old.customer_id && p.property_id === old.property_id)
+    if (next >= 0) started.splice(next, 1)
+    return next < 0
+  })
+  return { started: sum(started, today), ended: sum(ended, dayBefore) }
 }
 
 export type ForecastPage = {
@@ -183,10 +190,10 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
   const soldFrom = now.getTime() - SOLD_HISTORY_MS
   const inHistory = (r: { customer_signed_at: string }) => { const t = Date.parse(r.customer_signed_at); return t >= soldFrom && t < now.getTime() }
   const plansRead = profile.features.servicePlans ? loadServicePlans(admin, orgId).then((r) => (r.ready ? r.plans : [])) : Promise.resolve([] as ServicePlan[])
-  // The Contracted recurring revenue card's own number: the next 12 months, as a month.
+  // The Contracted recurring revenue card's own number: the 12 months from this month, as a month.
   const recurringRead = async (): Promise<RecurringView | null> => {
     const plans = (await plansRead).filter((p) => !isOneOffPlan(p))
-    const value = plans.some((p) => p.status === 'active') ? await loadContractedValue(admin, orgId, plans, contractYear(today).from, contractYear(today).to, zone) : { counted: 0, total: 0 }
+    const value = plans.some((p) => p.status === 'active') ? await loadContractedValue(admin, orgId, plans, today, zone) : { counted: 0, total: 0 }
     const moves = planMoves(plans, months.month.start, today)
     return value && (value.counted > 0 || moves.ended.plans > 0) ? { plans: value.counted, perMonth: Math.round(value.total / 12), ...moves } : null
   }
@@ -197,7 +204,7 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
     fetchMonthlyGoalRows(admin, orgId, goalMonths(today)),
     recurringRead(),
     dealsRead,
-    reads.sales.then((all) => loadForecastSplit(admin, orgId, { reads, signed: all.filter(inHistory), settings, zone, today, spans: months, roofing: profile.id === 'roofing', plans: plansRead })),
+    reads.sales.then((all) => loadForecastSplit(admin, orgId, { reads, signed: all.filter(inHistory), settings, zone, today, spans: months, roofing: profile.id === 'roofing', projectTools: profile.features.projectTools, plans: plansRead })),
   ])
   const rows = soldRowsOf(sales.filter(inHistory), zone)
 

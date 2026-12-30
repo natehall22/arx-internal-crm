@@ -8,7 +8,7 @@ import CoachingClient from '@/app/reports/coaching/CoachingClient'
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits' }, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
   sold: null, thin: [], empty: false, goal: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
@@ -111,7 +111,17 @@ describe('one person’s month', () => {
     month = { ...MONTH, sold: { soFar: 12500, likely: null, low: null, high: null, why: 'no_better', tested: null }, step: null }
     show()
     await open(/Ana/)
-    expect((await screen.findByTestId('coach-month')).textContent).toBe('Sold $12,500 so far this month, with 11 days left. No likely finish: with this many days left, a guess has been no better than what is already sold.')
+    expect((await screen.findByTestId('coach-month')).textContent).toBe('Sold $12,500 so far this month, with 11 days left.')
+    expect(screen.getByText('With this many days left, a guess has been no better than what is already sold')).toBeTruthy()
+  })
+  it('opening the same person again does not ask again', async () => {
+    show()
+    await open(/Ana/)
+    await screen.findByTestId('coach-month')
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    await open(/Ana/)
+    await screen.findByTestId('coach-month')
+    expect((global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/forecast?userId=a'))).toHaveLength(1)
   })
   it('a failed read is said, with a way to try again; the group view asks for nobody', async () => {
     month = null
