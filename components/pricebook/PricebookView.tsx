@@ -26,7 +26,7 @@ export type PricebookRow = {
 }
 
 /** Where items are added and changed (the price setup screen). */
-const PRICE_SETUP_HREF = '/admin/proposals'
+const PRICE_SETUP_HREF = '/admin/pricing?tab=price-book'
 
 export default function PricebookView({
   rows,

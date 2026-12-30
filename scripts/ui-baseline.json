@@ -82,17 +82,14 @@
     "h1": 1,
     "radius": 3
   },
-  "app/admin/presets/page.tsx": {
-    "card": 3,
-    "h1": 1,
-    "radius": 27,
+  "app/admin/pricing/PriceBookPanel.tsx": {
+    "pill": 5,
+    "radius": 36,
     "shadow": 1
   },
-  "app/admin/pricing/page.tsx": {
-    "card": 1,
-    "h1": 1,
+  "app/admin/pricing/ServiceTypesPanel.tsx": {
     "pill": 2,
-    "radius": 23,
+    "radius": 14,
     "shadow": 1
   },
   "app/admin/print-kit/appointment-cards/AppointmentCardsClient.tsx": {
@@ -104,24 +101,19 @@
     "radius": 1,
     "shadow": 1
   },
-  "app/admin/proposals/page.tsx": {
-    "card": 3,
-    "h1": 1,
-    "pill": 5,
-    "radius": 48,
-    "shadow": 1
-  },
   "app/admin/regions/page.tsx": {
     "h1": 1,
     "pill": 1,
     "radius": 9,
     "shadow": 1
   },
-  "app/admin/roles/page.tsx": {
-    "card": 4,
-    "h1": 1,
-    "pill": 4,
-    "radius": 45,
+  "app/admin/roles/PresetsPanel.tsx": {
+    "radius": 18,
+    "shadow": 1
+  },
+  "app/admin/roles/RolesPanel.tsx": {
+    "pill": 2,
+    "radius": 33,
     "shadow": 2
   },
   "app/admin/scheduling/page.tsx": {
@@ -189,12 +181,6 @@
   },
   "app/c/[customerId]/page.tsx": {
     "h1": 1
-  },
-  "app/commissions/team/page.tsx": {
-    "back": 1,
-    "card": 1,
-    "h1": 1,
-    "radius": 4
   },
   "app/comp-agreements/receipt/[token]/page.tsx": {
     "card": 1,
@@ -523,9 +509,6 @@
   },
   "components/admin/PerJobOverridesCard.tsx": {
     "radius": 2
-  },
-  "components/admin/PriceBookTabs.tsx": {
-    "radius": 1
   },
   "components/admin/QuickBooksBackfillCard.tsx": {
     "card": 1

@@ -97,11 +97,11 @@ function pageReq(host: string, p: string, cookie?: string) {
   return new NextRequest(`https://${host}${p}`, { headers: { host, ...(cookie ? { cookie } : {}) } })
 }
 
-function loginReq(host: string) {
+function loginReq(host: string, next = '/today') {
   const form = new FormData()
   form.set('email', 'u1@example.test')
   form.set('password', 'pw')
-  form.set('next', '/today')
+  form.set('next', next)
   return new NextRequest(`https://${host}/api/auth/login`, { method: 'POST', body: form, headers: { host } })
 }
 
@@ -210,6 +210,16 @@ describe('login route', () => {
     expect(setCookie).toContain('sb-proj-auth-token')
     expect(setCookie).toMatch(/HttpOnly/i)
     expect(setCookie).not.toMatch(/domain=/i)
+  })
+
+  test('the page asked for is followed with its query, and the query is never logged (it can hold a customer)', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    const res = await loginPost(loginReq('acme.crm-product.test', '/proposals/builder?customer_name=Jane%20Doe'))
+    expect(res.headers.get('location')).toContain('/proposals/builder?customer_name=Jane%20Doe')
+    const lines = log.mock.calls.map((c) => c.join(' ')).join('\n')
+    log.mockRestore()
+    expect(lines).toContain('/proposals/builder')
+    expect(lines).not.toMatch(/Jane|customer_name/)
   })
 
   test('account from another company → same error as a wrong password, no cookie, session revoked locally', async () => {

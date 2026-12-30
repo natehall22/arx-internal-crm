@@ -4,14 +4,14 @@ import { join } from 'path'
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 
 describe('price book item editor: Labor checkbox', () => {
-  const page = read('app/admin/proposals/page.tsx')
+  const page = read('app/admin/pricing/PriceBookPanel.tsx')
   const route = read('app/api/admin/proposals/route.ts')
 
   it('the editor has a Labor checkbox with a 44px tap target and dark text, loaded from and saved with the item', () => {
     expect(page).toContain('Labor (not shown on crew sheets)')
     const block = page.slice(page.indexOf('data-testid="is-labor"') - 600, page.indexOf('data-testid="is-labor"') + 700)
     expect(block).toContain('min-h-[44px]')
-    expect(block).toContain('text-gray-900')
+    expect(block).toContain('text-ink')
     expect(block).not.toMatch(/text-gray-[1-6]00/)
     expect(page).toContain('is_labor: (adder as any).is_labor === true')
     expect(page).toContain('is_labor: false,')

@@ -8,8 +8,7 @@ import SettingsShell from '@/components/admin/SettingsShell'
 import CompPlansClient from '@/app/admin/comp-plans/CompPlansClient'
 import ReviewsView from '@/components/reviews/ReviewsView'
 import CampaignsPage from '@/app/admin/campaigns/page'
-import PresetsPage from '@/app/admin/presets/page'
-import PricingPage from '@/app/admin/pricing/page'
+import PricingScreen from '@/app/admin/pricing/PricingScreen'
 import SchedulingPage from '@/app/admin/scheduling/page'
 import DashboardSettingsPage from '@/app/admin/dashboard-settings/page'
 import SetterRampClient from '@/app/admin/sisu/setter-ramp/SetterRampClient'
@@ -20,12 +19,12 @@ import PayrollHoursPage from '@/app/admin/payroll/[periodId]/hours/page'
 import PayrollPeriodsPage from '@/app/admin/payroll/periods/page'
 import PayrollStatementsPage from '@/app/admin/payroll/statements/page'
 import RegionsPage from '@/app/admin/regions/page'
-import RolesPage from '@/app/admin/roles/page'
+import RolesAndPermissions from '@/app/admin/roles/RolesAndPermissions'
 import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 import AccountabilityClient from '@/app/admin/sisu/accountability/AccountabilityClient'
 import SubContractorsPage from '@/app/admin/subs/page'
 import TeamsPage from '@/app/admin/teams/page'
-import CommissionsTeamPage from '@/app/commissions/team/page'
+import TeamPayClient from '@/app/commissions/team/TeamPayClient'
 import NotificationsPage from '@/app/notifications/page'
 import SettingsPage from '@/app/settings/page'
 import SubJobDetailClient from '@/app/subs/jobs/[id]/SubJobDetailClient'
@@ -89,9 +88,9 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-campaigns':
       return <CampaignsPage />
     case 'phone-presets':
-      return <PresetsPage />
+      return <RolesAndPermissions tabs={['roles', 'presets', 'people']} active="presets" />
     case 'phone-pricing':
-      return <PricingPage />
+      return <PricingScreen tabs={['price-book', 'services']} active="services" />
     case 'phone-dashboard-settings':
       return <DashboardSettingsPage />
     case 'phone-setter-ramp':
@@ -115,7 +114,7 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-payroll-periods':
       return <PayrollPeriodsPage />
     case 'phone-commissions-team':
-      return <CommissionsTeamPage />
+      return <TeamPayClient fromPayroll={false} />
     case 'phone-financing':
       return <FinancingProgramsPage />
     case 'phone-admin-subs':
@@ -127,7 +126,7 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-admin-regions':
       return <RegionsPage />
     case 'phone-admin-roles':
-      return <RolesPage />
+      return <RolesAndPermissions tabs={['roles', 'presets', 'people']} active="roles" />
     case 'phone-money-access':
       return <div className="mx-auto max-w-3xl p-4"><MoneyAccessClient /></div>
     case 'phone-accountability':

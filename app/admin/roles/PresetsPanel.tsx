@@ -1,11 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { offeredPresets } from '@/lib/role-presets'
-import Nav from '@/components/Nav'
 import { PHONE_FIELDS } from '@/components/ui/phone-cards'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import {
   hasInsideSalesQueuePermissionGrant,
   INSIDE_SALES_PRESET_DISPLAY_PRIORITY,
@@ -38,7 +37,7 @@ type PermissionPreset = {
 }
 
 const colorOptions = [
-  { value: 'gray', label: 'Gray', bg: 'bg-gray-100', text: 'text-gray-700', border: 'border-gray-300' },
+  { value: 'gray', label: 'Gray', bg: 'bg-gray-100', text: 'text-ink', border: 'border-gray-300' },
   { value: 'red', label: 'Red', bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-300' },
   { value: 'orange', label: 'Orange', bg: 'bg-orange-100', text: 'text-orange-700', border: 'border-orange-300' },
   { value: 'yellow', label: 'Yellow', bg: 'bg-yellow-100', text: 'text-yellow-700', border: 'border-yellow-300' },
@@ -60,7 +59,7 @@ const roleOptions = [
   { value: 'admin', label: 'Administrator' },
 ]
 
-export default function PresetsPage() {
+export default function PresetsPanel() {
   const rw = useRoofingWord()
   const [allPresets, setPresets] = useState<PermissionPreset[]>([])
   const orgFeatures = useOrgFeatures()
@@ -280,55 +279,28 @@ export default function PresetsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
-        <div className="flex items-center justify-between mb-8 max-sm:mb-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-          <div>
-            <SettingsBackLink />
-            <h1 className="look-h1 text-ui-title text-ink">Permission Presets</h1>
-            <p className="mt-1 text-gray-600 max-sm:hidden">Create reusable permission templates for quick user setup</p>
-          </div>
-          <button
-            onClick={openCreateModal}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 max-sm:justify-center"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-            </svg>
-            New Preset
-          </button>
+    <div className={`flex min-w-0 flex-col gap-4 ${PHONE_FIELDS}`}>
+        <div className="flex justify-end">
+          <Button type="button" onClick={openCreateModal}>New Preset</Button>
         </div>
 
-        {/* Info Banner */}
-        <div className="mb-6 p-4 max-sm:mb-3 max-sm:p-3 bg-blue-50 rounded-lg border border-blue-200">
-          <p className="text-sm text-blue-800">
-            <strong>Permission Presets</strong> are templates that bundle a base role with specific permissions. 
-            When creating a new user, select a preset to quickly configure their access level, then customize as needed.
-          </p>
-        </div>
+        <p className="text-ui-sm text-ink">A preset is a base role plus permissions. Pick one when you add a user, then adjust it.</p>
 
         {loading ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading presets...
           </div>
         ) : presets.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
-            <div className="text-gray-600 mb-4">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
+            <div className="text-ink mb-4">
               <svg className="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
               </svg>
             </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-1">No permission presets yet</h3>
-            <p className="text-gray-700 mb-4">
+            <h3 className="text-lg font-medium text-ink mb-1">No permission presets yet</h3>
+            <p className="text-ink mb-4">
               Create presets to quickly assign permissions when adding new users.
             </p>
-            <button
-              onClick={openCreateModal}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
-            >
-              Create First Preset
-            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-sm:gap-3 max-sm:[&>*]:min-w-0 max-sm:break-words">
@@ -340,24 +312,24 @@ export default function PresetsPage() {
               const visibleTags = displayPermissions.slice(0, 8)
               const hiddenCount = Math.max(0, displayPermissions.length - visibleTags.length)
               return (
-                <div key={preset.id} className={`bg-white rounded-xl shadow-sm border-2 ${colorClasses.border} overflow-hidden`}>
-                  <div className={`px-4 py-3 ${colorClasses.bg} border-b ${colorClasses.border}`}>
+                <div key={preset.id} className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
+                  <div className="border-b border-surface-line px-4 py-3">
                     <div className="flex items-center justify-between">
-                      <h3 className={`font-semibold ${colorClasses.text}`}>{preset.name}</h3>
+                      <h3 className="flex items-center gap-2 font-semibold text-ink"><span aria-hidden="true" className={`h-3 w-3 shrink-0 rounded-full border ${colorClasses.bg} ${colorClasses.border}`} />{preset.name}</h3>
                       {preset.is_system && (
-                        <span className="px-2 py-0.5 bg-white border border-gray-300 text-gray-800 text-sm rounded font-medium">System</span>
+                        <span className="px-2 py-0.5 bg-white border border-gray-300 text-ink text-sm rounded font-medium">System</span>
                       )}
                     </div>
                   </div>
                   
                   <div className="p-4">
                     {preset.description && (
-                      <p className="text-sm text-gray-600 mb-3">{preset.description}</p>
+                      <p className="text-sm text-ink mb-3">{preset.description}</p>
                     )}
                     
-                    <div className="flex items-center gap-2 text-sm text-gray-700 mb-3">
+                    <div className="flex items-center gap-2 text-sm text-ink mb-3">
                       <span className="px-2 py-0.5 bg-gray-100 rounded capitalize">
-                        {preset.base_role.replace('_', ' ')}
+                        {preset.base_role.replace(/_/g, ' ')}
                       </span>
                       <span>•</span>
                       <span>{preset.preset_permissions.length} permissions</span>
@@ -365,7 +337,7 @@ export default function PresetsPage() {
 
                     {/* Permission summary */}
                     <div className="mb-4">
-                      <p className="text-xs font-medium text-gray-700 uppercase tracking-wide mb-2">Permissions</p>
+                      <p className="text-xs font-medium text-ink mb-2">Permissions</p>
                       <div className="flex flex-wrap gap-1">
                         {isInsideSalesPreset && hasQueueAccess && (
                           <span className="px-2 py-0.5 bg-teal-100 text-teal-800 text-xs rounded font-medium">
@@ -380,51 +352,30 @@ export default function PresetsPage() {
                         {visibleTags.map((pp) => (
                           <span
                             key={pp.permission_id}
-                            className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded"
+                            className="px-2 py-0.5 bg-gray-100 text-ink text-xs rounded"
                           >
                             {pp.permissions?.display_name}
                           </span>
                         ))}
                         {hiddenCount > 0 && (
-                          <span className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded">
+                          <span className="px-2 py-0.5 bg-gray-100 text-ink text-xs rounded">
                             +{hiddenCount} more
                           </span>
                         )}
                       </div>
                       {isInsideSalesPreset && (
-                        <p className="mt-2 text-xs text-gray-700">
+                        <p className="mt-2 text-xs text-ink">
                           Queue access requires <strong>View Opportunities</strong> + <strong>{rw('Claim Inbound Leads', 'Assign Inbound Leads')}</strong>.
                         </p>
                       )}
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center gap-2 pt-3 border-t">
-                      <button
-                        onClick={() => openEditModal(preset)}
-                        className="flex-1 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg font-medium"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => duplicatePreset(preset)}
-                        className="px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg"
-                        title="Duplicate"
-                      >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                        </svg>
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-surface-line pt-3">
+                      <Button type="button" variant="secondary" className="flex-1" onClick={() => openEditModal(preset)} aria-label={`Edit ${preset.name}`}>Edit</Button>
+                      <Button type="button" variant="ghost" onClick={() => duplicatePreset(preset)} aria-label={`Duplicate ${preset.name}`}>Duplicate</Button>
                       {!preset.is_system && (
-                        <button
-                          onClick={() => handleDelete(preset)}
-                          className="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg"
-                          title="Delete"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                        </button>
+                        <Button type="button" variant="ghost" onClick={() => handleDelete(preset)} aria-label={`Delete ${preset.name}`}>Delete</Button>
                       )}
                     </div>
                   </div>
@@ -439,12 +390,12 @@ export default function PresetsPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col">
               <div className="px-6 py-4 max-sm:px-4 max-sm:py-2 border-b flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-gray-900">
+                <h2 className="text-xl font-semibold text-ink">
                   {editingPreset ? 'Edit Preset' : 'Create New Preset'}
                 </h2>
                 <button
                   onClick={closeModal}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                  className="p-2 text-ink hover:text-gray-900 rounded-lg hover:bg-gray-100"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -461,7 +412,7 @@ export default function PresetsPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-ink mb-2">
                       Preset Name *
                     </label>
                     <input
@@ -474,7 +425,7 @@ export default function PresetsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-ink mb-2">
                       Base Role
                     </label>
                     <select
@@ -488,13 +439,13 @@ export default function PresetsPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1 text-xs text-gray-700">
+                    <p className="mt-1 text-xs text-ink">
                       The base role determines hierarchy level and default access
                     </p>
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-ink mb-2">
                       Description
                     </label>
                     <textarea
@@ -507,7 +458,7 @@ export default function PresetsPage() {
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-ink mb-2">
                       Color
                     </label>
                     <div className="flex flex-wrap gap-2">
@@ -531,7 +482,7 @@ export default function PresetsPage() {
 
                 {/* Permissions */}
                 <div>
-                  <h3 className="text-sm font-medium text-gray-700 mb-2">
+                  <h3 className="text-sm font-medium text-ink mb-2">
                     Permissions ({formPermissions.size} selected)
                   </h3>
                   {(formName.trim().toLowerCase() === 'inside sales' || editingPreset?.name.trim().toLowerCase() === 'inside sales') && (
@@ -556,15 +507,15 @@ export default function PresetsPage() {
                           >
                             <div className="flex items-center gap-3">
                               <svg
-                                className={`w-4 h-4 text-gray-600 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                                className={`w-4 h-4 text-ink transition-transform ${isExpanded ? 'rotate-90' : ''}`}
                                 fill="none"
                                 stroke="currentColor"
                                 viewBox="0 0 24 24"
                               >
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                               </svg>
-                              <span className="font-medium text-gray-900">{category}</span>
-                              <span className={`text-sm ${selectedCount > 0 ? 'text-brand-700 font-medium' : 'text-gray-700'}`}>
+                              <span className="font-medium text-ink">{category}</span>
+                              <span className={`text-sm ${selectedCount > 0 ? 'text-brand-700 font-medium' : 'text-ink'}`}>
                                 {selectedCount}/{perms.length}
                               </span>
                             </div>
@@ -585,7 +536,7 @@ export default function PresetsPage() {
                                   e.stopPropagation()
                                   deselectAllInCategory(category)
                                 }}
-                                className="text-xs text-gray-700 hover:underline"
+                                className="text-xs text-ink hover:underline"
                               >
                                 None
                               </button>
@@ -606,9 +557,9 @@ export default function PresetsPage() {
                                     className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                   />
                                   <div>
-                                    <p className="text-sm font-medium text-gray-900">{perm.display_name}</p>
+                                    <p className="text-sm font-medium text-ink">{perm.display_name}</p>
                                     {perm.description && (
-                                      <p className="text-xs text-gray-700">{perm.description}</p>
+                                      <p className="text-xs text-ink">{perm.description}</p>
                                     )}
                                   </div>
                                 </label>
@@ -625,7 +576,7 @@ export default function PresetsPage() {
               <div className="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
                 <button
                   onClick={closeModal}
-                  className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg font-medium"
+                  className="px-4 py-2 text-ink hover:bg-gray-200 rounded-lg font-medium"
                 >
                   Cancel
                 </button>
@@ -640,7 +591,6 @@ export default function PresetsPage() {
             </div>
           </div>
         )}
-      </div>
     </div>
   )
 }

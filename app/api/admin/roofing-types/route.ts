@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { canSeeFinancials } from '@/lib/financials-access'
+import { canEditServiceTypes } from '@/lib/price-list-access'
 
 export const dynamic = 'force-dynamic'
 
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (!profile || !['admin', 'operations', 'owner'].includes(profile.role)) {
+    if (!profile || !canEditServiceTypes(profile.role)) {
       return NextResponse.json({ error: 'Access denied. Only admins, owners, and operations managers can manage roofing types.' }, { status: 403 })
     }
 
@@ -204,7 +205,7 @@ export async function PATCH(request: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (!profile || !['admin', 'operations', 'owner'].includes(profile.role)) {
+    if (!profile || !canEditServiceTypes(profile.role)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
@@ -283,7 +284,7 @@ export async function DELETE(request: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (!profile || !['admin', 'operations', 'owner'].includes(profile.role)) {
+    if (!profile || !canEditServiceTypes(profile.role)) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
