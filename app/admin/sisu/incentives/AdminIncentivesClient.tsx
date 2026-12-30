@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { heatWinOnPayroll, ON_PAYROLL_LABEL } from '@/lib/sisu-cash'
 import type {
   Heat,
@@ -131,6 +131,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
   const [payoutCycle, setPayoutCycle] = useState<IncentiveCycle | null>(null)
   const [payoutAchievements, setPayoutAchievements] = useState<HeatAchievement[]>([])
   const [payoutLoading, setPayoutLoading] = useState(false)
+  const [payoutFailed, setPayoutFailed] = useState(false)
+  /** Which payout question is the open one: an answer to any other is thrown away. */
+  const payoutAsk = useRef(0)
 
   // badge modal
   const [showBadgeModal, setShowBadgeModal] = useState(false)
@@ -348,21 +351,30 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
   }
 
   const openPayout = async (cycle: IncentiveCycle) => {
+    const ask = ++payoutAsk.current
     setPayoutCycle(cycle)
+    setPayoutAchievements([]) // never the last cycle's winners under this one's name
+    setPayoutFailed(false)
     setPayoutLoading(true)
     setShowPayoutModal(true)
+    let winners: HeatAchievement[] | null = null
     try {
       const res = await fetch(
         `/api/admin/incentives?resource=payout_queue&cycle_id=${cycle.id}`,
       )
-      if (res.ok) {
-        const d = await res.json()
-        setPayoutAchievements(d.achievements || [])
-      }
+      if (res.ok) winners = (await res.json()).achievements || []
     } catch {
-      // ignore
+      // said below
     }
+    if (ask !== payoutAsk.current) return
+    if (winners) setPayoutAchievements(winners)
+    setPayoutFailed(!winners)
     setPayoutLoading(false)
+  }
+
+  const closePayout = () => {
+    payoutAsk.current++
+    setShowPayoutModal(false)
   }
 
   const lockCycle = async (cycle: IncentiveCycle) => {
@@ -605,7 +617,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented
             label="Show heats"
-            className="max-sm:w-full"
+            className="max-sm:w-full max-sm:[&_button]:flex-auto max-sm:[&_button]:px-2"
             value={heatFilter}
             onChange={setHeatFilter}
             items={(['all', 'active', 'draft', 'completed'] as const).map((f) => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
@@ -616,7 +628,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         {filteredHeats.length === 0 ? (
           <EmptyState title={`No Heats found${heatFilter !== 'all' ? ` with status "${heatFilter}"` : ''}`} />
         ) : (
-          <div className={BOX}>
+          <div className={cn(BOX, 'overflow-x-auto')}>
             <table className={cn('w-full', PHONE_CARDS)}>
               <thead className="border-b border-surface-line">
                 <tr>
@@ -665,7 +677,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         {cycles.length === 0 ? (
           <EmptyState title="No cycles created yet" />
         ) : (
-          <div className={BOX}>
+          <div className={cn(BOX, 'overflow-x-auto')}>
             <table className={cn('w-full', PHONE_CARDS)}>
               <thead className="border-b border-surface-line">
                 <tr>
@@ -735,7 +747,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
                     title={b.is_active ? 'Deactivate' : 'Activate'}
                   >
                     <span className={cn('relative inline-flex h-6 w-11 rounded-full border border-gray-500 transition-colors', b.is_active ? 'bg-accent-soft' : 'bg-gray-200')}>
-                      <span className={cn('absolute top-0.5 h-[18px] w-[18px] rounded-full transition-transform', b.is_active ? 'translate-x-[22px] bg-gray-900' : 'translate-x-0.5 bg-gray-500')} />
+                      <span className={cn('absolute top-0.5 h-[18px] w-[18px] rounded-full transition-transform', b.is_active ? 'translate-x-[22px] bg-[rgb(var(--p-t-ink,44_44_42))]' : 'translate-x-0.5 bg-[rgb(var(--p-t-gray-600,75_85_99))]')} />
                     </span>
                   </button>
                 </div>
@@ -758,7 +770,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
           {/* step indicator */}
           <div aria-hidden="true" className="flex gap-1.5">
             {[1, 2, 3, 4].map((n) => (
-              <div key={n} className={cn('h-1.5 flex-1 rounded-full', n <= heatStep ? 'bg-gray-900' : 'bg-gray-300')} />
+              <div key={n} className={cn('h-1.5 flex-1 rounded-full', n <= heatStep ? 'bg-[rgb(var(--p-t-ink,44_44_42))]' : 'bg-gray-300')} />
             ))}
           </div>
           {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} metrics={heatOptions.metrics} />}
@@ -843,11 +855,16 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
           <DialogContent
             {...STAYS_OPEN}
             title={`Payout queue: ${payoutCycle.label}`}
-            description={payoutCycle.locked_at ? `Locked ${formatDate(payoutCycle.locked_at)}` : 'Not yet locked'}
+            description={payoutCycle.locked_at ? `Locked ${formatDate(heatDay(payoutCycle.locked_at, timeZone))}` : 'Not yet locked'}
             className={cn('sm:max-w-2xl', PHONE_FIELDS)}
           >
             {payoutLoading ? (
               <div role="status" aria-label="Loading winners"><Skeleton className="h-24 w-full" /></div>
+            ) : payoutFailed ? (
+              <div role="alert" className="flex flex-col items-center gap-3 py-8 text-center">
+                <p className="text-ui-base font-semibold text-ink">Could not load</p>
+                <Button variant="secondary" onClick={() => openPayout(payoutCycle)}>Try again</Button>
+              </div>
             ) : payoutAchievements.filter((a) => a.qualified).length === 0 ? (
               <p className="py-8 text-center text-ui-base text-ink">No qualified winners for this cycle yet</p>
             ) : (
@@ -879,7 +896,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
               </table>
             )}
             <DialogFooter>
-              <Button variant="secondary" onClick={() => setShowPayoutModal(false)}>Close</Button>
+              <Button variant="secondary" onClick={closePayout}>Close</Button>
               {!payoutCycle.locked_at && (
                 <Button onClick={() => lockCycle(payoutCycle)}>Lock Cycle</Button>
               )}
@@ -922,9 +939,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
                   </Button>
                 )}
               </div>
-              {!badgeImagePreview && (
-                <p className="mt-1 text-ui-sm text-ink-muted">JPEG, PNG, WebP or GIF · max 10 MB</p>
-              )}
+              <p className="mt-1 text-ui-sm text-ink-muted">JPEG, PNG, WebP or GIF · max 10 MB</p>
             </div>
           )}
           {!editingBadge && (

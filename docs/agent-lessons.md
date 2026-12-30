@@ -567,3 +567,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · A test with fixed 2026 dates fails in 2027 wherever the screen adds the year to a date outside this one: hold the day still in that file, and run it with a shifted clock (jest --setupFiles) before trusting it.
 - 2026-12-30 · Kit Tabs that write the address bar fire twice per click (focus, then activate). Use activationMode="manual" and count router calls in the look-parity test.
 - 2026-12-30 · A day saved from a date box into a timestamptz is midnight UTC: converting it to the company zone shows the day before. Check how the value was WRITTEN before converting it for display, and test a late-evening instant and a date-only one.
+- 2026-12-30 · A dialog that loads by id must clear on open, say when the load failed, and drop answers for an id no longer open (number the request). And `bg-gray-800/900` has no dark value: check marks drawn with it in dark.

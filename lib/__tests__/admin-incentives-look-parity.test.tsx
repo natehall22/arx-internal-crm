@@ -249,3 +249,100 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
     see('error')
   })
 })
+
+/** Answers each payout queue request by hand, so late and failed answers can be played. */
+function byHand() {
+  const asked: Array<{ cycle: string; answer: (body: unknown, ok?: boolean) => Promise<void>; drop: () => Promise<void> }> = []
+  const rest = global.fetch
+  global.fetch = jest.fn((url: string, init?: RequestInit) => {
+    if (!String(url).includes('payout_queue')) return rest(url, init)
+    return new Promise((done, fail) => {
+      asked.push({
+        cycle: String(url).split('cycle_id=')[1],
+        answer: async (body, ok = true) => { done({ ok, status: ok ? 200 : 500, json: async () => body } as Response); await flush() },
+        drop: async () => { fail(new Error('offline')); await flush() },
+      })
+    })
+  }) as never
+  return asked
+}
+const dialog = () => clean(screen.getByRole('dialog').textContent ?? '')
+
+describe('the payout dialog only ever shows the cycle it names', () => {
+  it('clears the last cycle\'s winners when another is opened', async () => {
+    await open(DATA, true, 'cycles')
+    const asked = byHand()
+    await tap('Payout Queue'); await asked[0].answer(HARNESS_PAYOUT_QUEUE)
+    expect(dialog()).toContain('Jordan Vale')
+    await tap('Close'); await tap('View Payout')
+    expect(dialog()).not.toContain('Jordan Vale')
+    expect(screen.getByRole('status', { name: 'Loading winners' })).toBeTruthy()
+  })
+
+  it('says it could not load, and Try again asks once more', async () => {
+    await open(DATA, true, 'cycles')
+    const asked = byHand()
+    await tap('Payout Queue'); await asked[0].answer({ error: 'busy' }, false)
+    expect(dialog()).toContain('Could not load')
+    expect(dialog()).not.toContain('No qualified winners')
+    await tap('Try again'); await asked[1].drop()
+    expect(dialog()).toContain('Could not load')
+    await tap('Try again'); await asked[2].answer(HARNESS_PAYOUT_QUEUE)
+    expect(asked.map((a) => a.cycle)).toEqual(['c1', 'c1', 'c1'])
+    expect(dialog()).toContain('Jordan Vale')
+    expect(dialog()).not.toContain('Could not load')
+  })
+
+  it('ignores an answer for a cycle that is no longer open', async () => {
+    await open(DATA, true, 'cycles')
+    const asked = byHand()
+    await tap('Payout Queue'); await tap('Close'); await tap('View Payout')
+    await asked[1].answer({ achievements: [] })
+    await asked[0].answer(HARNESS_PAYOUT_QUEUE)
+    expect(dialog()).toContain('November 2026')
+    expect(dialog()).toContain('No qualified winners')
+    expect(dialog()).not.toContain('Jordan Vale')
+    // A late failure does not replace a good answer either.
+    await tap('Close'); await tap('Payout Queue'); await tap('Close'); await tap('View Payout')
+    await asked[3].answer(HARNESS_PAYOUT_QUEUE); await asked[2].drop()
+    expect(dialog()).not.toContain('Could not load')
+  })
+
+  it('the locked date is the company\'s day', async () => {
+    await open({ ...DATA, cycles: [{ ...DATA.cycles[1], locked_at: '2026-12-03T02:30:00+00:00' }] }, true, 'cycles')
+    await tap('View Payout')
+    expect(dialog()).toContain('Locked Dec 2, 2026')
+  })
+})
+
+describe('small things on the Sisu screen', () => {
+  it('the picture rules stay when a badge has a picture', async () => {
+    await open({ ...DATA, badges: [{ ...DATA.badges[0], image_url: 'https://example.test/badge.png' }] }, true, 'badges')
+    await tap('Edit')
+    expect(dialog()).toContain('JPEG, PNG, WebP or GIF · max 10 MB')
+  })
+
+  it('a tapped tab is underlined before the page arrives', async () => {
+    await open()
+    const tab = (name: string) => links().find((a) => clean(a.textContent ?? '') === name)!
+    const lined = () => links().filter((a) => a.className.includes('border-bottom-color')).map((a) => clean(a.textContent ?? ''))
+    expect(lined()).toEqual(['Heats (4)'])
+    fireEvent.click(tab('Contests'))
+    expect(lined()).toEqual(['Contests'])
+    expect(tab('Heats (4)').getAttribute('aria-current')).toBe('page') // still the page on screen
+    // Opening in a new window does not move it.
+    fireEvent.click(tab('Accountability'), { metaKey: true })
+    expect(lined()).toEqual(['Contests'])
+  })
+
+  it('finished steps and the switch knob use colors that change with dark mode', async () => {
+    await open(DATA, true, 'badges')
+    const knob = () => screen.getAllByTitle('Deactivate')[0].querySelector('span > span')!.className
+    expect(knob()).toContain('var(--p-t-ink')
+    expect(knob()).not.toContain('bg-gray-900')
+    await tap('Heats (4)'); await tap('+ New Heat')
+    const bars = Array.from(screen.getByRole('dialog').querySelectorAll('[aria-hidden="true"] > div')).map((d) => d.className)
+    expect(bars[0]).toContain('var(--p-t-ink')
+    expect(bars.join(' ')).not.toContain('bg-gray-900')
+  })
+})

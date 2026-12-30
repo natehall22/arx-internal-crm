@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 
@@ -34,6 +34,9 @@ export default function SisuHubNav({ showIncentives = true, showPay = true }: { 
   const searchTab = useSearchParams().get('tab')
   const shownCounts = useSyncExternalStore(subscribe, () => counts, () => null)
   const current = pathname === HOME ? (searchTab === 'badges' || searchTab === 'cycles' ? `${HOME}?tab=${searchTab}` : HOME) : pathname
+  // A tap moves the underline at once; the page follows when the server has answered.
+  const [tapped, setTapped] = useState<string | null>(null)
+  useEffect(() => { setTapped(null) }, [current])
   // Setter Ramp is pay (weekly floor, commission rate): it stays when incentives are switched off. Bonus approval is
   // pay too and lives under Money → Bonuses (/admin/bonuses), not here.
   const visibleTabs = TABS.filter((tab) => (tab.href === '/admin/sisu/setter-ramp' ? showPay : showIncentives))
@@ -49,16 +52,17 @@ export default function SisuHubNav({ showIncentives = true, showPay = true }: { 
   return (
     <nav ref={row} aria-label="Sisu program sections" className="relative flex gap-1 overflow-x-auto border-b border-surface-line">
       {visibleTabs.map((tab) => {
-        const active = tab.href === current
+        const lined = tab.href === (tapped ?? current)
         return (
           <Link
             key={tab.href}
             href={tab.href}
             scroll={false}
-            aria-current={active ? 'page' : undefined}
+            aria-current={tab.href === current ? 'page' : undefined}
+            onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setTapped(tab.href) }}
             className={cn(
               'inline-flex min-h-tap shrink-0 items-center whitespace-nowrap border-b-2 px-4 text-ui-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
-              active ? 'font-semibold [border-bottom-color:var(--theme-accent-ink,var(--theme-accent,#6a6119))]' : 'border-transparent font-medium',
+              lined ? 'font-semibold [border-bottom-color:var(--theme-accent-ink,var(--theme-accent,#6a6119))]' : 'border-transparent font-medium',
             )}
           >
             {'count' in tab && shownCounts ? `${tab.label} (${shownCounts[tab.count]})` : tab.label}
