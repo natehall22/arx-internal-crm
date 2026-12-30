@@ -11,7 +11,14 @@ jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams
 jest.mock('@/components/ui/count-to', () => ({ CountTo: ({ value }: { value: number }) => value }))
 jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
+// The snapshot was written in 2026, and a date from another year shows its year: hold the day still, leave the timers real.
 beforeAll(() => {
+  const real = Date
+  const now = real.parse('2026-12-29T17:00:00Z')
+  global.Date = class extends real {
+    constructor(...a: unknown[]) { super(...((a.length ? a : [now]) as [number])) }
+    static now() { return now }
+  } as DateConstructor
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
 })
 
