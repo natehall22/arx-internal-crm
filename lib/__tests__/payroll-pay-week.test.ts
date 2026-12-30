@@ -68,6 +68,19 @@ describe('Pay this week', () => {
     expect(approved.people.map((p) => [p.name, p.total])).toEqual(week.people.map((p) => [p.name, p.total]))
   })
 
+  it("the page's total is the sum of the people it shows, fixes included", async () => {
+    const data = { ...seed(), payroll_bonus_lines: [] as Array<Record<string, unknown>> }
+    const db = createFakeDb(data, { relations })
+    const { period } = await loadPayWeek(db.client, ORG, NOW)
+    db.tables.payroll_bonus_lines.push({ id: 'b1', org_id: ORG, payroll_period_id: period.id, user_id: 's1', bonus_type: 'manual', amount: 75.5, description: 'spiff', status: 'approved' })
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    const shown = week.people.filter((p) => p.total > 0)
+    expect(week.totals.amount).toBe(2475.5)
+    expect(week.totals.amount).toBe(shown.reduce((s, p) => s + p.total, 0))
+    expect(week.totals.people).toBe(shown.length)
+    for (const p of week.people) expect(p.raw).toBe(p.lines.reduce((s, l) => s + l.amount, 0))
+  })
+
   it('each job lists everyone paid, with the math', async () => {
     const db = createFakeDb(seed(), { relations })
     const week = await loadPayWeek(db.client, ORG, NOW)

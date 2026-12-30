@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
-import { formatDateWeekday, formatMoney } from '@/lib/format'
+import { formatDatesInText, formatDateWeekday, formatMoney } from '@/lib/format'
 import type { MyPay, MyPayJob } from '@/lib/my-pay'
 import { disputeLabelFor, sameDisputeLine } from '@/lib/my-pay-dispute-key'
 
@@ -80,13 +80,13 @@ export default function MyPayClient() {
         <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[3.5rem] w-full items-start gap-3 px-4 py-3 text-left hover:bg-inset">
           <span className="min-w-0 flex-1">
             <span className="block break-words font-semibold text-ink">{(j.typeWord ?? j.lineKind) !== 'Commission' ? `${j.typeWord ?? j.lineKind} · ` : ''}{j.title}</span>
-            <span className="block text-ui-sm text-ink-muted">{j.why}</span>
+            <span className="block text-ui-sm text-ink-muted">{formatDatesInText(j.why)}</span>
           </span>
           <span className={cn('shrink-0 text-right text-ui-lg font-bold tabular-nums text-ink', j.amount < 0 && 'text-danger')}>{formatMoney(j.amount)}</span>
         </button>
         {isOpen ? (
           <div className="px-4 pb-3">
-            {j.math ? <p className="break-words text-ui-base text-ink">{j.math}</p> : null}
+            {j.math ? <p className="break-words text-ui-base text-ink">{formatDatesInText(j.math)}</p> : null}
             {note ? (
               <p className="mt-2 rounded-box bg-inset p-3 text-ui-base text-ink"><b>You asked:</b> {note.message}<br />{STATUS_TEXT[note.status] ?? note.status}{note.reply ? ` — “${note.reply}”` : ''}</p>
             ) : (
@@ -113,7 +113,7 @@ export default function MyPayClient() {
         <p className="text-ui-base text-ink">{h.state === 'approved' ? `Approved · paid ${formatDateWeekday(h.payDate)}` : `This week so far · paid ${formatDateWeekday(h.payDate)}`}</p>
         {data.nextWeekFixes.length ? (
           <p className="mt-3 border-t border-surface-line pt-3 text-ui-base text-ink">
-            <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${[f.label, f.reason].filter(Boolean).join(' — ')})` : ''}`).join('; ')}
+            <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${formatDatesInText([f.label, f.reason].filter(Boolean).join(' — '))})` : ''}`).join('; ')}
           </p>
         ) : null}
       </Card>

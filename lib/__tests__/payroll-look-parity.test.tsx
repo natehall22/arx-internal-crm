@@ -1,11 +1,14 @@
-/** Restyling payroll must not change what it says or does. The snapshot was written from the screens BEFORE the restyle (7049e447). */
+/** Restyling payroll must not change what it says or does. The snapshot was written by running this file on the screens BEFORE the restyle (origin/main 3cea5d3b) with the same sample data. */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { MY_PAY, PAY_WEEK } from '@/e2e/fixtures'
+import { formatDateShort } from '@/lib/format'
 import MyPayClient from '@/components/payroll/MyPayClient'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: jest.fn() }) }))
+// Counts climb on screen over time: draw the final number, so a busy machine cannot change the snapshot.
+jest.mock('@/components/ui/count-to', () => ({ CountTo: ({ value }: { value: number }) => value }))
 jest.mock('@/components/ui/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 beforeAll(() => {
@@ -29,8 +32,8 @@ const serve = (week: unknown) => {
     const u = String(url)
     const body = u.includes('/previews') ? { state: { sends: {}, noEmail: ['u-riley'], schedule: { auto: false, weekday: 1, hour: 9 }, canEditSchedule: true } }
       : u.includes('/accounting') ? { state: { configured: true, toWords: 'Becky', status: 'sent', atWords: '8:31 AM' } }
-      : u.includes('/approve') ? { total: 5238.5, people: 5 }
-      : u.includes('/email') ? { sent: 5, skipped: 0, failed: 0 }
+      : u.includes('/approve') ? { total: PAY_WEEK.totals.amount, people: PAY_WEEK.totals.people }
+      : u.includes('/email') ? { sent: 6, skipped: 0, failed: 0 }
       : u.includes('/me/pay') ? MY_PAY : week
     return { ok: true, status: 200, json: async () => body }
   }) as never
@@ -52,7 +55,9 @@ function said() {
 /** Which of these words are on the screen: names, jobs, addresses, reasons and each line's math. */
 function shows(words: unknown[]) {
   const text = document.body.textContent ?? ''
-  return (words.filter(Boolean) as string[]).filter((w) => text.includes(w)).sort()
+  // A date inside a sentence may be drawn in words ("Oct 12"): the same sentence.
+  const inWords = (w: string) => w.replace(/\d{4}-\d{2}-\d{2}/g, (d) => formatDateShort(d))
+  return (words.filter(Boolean) as string[]).filter((w) => text.includes(w) || text.includes(inWords(w))).sort()
 }
 const wordsOf = (w: any) => Array.from(new Set([
   ...w.people.flatMap((p: any) => [p.name, p.roleLabel, ...p.lines.flatMap((l: any) => [l.what, l.math])]),

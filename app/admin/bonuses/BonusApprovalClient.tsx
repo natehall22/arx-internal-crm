@@ -11,7 +11,7 @@ import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { bonusIntro } from '@/lib/bonus-programs'
 import type { OrgFeatures } from '@/lib/org-features'
-import { formatDateShort } from '@/lib/format'
+import { formatDatesInText, formatDateShort } from '@/lib/format'
 
 type BonusUser = { id: string; full_name: string; role: string }
 type BonusPeriod = {
@@ -279,7 +279,7 @@ function BonusLineCard({
       </div>
 
       <p className="mt-2 text-sm text-ink">
-        {line.period.period_label}
+        {formatDatesInText(line.period.period_label)}
         {line.period.scheduled_pay_date
           ? ` · pays ${formatDateShort(line.period.scheduled_pay_date)}`
           : ''}
@@ -298,7 +298,8 @@ function BonusLineCard({
       )}
 
       {showActions && (
-        <div className="mt-auto border-t border-surface-line pt-3">
+        <div className="mt-auto pt-3">
+          <div className="border-t border-surface-line pt-3">
           <input
             type="text"
             value={note}
@@ -309,6 +310,7 @@ function BonusLineCard({
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="button" onClick={() => onApprove(note)} disabled={actionState === 'confirming'}>Approve</Button>
             <Button type="button" variant="secondary" className="text-danger" onClick={() => onReject(note)} disabled={actionState === 'confirming'}>Reject</Button>
+          </div>
           </div>
         </div>
       )}
@@ -333,16 +335,15 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
   const [weekOnly, setWeekOnly] = useState(initialShow === 'approved_week')
   const [allLines, setAllLines] = useState<BonusLine[] | null>(null)
   const [lines, setLines] = useState<BonusLine[]>([])
-  const [pendingCount, setPendingCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionStates, setActionStates] = useState<Record<string, CardActionState>>({})
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({})
   const [justReviewed, setJustReviewed] = useState<Set<string>>(() => new Set())
 
-  const fetchPendingCount = useCallback(async () => {
+  const fetchAllLines = useCallback(async () => {
     try {
-      // Every line the person may see, once: the pending badge and the ticker both count these same rows.
+      // Every line the person may see, once: the ticker counts these same rows.
       const response = await fetch('/api/admin/payroll/bonus-lines?status=all')
       if (!response.ok) return
       const payload: unknown = await response.json()
@@ -351,9 +352,8 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         .map(normalizeBonusLine)
         .filter((line): line is BonusLine => line !== null)
       setAllLines(parsed)
-      setPendingCount(parsed.filter((line) => line.status === 'pending_approval').length)
     } catch {
-      // Keep previous count on failure.
+      // Keep the previous numbers on failure.
     }
   }, [])
 
@@ -376,13 +376,9 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         .filter((line): line is BonusLine => line !== null)
 
       setLines(parsed)
-      if (filter === 'pending_approval') {
-        setPendingCount(parsed.length)
-      }
       if (filter === 'all') {
-        // The All tab already holds every line: it also feeds the tiles and the badge (no second request).
+        // The All tab already holds every line: it also feeds the tiles (no second request).
         setAllLines(parsed)
-        setPendingCount(parsed.filter((line) => line.status === 'pending_approval').length)
       }
     } catch {
       setLoadError('Unable to load bonus lines')
@@ -397,8 +393,8 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
   }, [statusFilter, loadLines])
 
   useEffect(() => {
-    if (statusFilter !== 'all') void fetchPendingCount()
-  }, [statusFilter, fetchPendingCount])
+    if (statusFilter !== 'all') void fetchAllLines()
+  }, [statusFilter, fetchAllLines])
   const tiles = bonusTiles(allLines && windows ? computeBonusStats(allLines, windows) : null)
   const shownLines = weekOnly && windows ? lines.filter((l) => bonusApprovedSoFar(l, windows)) : lines
 
@@ -457,10 +453,9 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       setJustReviewed((prev) => new Set(prev).add(lineId))
 
       if (statusFilter === 'pending_approval') {
-        // On the Pending view: decrement count and remove card after the ✓ Done flash.
+        // On the Pending view: remove the card after the ✓ Done flash.
         // Don't update status on the card — it's leaving the list anyway, and updating
         // before removal causes a visible "Approved" chip flicker under the overlay.
-        setPendingCount((count) => Math.max(0, count - 1))
         window.setTimeout(() => {
           setJustReviewed((prev) => {
             const next = new Set(prev)
@@ -502,7 +497,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         }, 1500)
       }
       // The tiles and the badge count the same rows: re-read them after every decision, on every tab.
-      void fetchPendingCount()
+      void fetchAllLines()
     } catch (err) {
       setActionStates((prev) => ({ ...prev, [lineId]: 'error' }))
       setActionErrors((prev) => ({
@@ -517,15 +512,10 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       <PageHeader
         title="Bonuses"
         subtitle={bonusIntro(features)}
-        meta={pendingCount > 0 ? (
-          <span className="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-900">
-            {pendingCount} pending
-          </span>
-        ) : undefined}
         className="pb-0"
       />
 
-      <section aria-label="Bonuses at a glance"><StatTiles phoneRow tiles={tiles} className="sm:grid-cols-3" /></section>
+      <section aria-label="Bonuses at a glance"><StatTiles tiles={tiles} className="sm:grid-cols-3" /></section>
 
       <div className="flex gap-1 overflow-x-auto border-b border-surface-line [&>*]:shrink-0">
         {STATUS_FILTERS.map((filter) => (

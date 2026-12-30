@@ -7,6 +7,7 @@ import PayrollStatementView from '@/components/payroll/PayrollStatementView'
 import { Select } from '@/components/ui/field'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
+import { formatDate } from '@/lib/format'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 
 type PeriodOption = {
@@ -80,7 +81,7 @@ export default function CommissionStatementPage() {
             <Select className="sm:min-w-[18rem]" value={periodId} onChange={(e) => changePeriod(e.target.value)}>
               {periods.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.period_label} — pay {p.scheduled_pay_date} ({p.status})
+                  Pay {formatDate(p.scheduled_pay_date)} · {p.status}
                 </option>
               ))}
             </Select>

@@ -1,6 +1,8 @@
 'use client'
 
+import { Card } from '@/components/ui/card'
 import { PHONE_CARDS } from '@/components/ui/phone-cards'
+import { formatDate, formatDatesInText, formatDateShort } from '@/lib/format'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import {
   adjustmentsLabel,
@@ -30,18 +32,13 @@ function overrideKey(jobId: string, role: string) {
   return `${jobId}|${role}`
 }
 
+/** "Oct 19 – Oct 25, 2026": the period's first and last day in company time. */
 function formatPeriodDateRange(startAt: string, endAt: string) {
   const startDate = getEasternDateIso(startAt)
   const inclusiveEndDate = getEasternDateIso(
     new Date(new Date(endAt).getTime() - 1).toISOString()
   )
-  const formatDate = (date: string | null) => {
-    if (!date) return '—'
-    const [year, month, day] = date.split('-')
-    return `${month}/${day}/${year}`
-  }
-
-  return `${formatDate(startDate)}-${formatDate(inclusiveEndDate)}`
+  return `${formatDateShort(startDate)} – ${formatDate(inclusiveEndDate)}`
 }
 
 export default function PayrollStatementView({
@@ -77,6 +74,9 @@ export default function PayrollStatementView({
   const labels = statement.payLabels ?? {}
   const ADJ_WORD = payWord('commission_adjustments', labels)
   const COMMISSION_WORD = payWord('statement_commission', labels)
+  // An open week has no final total yet.
+  const approved = period.status === 'locked' || period.status === 'paid'
+  const totalWord = approved ? 'Net payout' : 'Pay so far'
   const hasNonCommissionEarnings =
     (periodUnits?.total ?? 0) > 0 || (hourly?.total ?? 0) > 0
 
@@ -89,55 +89,49 @@ export default function PayrollStatementView({
         >
           <p className="font-semibold">Deficit — {ADJ_WORD.toLowerCase()} exceed earnings</p>
           <p className="mt-1 text-sm">
-            Net payout {formatPayrollMoney(totals.netPayout)} after{' '}
+            {totalWord} {formatPayrollMoney(totals.netPayout)} after{' '}
             {formatPayrollMoney(totals.chargebacksApplied)} in {ADJ_WORD.toLowerCase()}.
           </p>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 max-sm:gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard
-          label="Period"
-          value={formatPeriodDateRange(period.startAt, period.endAt)}
-        />
-        <SummaryCard label="Pay date" value={period.payDate} />
-        <SummaryCard label="Rep" value={rep.name} />
-        {(totals.adjustments ?? 0) !== 0 && (
-          <SummaryCard label={adjustmentsLabel(statement.adjustments)} value={formatPayrollMoney(totals.adjustments)} />
-        )}
-        <SummaryCard
-          label="Net payout"
-          value={formatPayrollMoney(totals.netPayout)}
-          highlight
-        />
-      </div>
+      <Card className="p-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
+          <Fact label="Period" value={formatPeriodDateRange(period.startAt, period.endAt)} />
+          <Fact label="Pay date" value={formatDate(period.payDate)} />
+          <Fact label="Rep" value={rep.name} />
+          <Fact label={totalWord} value={formatPayrollMoney(totals.netPayout)} big />
+        </dl>
+      </Card>
 
       <section>
         <h2 className="text-lg font-semibold text-ink mb-3">Projected breakdown</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-          <BreakdownChip label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
-          <BreakdownChip label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
+        <Card className="p-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+          <Fact label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
+          <Fact label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
           {totals.periodUnitEarnings > 0 && (
-            <BreakdownChip
+            <Fact
               label="Sit / sale pay"
               value={formatPayrollMoney(totals.periodUnitEarnings)}
             />
           )}
           {totals.bonusEarnings > 0 && (
-            <BreakdownChip
+            <Fact
               label="Bonuses"
               value={formatPayrollMoney(totals.bonusEarnings)}
             />
           )}
           {(totals.adjustments ?? 0) !== 0 && (
-            <BreakdownChip label={adjustmentsLabel(statement.adjustments)} value={formatPayrollMoney(totals.adjustments)} />
+            <Fact label={adjustmentsLabel(statement.adjustments)} value={formatPayrollMoney(totals.adjustments)} />
           )}
-          <BreakdownChip
+          <Fact
             label={ADJ_WORD}
             value={`−${formatPayrollMoney(totals.chargebacksApplied)}`}
           />
-          <BreakdownChip label="Status" value={period.status} />
-        </div>
+          <Fact label="Status" value={period.status.replace(/^./, (c) => c.toUpperCase())} />
+        </dl>
+        </Card>
       </section>
 
       {periodUnits && periodUnits.total > 0 && (
@@ -169,7 +163,7 @@ export default function PayrollStatementView({
                       <tr key={`${line.unitType}-${line.opportunityId}-${line.contractId ?? 'sit'}`}>
                         <td className="px-3 py-2 font-medium text-ink">{line.customerName}</td>
                         <td data-label="Pay type" className="px-3 py-2 text-ink">{line.payTypeLabel}</td>
-                        <td data-label="Date" className="px-3 py-2 tabular-nums text-ink">{line.eventDate || '—'}</td>
+                        <td data-label="Date" className="px-3 py-2 tabular-nums text-ink">{line.eventDate ? formatDateShort(line.eventDate) : '—'}</td>
                         <td data-label="Amount" className="px-3 py-2 text-right tabular-nums font-medium">
                           {formatPayrollMoney(line.amount)}
                         </td>
@@ -197,7 +191,7 @@ export default function PayrollStatementView({
             />
             <Row label="Hourly subtotal" value={formatPayrollMoney(hourly.total)} bold />
             {hourly.notes && (
-              <p className="text-ink pt-2 border-t">Notes: {hourly.notes}</p>
+              <p className="text-ink pt-2 border-t">Notes: {formatDatesInText(hourly.notes)}</p>
             )}
           </div>
         </section>
@@ -244,8 +238,8 @@ export default function PayrollStatementView({
                           {holdStatusLabel(d.holdStatus)}
                         </span>
                       </td>
-                      <td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate || '—'}</td>
-                      <td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate || '—'}</td>
+                      <td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate ? formatDateShort(d.ntpDate) : '—'}</td>
+                      <td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate ? formatDateShort(d.installDate) : '—'}</td>
                       <td data-label="Commissionable" className="px-3 py-2 text-right tabular-nums">
                         {d.commissionableAmount != null
                           ? formatPayrollMoney(d.commissionableAmount)
@@ -307,7 +301,7 @@ export default function PayrollStatementView({
                 key={b.id}
                 className="px-4 py-2 flex justify-between gap-4 border-l-4 border-l-green-500"
               >
-                <span className="text-ink">{b.description || b.bonusType}</span>
+                <span className="text-ink">{formatDatesInText(b.description || b.bonusType)}</span>
                 <span className="tabular-nums font-medium text-green-700">
                   {formatPayrollMoney(b.amount)}
                 </span>
@@ -323,7 +317,7 @@ export default function PayrollStatementView({
           <ul className="text-sm space-y-2 divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">
             {chargebacks.map((c) => (
               <li key={c.chargebackId} className="px-4 py-2 flex justify-between gap-4">
-                <span className="min-w-0 break-words text-ink">{`${payWord('advance_recovered', labels)}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
+                <span className="min-w-0 break-words text-ink">{formatDatesInText(`${payWord('advance_recovered', labels)}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`)}</span>
                 <span className="tabular-nums font-medium text-red-700">
                   −{formatPayrollMoney(c.appliedAmount)}
                 </span>
@@ -333,51 +327,15 @@ export default function PayrollStatementView({
         </section>
       )}
 
-      <footer className="border-t pt-4 grid grid-cols-1 gap-4 max-sm:gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
-        <SummaryCard label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
-        {totals.periodUnitEarnings > 0 && (
-          <SummaryCard label="Sit / sale pay" value={formatPayrollMoney(totals.periodUnitEarnings)} />
-        )}
-        {totals.bonusEarnings > 0 && (
-          <SummaryCard label="Bonuses" value={formatPayrollMoney(totals.bonusEarnings)} />
-        )}
-        <SummaryCard
-          label="Net payout"
-          value={formatPayrollMoney(totals.netPayout)}
-          highlight
-        />
-      </footer>
     </div>
   )
 }
 
-function SummaryCard({
-  label,
-  value,
-  highlight,
-}: {
-  label: string
-  value: string
-  highlight?: boolean
-}) {
+function Fact({ label, value, big }: { label: string; value: string; big?: boolean }) {
   return (
-    <div className="rounded-card border border-surface-line bg-surface px-4 py-3 shadow-card max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-3 max-sm:py-2">
-      <p className="text-sm font-medium text-ink uppercase tracking-wide">{label}</p>
-      <p
-        className={`mt-1 text-lg font-semibold tabular-nums max-sm:mt-0 max-sm:text-right max-sm:text-base ${highlight ? 'text-brand-800' : 'text-ink'}`}
-      >
-        {value}
-      </p>
-    </div>
-  )
-}
-
-function BreakdownChip({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-box border border-surface-line bg-surface px-3 py-2">
-      <p className="text-sm text-ink">{label}</p>
-      <p className="font-medium tabular-nums">{value}</p>
+    <div className="min-w-0">
+      <dt className="text-sm text-ink">{label}</dt>
+      <dd className={`break-words tabular-nums text-ink ${big ? 'text-ui-xl font-bold' : 'font-semibold'}`}>{value}</dd>
     </div>
   )
 }
