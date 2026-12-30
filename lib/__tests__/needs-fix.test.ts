@@ -15,6 +15,7 @@ const world = {
   invoices: [] as Array<{ jobId: string; dueAt: string; balanceCents: number }>,
   fail: false,
   hidden: false,
+  costLines: [] as Array<{ approved: boolean }>,
 }
 const problem = (code: HealthProblemCode, blocksPay = false) => ({ code, area: 'ops' as const, message: '', fixLabel: '', fixHref: '#', blocksPay })
 jest.mock('@/lib/data-health', () => {
@@ -27,6 +28,8 @@ jest.mock('@/lib/data-health', () => {
     },
   }
 })
+jest.mock('@/lib/org-features', () => ({ ...jest.requireActual('@/lib/org-features'), loadOrgFeatures: async () => ({ jobCosts: true }) }))
+jest.mock('@/lib/job-cost-ledger', () => ({ loadJobCostLedger: async () => new Map(), ledgerSummaryFor: () => ({ hasUnreviewed: world.costLines.some((l) => !l.approved) }) }))
 jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: world.job, error: null }) }) }) }) }) }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: true, canEditJobs: true }) }))
 jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: async () => true }))
@@ -47,6 +50,7 @@ beforeEach(() => {
   world.invoices = []
   world.fail = false
   world.hidden = false
+  world.costLines = []
 })
 
 const caps = { edit: true, billing: true }
@@ -68,7 +72,7 @@ describe('links', () => {
     expect(list([q('unpaid-invoices', 'i1', { jobId: 'j1', overdue: true })]).rows[0].action?.href).toBe('/ops/jobs/j1?fix=invoice_overdue')
     expect(list([q('unpaid-invoices', 'i1', { jobId: 'j1' })]).rows).toEqual([])
   })
-  it.each(Object.keys(FIX_ISSUES).filter((k) => !['no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done'].includes(k)))('data health %s', (code) => {
+  it.each(Object.keys(FIX_ISSUES).filter((k) => !['unreviewed_costs', 'no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done'].includes(k)))('data health %s', (code) => {
     const health = { generatedAt: '', count: 1, appointments: [], jobs: [{ kind: 'job' as const, jobId: 'j1', jobNumber: '1', status: 'sold', addressText: null, problems: [problem(code as HealthProblemCode)] }] }
     expect(list([], health).rows[0]).toMatchObject({ sentence: `Melony: ${FIX_ISSUES[code as FixKey].problem}`, action: { href: jobFixHref('j1', code as FixKey) } })
   })
@@ -83,8 +87,10 @@ describe('links', () => {
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
   })
   it('every issue has a highlight target on the job page', () => {
-    const src = ['app/ops/jobs/[id]/JobDetailClient.tsx', 'components/ops/JobPermitsCard.tsx'].map((f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')).join('\n')
+    const src = ['app/ops/jobs/[id]/JobDetailClient.tsx', 'components/ops/JobPermitsCard.tsx', 'components/ops/JobFileWorkspaceCard.tsx'].map((f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')).join('\n')
     const marked = new Set(Array.from(src.matchAll(/data-fix="([^"]+)"/g)).flatMap((m) => m[1].split(' ')))
+    // The cost card marks its lines from code (approvalSpot), not a literal attribute.
+    if (/\? 'unreviewed_costs' : undefined/.test(src)) marked.add('unreviewed_costs')
     expect(Object.keys(FIX_ISSUES).filter((k) => !marked.has(k))).toEqual([])
   })
 })
@@ -104,6 +110,17 @@ describe('is it fixed', () => {
     expect((await state())!.open.sort()).toEqual(['install_past_due', 'invoice_overdue', 'materials_to_order', 'no_closer', 'permit_pending'])
     expect(isInstallPastDue(world.job, '2026-12-23')).toBe(true)
     expect(isJobAwaitingMaterials(world.job)).toBe(true)
+  })
+  it('cost lines waiting for approval: payroll admins only, a cancelled job too; approved = already done', async () => {
+    world.costLines = [{ approved: false }]
+    expect((await state(ops))!.open).toContain('unreviewed_costs')
+    world.job.status = 'cancelled'
+    expect((await state())!.open).toEqual(['unreviewed_costs'])
+    world.costLines[0].approved = true
+    expect(fixOutcome('unreviewed_costs', (await state())!)).toBe('done')
+    world.job.status = 'sold'
+    world.costLines[0].approved = false
+    expect(await state({ id: 'u4', org_id: 'o1', role: 'project_manager' })).toBeNull() // nobody else gets an answer at all
   })
   it('ops is never checked for (or told about) the owner’s codes', async () => {
     world.problems = ['no_closer', 'permit_pending']

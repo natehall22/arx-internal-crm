@@ -85,6 +85,7 @@ export const JOB_FIX_TABS: Record<string, JobTab> = {
   collected_but_short: 'money',
   invoice_overdue: 'money',
   completed_no_costs: 'money',
+  unreviewed_costs: 'money',
   no_signed_contract: 'money',
   missing_commission_base: 'money',
   commission_base_mismatch: 'money',

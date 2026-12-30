@@ -1,8 +1,10 @@
 /**
  * Put an element at the top of the view and keep it there while the parts above it are still loading, until the person
- * scrolls, taps or types, or HOLD_MS passes. The element does not have to exist yet. Returns the stop function.
+ * scrolls, taps or types, or HOLD_MS passes after it is first drawn. It does not have to exist or show yet (a card still
+ * reading its data stays hidden): it is waited for up to WAIT_MS. Returns the stop function.
  */
 export const HOLD_MS = 3000
+export const WAIT_MS = 20000
 const TICK_MS = 100
 const TOOK_OVER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
 
@@ -12,14 +14,17 @@ export function holdInView(find: () => HTMLElement | null, opts: { once?: boolea
   let leftAt = 0
   let timer = 0
   let end = 0
+  let cap = 0
   const stop = () => {
     window.clearInterval(timer)
     window.clearTimeout(end)
+    window.clearTimeout(cap)
     TOOK_OVER.forEach((e) => window.removeEventListener(e, stop, true))
   }
   const hold = () => {
     const el = find()
     if (!el) return
+    if (!end && !opts.once && el.getClientRects().length > 0) end = window.setTimeout(stop, HOLD_MS)
     const now = `${Math.round(el.getBoundingClientRect().top + window.scrollY)}/${document.documentElement.scrollHeight}`
     if (now !== layout) {
       el.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -33,6 +38,6 @@ export function holdInView(find: () => HTMLElement | null, opts: { once?: boolea
   if (opts.once) return stop
   TOOK_OVER.forEach((e) => window.addEventListener(e, stop, { capture: true, passive: true }))
   timer = window.setInterval(hold, TICK_MS)
-  end = window.setTimeout(stop, HOLD_MS)
+  cap = window.setTimeout(stop, WAIT_MS)
   return stop
 }

@@ -113,6 +113,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     window.addEventListener('wheel', userMoved, { passive: true })
     window.addEventListener('touchmove', userMoved, { passive: true })
     window.addEventListener('pointerdown', userMoved)
+    window.addEventListener('keydown', userMoved)
 
     const paint = () => {
       if (!state) return
@@ -148,6 +149,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         el.scrollIntoView({ block: 'start' })
         landed = true
         if (gaveUp) settled = true
+        // Drawn after the patient time (a slow card): settle shortly after landing on it.
+        else if (!patient && !settled) later(() => { settled = true }, 1500)
         // Focus belongs to a ringed spot only.
         // A pointer at a schedule card does not take focus (a second outline on one card only); a form field does.
         if (!focused && el.hasAttribute('data-fix-on') && (ask.url || el.matches('input, textarea, select'))) {
@@ -197,7 +200,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         // Cards above the spot load after the page: settle on it a few times.
         go()
         for (const ms of [600, 1500]) later(() => { paint(); go() }, ms)
-        later(() => { patient = false; setNote(null); paint(); go(); settled = true }, 3000)
+        later(() => { patient = false; setNote(null); paint(); go(); settled = landed }, 3000)
         return
       }
       paint()
@@ -248,6 +251,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       window.removeEventListener('wheel', userMoved)
       window.removeEventListener('touchmove', userMoved)
       window.removeEventListener('pointerdown', userMoved)
+      window.removeEventListener('keydown', userMoved)
       document.querySelectorAll<HTMLElement>('[data-fix-on]').forEach(unmark)
       refresh()
     }

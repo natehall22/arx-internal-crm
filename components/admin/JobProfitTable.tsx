@@ -14,10 +14,13 @@ import { cn } from '@/lib/cn'
 import { hueColor } from '@/lib/color-code'
 import { formatMoney } from '@/lib/format'
 import { computeStatChange } from '@/lib/stat-change'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitHref, profitStateFromParams, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { jobFixHref } from '@/lib/needs-fix'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
+
+const TRACKER_PATH = '/admin/job-profit-tracker'
 
 const pct = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(1)}%`)
 const money = (c: { getValue: () => unknown }) => formatMoney(Number(c.getValue()) || 0)
@@ -44,8 +47,8 @@ function commissionLines(r: ProfitRow) {
 function Unreviewed({ row, canApprove }: { row: ProfitRow; canApprove: boolean }) {
   if (!row.unreviewed) return null
   return (
-    <span className="ml-1 inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens this job\'s costs, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
-      {canApprove ? <Link href={`/ops/jobs/${row.id}#job-costs-section`} className="-my-3 inline-flex min-h-tap min-w-tap items-center justify-center underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
+    <span className="ml-1 inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens the line on the job, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
+      {canApprove ? <Link href={jobFixHref(row.id, 'unreviewed_costs')} className="-my-3 inline-flex min-h-tap min-w-tap items-center justify-center underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
     </span>
   )
 }
@@ -221,7 +224,7 @@ function Breakdown({ row: r, canApprove }: { row: ProfitRow; canApprove: boolean
       {r.notes ? <p className="mt-2 whitespace-pre-wrap break-words text-ui-sm">Notes: {r.notes}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button asChild><Link href={`/ops/jobs/${r.id}`}>Open job</Link></Button>
-        <Link href={`/ops/jobs/${r.id}#job-costs-section`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold underline underline-offset-2">Cost lines</Link>
+        <Link href={`/ops/jobs/${r.id}?tab=money#job-costs-section`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold underline underline-offset-2">Cost lines</Link>
         <Unreviewed row={r} canApprove={canApprove} />
       </div>
     </div>
@@ -367,7 +370,7 @@ export default function JobProfitTable({
   oldestLoaded?: string | null
   capped?: boolean
   commissionError?: boolean
-  /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the job's Costs section. */
+  /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the first cost line waiting. */
   canApprove?: boolean
   /** reports:export, answered by the server: Excel and CSV. */
   canExport?: boolean
@@ -375,8 +378,21 @@ export default function JobProfitTable({
   initialFilters?: Record<string, string>
   initialSearch?: string
 }) {
-  const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: initialFilters ?? {}, search: initialSearch })
-  const onState = React.useCallback((s: ViewState) => setBar({ chosen: s.filters ?? {}, search: s.search }), [])
+  // The bar lives in the address, so Back from a job finds the list as it was (the props are then the first load's, out of date).
+  const [start] = React.useState(() => {
+    if (typeof window === 'undefined' || window.location.pathname !== TRACKER_PATH) return { filters: initialFilters ?? {}, search: initialSearch }
+    return profitStateFromParams(Object.fromEntries(new URLSearchParams(window.location.search)))
+  })
+  const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: start.filters, search: start.search })
+  const onState = React.useCallback((s: ViewState) => {
+    setBar({ chosen: s.filters ?? {}, search: s.search })
+    if (window.location.pathname !== TRACKER_PATH) return
+    const next = profitHref(TRACKER_PATH, s.filters ?? {}, {}, s.search)
+    // Safari refuses more than 100 of these in 30 seconds (fast typing in the search box): the next one catches up.
+    try {
+      if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next)
+    } catch {}
+  }, [])
   const m = React.useMemo<TickerMonthDays>(() => month ?? { monthStart: '9999-01-01', today: '9999-01-01', prevStart: '9999-01-01', prevEnd: '9999-01-01' }, [month])
   const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded, commissionError), [rows, bar, m, oldestLoaded, commissionError])
   const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen, bar.search), [ticker, bar.chosen, bar.search])
@@ -434,8 +450,8 @@ export default function JobProfitTable({
         filters={PROFIT_FILTERS}
         filterChips
         systemViews={PROFIT_SYSTEM_VIEWS}
-        initialFilters={initialFilters}
-        initialSearch={initialSearch}
+        initialFilters={start.filters}
+        initialSearch={start.search}
         onStateChange={onState}
         keepFilterKeys={KEEP_ON_VIEW}
         noun={['job', 'jobs']}

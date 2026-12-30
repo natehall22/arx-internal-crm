@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-30 · A link to a spot gave up after 3 seconds while the card was still hidden reading its data, so the person was left at the top of the page. Test a deep link with the target's data held back past every timer, and with the address redirected (a soft redirect can drop the #hash; `?fix=` / `?tab=` survive).
 - 2026-12-30 · Before paying per record, check what a reschedule does: here it cancels the row and makes a new one with a new id, so "once per appointment" paid twice. Key by the deal, and drop what was already paid before counting a daily limit (but what was paid for the SAME day keeps its place, or a second run pays past the limit).
 - 2026-12-30 · A "when it happened" date in a reporting view can move (`rpt_sits.sat_at` is the last time the outcome was saved), so paying by day pays the same deal again. Before paying on a date, read the view, key the payment by the thing, and test: saved again after payment, and saved again when it is older than the program.
 - 2026-12-30 · Visits filtered by the visit's person were matched against sits filtered by the deal's person, so 40 of 40 that happened read as 50%. When two lists are matched after filtering by person, filter only the first; test a record whose two sides credit different people.
