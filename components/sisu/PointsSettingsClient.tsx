@@ -6,7 +6,7 @@ import { card, input, linkBtn, primaryBtn, pts } from '@/components/sisu/store-s
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from '@/components/ui/toast'
 import { RANK_METRICS, type RankMetric } from '@/lib/reporting/rankings'
-import { FOCUS_TIMES, timesWord } from '@/lib/sisu-work-points'
+import { FOCUS_TIMES, shortDay, timesWord } from '@/lib/sisu-work-points'
 import type { PointsSettings } from '@/lib/sisu-work-points-db'
 
 type Boxes = Record<RankMetric, string>
@@ -20,10 +20,10 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
   const [on, setOn] = useState(initial.on)
   const [values, setValues] = useState(toBoxes(initial.values))
   const [caps, setCaps] = useState(toBoxes(initial.caps))
-  const [metrics, setMetrics] = useState<RankMetric[]>(initial.focus?.metrics ?? [])
-  const [times, setTimes] = useState(String(initial.focus?.times ?? 2))
-  const [startsOn, setStartsOn] = useState(initial.focus?.startsOn ?? initial.today)
-  const [endsOn, setEndsOn] = useState(initial.focus?.endsOn ?? '')
+  const [metrics, setMetrics] = useState<RankMetric[]>([])
+  const [times, setTimes] = useState('2')
+  const [startsOn, setStartsOn] = useState(initial.today)
+  const [endsOn, setEndsOn] = useState('')
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
 
@@ -41,7 +41,7 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
       if (json.settings) {
         const s = json.settings as PointsSettings
         setData(s)
-        if (body.action === 'end_focus') {
+        if (body.action === 'set_focus') {
           setMetrics([])
           setTimes('2')
           setStartsOn(s.today)
@@ -58,11 +58,16 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
   }
 
   const example = data.metrics.reduce((sum, m) => sum + (Number(values[m]) || 0) * EXAMPLE_WEEK[m], 0)
+  // What one person makes on a day that hits every limit: a prize that costs less can be had in a day.
+  const fullDay = on ? data.metrics.reduce((sum, m) => sum + (Number(values[m]) || 0) * (Number(caps[m]) || 0), 0) : 0
+  const cheap = data.prizes.filter((p) => p.points < fullDay)
   const label = 'text-sm font-semibold text-ink'
 
   return (
     <div className="max-w-2xl space-y-4">
       {!data.ready ? <p className={`${card} text-base text-ink`}>{data.message}</p> : null}
+
+      {data.lateSince ? <p role="alert" className={`${card} text-base font-semibold text-ink`}>Points not added since {data.lateSince}. It is tried again every hour. Days older than two weeks are not added later.</p> : null}
 
       <form className={`${card} text-ink`} aria-label="Points for work" onSubmit={(e) => { e.preventDefault(); void send({ action: 'save_values', on, values, caps }, on ? 'Saved. It counts from now.' : 'Saved. Points for work are off.') }}>
         <h2 className="text-lg font-bold">Points for work</h2>
@@ -80,8 +85,16 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
             </li>
           ))}
         </ul>
+        {data.noSat ? <p className="mb-2 text-base">{data.noSat}</p> : null}
         <p className="text-base">0 points earns nothing. A sale pays both the person who set it and the person who sold it.</p>
         <p className="mt-2 text-base">Example week ({data.metrics.map((m) => `${EXAMPLE_WEEK[m]} ${EXAMPLE_WEEK[m] === 1 ? data.words[m].one.toLowerCase() : data.words[m].many}`).join(', ')}): <span className="font-bold tabular-nums">{pts(example)} points</span>. Price your prizes against that.</p>
+        {cheap.length > 0 ? (
+          <div className="mt-2 rounded-ui border border-surface-line bg-surface-subtle p-3 text-base">
+            <p className="font-semibold">A busy day can earn {pts(fullDay)} points.</p>
+            {cheap.slice(0, 5).map((p, i) => <p key={i} className="break-words">{p.name}, {pts(p.points)} points: less than one busy day.</p>)}
+            {cheap.length > 5 ? <p>And {cheap.length - 5} more.</p> : null}
+          </div>
+        ) : null}
         <p className="mt-2 text-base">Points are added {data.waitDays} full days after the work. After that nothing is taken back on its own; the owner can adjust a person&apos;s points in Manage store.</p>
         <button type="submit" disabled={saving || !data.ready} className={`${primaryBtn} mt-3 w-full sm:w-auto`}>{saving ? 'Saving…' : 'Save points'}</button>
       </form>
@@ -89,8 +102,17 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
       {data.on && data.ready ? (
         <form className={`${card} text-ink`} aria-label="Focus" onSubmit={(e) => { e.preventDefault(); void send({ action: 'set_focus', metrics, times: Number(times), startsOn, endsOn }, 'Focus saved') }}>
           <h2 className="text-lg font-bold">Focus</h2>
-          <p className="text-base">Make something worth more for some days. It ends by itself.</p>
-          {data.focusText ? <p className="mt-2 rounded-ui bg-theme-accent-fill px-3 py-2 text-base font-semibold text-theme-on-accent">{data.focusLive ? 'On now: ' : 'Coming up: '}{data.focusText}</p> : null}
+          <p className="text-base">Make something worth more for some days. It ends by itself. You can line up the next one now.</p>
+          {data.focuses.length > 0 ? (
+            <ul className="mt-2 divide-y divide-surface-line">
+              {data.focuses.map((f) => (
+                <li key={`${f.startsOn}|${f.endsOn}|${f.metrics.join()}`} className="flex items-center justify-between gap-3 py-2">
+                  <p className="min-w-0 break-words text-base"><span className="font-semibold">{f.live ? 'On now' : `Starts ${shortDay(f.startsOn)}`}:</span> {f.text}</p>
+                  <button type="button" disabled={saving} className={`${linkBtn} shrink-0`} onClick={() => void send({ action: 'end_focus', metrics: f.metrics, startsOn: f.startsOn, endsOn: f.endsOn }, f.live ? 'Focus ended' : 'Focus removed')}>{f.live ? 'End now' : 'Remove'}</button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <fieldset className="mt-2">
             <legend className={label}>What to focus on</legend>
             {data.metrics.filter((m) => data.values[m] > 0).map((m) => (
@@ -107,8 +129,7 @@ export default function PointsSettingsClient({ initial }: { initial: PointsSetti
           </div>
           <p className="mt-2 text-base">If it starts today, it counts from when you save.</p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={saving} className={primaryBtn}>{saving ? 'Saving…' : 'Save focus'}</button>
-            {data.focus ? <button type="button" disabled={saving} className={linkBtn} onClick={() => void send({ action: 'end_focus' }, 'Focus ended')}>{data.focusLive ? 'End it now' : 'Remove it'}</button> : null}
+            <button type="submit" disabled={saving} className={primaryBtn}>{saving ? 'Saving…' : 'Add focus'}</button>
           </div>
         </form>
       ) : null}

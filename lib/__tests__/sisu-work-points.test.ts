@@ -11,7 +11,7 @@ import { join } from 'path'
 import { mergeSettingsAt } from '@/lib/org-settings'
 import { creditedRows, fetchPeriodMetricRows, summarizePeriodRows, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
 import { loadStore } from '@/lib/sisu-store-db'
-import { dayLedgerRows, priceAt, readVersions, SUGGESTED_CAPS, SUGGESTED_VALUES, withVersion, type PointsVersion } from '@/lib/sisu-work-points'
+import { dayLedgerRows, groupWorkDays, priceAt, readVersions, SUGGESTED_CAPS, SUGGESTED_VALUES, withVersion, type PointsVersion } from '@/lib/sisu-work-points'
 import { endPointsFocus, loadEarnInfo, loadPointsSettings, savePointsFocus, savePointValues, settleWorkPoints, WORK_POINTS_NOT_READY } from '@/lib/sisu-work-points-db'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -32,20 +32,27 @@ const NONE: PeriodMetricRows = { doors: [], sets: [], sits: [], sales: [], calen
 let work: PeriodMetricRows = NONE
 /** The reader as the database answers it: only this window. */
 const serve = () =>
-  (fetchPeriodMetricRows as jest.Mock).mockImplementation(async (_c: unknown, a: { startIso: string; endIso: string }) => {
-    const inside = <T extends { at: string }>(l: T[]) => l.filter((r) => r.at >= a.startIso && r.at < a.endIso)
-    return { doors: inside(work.doors), sets: inside(work.sets), sits: inside(work.sits), sales: inside(work.sales), calendar: [] }
+  (fetchPeriodMetricRows as jest.Mock).mockImplementation(async (_c: unknown, a: { startIso: string; endIso: string; only?: string[] }) => {
+    const inside = <T extends { at: string }>(k: string, l: T[]) => (a.only && !a.only.includes(k) ? [] : l.filter((r) => r.at >= a.startIso && r.at < a.endIso))
+    return { doors: inside('doors', work.doors), sets: inside('sets', work.sets), sits: inside('sits', work.sits), sales: inside('sales', work.sales), calendar: [] }
   })
 const door = (id: string, at: string, disposition: string | null = 'not_home') => ({ user_id: id, disposition, at })
 const sit = (opp: string, at: string, who = closer.id) => ({ opportunity_id: opp, setter_user_id: setter.id, closer_user_id: who, at })
 const sale = (opp: string, at: string) => ({ key: opp, opportunity_id: opp, setter_user_id: setter.id, closer_user_id: closer.id, at })
 
-function world(settings: Record<string, unknown> = {}, opts: { ready?: boolean } = {}) {
+const OUTCOMES = { inspection_outcomes: [{ id: 'sold', counts_as_sit: true, active: true }, { id: 'not_home' }] }
+const appt = (id: string, created_at: string, over: Record<string, unknown> = {}) => ({ id, org_id: ORG, opportunity_id: 'deal1', lead_id: 'lead1', canvasser_user_id: setter.id, created_at, appointment_type: 'inspection', status: 'scheduled', ...over })
+const setRow = (id: string, at: string) => ({ id, setter_user_id: setter.id, closer_user_id: closer.id, at })
+
+function world(extra: Record<string, unknown> = {}, opts: { ready?: boolean } = {}) {
   let n = 0
+  let stamp = 0
+  const settings = { ...OUTCOMES, ...extra }
   const person = (p: { id: string; role: string }, org = ORG) => ({ id: p.id, role: p.role, full_name: p.role, org_id: org, active: true, is_super_admin: false, manager_user_id: null, show_in_reports: true, custom_role_id: null })
   const db = createFakeDb(
     {
-      orgs: [{ id: ORG, timezone: TZ, settings }, { id: OTHER, timezone: TZ, settings: {} }],
+      orgs: [{ id: ORG, timezone: TZ, settings, updated_at: 'v0' }, { id: OTHER, timezone: TZ, settings: {}, updated_at: 'v0' }],
+      scheduled_appointments: [],
       users: [owner, admin, closer, setter, manager, ops].map((p) => person(p)).concat([person({ id: u(90), role: 'sales_rep' }, OTHER)]),
       custom_roles: [], sisu_contests: [], sisu_contest_entrants: [], sisu_store_items: [], sisu_prize_redemptions: [], sisu_points_ledger: [], sisu_audit_log: [], notifications: [],
     },
@@ -56,6 +63,7 @@ function world(settings: Record<string, unknown> = {}, opts: { ready?: boolean }
         merge_org_settings: (a, t) => {
           const org = t.orgs.find((o) => o.id === a.p_org_id)!
           org.settings = mergeSettingsAt(org.settings, a.p_path as string[], a.p_set as Record<string, unknown>, a.p_remove as string[])
+          org.updated_at = `merge-${++stamp}` // the database trigger moves it on every update
           return null
         },
       },
@@ -72,6 +80,7 @@ type World = ReturnType<typeof world>
 const setOf = (db: World) => db.tables.orgs[0].settings as { sisu?: { points?: { versions: PointsVersion[] }; pointsSettledThrough?: string } }
 const current = (db: World) => readVersions(setOf(db)).slice(-1)[0]?.from ?? null
 const turnOn = (db: World, at: string, over: Record<string, unknown> = {}) => savePointValues(db.client, ORG, owner, { on: true, values: VALUES, caps: CAPS, version: current(db), ...over }, new Date(at))
+const endFocus = (db: World, at: string, over: Record<string, unknown> = {}) => endPointsFocus(db.client, ORG, owner, { metrics: ['sat'], startsOn: '2027-01-05', endsOn: '2027-01-10', version: current(db), ...over }, new Date(at))
 const focus = (db: World, at: string, over: Record<string, unknown> = {}) => savePointsFocus(db.client, ORG, owner, { metrics: ['sat'], times: 2, startsOn: '2027-01-05', endsOn: '2027-01-10', version: current(db), ...over }, new Date(at))
 const ledger = (db: World) => db.tables.sisu_points_ledger.map((r) => [r.user_id === closer.id ? 'closer' : r.user_id === setter.id ? 'setter' : r.user_id, r.delta, r.source_key])
 const total = (db: World, id: string) => db.tables.sisu_points_ledger.filter((r) => r.user_id === id).reduce((s, r) => s + Number(r.delta), 0)
@@ -94,7 +103,7 @@ describe('off by default', () => {
     expect(store).toMatchObject({ available: true, work: { on: false } })
   })
   it('before the database update: nothing saves, nothing is awarded, nobody sees it as on', async () => {
-    const db = world({ sisu: { points: { versions: [{ from: '2027-01-01T00:00:00.000Z', on: true, values: VALUES, caps: CAPS, focus: null }] } } }, { ready: false })
+    const db = world({ sisu: { points: { versions: [{ from: '2027-01-01T00:00:00.000Z', on: true, values: VALUES, caps: CAPS, focuses: [] }] } } }, { ready: false })
     work = { ...NONE, doors: [door(setter.id, '2027-01-04T15:00:00.000Z')] }
     expect(await turnOn(db, '2027-01-04T12:00:00Z')).toEqual({ ok: false, status: 409, error: WORK_POINTS_NOT_READY })
     expect(await settleWorkPoints(db.client, ORG, new Date('2027-01-20T12:00:00Z'))).toEqual({ days: 0 })
@@ -129,7 +138,7 @@ describe('who may change points', () => {
   ])('refuses %j', async (over) => {
     const db = world()
     expect(await turnOn(db, '2027-01-04T12:00:00Z', over)).toMatchObject({ ok: false, status: 400 })
-    expect(setOf(db)).toEqual({})
+    expect(setOf(db).sisu).toBeUndefined()
   })
   it('a focus needs points on, an action that pays, real days in order, not over, 62 days at most', async () => {
     const db = world()
@@ -168,7 +177,7 @@ describe('what a day pays', () => {
     }
   })
   it('the daily limit counts the first ones, and says so', () => {
-    const versions: PointsVersion[] = [{ from: '2027-01-01T00:00:00.000Z', on: true, values: VALUES, caps: { ...CAPS, doors: 3, set: 1 }, focus: null }]
+    const versions: PointsVersion[] = [{ from: '2027-01-01T00:00:00.000Z', on: true, values: VALUES, caps: { ...CAPS, doors: 3, set: 1 }, focuses: [] }]
     const rows = { ...NONE, doors: [1, 2, 3, 4, 5].map((i) => door(setter.id, `2027-01-04T15:0${i}:00.000Z`)), sets: ['b', 'a'].map((id, i) => ({ id, setter_user_id: setter.id, closer_user_id: null, at: `2027-01-04T1${7 - i}:00:00.000Z` })) }
     const out = dayLedgerRows({ day: '2027-01-04', rows, people: [{ user_id: setter.id, lane: 'setters' }], versions, timeZone: TZ, contactDispositionIdSet: new Set() })
     expect(out.map((r) => [r.delta, r.reason, r.source_key])).toEqual([[3, '3 of 5 doors (daily limit) · Mon, Jan 4', `work:doors:2027-01-04:${setter.id}`], [10, 'Appointment set · Mon, Jan 4', `work:set:a:${setter.id}`]])
@@ -182,6 +191,170 @@ describe('what a day pays', () => {
     expect(db.tables.sisu_points_ledger).toHaveLength(0)
     expect((fetchPeriodMetricRows as jest.Mock).mock.calls.every(([, a]) => a.orgId === ORG)).toBe(true)
     expect(db.tables.orgs[1].settings).toEqual({})
+  })
+})
+
+describe('an appointment moved to another time (the old row is cancelled, a new one with a new id is made)', () => {
+  const key = `work:set:deal1:${setter.id}`
+  it('pays once when it is moved after it was paid', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.scheduled_appointments.push(appt('a1', '2027-01-04T15:00:00.000Z'))
+    work = { ...NONE, sets: [setRow('a1', '2027-01-04T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    db.tables.scheduled_appointments[0].status = 'cancelled'
+    db.tables.scheduled_appointments.push(appt('a2', '2027-01-09T15:00:00.000Z'))
+    work = { ...NONE, sets: [setRow('a2', '2027-01-09T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-13T05:30:00Z'))
+    expect(ledger(db)).toEqual([['setter', 10, key]])
+  })
+  it('moved before it was paid: still pays once, on the new row', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.scheduled_appointments.push(appt('a1', '2027-01-04T15:00:00.000Z', { status: 'cancelled' }), appt('a2', '2027-01-05T15:00:00.000Z'))
+    work = { ...NONE, sets: [setRow('a2', '2027-01-05T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-09T05:30:00Z'))
+    expect(ledger(db)).toEqual([['setter', 10, key]])
+  })
+  it('booked before points were on, moved after: pays nothing', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.scheduled_appointments.push(appt('a1', '2027-01-02T15:00:00.000Z', { status: 'cancelled' }), appt('a2', '2027-01-04T15:00:00.000Z'))
+    work = { ...NONE, sets: [setRow('a2', '2027-01-04T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    expect(db.tables.sisu_points_ledger).toHaveLength(0)
+  })
+  it('paid while it had only a lead, moved once it had a deal: once; another deal on that lead is another set', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.scheduled_appointments.push(appt('a1', '2027-01-04T15:00:00.000Z', { opportunity_id: null }))
+    work = { ...NONE, sets: [setRow('a1', '2027-01-04T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    db.tables.scheduled_appointments.push(appt('a2', '2027-01-05T15:00:00.000Z'))
+    work = { ...NONE, sets: [setRow('a2', '2027-01-05T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-09T05:30:00Z'))
+    expect(ledger(db)).toEqual([['setter', 10, `work:set:lead1:${setter.id}`]])
+  })
+})
+
+describe('the daily limit and what was already paid', () => {
+  it('one paid for another day does not use up a place; a second run of the same day never pays past the limit', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z', { caps: { ...CAPS, sat: 1 } })
+    work = { ...NONE, sits: [sit('o1', '2027-01-04T18:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    work = { ...NONE, sits: [sit('o1', '2027-01-05T10:00:00.000Z'), sit('o2', '2027-01-05T18:00:00.000Z'), sit('o3', '2027-01-05T19:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-09T05:30:00Z'))
+    setOf(db).sisu!.pointsSettledThrough = '2027-01-04'
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-09T06:30:00Z'))
+    expect(ledger(db).filter((r) => r[0] === 'closer').map((r) => r[2])).toEqual([`work:sat:o1:${closer.id}`, `work:sat:o2:${closer.id}`])
+  })
+})
+
+describe('a paper agreement uploaded days after it was signed', () => {
+  const start = async () => {
+    const db = world()
+    await turnOn(db, '2027-01-04T17:00:00Z', { caps: { ...CAPS, sales: 2 } })
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-12T05:30:00Z')) // paid through Jan 8
+    await turnOn(db, '2027-01-12T12:00:00Z', { values: { ...VALUES, sales: 500 } })
+    return db
+  }
+  it('pays at the value of the day it was signed, within that day\'s limit; signed before the start pays nothing', async () => {
+    const db = await start()
+    work = { ...NONE, sales: [sale('early', '2027-01-04T16:00:00.000Z'), ...['a', 'b', 'c'].map((o, i) => sale(o, `2027-01-06T1${5 + i}:00:00.000Z`))] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-13T05:30:00Z'))
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-14T05:30:00Z'))
+    expect(db.tables.sisu_points_ledger.filter((r) => r.user_id === closer.id).map((r) => [r.delta, r.work_day, r.source_key])).toEqual([[50, '2027-01-06', `work:sales:a:${closer.id}`], [50, '2027-01-06', `work:sales:b:${closer.id}`]])
+  })
+  it('a paid sale whose deal moves to another person is not paid again', async () => {
+    const db = await start()
+    work = { ...NONE, sales: [sale('a', '2027-01-06T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-13T05:30:00Z'))
+    work = { ...NONE, sales: [{ ...sale('a', '2027-01-06T15:00:00.000Z'), closer_user_id: manager.id }] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-14T05:30:00Z'))
+    expect(total(db, manager.id)).toBe(0)
+  })
+})
+
+describe('a company whose visits have no saved outcome that counts as sat', () => {
+  it.each([['never saved', {}], ['saved empty', { inspection_outcomes: [] }], ['none counts', { inspection_outcomes: [{ id: 'done' }, { id: 'old', counts_as_sit: true, active: false }] }]])('%s: sat is hidden, refused, and the owner is told why', async (_n, over) => {
+    const db = world()
+    db.tables.orgs[0].settings = over
+    const s = (await loadPointsSettings(db.client, ORG, owner))!
+    expect(s.metrics).toEqual(['doors', 'contacts', 'set', 'sales'])
+    expect([s.values.sat, s.noSat]).toEqual([0, expect.stringMatching(/Appointment sat can't earn points yet/)])
+    expect(await turnOn(db, '2027-01-03T12:00:00Z')).toMatchObject({ ok: false, status: 400, error: s.noSat })
+    expect(await turnOn(db, '2027-01-03T12:00:00Z', { values: s.values })).toEqual({ ok: true })
+    expect((await loadEarnInfo(db.client, ORG, closer, new Date('2027-01-04T12:00:00Z'))).actions.map((a) => a.metric)).toEqual(['doors', 'contacts', 'set', 'sales'])
+  })
+  it('has the line for nobody else', async () => {
+    expect((await loadPointsSettings(world().client, ORG, owner))!.noSat).toBeNull()
+  })
+})
+
+describe('two owners at once', () => {
+  it('both press Save from the same screen: one is kept, the other is told', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    const version = current(db)
+    const save = (who: typeof owner, doors: number) => savePointValues(db.client, ORG, who, { on: true, values: { ...VALUES, doors }, caps: CAPS, version }, new Date('2027-01-04T12:00:00Z'))
+    const answers = await Promise.all([save(owner, 7), save(admin, 9)])
+    expect(answers.filter((a) => a.ok)).toHaveLength(1)
+    expect(answers.find((a) => !a.ok)).toMatchObject({ status: 409, error: expect.stringMatching(/Changed by someone else/) })
+    expect(readVersions(setOf(db))).toHaveLength(2)
+    expect(readVersions(setOf(db))[1].values.doors).toBe(answers[0].ok ? 7 : 9)
+  })
+  it('another setting saved in the middle is kept, and the save still goes through', async () => {
+    const db = world()
+    ;(fetchPeriodMetricRows as jest.Mock).mockImplementationOnce(async () => {
+      Object.assign(db.tables.orgs[0], { settings: { ...(db.tables.orgs[0].settings as object), company_phone: '555' }, updated_at: 'someone' })
+      return NONE
+    })
+    expect(await turnOn(db, '2027-01-03T12:00:00Z')).toEqual({ ok: true })
+    expect(setOf(db)).toMatchObject({ company_phone: '555', sisu: { points: { versions: [expect.objectContaining({ on: true })] } } })
+  })
+  it('the start is never before the list of earlier work was read', async () => {
+    const db = world()
+    ;(fetchPeriodMetricRows as jest.Mock).mockImplementationOnce(async () => new Promise((ok) => setTimeout(() => ok(NONE), 60)))
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    expect(Date.parse(current(db)!) - Date.parse('2027-01-03T12:00:00Z')).toBeGreaterThanOrEqual(55)
+    expect((db.tables.sisu_audit_log.find((r) => r.action === 'points.worked_before')!.detail as { at: string }).at).toBe(current(db))
+  })
+})
+
+describe('what the owner and people see', () => {
+  it('days that did not get in are named, and gone once they are in', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-04T12:00:00Z')
+    const late = async (at: string) => (await loadPointsSettings(db.client, ORG, owner, new Date(at)))!.lateSince
+    expect(await late('2027-01-08T05:30:00Z')).toBeNull() // the newest day gets a few hours
+    expect(await late('2027-01-08T09:00:00Z')).toBe('Mon, Jan 4')
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T09:00:00Z'))
+    expect(await late('2027-01-08T09:00:00Z')).toBeNull()
+    expect(await late('2027-01-10T12:00:00Z')).toBe('Tue, Jan 5')
+  })
+  it('days given up on are written down once, even when the run after it keeps failing', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-04T12:00:00Z')
+    ;(fetchPeriodMetricRows as jest.Mock).mockRejectedValue(new Error('timeout'))
+    for (const h of ['12', '13', '14']) await expect(settleWorkPoints(db.client, ORG, new Date(`2027-02-10T${h}:00:00Z`))).rejects.toThrow('timeout')
+    expect(db.tables.sisu_audit_log.filter((r) => r.action === 'points.days_not_paid')).toHaveLength(1)
+  })
+  it('owners and office staff are told they do not earn; managers and reps on a board are not', async () => {
+    const db = world()
+    const earns = await Promise.all([owner, admin, ops, manager, closer, setter].map(async (p) => (await loadEarnInfo(db.client, ORG, p)).earns))
+    expect(earns).toEqual([false, false, false, true, true, true])
+  })
+  it('a hidden action never counts as the one that pays', async () => {
+    const db = world({ features: { canvassing: false } })
+    expect(await turnOn(db, '2027-01-03T12:00:00Z', { values: { doors: 5, contacts: 5, set: 0, sat: 0, sales: 0 } })).toMatchObject({ ok: false, status: 400 })
+  })
+  it('history shows a day of work as one line; other rows stay as they are', () => {
+    const w = (id: string, delta: number, reason: string, user_id = 'a') => ({ id, user_id, delta, reason, created_at: '2027-01-08T05:00:00Z', source: 'work' })
+    const other = { id: 'p', user_id: 'a', delta: 300, reason: '1st place · Friday blitz', created_at: '2027-01-08T06:00:00Z', source: 'contest_place' }
+    expect(groupWorkDays([other, w('1', 42, '42 doors · Mon, Jan 4'), w('2', 50, 'Sale · Mon, Jan 4'), w('3', 50, 'Sale · Mon, Jan 4'), w('4', 1, 'Door knocked · Sun, Jan 3'), w('5', 9, '9 doors · Mon, Jan 4', 'b')]).map((r) => [r.id, r.delta, r.reason])).toEqual([
+      ['p', 300, '1st place · Friday blitz'], ['1', 142, 'Mon, Jan 4: 42 doors, Sale ×2'], ['4', 1, 'Sun, Jan 3: Door knocked'], ['5', 9, 'Mon, Jan 4: 9 doors'],
+    ])
   })
 })
 
@@ -264,7 +437,7 @@ describe('no back pay; the value of the moment is the value paid', () => {
     const db = world()
     ;(fetchPeriodMetricRows as jest.Mock).mockRejectedValueOnce(new Error('timeout'))
     expect(await turnOn(db, '2027-01-03T12:00:00Z')).toMatchObject({ ok: false, status: 500 })
-    expect(setOf(db)).toEqual({})
+    expect(setOf(db).sisu).toBeUndefined()
   })
   it('values changed during a day and again before it is paid: each door at its own value', async () => {
     const db = world()
@@ -290,7 +463,7 @@ describe('focus', () => {
     const db = world()
     await turnOn(db, '2027-01-03T12:00:00Z')
     await focus(db, '2027-01-05T18:00:00Z')
-    await endPointsFocus(db.client, ORG, owner, { version: current(db) }, new Date('2027-01-07T18:00:00Z'))
+    await endFocus(db, '2027-01-07T18:00:00Z')
     expect([at(db, '2027-01-05T17:00:00Z'), at(db, '2027-01-05T19:00:00Z'), at(db, '2027-01-07T19:00:00Z')]).toEqual([20, 40, 20])
     expect(db.tables.sisu_audit_log.map((r) => r.action)).toEqual(expect.arrayContaining(['points.focus_saved', 'points.focus_ended']))
   })
@@ -299,15 +472,30 @@ describe('focus', () => {
     await turnOn(db, '2027-01-03T12:00:00Z')
     await focus(db, '2027-01-03T13:00:00Z')
     const during = await loadEarnInfo(db.client, ORG, closer, new Date('2027-01-07T12:00:00Z'))
-    expect(during).toMatchObject({ on: true, focus: 'Appointments sat are worth double through Sun, Jan 10.' })
+    expect(during).toMatchObject({ on: true, focus: ['Appointments sat are worth double through Sun, Jan 10.'], earns: true })
     expect(during.actions.find((a) => a.metric === 'sat')).toMatchObject({ label: 'Appointment sat', points: 40, usual: 20 })
-    for (const day of ['2027-01-04T12:00:00Z', '2027-01-11T05:00:00Z']) expect(await loadEarnInfo(db.client, ORG, closer, new Date(day))).toMatchObject({ focus: null })
+    for (const day of ['2027-01-04T12:00:00Z', '2027-01-11T05:00:00Z']) expect(await loadEarnInfo(db.client, ORG, closer, new Date(day))).toMatchObject({ focus: [] })
   })
   it('a company without canvassing sees no doors or contacts, for reps or in the settings', async () => {
     const db = world({ features: { canvassing: false } })
     await turnOn(db, '2027-01-03T12:00:00Z')
     expect((await loadEarnInfo(db.client, ORG, closer, new Date('2027-01-04T12:00:00Z'))).actions.map((a) => a.metric)).toEqual(['set', 'sat', 'sales'])
     expect((await loadPointsSettings(db.client, ORG, owner))!.metrics).toEqual(['set', 'sat', 'sales'])
+  })
+  it('two at once: this week\'s keeps running while next week\'s is lined up; the same action on the same days is refused; one ended leaves the other', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    await focus(db, '2027-01-05T12:00:00Z')
+    expect(await focus(db, '2027-01-07T12:00:00Z', { startsOn: '2027-01-11', endsOn: '2027-01-17', times: 3 })).toEqual({ ok: true })
+    expect([at(db, '2027-01-08T12:00:00Z'), at(db, '2027-01-12T12:00:00Z'), at(db, '2027-01-18T12:00:00Z')]).toEqual([40, 60, 20])
+    expect(await focus(db, '2027-01-07T12:01:00Z', { startsOn: '2027-01-10', endsOn: '2027-01-12' })).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/already has a focus from Tue, Jan 5 to Sun, Jan 10/) })
+    expect(await focus(db, '2027-01-07T12:02:00Z', { metrics: ['doors'], startsOn: '2027-01-10', endsOn: '2027-01-12' })).toEqual({ ok: true })
+    const count = readVersions(setOf(db)).length
+    expect(await focus(db, '2027-01-07T12:03:00Z', { startsOn: '2027-01-11', endsOn: '2027-01-17', times: 3 })).toEqual({ ok: true }) // sent again
+    expect(readVersions(setOf(db))).toHaveLength(count)
+    await endFocus(db, '2027-01-07T13:00:00Z')
+    expect([at(db, '2027-01-08T12:00:00Z'), at(db, '2027-01-12T12:00:00Z')]).toEqual([20, 60])
+    expect((await loadPointsSettings(db.client, ORG, owner, new Date('2027-01-08T12:00:00Z')))!.focuses.map((f) => [f.metrics, f.live])).toEqual([[['doors'], false], [['sat'], false]])
   })
   it('a service company reads its own word for an appointment', async () => {
     const db = world({ profile: { id: 'lawn_landscape', version: 1 } })
@@ -337,7 +525,7 @@ describe('clock changes', () => {
 
 describe('versions and migration', () => {
   it('old versions go, but the one still in force at the cutoff stays; garbage never pays', () => {
-    const v = (from: string) => ({ from, on: true, values: VALUES, caps: CAPS, focus: null })
+    const v = (from: string) => ({ from, on: true, values: VALUES, caps: CAPS, focuses: [] })
     const kept = withVersion([v('2026-01-01T00:00:00.000Z'), v('2026-02-01T00:00:00.000Z'), v('2027-01-01T00:00:00.000Z')], v(''), new Date('2027-01-10T00:00:00Z'))
     expect(kept.map((x) => x.from)).toEqual(['2026-02-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', '2027-01-10T00:00:00.000Z'])
     expect(readVersions({ sisu: { points: { versions: [{ from: 'x', on: true }, { from: '2027-01-01', on: true, values: { doors: 'lots' }, caps: CAPS }] } } })).toEqual([])

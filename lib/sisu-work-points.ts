@@ -13,7 +13,7 @@ import { isCalendarDateString } from '@/lib/time-frames'
 
 export type PerAction = Record<RankMetric, number>
 export type Focus = { metrics: RankMetric[]; times: number; startsOn: string; endsOn: string }
-export type PointsVersion = { from: string; on: boolean; values: PerAction; caps: PerAction; focus: Focus | null }
+export type PointsVersion = { from: string; on: boolean; values: PerAction; caps: PerAction; /** Current and coming, by first day; never two on the same action on the same day. */ focuses: Focus[] }
 
 /** Full days after a work day before its points are added: cancelled work drops out first. */
 export const POINTS_WAIT_DAYS = 3
@@ -23,6 +23,8 @@ export const MAX_ACTION_POINTS = 10_000
 export const MAX_DAILY_CAP = 1_000
 export const FOCUS_TIMES = [2, 3, 4, 5] as const
 export const MAX_FOCUS_DAYS = 62
+/** Current and coming focuses at once. */
+export const MAX_FOCUSES = 6
 /** Versions older than this are dropped, except the one still in force then. Longer than any day that can still be paid. */
 const KEEP_VERSIONS_MS = 45 * 86_400_000
 
@@ -66,7 +68,7 @@ export function readVersions(settings: unknown): PointsVersion[] {
       const values = perAction(v.values, 0, MAX_ACTION_POINTS)
       const caps = perAction(v.caps, 1, MAX_DAILY_CAP)
       const at = Date.parse(String(v.from ?? ''))
-      return values && caps && Number.isFinite(at) ? [{ from: new Date(at).toISOString(), on: v.on === true, values, caps, focus: readFocus(v.focus) }] : []
+      return values && caps && Number.isFinite(at) ? [{ from: new Date(at).toISOString(), on: v.on === true, values, caps, focuses: Array.isArray(v.focuses) ? v.focuses.flatMap((f) => readFocus(f) ?? []) : [] }] : []
     })
     .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
 }
@@ -80,14 +82,14 @@ export function versionAt(versions: readonly PointsVersion[], atMs: number): Poi
   return found
 }
 
-/** Is this day inside the focus? Days are the company's calendar days, so the clock changes in March and November don't matter. */
-export const focusOn = (focus: Focus | null, ymd: string): boolean => !!focus && focus.startsOn <= ymd && ymd <= focus.endsOn
+/** The focus on this action on this day, if any. Days are the company's calendar days, so the clock changes in March and November don't matter. */
+export const focusFor = (focuses: readonly Focus[], metric: RankMetric, ymd: string): Focus | null => focuses.find((f) => f.metrics.includes(metric) && f.startsOn <= ymd && ymd <= f.endsOn) ?? null
 
 /** What one action was worth at an instant: points, the most that count that day, and the focus multiplier (1 = none). */
 export function priceAt(versions: readonly PointsVersion[], metric: RankMetric, atMs: number, timeZone: string): { points: number; cap: number; times: number } {
   const v = versionAt(versions, atMs)
   if (!v?.on || !v.values[metric]) return { points: 0, cap: 0, times: 1 }
-  const times = focusOn(v.focus, ymdInZone(new Date(atMs), timeZone)) && v.focus!.metrics.includes(metric) ? v.focus!.times : 1
+  const times = focusFor(v.focuses, metric, ymdInZone(new Date(atMs), timeZone))?.times ?? 1
   return { points: v.values[metric] * times, cap: v.caps[metric], times }
 }
 
@@ -102,9 +104,11 @@ export function withVersion(versions: readonly PointsVersion[], next: Omit<Point
 
 // ─── Input ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function cleanValues(body: Record<string, unknown>): { value: Pick<PointsVersion, 'on' | 'values' | 'caps'> } | { error: string } {
+/** `shown` = the actions this company has; the others are saved as 0, so they never count as "at least one action". */
+export function cleanValues(body: Record<string, unknown>, shown: readonly RankMetric[] = RANK_METRICS): { value: Pick<PointsVersion, 'on' | 'values' | 'caps'> } | { error: string } {
   const values = perAction(body.values, 0, MAX_ACTION_POINTS)
   if (!values) return { error: 'Points are whole numbers, 0 or more. 0 earns nothing.' }
+  for (const m of RANK_METRICS) if (!shown.includes(m)) values[m] = 0
   const caps = perAction(body.caps, 1, MAX_DAILY_CAP)
   if (!caps) return { error: 'The most per day is a whole number from 1 to 1,000.' }
   if (typeof body.on !== 'boolean') return { error: 'Say if points for work are on or off.' }
@@ -112,7 +116,7 @@ export function cleanValues(body: Record<string, unknown>): { value: Pick<Points
   return { value: { on: body.on, values, caps } }
 }
 
-export function cleanFocus(body: Record<string, unknown>, values: PerAction, today: string): { value: Focus } | { error: string } {
+export function cleanFocus(body: Record<string, unknown>, values: PerAction, today: string, others: readonly Focus[] = [], words: ActionWords = actionWords()): { value: Focus } | { error: string } {
   const metrics = Array.isArray(body.metrics) ? RANK_METRICS.filter((m) => (body.metrics as unknown[]).includes(m)) : []
   if (!metrics.length) return { error: 'Pick what to focus on.' }
   if (metrics.some((m) => values[m] === 0)) return { error: 'That action earns 0 points. Give it points first.' }
@@ -124,8 +128,23 @@ export function cleanFocus(body: Record<string, unknown>, values: PerAction, tod
   if (endsOn < startsOn) return { error: 'The last day is before the first day.' }
   if (endsOn < today) return { error: 'The last day has passed.' }
   if (Math.round((parseDateValue(endsOn).getTime() - parseDateValue(startsOn).getTime()) / 86_400_000) >= MAX_FOCUS_DAYS) return { error: `A focus is ${MAX_FOCUS_DAYS} days at most.` }
+  const clash = others.find((f) => f.startsOn <= endsOn && startsOn <= f.endsOn && f.metrics.some((m) => metrics.includes(m)))
+  if (clash) return { error: `${words[clash.metrics.find((m) => metrics.includes(m))!].one} already has a focus from ${shortDay(clash.startsOn)} to ${shortDay(clash.endsOn)}. End that one first, or pick other days.` }
+  if (others.length >= MAX_FOCUSES) return { error: `${MAX_FOCUSES} focuses at once is the most.` }
   return { value: { metrics, times, startsOn, endsOn } }
 }
+
+/**
+ * Can this company record an appointment as sat? The boards' view (`rpt_sits`) reads only the outcomes SAVED in settings, so a
+ * company that never saved them has no sits at all, whatever defaults the settings screen shows.
+ */
+export function countsSits(settings: unknown): boolean {
+  const list = obj(settings).inspection_outcomes
+  const yes = (v: unknown) => v === true || v === 'true'
+  return Array.isArray(list) && list.some((o) => !!obj(o).id && yes(obj(o).counts_as_sit) && (obj(o).active == null || yes(obj(o).active)))
+}
+export const shownMetrics = (canvassing: boolean, settings: unknown): RankMetric[] =>
+  RANK_METRICS.filter((m) => (m === 'sat' ? countsSits(settings) : canvassing || (m !== 'doors' && m !== 'contacts')))
 
 // ─── Words ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -148,15 +167,19 @@ export const timesWord = (n: number): string => (n === 2 ? 'double' : n === 3 ? 
 
 export type WorkLedgerRow = { user_id: string; delta: number; reason: string; source: 'work'; source_key: string; work_day: string }
 
-/** What was already an appointment sat or a sale before points began: a later re-save moves its date, and it must not pay. */
-export type WorkedBefore = { at: string; sat: ReadonlySet<string>; sales: ReadonlySet<string> }
+/**
+ * What existed when an action STARTED earning: the appointments sat and the sales then (a later re-save moves their date, and
+ * they must not pay), and `set` = appointments set started then (one first booked before `at` does not pay when it is moved).
+ */
+export type WorkedBefore = { at: string; set: boolean; sat: ReadonlySet<string>; sales: ReadonlySet<string> }
 
 /**
- * The ledger rows a finished day earns. Doors and contacts: one row per person per day. Appointments and sales: one row each,
- * keyed by the thing itself, so an outcome saved again or an agreement signed again on another day never pays the same person twice.
- * The daily limit counts the first ones of the day, in time order.
+ * An appointment's deal. A reschedule cancels the row and makes a new one with a new id, so "set" is keyed by the deal: `deal`
+ * is what a new payment is keyed by, `aliases` every id an earlier payment may carry, `firstAt` when this setter first booked it.
  */
-export function dayLedgerRows(args: {
+export type SetDeal = { deal: string; aliases: string[]; firstAt: string }
+
+type DayArgs = {
   day: string
   rows: PeriodMetricRows
   people: ReadonlyArray<{ user_id: string; lane: Lane }>
@@ -164,48 +187,122 @@ export function dayLedgerRows(args: {
   timeZone: string
   contactDispositionIdSet: Set<string>
   before?: readonly WorkedBefore[]
+  setDeals?: ReadonlyMap<string, SetDeal>
   words?: ActionWords
-}): WorkLedgerRow[] {
+}
+type Item = { ms: number; key: string; keys: string[] }
+const ITEM_METRICS = ['set', 'sat', 'sales'] as const
+type ItemMetric = (typeof ITEM_METRICS)[number]
+const itemKey = (metric: ItemMetric, id: string, userId: string) => `work:${metric}:${id}:${userId}`
+
+/** One person's appointments and sales of the day that may pay, in time order, each deal once. */
+function dayItems(args: DayArgs, person: { user_id: string; lane: Lane }, metric: ItemMetric): Item[] {
+  const mine = creditedRows(args.rows, new Set([person.user_id]), { setterLane: person.lane === 'setters', contactDispositionIdSet: args.contactDispositionIdSet })
+  const raw: Array<{ at: string; id: string; aliases: string[]; firstAt?: string }> =
+    metric === 'set'
+      ? mine.set.flatMap((r) => {
+          if (!r.id) return []
+          const d = args.setDeals?.get(r.id)
+          return [{ at: r.at, id: d?.deal ?? r.id, aliases: d?.aliases ?? [], firstAt: d?.firstAt }]
+        })
+      : metric === 'sat'
+        ? mine.sat.map((r) => ({ at: r.at, id: r.opportunity_id, aliases: [] }))
+        : mine.sales.map((r) => ({ at: r.at, id: r.key ?? r.opportunity_id, aliases: [] }))
+  const old = (r: (typeof raw)[number], ms: number) =>
+    (args.before ?? []).some((b) => ms >= Date.parse(b.at) && (metric === 'set' ? b.set && !!r.firstAt && Date.parse(r.firstAt) < Date.parse(b.at) : b[metric].has(r.id)))
+  const seen = new Set<string>()
+  return raw
+    .map((r) => ({ r, ms: Date.parse(r.at) }))
+    .filter(({ r, ms }) => !old(r, ms))
+    .sort((a, b) => a.ms - b.ms || a.r.id.localeCompare(b.r.id))
+    .flatMap(({ r, ms }) => {
+      const key = itemKey(metric, r.id, person.user_id)
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ ms, key, keys: Array.from(new Set([key, ...r.aliases.map((a) => itemKey(metric, a, person.user_id))])) }]
+    })
+}
+
+/** Every ledger key an appointment or sale of this day could already have been paid under. */
+export const dayItemKeys = (args: DayArgs): string[] =>
+  Array.from(new Set(args.people.flatMap((p) => ITEM_METRICS.flatMap((m) => dayItems(args, p, m).flatMap((i) => i.keys)))))
+
+/**
+ * The ledger rows a finished day earns. Doors and contacts: one row per person per day. Appointments and sales: one row each,
+ * keyed by the deal, so an outcome saved again, an appointment moved or an agreement signed again never pays the same person twice.
+ * `paid` = the keys already in the ledger with the day they were paid for. One paid for ANOTHER day is dropped before the daily
+ * limit is counted; one paid for this day has used its place (so a second run never pays past the limit).
+ */
+export function dayLedgerRows(args: DayArgs & { paid?: ReadonlyMap<string, string | null> }): WorkLedgerRow[] {
   const words = args.words ?? actionWords()
   const when = shortDay(args.day)
-  const workedBefore = (kind: 'sat' | 'sales', id: string, atMs: number) => (args.before ?? []).some((b) => b[kind].has(id) && atMs >= Date.parse(b.at))
+  const paidKeys = args.paid ?? new Map<string, string | null>()
+  const row = (user_id: string, delta: number, what: string, times: number, source_key: string): WorkLedgerRow => ({ user_id, delta, reason: `${what}${times > 1 ? ` (focus ×${times})` : ''}${DAY_MARK}${when}`, source: 'work', source_key, work_day: args.day })
   const out: WorkLedgerRow[] = []
   for (const p of args.people) {
     const mine = creditedRows(args.rows, new Set([p.user_id]), { setterLane: p.lane === 'setters', contactDispositionIdSet: args.contactDispositionIdSet })
-    const things: Record<RankMetric, Array<{ at: string; id?: string }>> = {
-      doors: mine.doors,
-      contacts: mine.contacts,
-      set: mine.set,
-      sat: mine.sat.map((r) => ({ at: r.at, id: r.opportunity_id })),
-      sales: mine.sales.map((r) => ({ at: r.at, id: r.key ?? r.opportunity_id })),
-    }
-    for (const metric of RANK_METRICS) {
-      const list = things[metric]
-        .map((r) => ({ ...r, ms: Date.parse(r.at) }))
-        .filter((r) => !((metric === 'sat' || metric === 'sales') && r.id && workedBefore(metric, r.id, r.ms)))
-        .sort((a, b) => a.ms - b.ms || String(a.id ?? '').localeCompare(String(b.id ?? '')))
-      const perDay = metric === 'doors' || metric === 'contacts'
-      let paid = 0
+    for (const metric of ['doors', 'contacts'] as const) {
+      const priced = mine[metric]
+        .map((r) => Date.parse(r.at))
+        .sort((a, b) => a - b)
+        .map((ms) => priceAt(args.versions, metric, ms, args.timeZone))
+        .filter((x) => x.points > 0)
+      let count = 0
       let points = 0
-      let priced = 0
       let times = 1
-      for (const r of list) {
-        const price = priceAt(args.versions, metric, r.ms, args.timeZone)
-        if (price.points <= 0) continue
-        priced++
-        if (paid >= price.cap) continue
-        paid++
+      for (const price of priced) {
+        if (count >= price.cap) continue
+        count++
         points += price.points
         times = Math.max(times, price.times)
-        if (!perDay && r.id) {
-          out.push({ user_id: p.user_id, delta: price.points, reason: `${words[metric].one}${price.times > 1 ? ` (focus ×${price.times})` : ''} · ${when}`, source: 'work', source_key: `work:${metric}:${r.id}:${p.user_id}`, work_day: args.day })
-        }
       }
-      if (perDay && points > 0) {
-        const count = paid === 1 && priced === 1 ? words[metric].one : priced > paid ? `${paid} of ${priced} ${words[metric].many} (daily limit)` : `${paid} ${words[metric].many}`
-        out.push({ user_id: p.user_id, delta: points, reason: `${count}${times > 1 ? ` (focus ×${times})` : ''} · ${when}`, source: 'work', source_key: `work:${metric}:${args.day}:${p.user_id}`, work_day: args.day })
+      if (points <= 0) continue
+      const what = priced.length > count ? `${count} of ${priced.length} ${words[metric].many} (daily limit)` : count === 1 ? words[metric].one : `${count} ${words[metric].many}`
+      out.push(row(p.user_id, points, what, times, `work:${metric}:${args.day}:${p.user_id}`))
+    }
+    for (const metric of ITEM_METRICS) {
+      const items = dayItems(args, p, metric).map((i) => ({ ...i, paidFor: i.keys.filter((k) => paidKeys.has(k)).map((k) => paidKeys.get(k) ?? null) }))
+      let used = items.filter((i) => i.paidFor.includes(args.day)).length
+      for (const i of items) {
+        if (i.paidFor.length) continue
+        const price = priceAt(args.versions, metric, i.ms, args.timeZone)
+        if (price.points <= 0 || used >= price.cap) continue
+        used++
+        out.push(row(p.user_id, price.points, words[metric].one, price.times, i.key))
       }
     }
+  }
+  return out
+}
+
+/** Between what was done and the day, in a work row's reason. */
+const DAY_MARK = ' · '
+
+/** Points history on screen: a person's work of one day is ONE line ("Mon, Jan 4: 42 doors, Sale"). Other rows are untouched. */
+export function groupWorkDays<T extends { id: string; user_id: string; delta: number; reason: string; created_at: string; source: string }>(rows: readonly T[]): T[] {
+  const out: T[] = []
+  const at = new Map<string, number>()
+  const parts = new Map<string, string[]>()
+  for (const r of rows) {
+    const cut = r.source === 'work' ? r.reason.lastIndexOf(DAY_MARK) : -1
+    if (cut < 0) {
+      out.push(r)
+      continue
+    }
+    const day = r.reason.slice(cut + DAY_MARK.length)
+    // The year keeps "Mon, Jan 4" of two years apart.
+    const key = `${r.user_id}|${r.created_at.slice(0, 4)}|${day}`
+    const i = at.get(key)
+    if (i === undefined) {
+      at.set(key, out.length)
+      parts.set(key, [])
+      out.push({ ...r })
+    } else out[i] = { ...out[i], delta: Number(out[i].delta) + Number(r.delta) }
+    parts.get(key)!.push(r.reason.slice(0, cut))
+    const counted = new Map<string, number>()
+    for (const w of parts.get(key)!) counted.set(w, (counted.get(w) ?? 0) + 1)
+    const row = out[at.get(key)!]
+    row.reason = `${day}: ${Array.from(counted, ([w, n]) => (n > 1 ? `${w} ×${n}` : w)).join(', ')}`
   }
   return out
 }

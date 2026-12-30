@@ -919,7 +919,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <IncentivesClient {...({ ...HARNESS_INCENTIVES, activeSpiffs: [], earnedBadges: HARNESS_MY_BADGES } as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'sisu-my-points': // My Sisu for an owner with no goal and no heat: the points box, the goal link, what a heat is
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} profile={{ ...HARNESS_INCENTIVES.profile, role: 'owner' } as unknown as React.ComponentProps<typeof IncentivesClient>['profile']} goal={null} activeSpiffs={[]}
-        points={<EarnPointsBox balance={{ available: 440, held: 200 }} earn={[]} work={HARNESS_EARN_WORK as React.ComponentProps<typeof EarnPointsBox>['work']} />} />
+        points={<EarnPointsBox balance={{ available: 440, held: 200 }} earn={[]} work={{ ...HARNESS_EARN_WORK, earns: false } as React.ComponentProps<typeof EarnPointsBox>['work']} />} />
     case 'sisu-store-work':
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...HARNESS_SISU_STORE, work: HARNESS_EARN_WORK } as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div></div>
     case 'admin-sisu-points': // the frame of app/admin/sisu/layout.tsx

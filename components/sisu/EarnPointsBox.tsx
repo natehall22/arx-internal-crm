@@ -12,27 +12,31 @@ export default function EarnPointsBox({ work, earn, earnTop = 0, timeZone, balan
   return (
     <section aria-label="How you earn points" className={`${card} text-ink`}>
       {balance ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 border-b border-surface-line pb-3">
-          <p className="text-base"><span className="text-2xl font-bold tabular-nums">{pts(balance.available)}</span> points to spend{balance.held > 0 ? `, ${pts(balance.held)} held for a prize` : ''}</p>
-          <Link href="/sisu/store" className={`${linkBtn} inline-flex items-center`}>Prize store</Link>
+        <div className="mb-3 border-b border-surface-line pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="whitespace-nowrap text-base"><span className="text-2xl font-bold tabular-nums">{pts(balance.available)}</span> points</p>
+            <Link href="/sisu/store" className={`${linkBtn} inline-flex shrink-0 items-center`}>Prize store</Link>
+          </div>
+          {balance.held > 0 ? <p className="text-sm">{pts(balance.held)} more held for a prize</p> : null}
         </div>
       ) : null}
       <h2 className="text-lg font-bold">How you earn points</h2>
+      {work && !work.earns ? <p className="mt-1 text-base">Owners and office staff don&apos;t earn points. This is what the team sees.</p> : null}
       {on ? (
         <>
-          {work!.focus ? <p className="mt-2 rounded-ui bg-theme-accent-fill px-3 py-2 text-base font-semibold text-theme-on-accent">Focus: {work!.focus}</p> : null}
+          {work!.focus.map((f) => <p key={f} className="mt-2 rounded-ui bg-theme-accent-fill px-3 py-2 text-base font-semibold text-theme-on-accent">Focus: {f}</p>)}
           <ul className="mt-2 divide-y divide-surface-line">
             {work!.actions.map((a) => (
               <li key={a.metric} className="flex items-baseline justify-between gap-3 py-2 text-base">
-                <span className="min-w-0 break-words">{a.label}</span>
-                <span className="shrink-0 text-right font-bold tabular-nums">
-                  {pts(a.points)} {a.points === 1 ? 'point' : 'points'}
-                  {a.points !== a.usual ? <span className="font-normal"> (usually {pts(a.usual)})</span> : null}
+                <span className="min-w-0 break-words">
+                  {a.label}
+                  <span className="block text-sm">{a.points !== a.usual ? `usually ${pts(a.usual)}, ` : ''}up to {pts(a.cap)} a day</span>
                 </span>
+                <span className="shrink-0 whitespace-nowrap font-bold tabular-nums">{pts(a.points)} {a.points === 1 ? 'point' : 'points'}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-sm">Added {work!.waitDays} full days after the work, so cancelled work drops out first. There is a daily limit for each.</p>
+          <p className="mt-1 text-sm">Added {work!.waitDays} full days after the work, so cancelled work drops out first.</p>
         </>
       ) : (
         <p className="mt-1 text-base">Points come from winning places in contests.</p>

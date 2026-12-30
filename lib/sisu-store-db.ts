@@ -22,6 +22,7 @@ import { sendSisuNotice } from '@/lib/sisu-heats'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isMissingColumn, isMissingFunctionNamed } from '@/lib/supabase/errors'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { groupWorkDays } from '@/lib/sisu-work-points'
 import { loadEarnInfo } from '@/lib/sisu-work-points-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
@@ -109,7 +110,7 @@ export async function loadBalances(admin: SupabaseClient, orgId: string, userId?
 
 export async function loadPoints(admin: SupabaseClient, orgId: string, userId: string) {
   const { ledger, balances } = await loadBalances(admin, orgId, userId)
-  const recent = ledger.slice(0, 20)
+  const recent = groupWorkDays(ledger).slice(0, 20)
   const history: LedgerRow[] = recent.map((r) => ({ id: r.id, delta: r.delta, reason: r.reason, created_at: r.created_at }))
   return { ...(balances.get(userId) ?? NO_POINTS), history, recent }
 }
@@ -349,7 +350,7 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
     queue: open.map(dress),
     recent: done.map(dress),
     people,
-    history: ledger.slice(0, 100).map((l) => ({ id: l.id, who: names.get(l.user_id) ?? 'Unknown', delta: l.delta, reason: l.reason, created_at: l.created_at })),
+    history: groupWorkDays(ledger).slice(0, 100).map((l) => ({ id: l.id, who: names.get(l.user_id) ?? 'Unknown', delta: l.delta, reason: l.reason, created_at: l.created_at })),
     budget,
     timeZone: zone,
     canRunStore: mayRunStore(actor),

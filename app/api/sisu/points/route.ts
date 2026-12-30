@@ -15,7 +15,7 @@ export async function GET() {
 }
 
 /**
- * POST { action, version }: save_values { on, values, caps } · set_focus { metrics, times, startsOn, endsOn } · end_focus.
+ * POST { action, version }: save_values { on, values, caps } · set_focus { metrics, times, startsOn, endsOn } · end_focus { metrics, startsOn, endsOn }.
  * `version` = the one the screen showed. Owner / admin only (checked in each function). Answers with the new settings.
  */
 export async function POST(req: NextRequest) {
