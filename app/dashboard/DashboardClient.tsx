@@ -1,6 +1,7 @@
 'use client'
 
-import { sitRate } from '@/lib/coaching-trend'
+import { incomeSales } from '@/lib/coaching-goal'
+import { canSeeCoaching } from '@/lib/reports-tabs'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Link from 'next/link'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -332,11 +333,10 @@ interface DashboardClientProps {
 }
 
 // ─── My Goals Widget ──────────────────────────────────────────────────────────
-function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
+function MyGoalsWidget({ currentUserId, canCoach }: { currentUserId?: string; /** May open Team Coaching (its page's own role list): the links lead nowhere else. */ canCoach: boolean }) {
   const [open, setOpen] = useState(false)
   const [goals, setGoals] = useState<any>(null)
   const [commissionRate, setCommissionRate] = useState<number | null>(null)
-  const [liveCloseStick, setLiveCloseStick] = useState<{ close: number; stick: number } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -349,28 +349,8 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
       return
     }
     const data = await res.json()
-    const g = data.goals || null
-    setGoals(g)
+    setGoals(data.goals || null)
     setCommissionRate(data.commissionRate ?? null)
-
-    if (g && (g.close_rate_override == null || g.stick_rate_override == null)) {
-      const tr = await fetch(`/api/coaching/trend?lookback=3mo&userId=${currentUserId}`)
-      if (tr.ok) {
-        const td = await tr.json()
-        const m = td.members?.[0]
-        const ts = m?.totals?.booked ?? 0
-        const ti = m?.totals?.sits ?? 0
-        const tsa = m?.totals?.sales ?? 0
-        const stick = sitRate(ti, ts) ?? 0
-        const close = ti > 0 ? Math.round((tsa / ti) * 100) : 0
-        setLiveCloseStick({ close, stick })
-      } else {
-        setLiveCloseStick(null)
-      }
-    } else {
-      setLiveCloseStick(null)
-    }
-
     setLoaded(true)
   }, [currentUserId])
 
@@ -378,42 +358,9 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
 
   if (!currentUserId) return null
 
-  const g = goals
-  const annualGoal = g?.annual_income_goal
-  const avgDeal = g?.avg_deal_value
-  const closeRate = g?.close_rate_override ?? liveCloseStick?.close
-  const stickRate = g?.stick_rate_override ?? liveCloseStick?.stick
-  const daysPerWeek = g?.working_days_per_week ?? 5
-  const weeksPerYear = g?.working_weeks_per_year ?? 50
-
-  const effectiveCommRate = commissionRate ?? (g?.commission_rate_override ?? null)
-
-  let targets: { setsPerDay: number; sitsPerWeek: number; salesPerMonth: number } | null = null
-  if (
-    annualGoal &&
-    avgDeal &&
-    effectiveCommRate != null &&
-    effectiveCommRate > 0 &&
-    closeRate != null &&
-    stickRate != null
-  ) {
-    const commPerSale = avgDeal * (effectiveCommRate / 100)
-    if (commPerSale > 0) {
-      const salesPerYear = annualGoal / commPerSale
-      const salesPerMonth = salesPerYear / 12
-      const sitsPerMonth = closeRate > 0 ? salesPerMonth / (closeRate / 100) : null
-      const sitsPerWeek = sitsPerMonth ? sitsPerMonth / 4.33 : null
-      const setsPerWeek = sitsPerWeek && stickRate > 0 ? sitsPerWeek / (stickRate / 100) : null
-      const setsPerDay = setsPerWeek ? setsPerWeek / daysPerWeek : null
-      if (setsPerDay !== null && sitsPerWeek !== null) {
-        targets = {
-          setsPerDay: parseFloat(setsPerDay.toFixed(1)),
-          sitsPerWeek: parseFloat(sitsPerWeek.toFixed(1)),
-          salesPerMonth: Math.ceil(salesPerMonth),
-        }
-      }
-    }
-  }
+  const annualGoal = goals?.annual_income_goal
+  // What that takes in sits and sets is Team Coaching's to say (lib/coaching-goal.ts), from the person's own matched rates.
+  const target = goals ? incomeSales(goals, commissionRate) : null
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 overflow-hidden">
@@ -430,9 +377,9 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
           )}
         </div>
         <div className="flex items-center gap-3">
-          {targets && (
+          {target && (
             <span className="text-sm text-gray-700 hidden sm:block">
-              {targets.setsPerDay} sets/day · {targets.sitsPerWeek} sits/wk · {targets.salesPerMonth} sales/mo
+              {target.sales} sales/mo
             </span>
           )}
           <span className="text-gray-600 text-sm">{open ? '▲' : '▼'}</span>
@@ -450,41 +397,26 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
           ) : !goals ? (
             <div className="flex items-center justify-between">
               <p className="text-sm text-gray-700">No goals set yet.</p>
-              <Link
-                href="/reports/coaching"
-                className="text-sm text-brand-700 hover:text-brand-900 font-medium"
-              >
-                Set goals →
-              </Link>
+              {canCoach ? <Link
+                  href="/reports/coaching"
+                  className="text-sm text-brand-700 hover:text-brand-900 font-medium"
+                >
+                  Set goals →
+                </Link> : null}
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap gap-6">
-                {targets ? (
-                  <>
-                    <div>
-                      <p className="text-sm text-gray-600">Sets/day needed</p>
-                      <p className="text-xl font-bold text-orange-500">{targets.setsPerDay}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600">Sits/week needed</p>
-                      <p className="text-xl font-bold text-cyan-600">{targets.sitsPerWeek}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600">Sales/month needed</p>
-                      <p className="text-xl font-bold text-green-600">{targets.salesPerMonth}</p>
-                    </div>
-                  </>
+                {target ? (
+                  <div>
+                    <p className="text-sm text-gray-600">Sales/month needed</p>
+                    <p className="text-xl font-bold text-green-600">{target.sales}</p>
+                  </div>
                 ) : (
-                  <p className="text-sm text-gray-600">Complete goal inputs to see daily targets.</p>
+                  <p className="text-sm text-gray-600">Add an income goal, deal value and commission rate to see your sales a month.</p>
                 )}
               </div>
-              <Link
-                href="/reports/coaching"
-                className="text-sm text-brand-700 hover:text-brand-900 font-medium shrink-0"
-              >
-                Edit goals →
-              </Link>
+              {canCoach ? <Link href="/reports/coaching" className="flex min-h-tap shrink-0 items-center text-sm font-medium text-brand-700 hover:text-brand-900">See what it takes →</Link> : null}
             </div>
           )}
         </div>
@@ -953,7 +885,7 @@ export default function DashboardClient({
           </>
         )}
         {/* My Goals widget */}
-        {show('my-goals') && <MyGoalsWidget currentUserId={profile?.id} />}
+        {show('my-goals') && <MyGoalsWidget currentUserId={profile?.id} canCoach={orgFeatures.fullReports !== false && canSeeCoaching(profile?.role)} />}
 
         {/* Team leaderboard — setter vs closer stacks */}
         {show('team-scoreboard') && canViewTeamLeaderboard && (

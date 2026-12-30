@@ -6,9 +6,9 @@ jest.mock('recharts', () => new Proxy({}, { get: () => () => null }))
 import CoachingClient from '@/app/reports/coaching/CoachingClient'
 
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
-const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', totals: counts, buckets: [{ label: 'Dec', ...counts }] })
+const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
   sold: null, thin: [], empty: false,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
@@ -147,4 +147,24 @@ describe('one person’s month', () => {
     await screen.findByText('Goals are per person')
     expect(asked()).toBe(before)
   })
+})
+
+it('the table and the team tile show the matched close rate, never sales over sits, and a dash under 20 sits', async () => {
+  // 1 sale over 2 sits in the period would have read 50%.
+  const real = global.fetch as unknown as (u: string, i?: RequestInit) => Promise<{ json: () => Promise<Record<string, unknown>> }>
+  global.fetch = jest.fn(async (u: string, i?: RequestInit) => {
+    const res = await real(u, i)
+    if (!u.includes('/trend')) return res
+    const body = await res.json()
+    const members = (body.members as Record<string, unknown>[]).map((m) => (m.id === 'b' ? { ...m, close: { rate: null, sample: 6, days: null } } : m))
+    return { ...res, json: async () => ({ ...body, members }) }
+  }) as never
+  show()
+  const rows = await screen.findAllByRole('button', { name: /Ana|Ben/ })
+  // Equal sales: the better close rate is first, and "too few to say" is last.
+  expect(rows.map((x) => x.textContent!.match(/Ana|Ben/)![0])).toEqual(['Ana', 'Ben'])
+  expect(rows[0].textContent).toContain('19%')
+  expect(rows[1].textContent).toContain('— close')
+  expect(screen.getByText('12 of 64 sits signed, last 180 days')).toBeTruthy()
+  expect(document.body.textContent).not.toContain('50% close')
 })

@@ -131,14 +131,16 @@ export type CoachForecast = {
   lately: { days: number; counts: CoachingCounts; quotes: number; doors: number }
   /** Their own rates, for working a goal back. `rate` null = too few records. */
   rates: Partial<Record<LearnedStepKey, { rate: number | null; sample: number }>>
-  /** `soldOutlook` on the count their goal is in: a closer's sales, a setter's sets. */
+  /** Sales in the days the close rate rests on that have no sit saved anywhere: they needed a visit too, so planning counts them. */
+  salesNoSit: number
+  /** `soldOutlook` on the count their goal is in: a closer's sales, a setter's sets. No likely or high unless it was earned, as for dollars (`personFinishRefusal`). */
   outlook: { likely: number | null; high: number | null; bestStretch: number | null }
   /** Their best full month of the last year. */
   best: Partial<Record<'sets' | 'sits' | 'quotes', { count: number; label: string }>>
   /** This month's sales that no sit of this month explains. */
   oddSales: { noResult: number; earlier: number }
   /** null = this viewer sees no dollars here. `likely` null = `why` says it. */
-  sold: { soFar: number; likely: number | null; low: number | null; high: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
+  sold: { soFar: number; likely: number | null; low: number | null; high: number | null; bestStretch: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
   step: CoachStep | null
   compared: CoachAnswer['compared']
   fewer: FewerFact | null

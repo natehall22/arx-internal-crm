@@ -15,6 +15,8 @@ import {
   type ForecastHistory,
   type ForecastResult,
   type GoalCoverage,
+  type HistorySale,
+  type HistorySit,
 } from '@/lib/goals-forecast'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
 import { loadClosedShort } from '@/lib/job-collection-db'
@@ -627,6 +629,10 @@ export async function upsertOrgMonthlyGoal(
   return full
 }
 
+/** A sit and a signed sale as the rates read them, with who each is credited to. */
+export const sitOf = (row: { id: string; lead_id: string | null; setter_user_id: string | null; owner_user_id: string | null; inspection_outcome_at: string }): HistorySit => ({ at: row.inspection_outcome_at, opportunityId: row.id, leadId: row.lead_id, setterId: row.setter_user_id, closerId: row.owner_user_id })
+export const saleOf = (c: SignedRow): HistorySale => ({ signedAt: c.customer_signed_at, projectCost: Number(c.project_cost || 0), opportunityId: c.opportunity_id, setterId: c.setter_user_id ?? null, closerId: c.closer_user_id ?? null })
+
 type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null; canvasser_user_id?: string | null; closer_user_id?: string | null }
 type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
 type OutcomeUpdate = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at?: string | null }
@@ -724,24 +730,11 @@ export async function buildForecastHistory(
     ...(resultSaved(row) ? {} : { noResult: true }),
   }))
 
-  const sits = sitRows.map((row) => ({
-    at: row.inspection_outcome_at,
-    opportunityId: row.id,
-    leadId: row.lead_id,
-    setterId: row.setter_user_id,
-    closerId: row.owner_user_id,
-  }))
+  const sits = sitRows.map(sitOf)
 
   // Sales are agreements (counts, conversion, typical sale value); signed change orders are dollars only (`changeOrders`).
-  const toHistory = (c: (typeof contracts)[number]) => ({
-    signedAt: c.customer_signed_at as string,
-    projectCost: Number(c.project_cost || 0),
-    opportunityId: c.opportunity_id,
-    setterId: c.setter_user_id ?? null,
-    closerId: c.closer_user_id ?? null,
-  })
-  const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(toHistory)
-  const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(toHistory)
+  const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(saleOf)
+  const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(saleOf)
 
   if (opts.payments === false) return { doors, sets, sits, sales, changeOrders, payments: [] }
   const historyStartDate = historyStartIso.slice(0, 10)

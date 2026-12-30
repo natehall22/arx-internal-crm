@@ -72,7 +72,7 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
       {odd ? <p className="m-0 mt-2 text-ui-sm">{odd}</p> : null}
       <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="coach-step">
         <h3 className="m-0 text-ui-base font-semibold">{self ? 'Work on this' : 'Coach this'}{plan?.title ? `: ${plan.title}` : compare && step ? `: ${stepTitle(step, words)}` : ''}</h3>
-        {plan && !plan.useStep ? plan.lines.map((line, i) => <p key={line} className={`m-0 mt-1 text-ui-base ${i === 0 ? 'font-semibold' : ''}`}>{line}</p>) : null}
+        {plan && !plan.useStep ? plan.lines.map((line, i) => <p key={line} className={`m-0 mt-1 text-ui-base ${i === 0 && (plan.lines.length > 1 || plan.state !== 'short') ? 'font-semibold' : ''}`}>{line}</p>) : null}
         {compare && step ? <><p className="m-0 mt-1 text-ui-base">{stepLine(step, words)}</p><p className="m-0 mt-1 text-ui-base font-semibold">{gainLine(step, words)}</p></> : null}
         {compare && !step && plan?.state !== 'no_rate' ? <p className="m-0 mt-1 text-ui-base">{noStepLine(data, self)}</p> : null}
         {plan?.useStep ? <p className="m-0 mt-1 text-ui-base">{plan.lines[0]}</p> : null}

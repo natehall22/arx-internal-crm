@@ -15,6 +15,8 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
 
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/coaching/forecast/route'
+import { GET as TREND } from '@/app/api/coaching/trend/route'
+import { GET as GOALS, PUT as SAVE } from '@/app/api/coaching/goals/route'
 import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, type CoachForecast } from '@/lib/coaching-step'
 import { learnFunnel, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
 import { lookBack, personFinishRefusal } from '@/lib/sold-outlook'
@@ -194,6 +196,8 @@ it('what a goal is worked back with: matched rates, the best full month, working
   const { body } = await ask('ana')
   expect(body.month.counts).toMatchObject({ sits: 0, sales: 3 })
   expect(body.oddSales).toEqual({ noResult: 1, earlier: 1 })
+  // Planning counts the sale with no sit; the coached rate does not.
+  expect(body.salesNoSit).toBe(1)
   expect([body.month.workdays, body.next]).toEqual([13, { label: 'January 2027', workdays: 21 }])
   expect(body.rates.setToSit!.rate).toBeCloseTo(0.6, 1)
   expect(body.rates.sitToSale!.rate).toBeLessThan(0.4)
@@ -202,6 +206,39 @@ it('what a goal is worked back with: matched rates, the best full month, working
   // Never dollars in any of it, and another company's work changes nothing.
   as('mgr')
   expect(JSON.stringify((await ask('ana')).body)).not.toMatch(/"dollars":\d|9000|10000/)
+})
+
+it('one close rate and one meaning of a sit: the table, the tiles and the card agree, whatever period is on screen', async () => {
+  const past = work('ana', 'sid', 60, { from: 25, every: 2, sat: () => true, sold: (i) => i % 5 === 0 })
+  // Eight more sat this month and are saved only as updates: the deal itself says nothing yet. Three sales came with no sit at all.
+  const month = work('ana', 'sid', 8, { from: 2, every: 1, sat: () => false, sold: () => false })
+  month.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
+  db = seed([past, month], { inspection_status_updates: month.opportunities.map((o, i) => ({ id: `u${i}`, org_id: 'o1', opportunity_id: o.id, lead_id: null, outcome: 'said_no', created_at: iso(2 + i) })) })
+  for (let i = 0; i < 3; i++) db.tables.rpt_sales.push({ org_id: 'o1', contract_id: `n${i}`, opportunity_id: `bare${i}`, agreement_type: 'installation', amount: 1, signed_at: iso(3), closer_user_id: 'ana', setter_user_id: null })
+  as('admin')
+  const card = (await ask('ana')).body
+  expect(card.month.counts).toMatchObject({ sits: 8, sales: 3 })
+  for (const lookback of ['4w', '3mo', '12mo']) {
+    const body = await (await TREND(new NextRequest(`https://crm.example/api/coaching/trend?lookback=${lookback}`))).json()
+    const ana = body.members.find((m: Row) => m.id === 'ana')
+    expect([lookback, ana.close.rate, ana.close.sample]).toEqual([lookback, card.rates.sitToSale!.rate, card.rates.sitToSale!.sample])
+    expect(body.team.close.rate).toBeCloseTo(ana.close.rate)
+    if (lookback === '3mo') expect(ana.buckets[2].sits).toBe(8)
+    expect(body.members.find((m: Row) => m.id === 'ben').close).toEqual({ rate: null, sample: 0, days: null })
+  }
+})
+it('a count forecast that has not beaten "nothing more" is not sent as likely', async () => {
+  db = seed([work('ana', 'sid', 12, { from: 3, every: 6, sat: () => true, sold: () => true })])
+  as('admin')
+  const { body } = await ask('ana')
+  expect([body.sold!.likely, body.outlook.likely, body.outlook.high]).toEqual([null, null, null])
+  expect(body.outlook.bestStretch).toBeGreaterThan(0)
+})
+it('saving a goal leaves the two old work-week columns as they were', async () => {
+  db = seed([], { coaching_goals: [{ id: 'g', org_id: 'o1', user_id: 'ana', annual_income_goal: 1, working_days_per_week: 6, working_weeks_per_year: 44 }], user_comp_plans: [] })
+  as('ana')
+  expect((await SAVE(new NextRequest('https://crm.example/api/coaching/goals', { method: 'PUT', body: JSON.stringify({ userId: 'ana', annual_income_goal: 90000 }) }))).status).toBe(200)
+  expect((await (await GOALS(new NextRequest('https://crm.example/api/coaching/goals?userId=ana'))).json()).goals).toMatchObject({ annual_income_goal: 90000, working_days_per_week: 6, working_weeks_per_year: 44 })
 })
 
 describe('small numbers', () => {

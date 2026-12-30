@@ -7,7 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { readIncentiveGoals } from '@/lib/dashboard-role-loaders'
 import { monthGoalsFromWeekly } from '@/lib/dashboard-roles'
-import { loadCoachingData } from '@/lib/coaching-data'
+import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
 import { MIN_EACH, MIN_TEAM, coachStep, creditedHistory, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
 import { coachingSeries, isSetterLike, type CoachingCounts } from '@/lib/coaching-trend'
 import { doorRepeatMinutes, loadBoardDoors, type BoardDoor } from '@/lib/door-counts'
@@ -55,11 +55,13 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   const salesRead = fetchSignedContracts(admin, orgId, new Date(now.getTime() - SOLD_HISTORY_MS).toISOString(), nowIso)
   type Quote = { id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_by: string | null }
   const month = periodSpan('month', today)
+  // The sits are read once, for the counts and the rates alike.
+  const historyRead = shape === 'field' ? buildForecastHistory(admin, orgId, yearAgo, nowIso, sitSet, { payments: false, reads: { doors: Promise.resolve([]), contracts: salesRead } }) : null
   const [data, sales, doors, history, quotes, owners, goalRows] = await Promise.all([
-    loadCoachingData(admin, orgId, [person.id, ...mates.map((m) => m.id)], sitSet, yearAgo, nowIso),
+    loadCoachingData(admin, orgId, [person.id, ...mates.map((m) => m.id)], (historyRead ?? loadSitsAndSales(admin, orgId, sitSet, yearAgo, nowIso)).then((h) => h.sits), yearAgo, nowIso),
     salesRead,
     withDoors ? loadBoardDoors(admin, orgId, { start: yearAgo, end: nowIso }, { repeatMinutes: doorRepeatMinutes(settings) }) : [] as BoardDoor[],
-    shape === 'field' ? buildForecastHistory(admin, orgId, yearAgo, nowIso, sitSet, { payments: false, reads: { doors: Promise.resolve([]), contracts: salesRead } }) : null,
+    historyRead,
     byQuote ? fetchSupabaseAllPages<Quote>((a, b) => db.from('proposals').select('id, opportunity_id, status, sent_at, accepted_at, created_by').order('id').range(a, b)) : [] as Quote[],
     byQuote ? fetchSupabaseAllPages<{ id: string; owner_user_id: string | null }>((a, b) => db.from('opportunities').select('id, owner_user_id').order('id').range(a, b)) : [],
     // Their own goal in Sisu, by the day it was in effect: the same reading as their Dashboard goal card.
@@ -128,6 +130,7 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   const goalDays = (kind === 'setter' ? data.appts.filter((a) => countsAsInspectionSet(a) && a.canvasser_user_id === person.id).map((a) => a.created_at) : data.sales.filter(theirs).map((x) => x.at))
     .flatMap((x) => (x ? [{ day: ymdInZone(new Date(x), zone), amount: 1, sale: true }] : []))
   const countOutlook = soldOutlook(goalDays, { start: month.start, end: month.end, today })
+  const countEarned = countOutlook.likely !== null && personFinishRefusal(lookBack(goalDays, today, countOutlook.daysLeft + 1)) === null
   const nextMonth = addGoalMonths(month.months[0], 1)
   const past = Array.from({ length: 11 }, (_, i) => addGoalMonths(month.months[0], -1 - i))
   const pastCounts = coachingSeries([person], data, past.map((m) => ({ label: monthName(m).split(' ')[0], start: at(`${m}-01`), end: new Date(at(`${addGoalMonths(m, 1)}-01`).getTime() - 1) }))).buckets
@@ -138,14 +141,20 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   }
   const satAt = new Map((history?.sits ?? []).map((x) => [x.opportunityId, Date.parse(x.at)]))
   const monthStart = at(month.start).getTime()
+  const closeDays = known.find((x) => x.key === 'sitToSale')?.days ?? null
+  const closeFrom = now.getTime() - (closeDays ?? 365) * 86_400_000
+  let salesNoSit = 0
   const seen = new Set<string>()
   const oddSales = { noResult: 0, earlier: 0 }
   for (const r of history ? sales : []) {
     // A soft wash sold at the door has no inspection to save.
     const key = r.agreement_type === SOFT_WASH_SALE_TYPE ? null : saleKeyOf({ ...r, contract_id: r.id })
-    if (!key || seen.has(key) || (kind === 'setter' ? r.setter_user_id : r.closer_user_id) !== person.id || Date.parse(r.customer_signed_at) < monthStart) continue
+    if (!key || seen.has(key) || (kind === 'setter' ? r.setter_user_id : r.closer_user_id) !== person.id) continue
     seen.add(key)
     const sat = r.opportunity_id ? satAt.get(r.opportunity_id) : undefined
+    const signed = Date.parse(r.customer_signed_at)
+    if (sat === undefined && signed >= closeFrom) salesNoSit++
+    if (signed < monthStart) continue
     if (sat === undefined) oddSales.noResult++
     else if (sat < monthStart) oddSales.earlier++
   }
@@ -172,9 +181,9 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
     next: { label: monthName(nextMonth), workdays: workdays(`${nextMonth}-01`, lastDayOf(nextMonth)) },
     lately: { days: recentDays, counts: counts(1), quotes: byQuote ? own.recent : 0, doors: doors.filter((d) => d.user_id === person.id && Date.parse(d.at) >= cut).length },
     rates: Object.fromEntries(known.map((x) => [x.key, { rate: x.rate, sample: x.sample }])),
-    outlook: { likely: countOutlook.likely, high: countOutlook.high, bestStretch: countOutlook.bestStretch },
-    best, oddSales,
-    sold: !dollars ? null : { soFar: outlook.soFar, likely: refusal ? null : outlook.likely, low: refusal ? null : outlook.low, high: refusal ? null : outlook.high, why: refusal, tested: refusal || !tested ? null : { months: tested.months, averageMiss: tested.averageMiss } },
+    outlook: { likely: countEarned ? countOutlook.likely : null, high: countEarned ? countOutlook.high : null, bestStretch: countOutlook.bestStretch },
+    best, oddSales, salesNoSit,
+    sold: !dollars ? null : { soFar: outlook.soFar, likely: refusal ? null : outlook.likely, low: refusal ? null : outlook.low, high: refusal ? null : outlook.high, bestStretch: outlook.bestStretch, why: refusal, tested: refusal || !tested ? null : { months: tested.months, averageMiss: tested.averageMiss } },
     ...answer,
     fewer,
     // Someone who knocks no doors is not short of doors.

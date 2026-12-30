@@ -1,6 +1,7 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
+import { closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
@@ -29,6 +30,8 @@ import {
 type Lookback = '4w' | '2mo' | '3mo' | '6mo' | '12mo' | 'ytd' | 'prev_quarter'
 
 type MemberTrend = CoachingSeries & {
+  /** Matched sit by sit (lib/coaching-rate.ts); not of the period on screen. */
+  close?: CloseRate
   id: string
   name: string
   role: string
@@ -58,11 +61,10 @@ function Dot({ of }: { of: keyof typeof MEASURE }) {
   return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(MEASURE[of]) }} />
 }
 
-const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—')
 const sitPct = (t: CoachingSeries['totals']) => { const r = sitRate(t.sits, t.booked); return r === null ? '—' : `${r}%` }
 /** Most sales first; a tie goes to the better close rate, then the name. */
 const byRank = (a: MemberTrend, b: MemberTrend) =>
-  b.totals.sales - a.totals.sales || b.totals.sales / (b.totals.sits || 1) - a.totals.sales / (a.totals.sits || 1) || a.name.localeCompare(b.name)
+  b.totals.sales - a.totals.sales || (b.close?.rate ?? -1) - (a.close?.rate ?? -1) || a.name.localeCompare(b.name)
 
 const COLUMNS = 'sm:grid-cols-[2rem_minmax(0,1fr)_repeat(3,4.5rem)_repeat(2,6rem)_4.5rem]'
 /**
@@ -84,7 +86,7 @@ function RankTable({ label, first, rows, under, onOpen }: {
         <span>{first}</span>
         {(['Sets', 'Sits', 'Sales'] as const).map((of) => <span key={of} className="whitespace-nowrap text-right"><Dot of={of} />{of}</span>)}
         <span className="text-right">Sit rate</span>
-        <span className="text-right">Close rate<span className="block font-normal">of sits</span></span>
+        <span className="text-right">Close rate<span className="block font-normal">sits that sign</span></span>
         <span className="text-right">Trend</span>
       </div>
       <ol aria-label={label} className="m-0 list-none p-0">
@@ -106,7 +108,7 @@ function RankTable({ label, first, rows, under, onOpen }: {
               <span className="hidden text-right font-bold tabular-nums sm:block"><span className="sr-only">Sales </span>{m.totals.sales}</span>
               <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sit rate </span>{sitPct(m.totals)}</span>
               <span className="text-right tabular-nums">
-                <span className="block whitespace-nowrap font-semibold">{pct(m.totals.sales, m.totals.sits)}<span className="font-normal sm:sr-only"> close</span></span>
+                <span className="block whitespace-nowrap font-semibold">{closeRateText(m.close)}<span className="font-normal sm:sr-only"> close</span></span>
                 <span className="block text-ui-sm sm:hidden">{TREND_WORD[m.trend]}</span>
               </span>
               <span className="hidden text-right sm:block"><Trend trend={m.trend} /></span>
@@ -121,13 +123,14 @@ function RankTable({ label, first, rows, under, onOpen }: {
 /** A group's totals as number tiles, with its close rate, and the way into its trend chart. */
 function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; onOpen: () => void }) {
   const { sets, sits, sales } = total.totals
+  const { close } = total
   return (
     <div>
       <StatTiles compact big tiles={[
         { key: 'sets', label: 'Sets', value: sets },
         { key: 'sits', label: 'Sits', value: sits },
         { key: 'sales', label: 'Sales', value: sales },
-        { key: 'close', label: 'Close rate', value: pct(sales, sits), hint: `Sales of sits · ${TREND_WORD[total.trend]}` },
+        { key: 'close', label: 'Close rate', value: closeRateText(close), hint: close?.rate == null ? 'Takes 20 sits to say' : `${Math.round(close.rate * close.sample)} of ${close.sample} sits signed, ${close.days ? `last ${close.days} days` : 'last year'}`, keepHint: true },
       ]} />
       <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
     </div>
@@ -154,14 +157,12 @@ function regionGroupKey(m: MemberTrend) {
 }
 
 /** A group's row from the route's own totals (each inspection, sit and sale once): never the rep rows added up. */
-const groupRow = (series: CoachingSeries, id: string, name: string, role: string): MemberTrend => ({ ...series, id, name, role })
+const groupRow = (series: CoachingSeries & { close?: CloseRate }, id: string, name: string, role: string): MemberTrend => ({ ...series, id, name, role })
 
 const LOAD_FAILED = 'The numbers could not be loaded. Try again.'
 const NO_GOALS: CoachingGoals = {
   annual_income_goal: null,
   avg_deal_value: null,
-  working_days_per_week: 5,
-  working_weeks_per_year: 50,
   close_rate_override: null,
   stick_rate_override: null,
   commission_rate_override: null,
@@ -191,8 +192,8 @@ export default function CoachingClient({
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
   const [viewerRegion, setViewerRegion] = useState<{ id: string; name: string } | null>(null)
-  const [team, setTeam] = useState<CoachingSeries | null>(null)
-  const [regions, setRegions] = useState<Record<string, CoachingSeries>>({})
+  const [team, setTeam] = useState<(CoachingSeries & { close?: CloseRate }) | null>(null)
+  const [regions, setRegions] = useState<Record<string, CoachingSeries & { close?: CloseRate }>>({})
   const [loading, setLoading] = useState(true)
   const [selectedMember, setSelectedMember] = useState<MemberTrend | null>(null)
   /** Admin: filtered view for one region’s reps */
@@ -266,8 +267,6 @@ export default function CoachingClient({
         setGoals({
           annual_income_goal: data.goals.annual_income_goal,
           avg_deal_value: data.goals.avg_deal_value,
-          working_days_per_week: data.goals.working_days_per_week ?? 5,
-          working_weeks_per_year: data.goals.working_weeks_per_year ?? 50,
           close_rate_override: data.goals.close_rate_override,
           stick_rate_override: data.goals.stick_rate_override,
           commission_rate_override: data.goals.commission_rate_override ?? null,
@@ -542,27 +541,6 @@ export default function CoachingClient({
                           ~${Math.round(goals.avg_deal_value * (commissionRate ?? goals.commission_rate_override ?? 0) / 100).toLocaleString()}/sale
                         </p>
                       )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-ui-sm font-medium text-ink mb-1">Days worked/week</label>
-                        <Input
-                          type="number"
-                          min={1} max={7}
-                          value={goals.working_days_per_week}
-                          onChange={e => setGoals(g => ({ ...g, working_days_per_week: Number(e.target.value) }))}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-ui-sm font-medium text-ink mb-1">Weeks worked/year</label>
-                        <Input
-                          type="number"
-                          min={1} max={52}
-                          value={goals.working_weeks_per_year}
-                          onChange={e => setGoals(g => ({ ...g, working_weeks_per_year: Number(e.target.value) }))}
-                        />
-                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
