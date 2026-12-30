@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import Link from 'next/link'
 import { ChevronRight, Flame, Medal, SlidersHorizontal, Trophy } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
@@ -10,7 +11,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
-import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
+import { CASH_ASK_OFFICE, isContestAdmin } from '@/lib/sisu-contest-rules'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -349,6 +350,8 @@ interface HeroProps {
   leaderboard: LeaderboardResponse | null
   currentUserId: string
   onOpenLeaderboard: () => void
+  /** Owner / admin: they set the goals, so link them there. */
+  canSetGoals: boolean
 }
 
 function ThisWeekHero({
@@ -359,6 +362,7 @@ function ThisWeekHero({
   leaderboard,
   currentUserId,
   onOpenLeaderboard,
+  canSetGoals,
 }: HeroProps) {
   const words = useSisuWords()
   // Choose primary metric based on role
@@ -402,7 +406,7 @@ function ThisWeekHero({
             {primaryGoal != null ? <span className="text-ui-lg font-semibold"> / {primaryGoal}</span> : null}
           </p>
           <p className="text-ui-base font-medium">{primaryLabel}</p>
-          {pct == null ? <p className="mt-1 text-ui-sm">No goal set — contact your manager to set a target.</p> : null}
+          {pct == null ? <p className="mt-1 text-ui-sm">{canSetGoals ? <>No goal set. <Link href="/admin/sisu/accountability" className="inline-flex min-h-tap items-center font-semibold underline underline-offset-4">Set your team&apos;s goals</Link></> : 'No goal set. Your manager can set one.'}</p> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             {isSetterLike ? (
               <>
@@ -819,7 +823,7 @@ function SpiffsSection({
         {syncing ? <span className="text-ui-sm">Syncing…</span> : null}
       </div>
       {spiffs.length === 0 ? (
-        <Card className="p-4 text-ui-base">No active heats right now.</Card>
+        <Card className="p-4 text-ui-base">No active heats right now. A heat is a goal with a deadline: hit the number in time and you win the reward.</Card>
       ) : (
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr))]">
           {spiffs.map((s) => (
@@ -1438,6 +1442,8 @@ interface IncentivesClientProps {
   orgProfile?: ClientOrgProfile | null
   /** Contests / Prize store buttons for the header, when this person has them. */
   links?: ReactNode
+  /** The "How you earn points" box (My Sisu). */
+  points?: ReactNode
 }
 
 export default function IncentivesClient({
@@ -1449,6 +1455,7 @@ export default function IncentivesClient({
   isSetterLike,
   orgProfile,
   links,
+  points,
 }: IncentivesClientProps) {
   const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
@@ -1589,8 +1596,10 @@ export default function IncentivesClient({
             leaderboard={leaderboard}
             currentUserId={profile.id}
             onOpenLeaderboard={() => setMainView('leaderboard')}
+            canSetGoals={isContestAdmin(profile)}
           />
           <div className="flex min-w-0 flex-col gap-4">
+            {points}
             <SpiffsSection spiffs={activeSpiffs} syncing={syncingHeats} flashingSpiffIds={flashingSpiffIds} />
             <BadgesSection badges={earnedBadges} metrics={liveMetrics} />
           </div>

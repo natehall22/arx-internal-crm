@@ -1,5 +1,6 @@
 /**
- * Sisu points and the prize store. Points come from contest places (lib/sisu-contests-db.ts writes them) and, rarely, an
+ * Sisu points and the prize store. Points come from contest places (lib/sisu-contests-db.ts writes them), from the work
+ * itself when an owner turned that on (lib/sisu-work-points-db.ts writes them) and, rarely, an
  * owner's adjustment (a new ledger row with a reason; the ledger is append-only, so nothing is ever edited). A rep
  * requests a prize (the points are held), the OWNER approves it and marks it delivered, and only then do the points come
  * off (one ledger row, once ever). Declining gives the held points straight back. Each step is ONE function with its
@@ -21,6 +22,7 @@ import { sendSisuNotice } from '@/lib/sisu-heats'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isMissingColumn, isMissingFunctionNamed } from '@/lib/supabase/errors'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { loadEarnInfo } from '@/lib/sisu-work-points-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
 
@@ -152,7 +154,7 @@ async function declineReasons(admin: SupabaseClient, orgId: string, ids: string[
 }
 
 /** Live contests this person is in that pay points (started, not ended), ending soonest first. Cash is never part of this. */
-async function loadEarn(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<EarnContest[]> {
+export async function loadEarn(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<EarnContest[]> {
   const db = orgDb(admin, orgId)
   const { data: mine } = await db.from('sisu_contest_entrants').select('contest_id').eq('user_id', userId)
   const ids = ((mine ?? []) as Array<{ contest_id: string }>).map((r) => r.contest_id)
@@ -177,6 +179,9 @@ async function loadEarn(admin: SupabaseClient, orgId: string, userId: string, no
     .sort((a, b) => a.endsAt.localeCompare(b.endsAt))
     .slice(0, 5)
 }
+
+/** The most one of these contests pays for a place. */
+export const topPlacePoints = (earn: readonly EarnContest[]): number => earn.reduce((m, c) => Math.max(m, ...c.places.map((p) => p.points)), 0)
 
 /** The closest prize still out of reach (in stock, active): the progress bar. */
 export function nextPrize(items: readonly StoreItem[], available: number): NextPrize | null {
@@ -231,13 +236,14 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
   if (!(await contestsAvailable(admin, orgId))) return { available: false as const, message: CONTESTS_UNAVAILABLE }
   const db = orgDb(admin, orgId)
   const owner = mayRunStore(actor)
-  const [{ items }, mineRes, points, open, earn, timeZone] = await Promise.all([
+  const [{ items }, mineRes, points, open, earn, timeZone, work] = await Promise.all([
     loadItems(admin, orgId),
     db.from('sisu_prize_redemptions').select(REDEMPTION_COLS).eq('user_id', actor.id).order('requested_at', { ascending: false }).limit(20),
     loadPoints(admin, orgId, actor.id),
     db.from('sisu_prize_redemptions').select(REDEMPTION_COLS).in('status', ['requested', 'approved']).order('requested_at', { ascending: true }).limit(100),
     loadEarn(admin, orgId, actor.id, now),
     orgZone(admin, orgId),
+    loadEarnInfo(admin, orgId, actor, now),
   ])
   const free = Math.max(0, points.available)
   const rows = (mineRes.data ?? []) as Redemption[]
@@ -264,7 +270,9 @@ export async function loadStore(admin: SupabaseClient, orgId: string, actor: Con
     activity: activityRows(mine, recent),
     earn,
     /** The most one live contest pays for a place (the "up to N pts" line). */
-    earnTop: earn.reduce((m, c) => Math.max(m, ...c.places.map((p) => p.points)), 0),
+    earnTop: topPlacePoints(earn),
+    /** What the work itself earns, and today's focus (off = contests only). */
+    work,
     timeZone,
     queue,
     canRunStore: owner,

@@ -8,6 +8,7 @@ import { profileAllowedOnThisDeployment } from '@/lib/auth'
 import { orgFeatureChecker } from '@/lib/org-features-server'
 import { alertStartedHeats, settleEndedHeats } from '@/lib/sisu-heats'
 import { runContestHour } from '@/lib/sisu-contests-db'
+import { settleWorkPoints } from '@/lib/sisu-work-points-db'
 
 export const dynamic = 'force-dynamic'
 /** Pay, heats and contests in one hourly job: the contest part stops cleanly at SETTLE_BUDGET_MS and the next hour carries on. */
@@ -59,8 +60,8 @@ async function runPay(admin: SupabaseClient, cronOrgIds: Set<string> | null): Pr
  * AFTER pay, on its own: a failed enrollment read does not stop it, and if the company list fails it settles the
  * companies that have an ended heat, inside the deployment fence.
  */
-async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number, planUnread: Set<string>): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; error?: string }> {
-  const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0 }
+async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number, planUnread: Set<string>): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; pointDays: number; error?: string }> {
+  const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0, pointDays: 0 }
   const incentivesOn = orgFeatureChecker('incentives', planUnread)
   let orgIds: string[]
   if (cronOrgIds) orgIds = Array.from(cronOrgIds)
@@ -92,6 +93,13 @@ async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, 
       heats.contestsSettled += c.settled
     } catch (err) {
       console.error(`[cron/sync-setter-ramp] contest hour error for org ${orgId}:`, err instanceof Error ? err.message : err)
+    }
+    // Points for work: each finished day once, a few days later. One settings read when it is off or already paid.
+    try {
+      if (Date.now() > deadline || !(await incentivesOn(orgId))) continue
+      heats.pointDays += (await settleWorkPoints(admin, orgId, new Date(), deadline)).days
+    } catch (err) {
+      console.error(`[cron/sync-setter-ramp] work points error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
   }
   return heats
