@@ -2,6 +2,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 
 import JobProfitTable, { type ProfitRow } from '@/components/admin/JobProfitTable'
+import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import FixSpotlight from '@/components/needs-you/FixSpotlight'
 import JobFileWorkspaceCard from '@/components/ops/JobFileWorkspaceCard'
 import { HOLD_MS, holdInView } from '@/lib/client/hold-in-view'
@@ -84,14 +85,9 @@ it('nothing left to approve: the costs section is shown once it has loaded, with
 it.each([
   ['tapped', () => { window.dispatchEvent(new Event('pointerdown')) }],
   ['typed', () => { window.dispatchEvent(new Event('keydown')) }],
-  ['dragged the scrollbar', () => { Object.defineProperty(window, 'scrollY', { value: 300, configurable: true }); window.dispatchEvent(new Event('scroll')) }],
 ])('the person %s before the card loaded: the page stays put', async (_how, move) => {
-  try {
-    await doneArrival(move)
-    expect(scrolled).toEqual([])
-  } finally {
-    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
-  }
+  await doneArrival(move)
+  expect(scrolled).toEqual([])
 })
 
 it('a dragged scrollbar while the spot is missing ends the hold', () => {
@@ -140,6 +136,54 @@ it('a linked spot that is still hidden is held until it is drawn, then for the u
   jest.advanceTimersByTime(200)
   expect(scrolled.length).toBe(before + 1)
   el.remove()
+})
+
+it('a full load of a Needs you spot lands, even after the page scrolled itself to the section first', async () => {
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] })
+  window.history.replaceState(null, '', '/c/c1/d/d1/sales?fix=row&row=r1&at=spot1')
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ open: ['spot1'], checked: ['spot1'] }) })) as never
+  // Every scroll moves the page and says so, as in a browser; the page's height does not change.
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+    Object.defineProperty(window, 'scrollY', { value: this.id === 'sec-sales' ? 900 : 300, configurable: true })
+    window.dispatchEvent(new Event('scroll'))
+  }
+  const page = (streamed: boolean, card: boolean) => (
+    <>
+      <FixSpotlight />
+      {streamed ? <><ScrollToSection id="sec-sales" /><div id="sec-sales" />{card ? <div data-fix="spot1">The card</div> : null}</> : null}
+    </>
+  )
+  try {
+    // The layout's ring is listening before the page has streamed in; the ringed card draws after the section.
+    const view = render(page(false, false))
+    await act(async () => { await jest.advanceTimersByTimeAsync(100) })
+    view.rerender(page(true, false))
+    await act(async () => { await jest.advanceTimersByTimeAsync(500) })
+    view.rerender(page(true, true))
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+    expect(scrolled[scrolled.length - 1]?.textContent).toBe('The card')
+  } finally {
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+  }
+})
+
+it('a key already done: a row that draws late never leaves its card saying "Fixed"', async () => {
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] })
+  window.history.replaceState(null, '', '/ops/jobs/j1?fix=permit_pending')
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ open: ['invoice_overdue'], checked: ['permit_pending', 'invoice_overdue'], items: { invoice_overdue: ['i1'] } }) })) as never
+  const page = (row: boolean) => (
+    <>
+      <FixSpotlight jobId="j1" />
+      <div data-fix="invoice_overdue" data-testid="invoices">{row ? <p data-fix-item="i1">INV-1</p> : <p>Loading</p>}</div>
+    </>
+  )
+  const view = render(page(false))
+  await act(async () => { await jest.advanceTimersByTimeAsync(500) })
+  view.rerender(page(true))
+  await act(async () => { await jest.advanceTimersByTimeAsync(500) })
+  expect(screen.getByTestId('invoices').getAttribute('data-fix-on')).toBeNull()
+  expect(screen.getByText('INV-1').getAttribute('data-fix-on')).toBe('open')
 })
 
 it('the margin tile still filters: a remount on the new filters ignores the address it came from', () => {

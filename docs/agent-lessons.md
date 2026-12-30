@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-30 · A changed scroll position does not mean the person moved: the page's own scrollers move it too. Before adding such a rule to a shared scroller, run a full page load where another one scrolls first.
 - 2026-12-30 · During a Next navigation the new page draws while `window.location` still holds the old address: never start state from it (a tile link came up unfiltered and wrote the old filters back). Build what was asked, not an extra beside it.
 - 2026-12-30 · A new "Fix it" key that no Needs you row carries is checked only when the address asks for it, or every other link rings its spots and fails with its read.
 - 2026-12-30 · A link to a spot gave up after 3 seconds while the card was still hidden reading its data, so the person was left at the top of the page. Test a deep link with the target's data held back past every timer, and with the address redirected (a soft redirect can drop the #hash; `?fix=` / `?tab=` survive).

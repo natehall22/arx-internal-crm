@@ -118,16 +118,6 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     window.addEventListener('touchmove', userMoved, { passive: true })
     window.addEventListener('pointerdown', userMoved)
     window.addEventListener('keydown', userMoved)
-    // A dragged scrollbar says none of the above: before we have landed, a page that moved while its height stayed is the person.
-    const height = () => document.documentElement.scrollHeight
-    let seenY = window.scrollY
-    let seenHeight = height()
-    const noteScroll = () => {
-      if (!landed && height() === seenHeight && Math.abs(window.scrollY - seenY) > 2) moved = true
-      seenY = window.scrollY
-      seenHeight = height()
-    }
-    window.addEventListener('scroll', noteScroll, { passive: true })
 
     const paint = () => {
       if (!state) return
@@ -159,14 +149,12 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       window.dispatchEvent(new CustomEvent(FIX_OPEN_EVENT, { detail: all[0] }))
       later(() => {
         const el = all.find(onScreen)
-        noteScroll()
         if (!el || moved) return
         el.scrollIntoView({ block: 'start' })
         landed = true
-        seenY = window.scrollY
         if (gaveUp) settled = true
-        // Drawn after the patient time (a slow card): settle shortly after landing on it.
-        else if (!patient && !settled) later(() => { settled = true }, 1500)
+        // Drawn after the patient time (a slow card), or the home of a key already done: settle shortly after landing on it.
+        else if ((!patient || toHome) && !settled) later(() => { settled = true }, 1500)
         // Focus belongs to a ringed spot only.
         // A pointer at a schedule card does not take focus (a second outline on one card only); a form field does.
         if (!focused && el.hasAttribute('data-fix-on') && (ask.url || el.matches('input, textarea, select'))) {
@@ -208,7 +196,6 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
           if (ask.job ? fixOutcome(ask.asked[0], next as JobFixState) === 'done' : ask.asked.some((t) => spots(t).length > 0)) setNote('Already done')
           // A card still loading is waited for, like any spot.
           toHome = !!ask.url && ask.job
-          patient = false
           settled = !toHome
           paint()
           if (toHome) go()
@@ -239,7 +226,6 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       painting = window.setTimeout(() => {
         painting = 0
         if (stopped) return
-        noteScroll()
         paint()
         if (!settled) go()
       }, 120)
@@ -273,7 +259,6 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       window.removeEventListener('touchmove', userMoved)
       window.removeEventListener('pointerdown', userMoved)
       window.removeEventListener('keydown', userMoved)
-      window.removeEventListener('scroll', noteScroll)
       document.querySelectorAll<HTMLElement>('[data-fix-on]').forEach(unmark)
       refresh()
     }
