@@ -3913,6 +3913,17 @@ test('job page / unreviewed costs: lands on the first line waiting, Approve in v
   await expect.poll(async () => (await first.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
   expect((await approve.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
   await page.screenshot({ path: `test-results/unreviewed-${test.info().project.name}.png` })
+  // A tablet gets the table: the tab bar is still two rows, the label stays under it and Approve is a real tap target.
+  await page.setViewportSize({ width: 768, height: 800 })
+  await page.reload()
+  const spot = page.locator('div[data-fix="unreviewed_costs"]').first()
+  await expect(spot).toHaveAttribute('data-fix-on', 'open', { timeout: 30_000 })
+  const button = spot.getByRole('button', { name: 'Pending — Approve' })
+  await expect(button).toBeInViewport({ ratio: 1 })
+  const tabs = (await page.getByTestId('job-tabs').boundingBox())!
+  await expect.poll(async () => (await spot.boundingBox())!.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1)
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await page.screenshot({ path: `test-results/unreviewed-tablet-${test.info().project.name}.png` })
 })
 
 // Roofing-words crawl: screens a lawn company opens must not say any roofing / ARX word (the static guard is

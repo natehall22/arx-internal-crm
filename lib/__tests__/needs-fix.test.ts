@@ -15,6 +15,7 @@ const world = {
   invoices: [] as Array<{ jobId: string; dueAt: string; balanceCents: number }>,
   fail: false,
   hidden: false,
+  ledgerDown: false,
   costLines: [] as Array<{ approved: boolean }>,
 }
 const problem = (code: HealthProblemCode, blocksPay = false) => ({ code, area: 'ops' as const, message: '', fixLabel: '', fixHref: '#', blocksPay })
@@ -29,7 +30,7 @@ jest.mock('@/lib/data-health', () => {
   }
 })
 jest.mock('@/lib/org-features', () => ({ ...jest.requireActual('@/lib/org-features'), loadOrgFeatures: async () => ({ jobCosts: true }) }))
-jest.mock('@/lib/job-cost-ledger', () => ({ loadJobCostLedger: async () => new Map(), ledgerSummaryFor: () => ({ hasUnreviewed: world.costLines.some((l) => !l.approved) }) }))
+jest.mock('@/lib/job-cost-ledger', () => ({ loadJobCostLedger: async () => { if (world.ledgerDown) throw new Error('ledger down'); return new Map() }, ledgerSummaryFor: () => ({ hasUnreviewed: world.costLines.some((l) => !l.approved) }) }))
 jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: world.job, error: null }) }) }) }) }) }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: true, canEditJobs: true }) }))
 jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: async () => true }))
@@ -42,7 +43,7 @@ jest.mock('@/lib/today', () => ({ loadCrewNotDoneQueue: async () => ({ items: []
 
 const owner = { id: 'u1', org_id: 'o1', role: 'admin', is_super_admin: true }
 const ops = { id: 'u2', org_id: 'o1', role: 'operations' }
-const state = (p: typeof owner | typeof ops = owner) => loadJobFixState({} as never, p.id, p as never, 'j1')
+const state = (p: typeof owner | typeof ops = owner, asked?: string) => loadJobFixState({} as never, p.id, p as never, 'j1', new Date(), asked)
 
 beforeEach(() => {
   world.job = { id: 'j1', status: 'sold', scheduled_date: null, materials_status: 'ordered', customer_id: 'c1' }
@@ -51,6 +52,7 @@ beforeEach(() => {
   world.fail = false
   world.hidden = false
   world.costLines = []
+  world.ledgerDown = false
 })
 
 const caps = { edit: true, billing: true }
@@ -112,15 +114,25 @@ describe('is it fixed', () => {
     expect(isJobAwaitingMaterials(world.job)).toBe(true)
   })
   it('cost lines waiting for approval: payroll admins only, a cancelled job too; approved = already done', async () => {
+    const review = (p: typeof owner | typeof ops = owner) => state(p, 'unreviewed_costs')
     world.costLines = [{ approved: false }]
-    expect((await state(ops))!.open).toContain('unreviewed_costs')
+    expect((await review(ops))!.open).toContain('unreviewed_costs')
     world.job.status = 'cancelled'
-    expect((await state())!.open).toEqual(['unreviewed_costs'])
+    expect((await review())!.open).toEqual(['unreviewed_costs'])
     world.costLines[0].approved = true
-    expect(fixOutcome('unreviewed_costs', (await state())!)).toBe('done')
+    expect(fixOutcome('unreviewed_costs', (await review())!)).toBe('done')
     world.job.status = 'sold'
     world.costLines[0].approved = false
-    expect(await state({ id: 'u4', org_id: 'o1', role: 'project_manager' })).toBeNull() // nobody else gets an answer at all
+    expect(await review({ id: 'u4', org_id: 'o1', role: 'project_manager' })).toBeNull() // nobody else gets an answer at all
+  })
+  it('another "Fix it" link neither rings the cost lines nor fails with their read', async () => {
+    world.costLines = [{ approved: false }]
+    const other = (await state(owner, 'no_install_date'))!
+    expect(other.open).toEqual(['no_install_date'])
+    expect(other.checked).not.toContain('unreviewed_costs')
+    world.ledgerDown = true
+    expect((await state(owner, 'no_install_date'))!.open).toEqual(['no_install_date'])
+    await expect(state(owner, 'unreviewed_costs')).rejects.toThrow('ledger down') // never "fixed"
   })
   it('ops is never checked for (or told about) the owner’s codes', async () => {
     world.problems = ['no_closer', 'permit_pending']

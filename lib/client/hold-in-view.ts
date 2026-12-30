@@ -11,6 +11,9 @@ const TOOK_OVER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
 export function holdInView(find: () => HTMLElement | null, opts: { once?: boolean } = {}): () => void {
   // What the page looked like when we last scrolled: the spot's place in the document and the document's height.
   let layout = ''
+  // While the spot is not drawn, a page that moved without growing or shrinking was moved by the person (a dragged scrollbar).
+  let seenY = window.scrollY
+  let seenHeight = document.documentElement.scrollHeight
   let leftAt = 0
   let timer = 0
   let end = 0
@@ -23,6 +26,12 @@ export function holdInView(find: () => HTMLElement | null, opts: { once?: boolea
   }
   const hold = () => {
     const el = find()
+    if (!end) {
+      const height = document.documentElement.scrollHeight
+      if (height === seenHeight && Math.abs(window.scrollY - seenY) > 2) return stop()
+      seenY = window.scrollY
+      seenHeight = height
+    }
     if (!el) return
     if (!end && !opts.once && el.getClientRects().length > 0) end = window.setTimeout(stop, HOLD_MS)
     const now = `${Math.round(el.getBoundingClientRect().top + window.scrollY)}/${document.documentElement.scrollHeight}`
@@ -30,6 +39,7 @@ export function holdInView(find: () => HTMLElement | null, opts: { once?: boolea
       el.scrollIntoView({ block: 'start', behavior: 'instant' })
       layout = now
       leftAt = window.scrollY
+      seenY = leftAt
     } else if (Math.abs(window.scrollY - leftAt) > 2) {
       stop() // nothing moved on the page, yet the view did: the person dragged the scrollbar
     }

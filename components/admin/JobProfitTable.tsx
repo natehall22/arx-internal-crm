@@ -14,13 +14,11 @@ import { cn } from '@/lib/cn'
 import { hueColor } from '@/lib/color-code'
 import { formatMoney } from '@/lib/format'
 import { computeStatChange } from '@/lib/stat-change'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitHref, profitStateFromParams, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
 import { jobFixHref } from '@/lib/needs-fix'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
-
-const TRACKER_PATH = '/admin/job-profit-tracker'
 
 const pct = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(1)}%`)
 const money = (c: { getValue: () => unknown }) => formatMoney(Number(c.getValue()) || 0)
@@ -378,21 +376,8 @@ export default function JobProfitTable({
   initialFilters?: Record<string, string>
   initialSearch?: string
 }) {
-  // The bar lives in the address, so Back from a job finds the list as it was (the props are then the first load's, out of date).
-  const [start] = React.useState(() => {
-    if (typeof window === 'undefined' || window.location.pathname !== TRACKER_PATH) return { filters: initialFilters ?? {}, search: initialSearch }
-    return profitStateFromParams(Object.fromEntries(new URLSearchParams(window.location.search)))
-  })
-  const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: start.filters, search: start.search })
-  const onState = React.useCallback((s: ViewState) => {
-    setBar({ chosen: s.filters ?? {}, search: s.search })
-    if (window.location.pathname !== TRACKER_PATH) return
-    const next = profitHref(TRACKER_PATH, s.filters ?? {}, {}, s.search)
-    // Safari refuses more than 100 of these in 30 seconds (fast typing in the search box): the next one catches up.
-    try {
-      if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next)
-    } catch {}
-  }, [])
+  const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: initialFilters ?? {}, search: initialSearch })
+  const onState = React.useCallback((s: ViewState) => setBar({ chosen: s.filters ?? {}, search: s.search }), [])
   const m = React.useMemo<TickerMonthDays>(() => month ?? { monthStart: '9999-01-01', today: '9999-01-01', prevStart: '9999-01-01', prevEnd: '9999-01-01' }, [month])
   const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded, commissionError), [rows, bar, m, oldestLoaded, commissionError])
   const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen, bar.search), [ticker, bar.chosen, bar.search])
@@ -450,8 +435,8 @@ export default function JobProfitTable({
         filters={PROFIT_FILTERS}
         filterChips
         systemViews={PROFIT_SYSTEM_VIEWS}
-        initialFilters={start.filters}
-        initialSearch={start.search}
+        initialFilters={initialFilters}
+        initialSearch={initialSearch}
         onStateChange={onState}
         keepFilterKeys={KEEP_ON_VIEW}
         noun={['job', 'jobs']}

@@ -19,11 +19,11 @@ const row = (o: Partial<ProfitRow> = {}): ProfitRow => ({
 } as ProfitRow)
 
 const line = (id: string, approved: boolean) => ({ id, description: `Cost ${id}`, amount: 5, cost_type: 'misc', status: 'active', approved, vendors: null })
-function mockCosts(lines: unknown[], wait: Promise<unknown> = Promise.resolve()) {
+function mockCosts(lines: unknown[], wait: Promise<unknown> = Promise.resolve(), fix: unknown = { open: ['unreviewed_costs'], checked: ['unreviewed_costs'] }) {
   global.fetch = jest.fn(async (url: string) => {
     const u = String(url)
     if (u.includes('/cost-lines')) await wait
-    return { ok: true, status: 200, json: async () => (u.includes('/needs-you/') ? { open: ['unreviewed_costs'], checked: ['unreviewed_costs'] } : u.endsWith('/documents') ? { documents: [] } : u.endsWith('/photos') ? { photos: [] } : u.includes('/cost-lines') ? { costLines: lines } : {}) }
+    return { ok: true, status: 200, json: async () => (u.includes('/needs-you/') ? fix : u.endsWith('/documents') ? { documents: [] } : u.endsWith('/photos') ? { photos: [] } : u.includes('/cost-lines') ? { costLines: lines } : {}) }
   }) as never
 }
 
@@ -60,11 +60,51 @@ it('only lines waiting for approval are marked, and only for someone who may app
   expect(other.container.querySelector('[data-fix]')).toBeNull()
 })
 
-it('nothing left to approve: the costs section is shown, with no error', async () => {
+async function doneArrival(before: () => void) {
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] })
   window.history.replaceState(null, '', '/ops/jobs/j1?fix=unreviewed_costs')
-  mockCosts([line('a', true)])
-  const { container } = render(card())
-  await waitFor(() => expect(scrolled).toContain(container.querySelector('#job-costs-section')))
+  let loaded!: () => void
+  mockCosts([line('a', true)], new Promise<void>((r) => { loaded = r }), { open: [], checked: ['unreviewed_costs'] })
+  // A card still reading is hidden: nothing to scroll to yet.
+  drawn.mockImplementation(function (this: Element) { return (this.textContent?.includes('Cost a') ? [{}] : []) as unknown as DOMRectList })
+  const view = render(<><FixSpotlight jobId="j1" />{card()}</>)
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(scrolled).toEqual([])
+  before()
+  await act(async () => { loaded() })
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  return view
+}
+
+it('nothing left to approve: the costs section is shown once it has loaded, with no error', async () => {
+  const { container } = await doneArrival(() => {})
+  expect(scrolled).toContain(container.querySelector('#job-costs-section'))
+})
+
+it.each([
+  ['tapped', () => { window.dispatchEvent(new Event('pointerdown')) }],
+  ['typed', () => { window.dispatchEvent(new Event('keydown')) }],
+  ['dragged the scrollbar', () => { Object.defineProperty(window, 'scrollY', { value: 300, configurable: true }); window.dispatchEvent(new Event('scroll')) }],
+])('the person %s before the card loaded: the page stays put', async (_how, move) => {
+  try {
+    await doneArrival(move)
+    expect(scrolled).toEqual([])
+  } finally {
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+  }
+})
+
+it('a dragged scrollbar while the spot is missing ends the hold', () => {
+  jest.useFakeTimers()
+  let el: HTMLElement | null = null
+  holdInView(() => el)
+  Object.defineProperty(window, 'scrollY', { value: 300, configurable: true })
+  jest.advanceTimersByTime(200)
+  el = document.body.appendChild(document.createElement('div'))
+  jest.advanceTimersByTime(500)
+  expect(scrolled).toEqual([])
+  el.remove()
+  Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
 })
 
 it('a cost card that loads long after the check is still landed on', async () => {
@@ -102,11 +142,12 @@ it('a linked spot that is still hidden is held until it is drawn, then for the u
   el.remove()
 })
 
-it('Back returns to the list as it was: the filters live in the address', async () => {
-  window.history.replaceState(null, '', '/admin/job-profit-tracker?costs=unreviewed&q=Cedar')
-  // The props are the ones of the first load (Back restores them from the router's cache); the address is what is current.
-  render(<JobProfitTable rows={[row(), row({ id: 'j2', customerName: 'Other', unreviewed: false })]} month={MONTH} initialFilters={{}} />)
-  expect((screen.getAllByPlaceholderText('Search jobs')[0] as HTMLInputElement).value).toBe('Cedar')
-  expect(screen.queryByText('Other')).toBeNull()
-  expect(window.location.search).toBe('?costs=unreviewed&q=Cedar')
+it('the margin tile still filters: a remount on the new filters ignores the address it came from', () => {
+  // Next draws the new page before it changes the address, so the old filters are still there.
+  window.history.replaceState(null, '', '/admin/job-profit-tracker?costs=unreviewed')
+  const rows = [row({ customerName: 'Thin Margin', grossPercent: 5, unreviewed: false }), row({ id: 'j2', customerName: 'Fat Margin', grossPercent: 50, unreviewed: true })]
+  render(<JobProfitTable rows={rows} month={MONTH} initialFilters={{ margin: 'low' }} />)
+  expect(screen.getAllByText('Thin Margin').length).toBeGreaterThan(0)
+  expect(screen.queryByText('Fat Margin')).toBeNull()
+  expect(window.location.search).toBe('?costs=unreviewed') // the table never writes the address
 })

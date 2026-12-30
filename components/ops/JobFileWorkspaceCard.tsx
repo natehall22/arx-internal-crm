@@ -3,7 +3,6 @@
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import type { DragEvent } from 'react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { holdInView } from '@/lib/client/hold-in-view'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { fetchOpsJson, uploadJobDocument } from '@/lib/job-document-upload'
 import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
@@ -846,14 +845,6 @@ export default function JobFileWorkspaceCard({
 
   /** A line waiting for this person's approval: the spot `?fix=unreviewed_costs` rings (components/needs-you/FixSpotlight.tsx). */
   const approvalSpot = (line: CostLineRow) => (canApproveCostLines && !line.approved && !isSystemCostLine(line) ? 'unreviewed_costs' : undefined)
-  // That link with nothing left to approve: still show the costs.
-  const showsCosts = show('costs')
-  useEffect(() => {
-    if (loading || !showsCosts || new URLSearchParams(window.location.search).get('fix') !== 'unreviewed_costs' || costLines.some(approvalSpot)) return
-    return holdInView(() => document.getElementById('job-costs-section'))
-    // Once, on arrival: approving the last line must not move the page again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, showsCosts])
 
   const handleSetCostLineApproved = async (lineId: string, approved: boolean) => {
     if (approvingLineId) return
@@ -1493,7 +1484,7 @@ export default function JobFileWorkspaceCard({
         )}
 
         {show('costs') && (
-        <section id="job-costs-section" className={ledgerElsewhere && costLines.length === 0 ? 'hidden' : undefined}>
+        <section id="job-costs-section" data-fix-home={canApproveCostLines ? 'unreviewed_costs' : undefined} className={ledgerElsewhere && costLines.length === 0 ? 'hidden' : undefined}>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
             <h3 className="text-sm sm:text-base font-semibold text-gray-900">{ledgerElsewhere ? 'Receipts and review' : 'Costs'}</h3>
             <div className="flex flex-wrap items-center gap-2">
@@ -1573,7 +1564,7 @@ export default function JobFileWorkspaceCard({
               {costLines.length > 0 && (
               <ul className="m-2 divide-y divide-gray-200 rounded-md border border-gray-200 sm:hidden" aria-label="Cost lines">
                 {costLines.map((line) => (
-                  <li key={line.id} data-fix={approvalSpot(line)} className="space-y-1 p-3 text-sm max-sm:scroll-mt-32">
+                  <li key={line.id} data-fix={approvalSpot(line)} className="space-y-1 p-3 text-sm max-sm:!scroll-mt-32">
                     <div className="flex items-start justify-between gap-3">
                       <p className="min-w-0 break-words font-medium text-gray-900">
                         {line.description}
@@ -1644,12 +1635,12 @@ export default function JobFileWorkspaceCard({
                               Approved
                             </span>
                           ) : canApproveCostLines ? (
-                            <div data-fix={approvalSpot(line)} className="inline-block scroll-mt-32">
+                            <div data-fix={approvalSpot(line)} className="inline-block max-lg:!scroll-mt-32">
                               <button
                                 type="button"
                                 onClick={() => handleSetCostLineApproved(line.id, true)}
                                 disabled={approvingLineId === line.id}
-                                className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-200 disabled:bg-gray-200 disabled:text-ink"
+                                className="min-h-[44px] rounded-full bg-amber-100 px-3 text-xs font-medium text-amber-900 hover:bg-amber-200 disabled:bg-gray-200 disabled:text-ink"
                               >
                                 {approvingLineId === line.id ? 'Approving…' : 'Pending — Approve'}
                               </button>

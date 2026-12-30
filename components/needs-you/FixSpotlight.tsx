@@ -16,6 +16,8 @@ export const FIXED_FADE_MS = 3500
 
 const esc = (v: string) => v.replace(/["\\]/g, '\\$&')
 const spots = (token: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-fix~="${esc(token)}"]`))
+/** Where a job spot with nothing left to ring still goes: the card that held it (`data-fix-home`). */
+const homes = (token: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-fix-home~="${esc(token)}"]`))
 const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
 /** A page with sections or tabs opens the one holding the element (the job page listens). */
 export const FIX_OPEN_EVENT = 'fix-open'
@@ -40,7 +42,7 @@ function readAsk(search: string, jobId: string | undefined): Ask | null {
   const fix = q.get('fix')
   if (jobId) {
     if (!isFixKey(fix)) return null
-    return { asked: [fix], url: `/api/needs-you/fix?job=${encodeURIComponent(jobId)}`, label: (k) => FIX_ISSUES[k as FixKey].label, job: true }
+    return { asked: [fix], url: `/api/needs-you/fix?job=${encodeURIComponent(jobId)}&fix=${fix}`, label: (k) => FIX_ISSUES[k as FixKey].label, job: true }
   }
   const row = q.get('row')
   const at = (q.get('at') ?? '').split(' ').filter(Boolean)
@@ -100,6 +102,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     // The check failed: the page still goes to the spot, once.
     let gaveUp = false
     let landed = false
+    // Nothing left to ring on arrival: go to the card that held it instead.
+    let toHome = false
     // Today (and this page's server data) must not show a fixed item from the router's cache.
     const refresh = () => {
       if (!stale) return
@@ -114,6 +118,16 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     window.addEventListener('touchmove', userMoved, { passive: true })
     window.addEventListener('pointerdown', userMoved)
     window.addEventListener('keydown', userMoved)
+    // A dragged scrollbar says none of the above: before we have landed, a page that moved while its height stayed is the person.
+    const height = () => document.documentElement.scrollHeight
+    let seenY = window.scrollY
+    let seenHeight = height()
+    const noteScroll = () => {
+      if (!landed && height() === seenHeight && Math.abs(window.scrollY - seenY) > 2) moved = true
+      seenY = window.scrollY
+      seenHeight = height()
+    }
+    window.addEventListener('scroll', noteScroll, { passive: true })
 
     const paint = () => {
       if (!state) return
@@ -139,15 +153,17 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       const first = ask.asked.find((t) => state?.open.includes(t)) ?? ask.asked[0]
       // Before the server answers, and while the exact record is still drawing, go to the card that holds it.
       const exact = state ? targets(first, state, patient) : []
-      const all = exact.length ? exact : spots(first)
+      const all = toHome ? homes(first) : exact.length ? exact : spots(first)
       if (!all[0]) return
       for (let p = all[0].parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true
       window.dispatchEvent(new CustomEvent(FIX_OPEN_EVENT, { detail: all[0] }))
       later(() => {
         const el = all.find(onScreen)
+        noteScroll()
         if (!el || moved) return
         el.scrollIntoView({ block: 'start' })
         landed = true
+        seenY = window.scrollY
         if (gaveUp) settled = true
         // Drawn after the patient time (a slow card): settle shortly after landing on it.
         else if (!patient && !settled) later(() => { settled = true }, 1500)
@@ -190,8 +206,12 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         const asked = ask.asked.filter((t) => next.open.includes(t))
         if (asked.length === 0) {
           if (ask.job ? fixOutcome(ask.asked[0], next as JobFixState) === 'done' : ask.asked.some((t) => spots(t).length > 0)) setNote('Already done')
-          settled = true
+          // A card still loading is waited for, like any spot.
+          toHome = !!ask.url && ask.job
+          patient = false
+          settled = !toHome
           paint()
+          if (toHome) go()
           return
         }
         paint()
@@ -219,6 +239,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       painting = window.setTimeout(() => {
         painting = 0
         if (stopped) return
+        noteScroll()
         paint()
         if (!settled) go()
       }, 120)
@@ -252,6 +273,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       window.removeEventListener('touchmove', userMoved)
       window.removeEventListener('pointerdown', userMoved)
       window.removeEventListener('keydown', userMoved)
+      window.removeEventListener('scroll', noteScroll)
       document.querySelectorAll<HTMLElement>('[data-fix-on]').forEach(unmark)
       refresh()
     }
