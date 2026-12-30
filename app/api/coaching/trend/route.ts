@@ -10,11 +10,13 @@ import { coachingPeople, isCoachingManager, mayCoach, shownMembers, type Coached
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
-import { loadCoachingData } from '@/lib/coaching-data'
+import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
+import { matchedCloseRate } from '@/lib/coaching-rate'
 import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 const TIMEZONE = 'America/New_York'
 
@@ -169,7 +171,12 @@ export async function GET(request: NextRequest) {
     const overallStart = buckets[0].start
     const overallEnd = buckets[buckets.length - 1].end
 
-    const data = await loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), sitOutcomeIdSet, overallStart.toISOString(), overallEnd.toISOString())
+    // The close rate looks back a year whatever the period on screen (every period starts inside it); the sits of the period are cut from the same rows.
+    const now = new Date()
+    const yearAgo = new Date(now.getTime() - 365 * 86_400_000)
+    const history = loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
+    const [data, matched] = await Promise.all([loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), history.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), history])
+    const series = (people: CoachedMember[]) => ({ ...coachingSeries(people, data, buckets), close: matchedCloseRate(people, matched, now) })
 
     const result = memberDetails.map(member => {
       const tid = member.team_id
@@ -178,7 +185,7 @@ export async function GET(request: NextRequest) {
         id: member.id,
         name: member.full_name || 'Unknown',
         role: member.role,
-        ...coachingSeries([member], data, buckets),
+        ...series([member]),
         team_id: tid ?? null,
         region_id: rid,
         region_name: rid ? regionNames[rid] ?? null : null,
@@ -187,12 +194,12 @@ export async function GET(request: NextRequest) {
 
     // Totals count each inspection, sit and sale once. Only a manager gets a team, only an admin gets regions.
     const viewingAll = !userId && isCoachingManager(profile.role)
-    const team = viewingAll ? coachingSeries(memberDetails, data, buckets) : null
+    const team = viewingAll ? series(memberDetails) : null
     const regions = viewingAll && profile.role === 'admin'
       ? Object.fromEntries(
           Array.from(new Set(result.map(m => m.region_id ?? ''))).map(key => [
             key,
-            coachingSeries(result.filter(m => (m.region_id ?? '') === key), data, buckets),
+            series(memberDetails.filter(m => ((m.team_id ? teamToRegion[m.team_id] : null) ?? '') === key)),
           ])
         )
       : {}

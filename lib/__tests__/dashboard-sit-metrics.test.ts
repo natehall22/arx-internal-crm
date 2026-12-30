@@ -1,4 +1,7 @@
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import {
+  fetchEffectiveSitOpportunitiesInPeriod,
+  fetchFirstQualifyingSitOpportunitiesByIds,
   countSitsByOwner,
   countSitsBySetter,
   countSitsScoped,
@@ -153,5 +156,59 @@ describe('pickFirstQualifyingInspection', () => {
       outcome: 'no_problems_found',
       outcome_at: '2026-07-08T23:30:57.382Z',
     })
+  })
+})
+
+describe('900 leads in a period: no read carries an id list the address cannot hold', () => {
+  const pad = (v: number) => String(v).padStart(4, '0')
+  const at = '2026-05-10T15:00:00.000Z'
+  // Ids run in another order than the reads find them, so an answer left in chunk order would show.
+  const n = (i: number) => pad((i * 7) % 900)
+  const every = Array.from({ length: 900 }, (_, i) => i)
+  /** Each lead has an old and a new deal. One lead in three was answered on its OLD deal (two rows at the same instant), the rest on the lead alone. */
+  const run = async <T,>(read: (client: never) => Promise<T>) => {
+    const db = createFakeDb({
+      orgs: [{ id: 'o', settings: {} }],
+      close_appointments: [],
+      opportunities: every.flatMap((i) => [
+        { org_id: 'o', id: `a${n(i)}`, lead_id: `L${n(i)}`, setter_user_id: 's', owner_user_id: 'c', created_at: '2026-01-01T00:00:00.000Z' },
+        { org_id: 'o', id: `b${n(i)}`, lead_id: `L${n(i)}`, setter_user_id: 's', owner_user_id: 'c', created_at: '2026-04-01T00:00:00.000Z' },
+      ]),
+      inspection_status_updates: every.flatMap((i): Record<string, unknown>[] => i % 3 === 0
+        ? [{ org_id: 'o', id: `u${n(i)}a`, opportunity_id: `a${n(i)}`, lead_id: `L${n(i)}`, outcome: 'failed_credit', created_at: at }, { org_id: 'o', id: `u${n(i)}b`, opportunity_id: `a${n(i)}`, lead_id: `L${n(i)}`, outcome: 'not_home', created_at: at }]
+        : [{ org_id: 'o', id: `u${n(i)}a`, opportunity_id: null, lead_id: `L${n(i)}`, outcome: 'failed_credit', created_at: at }]),
+    })
+    const lists: number[] = []
+    const real = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const watch = (q: Record<string, unknown>): unknown => new Proxy(q, { get: (t, k) => {
+      const v = t[k as string]
+      if (typeof v !== 'function') return v
+      return (...args: unknown[]) => {
+        if (k === 'in') lists.push((args[1] as unknown[]).length)
+        if (k === 'or') lists.push(String(args[0]).split(',').length)
+        const out = (v as (...a: unknown[]) => unknown).apply(t, args)
+        return out === t ? watch(t) : out
+      }
+    } })
+    const out = await read({ from: (t: string) => watch(real.from(t)) } as never)
+    expect(lists.length).toBeGreaterThan(4)
+    expect(Math.max(...lists)).toBeLessThanOrEqual(200)
+    return out
+  }
+  const period = { orgId: 'o', startIso: '2026-05-01T04:00:00.000Z', endIso: '2026-06-01T04:00:00.000Z', sitOutcomeIdSet }
+  const old = every.filter((i) => i % 3 === 0).map((i) => `a${n(i)}`).sort()
+
+  it('dashboards: one deal a lead, the answered one, else the newest; in id order', async () => {
+    const rows = await run((c) => fetchEffectiveSitOpportunitiesInPeriod(c, period))
+    expect(rows.map((r) => r.id)).toEqual([...old, ...every.filter((i) => i % 3 !== 0).map((i) => `b${n(i)}`).sort()])
+  })
+  it('payroll: the deal that was answered, never a guess between two deals of one lead', async () => {
+    const rows = await run((c) => fetchEffectiveSitOpportunitiesInPeriod(c, { ...period, eligibilityMode: 'first_qualifying' }))
+    expect(rows.map((r) => r.id)).toEqual(old)
+    expect(new Set(rows.map((r) => r.inspection_outcome_at))).toEqual(new Set([at]))
+  })
+  it('payroll: the look-back over a known list of deals', async () => {
+    const rows = await run((c) => fetchFirstQualifyingSitOpportunitiesByIds(c, { orgId: 'o', opportunityIds: every.flatMap((i) => [`a${n(i)}`, `b${n(i)}`]), sitOutcomeIdSet }))
+    expect(rows.map((r) => r.id)).toEqual(old)
   })
 })

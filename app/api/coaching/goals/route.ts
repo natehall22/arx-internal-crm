@@ -95,8 +95,6 @@ export async function PUT(request: NextRequest) {
       user_id: targetUserId,
       annual_income_goal: goalFields.annual_income_goal ?? null,
       avg_deal_value: goalFields.avg_deal_value ?? null,
-      working_days_per_week: goalFields.working_days_per_week ?? 5,
-      working_weeks_per_year: goalFields.working_weeks_per_year ?? 50,
       close_rate_override: goalFields.close_rate_override ?? null,
       stick_rate_override: goalFields.stick_rate_override ?? null,
       commission_rate_override: goalFields.commission_rate_override ?? null,

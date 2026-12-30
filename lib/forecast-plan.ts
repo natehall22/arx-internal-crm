@@ -4,6 +4,7 @@
  * company that sells by quote), over the working days left.
  */
 import type { LearnedStepKey } from '@/lib/goals-forecast'
+import type { Reach } from '@/lib/forecast-words'
 import { addDaysYmd, weekdayOfYmd } from '@/lib/payroll-week-schedule'
 
 export type PlanShape = 'field' | 'quotes'
@@ -16,6 +17,9 @@ export function workdays(from: string, to: string): number {
   for (let d = from; d <= to; d = addDaysYmd(d, 1)) if (![0, 6].includes(weekdayOfYmd(d))) n++
   return n
 }
+
+/** A few working days left, or a gap that stretches this long have hardly ever closed: the useful plan is next month's. The Forecast's and Team Coaching's one rule. */
+export const planNextMonth = (workdaysLeft: number, state: Reach | null): boolean => workdaysLeft < 5 || state === 'out_of_reach' || state === 'long_shot'
 
 /** From the sale back to the first knock or quote. */
 export const CHAIN: Record<PlanShape, { stage: StageKey; by: LearnedStepKey }[]> = {

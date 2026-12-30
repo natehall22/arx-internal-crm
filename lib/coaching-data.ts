@@ -5,16 +5,30 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { CoachingAppt, CoachingData } from '@/lib/coaching-trend'
+import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
+import type { ForecastHistory, HistorySit } from '@/lib/goals-forecast'
+import { fetchSignedContracts, saleOf, sitOf } from '@/lib/goals-scorecard'
 import { chunks } from '@/lib/id-chunks'
-import { normalizeInspectionOutcomeId } from '@/lib/inspection-outcomes'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
+import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
-/** Everything in the range, past the database's 1,000-row stop, in a fixed order. A read that fails throws: never a 0. */
-export async function loadCoachingData(admin: SupabaseClient, orgId: string, peopleIds: readonly string[], sitOutcomes: ReadonlySet<string>, fromIso: string, toIso: string): Promise<CoachingData> {
+/**
+ * Every sit and signed sale of a span, as the rates read them. A sit = the deal's newest answer wherever it was saved, the deal or an update
+ * (`fetchEffectiveSitOpportunitiesInPeriod`, the same as `rpt_sits`): the ONE meaning of a sit on this page.
+ */
+export async function loadSitsAndSales(admin: SupabaseClient, orgId: string, sitOutcomes: Set<string>, fromIso: string, toIso: string): Promise<Pick<ForecastHistory, 'sits' | 'sales'>> {
+  const [sits, sales] = await Promise.all([
+    fetchEffectiveSitOpportunitiesInPeriod(admin, { orgId, startIso: fromIso, endIso: toIso, sitOutcomeIdSet: sitOutcomes }),
+    fetchSignedContracts(admin, orgId, fromIso, toIso),
+  ])
+  return { sits: sits.map(sitOf), sales: sales.filter((c) => !isChangeOrderSaleRow(c)).map(saleOf) }
+}
+
+/** Everything in the range, past the database's 1,000-row stop, in a fixed order. A read that fails throws: never a 0. `sits` = already read, covering the range. */
+export async function loadCoachingData(admin: SupabaseClient, orgId: string, peopleIds: readonly string[], sits: Promise<HistorySit[]>, fromIso: string, toIso: string): Promise<CoachingData> {
   const db = orgDb(admin, orgId)
-  type SitRow = { id: string; owner_user_id: string | null; setter_user_id: string | null; inspection_outcome: string | null; inspection_outcome_at: string | null }
   const [apptParts, sitRows, saleRows] = await Promise.all([
     Promise.all(chunks(Array.from(peopleIds)).map((part) => {
       const ids = part.join(',')
@@ -30,18 +44,7 @@ export async function loadCoachingData(admin: SupabaseClient, orgId: string, peo
           .range(from, to)
       )
     })),
-    fetchSupabaseAllPages<SitRow>((from, to) =>
-      db
-        .from('opportunities')
-        .select('id, owner_user_id, setter_user_id, inspection_outcome, inspection_outcome_at')
-        .not('inspection_outcome', 'is', null)
-        .not('inspection_outcome_at', 'is', null)
-        .gte('inspection_outcome_at', fromIso)
-        .lt('inspection_outcome_at', toIso)
-        .order('inspection_outcome_at')
-        .order('id')
-        .range(from, to)
-    ),
+    sits,
     fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>
       db
         // `rpt_sales`, the ONE definition of a sale (signed agreements + door soft wash sales), credited as the boards credit it.
@@ -68,7 +71,7 @@ export async function loadCoachingData(admin: SupabaseClient, orgId: string, peo
   }
   return {
     appts,
-    sits: sitRows.filter((o) => sitOutcomes.has(normalizeInspectionOutcomeId(o.inspection_outcome))).map((o) => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.inspection_outcome_at })),
+    sits: sitRows.map((x) => ({ setter_user_id: x.setterId ?? null, owner_user_id: x.closerId ?? null, at: x.at })),
     sales,
   }
 }
