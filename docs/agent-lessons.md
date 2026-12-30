@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · A screen mark or label chosen by matching the server's words ("Needs a fix", "Advance repaid") breaks when the words change and marks waiting money as a mistake. Send a code or line type from the server and read that; test one job per code.
 - 2026-12-29 · A new way in must be asked about from the OLD way in too: the page asked "already entered?", the order card did not, and one paper counted twice. For every duplicate check, enter it through door A then B, and B then A.
 - 2026-12-29 · "The same key again" was looked up together with the supplier, so changing the supplier made a second bill. Look a form's key up by company and key ONLY, and compare everything the form said.
 - 2026-12-29 · A retry after a lost answer must send the SAME answers as the first try: the form cleared "yes, it is that cost" on any error, so the retry looked like another bill. Keep the answers on no answer or a 5xx, and test the second send with the first one saved.

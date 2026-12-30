@@ -99,6 +99,8 @@ export type PayWeekWaiting = {
   jobNumber: string
   address: string
   reason: string
+  /** WaitingJob.reasonCode: what a screen groups and marks by. */
+  code: string
   /** What each credited person will get once it clears (estimates from the same engine). */
   who: Array<{ name: string; roleLabel: string; estimate: number }>
 }
@@ -517,6 +519,7 @@ function waitingView(w: WaitingJob, jobs: Map<string, JobInfo>, names: Map<strin
     jobNumber: w.job.job_number,
     address: base?.address_text ?? '',
     reason: w.reasonText,
+    code: w.reasonCode,
     who: w.rows.map((r) => ({
       name: names.get(r.user_id)?.name ?? 'Unknown',
       roleLabel: payoutRoleWord(r.participant_role),

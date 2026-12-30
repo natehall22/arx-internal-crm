@@ -153,8 +153,6 @@ export default function PayWeekClient() {
 
   const draft = week.state === 'draft'
   const openNeeds = week.needs.filter((n) => !(n.kind === 'bonus' && later[n.id]))
-  // A weekly-minimum question never "waits": it blocks Approve until answered (week.blockedBy).
-  const waitingNeeds = openNeeds.filter((n) => n.kind !== 'minimum')
   const missingHours = week.needs.filter((n): n is Extract<PayWeekNeed, { kind: 'hours' }> => n.kind === 'hours')
   const noRateWarnings = week.warnings.filter((w) => w.code === 'clock_no_rate')
   const clockLookWarnings = week.warnings.filter((w) => w.code === 'clock_needs_look')
@@ -316,7 +314,7 @@ export default function PayWeekClient() {
             </div>
             <div className="min-w-0 text-center md:text-left">
               {offWhy ? <p className="text-ui-base font-semibold text-ink" role="status">{offWhy}</p> : null}
-              <p className="text-ui-sm text-ink">{waitingNeeds.length ? `${openNeeds.length} ${openNeeds.length === 1 ? 'thing needs' : 'things need'} you first; what you leave waits for next week. ` : ''}{week.totals.people} {week.totals.people === 1 ? 'person' : 'people'} · payday {formatDateWeekday(week.period.payDate)}</p>
+              <p className="text-ui-sm text-ink">{openNeeds.length ? `${openNeeds.length} ${openNeeds.length === 1 ? 'thing needs' : 'things need'} you. ` : ''}{week.totals.people} {week.totals.people === 1 ? 'person' : 'people'} · payday {formatDateWeekday(week.period.payDate)}</p>
             </div>
           </div>
         </BottomBar>
@@ -428,14 +426,14 @@ function PayWeekWords({ words }: { words: string }) {
   )
 }
 
-/** Waiting reasons only the office can clear (WAITING_TEXT, lib/payroll-period-materialization.ts). The mark is display only. */
-const NEEDS_A_FIX = /No sale amount on file|Price info missing|reviewing a cost|date the office has to fill in|Nobody is credited|no pay plan/
+/** Waiting codes only the office can clear (waitingReason, lib/payroll-period-materialization.ts). Money still owed or being billed is just waiting. */
+const NEEDS_A_FIX = new Set(['no_sale_amount', 'missing_commission_base', 'missing_costs', 'missing_eligibility_timestamp', 'missing_participants', 'no_resolvable_participant_plans', 'no_pay_plan_on_sale_date'])
 
 /** Jobs not paid this week, folded by why. The reason itself is the group; "owes" reasons carry each job's own figures on its row. */
 function Waiting({ waiting, onChange }: { waiting: PayWeekData['waiting']; onChange: (jobId: string) => void }) {
   const groups = new Map<string, PayWeekData['waiting']>()
   for (const w of waiting) {
-    const why = w.reason.startsWith('Customer still owes ') ? 'Customer still owes' : w.reason
+    const why = w.code === 'owes' ? 'Customer still owes' : w.reason
     groups.set(why, [...(groups.get(why) ?? []), w])
   }
   return (
@@ -446,7 +444,7 @@ function Waiting({ waiting, onChange }: { waiting: PayWeekData['waiting']; onCha
           <details key={why} className="group">
             <summary className="flex min-h-tap cursor-pointer list-none items-center gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden">
               <span aria-hidden className="text-ink transition-transform group-open:rotate-90">›</span>
-              <span className="min-w-0 flex-1 text-ui-base text-ink">{why}{NEEDS_A_FIX.test(why) ? <Badge tone="warning" className="ml-2 before:hidden">Needs a fix</Badge> : null}</span>
+              <span className="min-w-0 flex-1 text-ui-base text-ink">{why}{jobs.some((j) => NEEDS_A_FIX.has(j.code)) ? <Badge tone="warning" className="ml-2 before:hidden">Needs a fix</Badge> : null}</span>
               <Badge tone="neutral" className="shrink-0 before:hidden">{jobs.length} job{jobs.length === 1 ? '' : 's'}</Badge>
             </summary>
             <ul className="divide-y divide-surface-line border-t border-surface-line">

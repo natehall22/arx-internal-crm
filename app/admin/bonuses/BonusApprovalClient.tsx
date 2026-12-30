@@ -11,7 +11,7 @@ import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { bonusIntro } from '@/lib/bonus-programs'
 import type { OrgFeatures } from '@/lib/org-features'
-import { formatDatesInText, formatDateShort } from '@/lib/format'
+import { formatDatesInText, formatDateShortYear } from '@/lib/format'
 
 type BonusUser = { id: string; full_name: string; role: string }
 type BonusPeriod = {
@@ -281,7 +281,7 @@ function BonusLineCard({
       <p className="mt-2 text-sm text-ink">
         {formatDatesInText(line.period.period_label)}
         {line.period.scheduled_pay_date
-          ? ` · pays ${formatDateShort(line.period.scheduled_pay_date)}`
+          ? ` · pays ${formatDateShortYear(line.period.scheduled_pay_date)}`
           : ''}
       </p>
 
@@ -293,7 +293,7 @@ function BonusLineCard({
         <p className="mt-3 text-sm text-ink">
           {line.reviewer?.full_name ? `Reviewed by ${line.reviewer.full_name}` : 'Reviewed'}
           {' · '}
-          {formatDateShort(line.reviewed_at)}
+          {formatDateShortYear(line.reviewed_at)}
         </p>
       )}
 

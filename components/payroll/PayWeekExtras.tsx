@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { toast } from '@/components/ui/toast'
-import { formatDate, formatDateShort, formatMoney } from '@/lib/format'
+import { formatDate, formatDateShortYear, formatMoney } from '@/lib/format'
 import type { PayWeekAdvance } from '@/lib/payroll-pay-week'
 import { EXPORT_CHOICES, EXPORT_PROVIDER_LABEL, type ExportChoice } from '@/lib/payroll-provider-export'
 
@@ -62,7 +62,7 @@ export function AdvancesSection({ advances, directory, canEdit, draft, onChanged
                 <span className="font-semibold text-ink">{a.name}</span>
                 <span className="tabular-nums font-semibold text-ink">{formatMoney(a.outstanding)} still owed</span>
               </div>
-              <p className="text-ui-sm text-ink-muted">{formatMoney(a.amount)} given {formatDateShort(a.givenOn)}{a.note ? ` · ${a.note}` : ''} · {a.rule}</p>
+              <p className="text-ui-sm text-ink-muted">{formatMoney(a.amount)} given {formatDateShortYear(a.givenOn)}{a.note ? ` · ${a.note}` : ''} · {a.rule}</p>
               {a.thisWeek > 0 ? <p className="text-ui-base text-ink">{draft ? 'Comes out of this check' : 'Came out of this check'}: {formatMoney(a.thisWeek)}{draft ? ` · ${formatMoney(Math.max(0, Math.round((a.outstanding - a.thisWeek) * 100) / 100))} left after` : ''}</p> : null}
               {a.limited ? <p className="text-ui-base font-semibold text-ink">Not all of it can come out this week.</p> : null}
               {canEdit ? (

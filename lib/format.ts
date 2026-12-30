@@ -78,8 +78,10 @@ export const formatDate = (v: Maybe<string | Date>) => inTz(v, 'MMM d, yyyy', tr
 export const formatDateLong = (v: Maybe<string | Date>) => inTz(v, 'MMMM d, yyyy', true)
 /** Oct 22 */
 export const formatDateShort = (v: Maybe<string | Date>) => inTz(v, 'MMM d', true)
-/** Screen words only: any yyyy-MM-dd inside a sentence reads "Oct 22". */
-export const formatDatesInText = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => (formatDateShort(d) === EMPTY ? d : formatDateShort(d)))
+/** "Oct 22"; with the year when it is not this year in company time ("Dec 12, 2025"). */
+export const formatDateShortYear = (v: Maybe<string | Date>) => (inTz(v, 'yyyy', true) === inTz(new Date(), 'yyyy') ? formatDateShort(v) : formatDate(v))
+/** Screen words only: any yyyy-MM-dd inside a sentence reads as formatDateShortYear does. */
+export const formatDatesInText = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => (formatDateShort(d) === EMPTY ? d : formatDateShortYear(d)))
 /** Thu, Oct 22 */
 export const formatDateWeekday = (v: Maybe<string | Date>) => inTz(v, 'EEE, MMM d', true)
 /** A job's date on a card: "Mon, Dec 21"; in another year than `today` (yyyy-MM-dd), "Dec 21, 2027". */

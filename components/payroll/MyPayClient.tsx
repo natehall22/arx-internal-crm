@@ -76,7 +76,7 @@ export default function MyPayClient() {
     const note = disputeFor(j, periodId)
     const isOpen = !!open[j.key]
     // Nothing is repaid until the week is approved.
-    const coming = data.headline.state !== 'approved' && periodId === data.currentPeriodId && j.title === 'Advance repaid'
+    const coming = data.headline.state !== 'approved' && periodId === data.currentPeriodId && j.adjustmentKind === 'advance_recovery'
     const title = coming ? 'Advance taken out of this check' : j.title
     const math = coming ? j.math.replace(/^Advance repaid: /, '') : j.math
     return (

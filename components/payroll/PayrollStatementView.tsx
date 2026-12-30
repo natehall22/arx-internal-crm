@@ -2,7 +2,7 @@
 
 import { Card } from '@/components/ui/card'
 import { PHONE_CARDS } from '@/components/ui/phone-cards'
-import { formatDate, formatDatesInText, formatDateShort } from '@/lib/format'
+import { formatDate, formatDatesInText, formatDateShortYear } from '@/lib/format'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import {
   adjustmentsLabel,
@@ -38,7 +38,7 @@ function formatPeriodDateRange(startAt: string, endAt: string) {
   const inclusiveEndDate = getEasternDateIso(
     new Date(new Date(endAt).getTime() - 1).toISOString()
   )
-  return `${formatDateShort(startDate)} – ${formatDate(inclusiveEndDate)}`
+  return `${formatDateShortYear(startDate)} – ${formatDate(inclusiveEndDate)}`
 }
 
 export default function PayrollStatementView({
@@ -75,8 +75,7 @@ export default function PayrollStatementView({
   const ADJ_WORD = payWord('commission_adjustments', labels)
   const COMMISSION_WORD = payWord('statement_commission', labels)
   // An open week has no final total yet.
-  const approved = period.status === 'locked' || period.status === 'paid'
-  const totalWord = approved ? 'Net payout' : 'Pay so far'
+  const totalWord = period.status === 'open' ? 'Pay so far' : 'Net payout'
   // A column that holds only dashes says nothing: drop it (the office keeps Override, where it types one).
   const has = {
     status: deals.some((d) => d.holdStatus),
@@ -171,7 +170,7 @@ export default function PayrollStatementView({
                       <tr key={`${line.unitType}-${line.opportunityId}-${line.contractId ?? 'sit'}`}>
                         <td className="px-3 py-2 font-medium text-ink">{line.customerName}</td>
                         <td data-label="Pay type" className="px-3 py-2 text-ink">{line.payTypeLabel}</td>
-                        <td data-label="Date" className="px-3 py-2 tabular-nums text-ink">{line.eventDate ? formatDateShort(line.eventDate) : '—'}</td>
+                        <td data-label="Date" className="px-3 py-2 tabular-nums text-ink">{line.eventDate ? formatDateShortYear(line.eventDate) : '—'}</td>
                         <td data-label="Amount" className="px-3 py-2 text-right tabular-nums font-medium">
                           {formatPayrollMoney(line.amount)}
                         </td>
@@ -246,8 +245,8 @@ export default function PayrollStatementView({
                           {holdStatusLabel(d.holdStatus)}
                         </span>
                       </td>) : null}
-                      {has.ntp ? (<td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate ? formatDateShort(d.ntpDate) : '—'}</td>) : null}
-                      {has.install ? (<td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate ? formatDateShort(d.installDate) : '—'}</td>) : null}
+                      {has.ntp ? (<td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate ? formatDateShortYear(d.ntpDate) : '—'}</td>) : null}
+                      {has.install ? (<td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate ? formatDateShortYear(d.installDate) : '—'}</td>) : null}
                       {has.base ? (<td data-label="Commissionable" className="px-3 py-2 text-right tabular-nums">
                         {d.commissionableAmount != null
                           ? formatPayrollMoney(d.commissionableAmount)
@@ -339,11 +338,12 @@ export default function PayrollStatementView({
   )
 }
 
+/** `big` (the total): its own row on a phone, and the number never breaks. */
 function Fact({ label, value, big }: { label: string; value: string; big?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${big ? 'max-sm:col-span-2' : ''}`}>
       <dt className="text-sm text-ink">{label}</dt>
-      <dd className={`break-words tabular-nums text-ink ${big ? 'text-ui-xl font-bold' : 'font-semibold'}`}>{value}</dd>
+      <dd className={`tabular-nums text-ink ${big ? 'whitespace-nowrap text-ui-xl font-bold' : 'break-words font-semibold'}`}>{value}</dd>
     </div>
   )
 }
