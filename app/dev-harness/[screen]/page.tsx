@@ -1279,7 +1279,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <main className="min-h-screen bg-surface-subtle">
           {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
           <div className="mx-auto max-w-3xl px-4 py-4">
-            <AiChangeReview id="c1" appName="Claude" personName="Evan Waltz" ttlMinutes={30} title="Add a price book item" summary={'Add "Slab grade" — $400.00 per lot to Default Pricebook'} lines={HARNESS_AI_PRICE_LINES} links={[{ label: 'Open the price book', path: '/admin/proposals' }]} warnings={[]} status="pending" result={null} writesOn expiresAt={new Date(Date.now() + 23 * 60_000).toISOString()} expiresLabel="12:44 PM" othersWaiting={14} />
+            <AiChangeReview id="c1" appName="Claude" personName="Evan Waltz" ttlMinutes={30} title="Add a price book item" summary={'Add "Slab grade" — $400.00 per lot to Default Pricebook'} lines={HARNESS_AI_PRICE_LINES} links={[{ label: 'Open the price book', path: '/admin/pricing?tab=price-book' }]} warnings={[]} status="pending" result={null} writesOn expiresAt={new Date(Date.now() + 23 * 60_000).toISOString()} expiresLabel="12:44 PM" othersWaiting={14} />
           </div>
         </main>
       )

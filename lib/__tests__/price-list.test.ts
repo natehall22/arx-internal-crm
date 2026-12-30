@@ -136,7 +136,7 @@ describe('one unit list', () => {
     expect(units.unitLabelForDisplay('pallet')).toBe('pallet')
     const b = read('app/proposals/builder/page.tsx')
     expect(b).not.toMatch(/const (getUnitLabel|perUnitLabel) =/)
-    expect(read('app/admin/proposals/page.tsx')).not.toContain('function unitLabelForDisplay')
+    expect(read('app/admin/pricing/PriceBookPanel.tsx')).not.toContain('function unitLabelForDisplay')
     expect(read('lib/industry-profiles.ts')).not.toMatch(/PRICE_SHEET_UNITS: readonly string\[\] =/)
   })
 })
@@ -154,7 +154,7 @@ describe('who may make a price list', () => {
     expect(cleanPriceListName('x'.repeat(121)).ok).toBe(false)
     expect(read('app/api/admin/pricing/route.ts')).toContain('canEditPriceLists(profile.role)')
     expect(read('app/api/admin/pricing/route.ts')).toContain('cleanPriceListName(data.name)')
-    expect(read('app/admin/proposals/page.tsx')).toContain('canEditPriceLists(myRole)')
+    expect(read('app/admin/pricing/PriceBookPanel.tsx')).toContain('canEditPriceLists(myRole)')
   })
 })
 

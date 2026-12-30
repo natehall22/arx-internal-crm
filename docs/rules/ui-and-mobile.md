@@ -66,3 +66,9 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 - `components/ui/side-panel.tsx` (`SidePanel`) is THE drawer: never build another. 520px on the right, full screen under 640px; at 1280px+ the page makes room for it. State is `?open=<id>&tab=` (`useSidePanelUrl`, pure parts in `lib/side-panel.ts`): links are shareable, Back closes. A form inside reports unsaved text with `useSidePanelDirty`, and every way out asks first. Used by the job board, the Pipeline opportunities list and the inside-sales follow-up drawer. A panel reads only data its screen or an existing permission-checked route already serves.
 
 **Evan's feel (2026-12-27, Nathan: "keep the overall feel that Evan's version showed").** Soft white cards on a pale page, big calm titles, room around things, one gold accent used sparingly, muted initials circles, rounded soft corners, rings and thin bars for graphs. The page you are on in the menu is a soft gold wash with a gold left edge, never a solid gold block: solid gold is only the one thing to press. Outside critics' advice that hardens the look (flat backgrounds, solid blocks, square corners) loses to this.
+
+## Merged Settings pages (2026-12-29)
+
+- **Roles & permissions** is one page, `/admin/roles` (tabs `roles`, `presets`, `people` in `?tab=`). **Pricing** is one page, `/admin/pricing` (tabs `price-book`, `services`; with no tab it opens service types, the screen that lived at that address). `/admin/presets` and `/admin/proposals` redirect (`next.config.js`). Who gets which tab is `lib/admin-tabs.ts`, applied on the server by each page; a new tab takes the rule of its own data route.
+- **Team pay statements** stays at `/commissions/team`. Payroll admins reach it from Payroll; other managers have the menu entry "Team pay". It never widens `PAYROLL_ADMIN_ROLES` or opens any other payroll page.
+

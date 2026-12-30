@@ -405,7 +405,7 @@ describe('price book editor: "Usually ordered from"', () => {
   })
 
   it('the editor sends it (roofing only) and loads it back; both routes save it', () => {
-    const page = readFileSync(join(process.cwd(), 'app/admin/proposals/page.tsx'), 'utf8')
+    const page = readFileSync(join(process.cwd(), 'app/admin/pricing/PriceBookPanel.tsx'), 'utf8')
     // The route's add / edit live in the one writer (lib/pricebook-item-save.ts), shared with the AI connector.
     const route = readFileSync(join(process.cwd(), 'lib/pricebook-item-save.ts'), 'utf8')
     expect(page).toContain("...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null, default_material_source: defaultVendorId ? null : defaultSource || null } : {})")
@@ -628,7 +628,7 @@ describe('price book editor: "Replaces this order line"', () => {
     const route = readFileSync(join(process.cwd(), 'lib/pricebook-item-save.ts'), 'utf8')
     expect((route.match(/if \(data\?\.replaces_order_line && !isComputedOrderLineKey\(data\.replaces_order_line\)\) return \{ ok: false, status: 400, error: 'That order line does not exist\.' \}/g) ?? []).length).toBe(2)
     expect((route.match(/saveAddOnReplaces\(admin, orgId/g) ?? []).length).toBe(2)
-    const page = readFileSync(join(process.cwd(), 'app/admin/proposals/page.tsx'), 'utf8')
+    const page = readFileSync(join(process.cwd(), 'app/admin/pricing/PriceBookPanel.tsx'), 'utf8')
     const block = page.slice(page.indexOf('data-testid="replaces-order-line"') - 700, page.indexOf('data-testid="replaces-order-line"') + 600)
     expect(block).toContain("orgProfile.id === 'roofing' && !adderForm.is_labor")
     expect(block).toContain('min-h-[44px]')

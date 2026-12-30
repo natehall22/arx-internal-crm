@@ -1,32 +1,10 @@
-/** @jest-environment jsdom */
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { render } from '@testing-library/react'
-
-import PriceBookTabs from '@/components/admin/PriceBookTabs'
 import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-list-access'
 
 const read = (p: string) => readFileSync(join(__dirname, '..', '..', p), 'utf8')
 
-describe('Price book tabs (one Settings entry, two existing screens)', () => {
-  beforeEach(() => {
-    global.fetch = jest.fn(() => new Promise(() => {})) as never // the tabs read the company's words; the refresh never answers here
-  })
-  it('admin / operations see both tabs, the active one marked', () => {
-    const { container } = render(<PriceBookTabs active="prices" showServicePrices />)
-    const links = Array.from(container.querySelectorAll('a'))
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/admin/proposals', '/admin/pricing'])
-    expect(links.map((a) => a.getAttribute('aria-current'))).toEqual([null, 'page'])
-  })
-  it('a manager who cannot open Service types & prices sees no tab bar at all', () => {
-    const { container } = render(<PriceBookTabs active="items" showServicePrices={false} />)
-    expect(container.querySelector('a')).toBeNull()
-  })
-  it('both screens render the bar, and the proposals page gates it with the one price-list role rule', () => {
-    expect(read('app/admin/pricing/page.tsx')).toContain('<PriceBookTabs active="prices"')
-    expect(read('app/admin/proposals/page.tsx')).toContain('<PriceBookTabs active="items" showServicePrices={canEditPriceLists(myRole)} />')
-    expect(read('app/admin/pricing/page.tsx')).not.toContain('Manage Add-ons')
-  })
+describe('Pricing page tabs (one Settings entry, two existing screens)', () => {
   it('price book items have ONE write API: /api/admin/pricing only makes and edits price lists', () => {
     const route = read('app/api/admin/pricing/route.ts')
     expect(route).not.toContain("type === 'item'")
@@ -41,7 +19,7 @@ describe('Price book tabs (one Settings entry, two existing screens)', () => {
     const api = read('app/api/admin/proposals/route.ts')
     expect(api).not.toMatch(/\['admin', 'regional_manager'/)
     expect(api.match(/canEditProposalSettings\(profile\.role\)/g)).toHaveLength(3)
-    const page = read('app/admin/proposals/page.tsx')
+    const page = read('app/admin/pricing/PriceBookPanel.tsx')
     expect(page).toContain('const canWrite = canEditProposalSettings(myRole)')
     expect(page.match(/canWrite &&/g)!.length).toBeGreaterThanOrEqual(4)
     expect(page).toContain('disabled={!canWrite}')

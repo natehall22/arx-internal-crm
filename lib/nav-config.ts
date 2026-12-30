@@ -5,6 +5,7 @@
  * exactly the permission test the old flat nav used — so nobody gains or loses a page, they just find it in one place.
  * Pure (no React, no fetching): Nav.tsx builds the context from the same permission helpers it always used.
  */
+import { canUseManagerStatementView } from '@/lib/payroll-statement-roles'
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import { appointmentsWord, BASE_NAV_ORDER, type NavSectionId, type Terms } from '@/lib/industry-profiles'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
@@ -158,6 +159,8 @@ export const NAV_SECTIONS: NavSection[] = [
       // Only a company with Trade bills on (default off): nobody else sees a new entry.
       { href: '/ops/bills', label: 'Supplier bills', show: (c) => c.features?.tradeBills === true && c.permsReady && c.flags.bills === true },
       { href: '/admin/payroll', label: 'Payroll', show: (c) => featureOn(c, 'payroll') && c.permsReady && c.flags.isPayrollAdmin },
+      // Managers' own door to their direct reports' statements. Payroll admins reach it from Payroll instead.
+      { href: '/commissions/team', label: 'Team pay', show: (c) => featureOn(c, 'payroll') && c.permsReady && !c.flags.isPayrollAdmin && canUseManagerStatementView(c.role) },
       // Approve every bonus line (was the Sisu hub's Bonus Approval tab; pay, so it does not depend on the incentives switch).
       // Same who as before: payroll admins, plus regional bonus approvers (API narrows them to their own reports).
       { href: '/admin/bonuses', label: 'Bonuses', show: (c) => featureOn(c, 'payroll') && c.permsReady && (c.flags.isPayrollAdmin || isRegionalBonusApproverRole(c.role)) },
@@ -320,6 +323,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
       { key: 'invoices', from: '/billing', label: 'Invoices' },
       { key: 'supplier-bills', from: '/ops/bills' },
       { key: 'payroll', from: '/admin/payroll' },
+      { key: 'team-pay', from: '/commissions/team' },
       { key: 'reports', from: '/reports' },
       { key: 'my-pay', from: '/my-pay' },
       { key: 'bonuses', from: '/admin/bonuses' },

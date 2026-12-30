@@ -43,7 +43,7 @@ function defaultDateRange() {
   return { from, to }
 }
 
-export default function AdminPayrollPage({ features: serverFeatures = null }: { features?: OrgFeatures | null } = {}) {
+export default function AdminPayrollPage({ features: serverFeatures = null, teamPay = false }: { features?: OrgFeatures | null; /** The viewer has direct-report statements to open. */ teamPay?: boolean } = {}) {
   const features = useOrgFeatures(serverFeatures)
   const router = useRouter()
   const defaults = useMemo(() => defaultDateRange(), [])
@@ -133,6 +133,11 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
             <Link href="/admin/payroll/statements" className="text-brand-700 hover:text-brand-900">
               Consultant statements →
             </Link>
+            {teamPay && (
+              <Link href="/commissions/team" className="text-brand-700 hover:text-brand-900">
+                Team pay statements →
+              </Link>
+            )}
             <Link href="/admin/payroll/weekly" className="text-brand-700 hover:text-brand-900">
               Weekly eligibility worksheet →
             </Link>

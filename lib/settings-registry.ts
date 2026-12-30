@@ -24,9 +24,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     title: 'People & access',
     items: [
       { title: 'Users', description: 'Accounts, roles and who reports to whom', href: '/admin/users', access: 'leadership' },
-      { title: 'Roles & permissions', description: 'Create roles and choose what each can do', href: '/admin/roles', access: 'leadership' },
+      { title: 'Roles & permissions', description: 'Roles, presets and what each person can do', href: '/admin/roles', access: 'leadership', keywords: 'presets permission templates individual' },
       { title: 'Money access', description: 'Who can see company financials and who can record job money (owners only)', href: '/admin/money-access', access: 'owner', keywords: 'financials permission payments profit' },
-      { title: 'Presets', description: 'Reusable permission sets for setting up a new user', href: '/admin/presets', access: 'leadership', keywords: 'templates' },
       { title: 'Teams', description: 'Sales teams within regions', href: '/admin/teams', access: 'leadership' },
       { title: 'Regions', description: 'Geographic regions for the company', href: '/admin/regions', access: 'leadership' },
     ],
@@ -47,7 +46,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     title: 'Sales setup',
     items: [
       { title: 'Quotes & signing', description: 'Proposal wording, quote links and deposits, and the e-sign notice and reminders (owners only)', href: '/admin/s/quotes', access: 'superAdmin', cards: ['/admin/s/quotes#proposal-content', '/admin/s/quotes#quotes', '/admin/s/quotes#price-lock', '/admin/s/quotes#margin-travel', '/admin/s/quotes#signing', '/admin/s/quotes#agreement-name', '/admin/s/quotes#report-links'], keywords: 'proposal quote deposit esign signature' },
-      { title: 'Pricing & price book', description: 'Price book items and add-ons, price lists, price visibility, proposal PDF templates, and service types and prices', href: '/admin/proposals', access: 'leadership', keywords: 'adders pricing costs price per square service types pricebook ventilation gutters skylights' },
+      { title: 'Pricing', description: 'Price book items and add-ons, price lists, price visibility, proposal PDF templates, and service types and prices', href: '/admin/pricing?tab=price-book', access: 'leadership', keywords: 'adders price book pricing costs price per square service types pricebook ventilation gutters skylights' },
       { title: 'Financing programs', description: 'Lenders, APR, term and the dealer fee', href: '/admin/financing-programs', access: 'leadership' },
       { title: 'Appointment scheduling', description: 'Round-robin and appointment settings', href: '/admin/scheduling', access: 'leadership', keywords: 'calendar google' },
       { title: 'Forms', description: 'Forms and agreements to sign: upload once, place the fields, reuse as saved forms.', href: '/signing#templates', access: 'formTemplates', keywords: 'signature sign esign agreement document template contract' },

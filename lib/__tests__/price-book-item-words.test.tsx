@@ -1,13 +1,9 @@
 /** @jest-environment jsdom */
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { render, screen } from '@testing-library/react'
 
-import PriceBookTabs from '@/components/admin/PriceBookTabs'
-import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
-import { resetOrgFeaturesCacheForTests } from '@/hooks/useOrgFeatures'
 import { BASE_TERMS, INDUSTRY_PROFILES, TERM_KEYS } from '@/lib/industry-profiles'
-import { clientOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
+import { resolveOrgProfile, t } from '@/lib/org-profile'
 
 const read = (p: string) => readFileSync(join(__dirname, '..', '..', p), 'utf8')
 const WORD = /adders?\b|add-?ons?\b/i
@@ -30,25 +26,9 @@ describe('Price book words (Nathan, 2026-12-02): ARX keeps "Adder(s)", every oth
     }
   })
 
-  it('the price book tab says "Price book & add-ons" for roofing and "Price book" for a lawn company', () => {
-    resetOrgFeaturesCacheForTests()
-    global.fetch = jest.fn(() => new Promise(() => {})) as never
-    const lawn = resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 1 } })
-    const { unmount } = render(
-      <OrgBootstrapProvider value={{ profile: clientOrgProfile(lawn), features: lawn.features }}>
-        <PriceBookTabs active="items" showServicePrices />
-      </OrgBootstrapProvider>,
-    )
-    expect(screen.getByText('Price book')).toBeTruthy()
-    expect(screen.queryByText(/add-ons/i)).toBeNull()
-    unmount()
-    render(<PriceBookTabs active="items" showServicePrices />)
-    expect(screen.getByText('Price book & add-ons')).toBeTruthy()
-  })
-
   it('every visible "adder" / "add-on" string on the builder and the price book is either roofing-only or built from the term', () => {
-    const roofingOnlyLine = /id: 'items'|rw\(|roofingOr\(|isRoofing|!simple|t\(orgProfile, 'addOns?'\)|\$\{addOn|\{addOn|addOnsLc|addOnLc|label: addOns/
-    for (const file of ['app/proposals/builder/page.tsx', 'app/admin/proposals/page.tsx', 'app/admin/pricing/page.tsx', 'components/admin/PriceBookTabs.tsx']) {
+    const roofingOnlyLine = /rw\(|roofingOr\(|isRoofing|!simple|t\(orgProfile, 'addOns?'\)|\$\{addOn|\{addOn|addOnsLc|addOnLc|label: addOns/
+    for (const file of ['app/proposals/builder/page.tsx', 'app/admin/pricing/PriceBookPanel.tsx', 'app/admin/pricing/ServiceTypesPanel.tsx', 'app/admin/pricing/PricingScreen.tsx']) {
       const bad = read(file)
         .split('\n')
         .map((line, i) => ({ line, n: i + 1 }))

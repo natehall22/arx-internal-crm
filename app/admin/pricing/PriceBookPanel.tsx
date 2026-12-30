@@ -1,10 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/ui/segmented'
 import { useRouter } from 'next/navigation'
-import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
-import PriceBookTabs from '@/components/admin/PriceBookTabs'
 import ItemPricingRules, { emptyRules, rulesFromItem, rulesPayload, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
@@ -84,7 +83,7 @@ function emptyAdderForm(showToCustomer = false) {
   }
 }
 
-export default function AdminProposalsPage() {
+export default function PriceBookPanel() {
   const router = useRouter()
   /** Roof squares pricing switched off (Settings → Features): no roof-square add-on units. */
   const squaresOn = useOrgFeatures().squaresPricing
@@ -361,11 +360,8 @@ export default function AdminProposalsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
-        </div>
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
       </div>
     )
   }
@@ -429,32 +425,20 @@ export default function AdminProposalsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="mb-6">
-          <SettingsBackLink />
-        </div>
-        <PriceBookTabs active="items" showServicePrices={canEditPriceLists(myRole)} />
-
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="look-h1 text-ui-title text-ink">{t(orgProfile, 'proposalSettings')}</h1>
-            <p className="text-gray-700 mt-1">Manage pricing visibility and {addOnsLc}</p>
-          </div>
-        </div>
+    <div className="min-w-0">
+      <div>
+        <p className="mb-4 text-ui-sm text-ink">Manage pricing visibility and {addOnsLc}</p>
 
         {/* Price list: one dropdown (+ add). Shown once a company has, or wants, more than one. */}
         <div className="mb-6 flex flex-wrap items-end gap-3">
           {priceLists.length > 1 && (
             <div>
-              <label htmlFor="price-list" className="block text-sm font-medium text-gray-900 mb-1">Price list</label>
+              <label htmlFor="price-list" className="block text-sm font-medium text-ink mb-1">Price list</label>
               <select
                 id="price-list"
                 value={listId ?? ''}
                 onChange={(e) => setListId(e.target.value)}
-                className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base text-gray-900"
+                className="min-h-tap rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
               >
                 {priceLists.filter((l) => !l.retired_at).map((l) => (
                   <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (standard)' : ''}</option>
@@ -472,11 +456,11 @@ export default function AdminProposalsPage() {
           {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
             <>
               {selectedList.retired_at ? (
-                <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-surface-line rounded-ui text-sm font-medium text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
                   Restore
                 </button>
               ) : (
-                <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-surface-line rounded-ui text-sm font-medium text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
                   Retire
                 </button>
               )}
@@ -486,69 +470,57 @@ export default function AdminProposalsPage() {
             </>
           )}
           {selectedList?.retired_at && (
-            <p className="basis-full text-sm text-gray-900">This list is retired: it is hidden from new quotes. Customers and quotes already using it keep it. Restore it to add items.</p>
+            <p className="basis-full text-sm text-ink">This list is retired: it is hidden from new quotes. Customers and quotes already using it keep it. Restore it to add items.</p>
           )}
           {!canEditPriceLists(myRole) ? null : newListName === null ? (
-            <button type="button" onClick={() => setNewListName('')} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50">
+            <button type="button" onClick={() => setNewListName('')} className="min-h-[44px] px-4 border border-surface-line rounded-ui text-sm font-medium text-ink hover:bg-surface-subtle">
               + New price list
             </button>
           ) : (
             <div className="flex flex-wrap items-end gap-2">
               <div>
-                <label htmlFor="new-price-list" className="block text-sm font-medium text-gray-900 mb-1">Name (e.g. Builder)</label>
+                <label htmlFor="new-price-list" className="block text-sm font-medium text-ink mb-1">Name (e.g. Builder)</label>
                 <input id="new-price-list" autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)} maxLength={PRICE_LIST_NAME_MAX} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base" />
               </div>
               <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">Add</button>
-              <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-gray-900">Cancel</button>
+              <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-ink">Cancel</button>
             </div>
           )}
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 border-b">
-          {[
-            { id: 'pricing', label: 'Pricing Visibility' },
-            { id: 'adders', label: addOns },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as Tab)}
-              className={`px-6 py-3 font-medium text-sm border-b-2 -mb-px ${
-                activeTab === tab.id
-                  ? 'border-brand-700 text-brand-700'
-                  : 'border-transparent text-gray-700 hover:text-gray-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <Segmented<Tab>
+          label="Price book view"
+          className="mb-4"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[{ value: 'pricing', label: 'Pricing Visibility' }, { value: 'adders', label: addOns }]}
+        />
 
         {/* Pricing Visibility Tab */}
         {activeTab === 'pricing' && (
-          <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-            <div className="p-4 bg-amber-50 border-b border-amber-100">
-              <p className="text-sm text-amber-800">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
+            <div className="p-4 border-b border-surface-line">
+              <p className="text-sm text-ink">
                 <strong>Note:</strong> Control which roles can see pricing details. Customer-facing proposals only show the total, never line item pricing.
               </p>
             </div>
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b">
+            <table className="w-full max-sm:block max-sm:overflow-x-auto">
+              <thead className="border-b border-surface-line">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Item</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Category</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase">Price</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Visibility</th>
-                  {isRoofing && <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>}
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Actions</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink">Item</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink">Category</th>
+                  <th className="px-6 py-3 text-right text-xs font-medium text-ink">Price</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-ink">Visibility</th>
+                  {isRoofing && <th className="px-6 py-3 text-center text-xs font-medium text-ink">Is {addOn}</th>}
+                  <th className="px-6 py-3 text-center text-xs font-medium text-ink">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {listItems.filter(i => i.active).map((item) => (
                   <tr key={item.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 font-medium text-gray-900">{item.name}</td>
-                    <td className="px-6 py-4 text-gray-700">{item.category}</td>
-                    <td className="px-6 py-4 text-right text-gray-900">${item.unit_price.toFixed(2)}/{unitLabelForDisplay(item.unit)}</td>
+                    <td className="px-6 py-4 font-medium text-ink">{item.name}</td>
+                    <td className="px-6 py-4 text-ink">{item.category}</td>
+                    <td className="px-6 py-4 text-right text-ink">${item.unit_price.toFixed(2)}/{unitLabelForDisplay(item.unit)}</td>
                     <td className="px-6 py-4">
                       <select
                         value={item.visibility || 'sales_reps'}
@@ -574,7 +546,7 @@ export default function AdminProposalsPage() {
                       {canWrite && <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => openEditAdder(item)}
-                          className="p-1.5 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
+                          className="p-1.5 text-ink hover:text-brand-700 hover:bg-brand-50 rounded"
                           title="Edit"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -583,7 +555,7 @@ export default function AdminProposalsPage() {
                         </button>
                         <button
                           onClick={() => deleteAdder(item.id)}
-                          className="p-1.5 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded"
+                          className="p-1.5 text-ink hover:text-red-600 hover:bg-red-50 rounded"
                           title="Delete"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -616,16 +588,16 @@ export default function AdminProposalsPage() {
               </button>
             </div>}
 
-            <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-              <div className="p-4 bg-blue-50 border-b border-blue-100">
-                <p className="text-sm text-blue-800">
+            <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
+              <div className="p-4 border-b border-surface-line">
+                <p className="text-sm text-ink">
                   {roofingOr(orgProfile, 'Adders are add-on items that sales reps can quickly add to proposals. They appear in a separate section for easy selection.', 'Items are what your reps pick from when they build a quote.')}
                 </p>
               </div>
               
               {listItems.filter(i => (!isRoofing || i.is_adder) && i.active).length === 0 ? (
                 <div className="p-12 text-center">
-                  <p className="text-gray-700 mb-4">No {addOnsLc} configured yet</p>
+                  <p className="text-ink mb-4">No {addOnsLc} configured yet</p>
                   {canWrite && (
                   <button
                     onClick={() => {
@@ -646,44 +618,28 @@ export default function AdminProposalsPage() {
                     <div key={item.id} className="border rounded-xl p-4 hover:border-brand-200">
                       <div className="flex items-start justify-between">
                         <div>
-                          <h3 className="font-medium text-gray-900">{item.name}</h3>
-                          <p className="text-sm text-gray-700">{item.adder_category || item.category}</p>
+                          <h3 className="font-medium text-ink">{item.name}</h3>
+                          <p className="text-sm text-ink">{item.adder_category || item.category}</p>
                         </div>
                         {canWrite && (
-                        <div className="flex gap-1">
-                          <button
-                            onClick={() => openEditAdder(item)}
-                            className="text-brand-700 hover:text-brand-800 p-1"
-                            title="Edit"
-                          >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={() => deleteAdder(item.id)}
-                            className="text-red-500 hover:text-red-700 p-1"
-                            title="Delete"
-                          >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
+                        <div className="flex shrink-0 gap-1">
+                          <Button type="button" variant="secondary" onClick={() => openEditAdder(item)} aria-label={`Edit ${item.name}`}>Edit</Button>
+                          <Button type="button" variant="ghost" onClick={() => deleteAdder(item.id)} aria-label={`Delete ${item.name}`}>Delete</Button>
                         </div>
                         )}
                       </div>
                       {item.price_type === 'percentage' ? (
                         <p className="text-lg font-bold text-brand-700 mt-2">
-                          {item.unit_price}% <span className="text-sm font-normal text-gray-600">of total</span>
+                          {item.unit_price}% <span className="text-sm font-normal text-ink">of total</span>
                         </p>
                       ) : (
                         <>
                           <p className="text-lg font-bold text-brand-700 mt-2">
                             {readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}${(item.unit_price || 0).toFixed(2)}{' '}
-                            <span className="text-sm font-normal text-gray-600">per {unitLabelForDisplay(item.unit)}</span>
+                            <span className="text-sm font-normal text-ink">per {unitLabelForDisplay(item.unit)}</span>
                           </p>
                           {readPriceOptions(item.price_options).length > 0 && (
-                            <p className="text-sm text-gray-900">{readPriceOptions(item.price_options).map((o) => `${o.label} $${o.price}`).join(' · ')}</p>
+                            <p className="text-sm text-ink">{readPriceOptions(item.price_options).map((o) => `${o.label} $${o.price}`).join(' · ')}</p>
                           )}
                         </>
                       )}
@@ -698,7 +654,7 @@ export default function AdminProposalsPage() {
                             Commissionable
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded-full">
+                          <span className="px-2 py-0.5 bg-gray-100 text-ink text-xs rounded-full">
                             Non-commissionable
                           </span>
                         )}
@@ -710,7 +666,7 @@ export default function AdminProposalsPage() {
                       </div>
                       {/* Commission Details */}
                       {item.is_commissionable && (item.commission_percent !== 100 || item.commission_cap) && (
-                        <div className="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-600">
+                        <div className="mt-2 pt-2 border-t border-surface-line text-xs text-ink">
                           {item.commission_percent !== null && item.commission_percent !== 100 && (
                             <p>Rep earns on {item.commission_percent}% of value</p>
                           )}
@@ -732,25 +688,25 @@ export default function AdminProposalsPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
               <div className="p-6 border-b sticky top-0 bg-white z-10">
-                <h2 className="text-xl font-bold text-gray-900">{editingAdder ? `Edit ${addOn}` : `Add New ${addOn}`}</h2>
+                <h2 className="text-xl font-bold text-ink">{editingAdder ? `Edit ${addOn}` : `Add New ${addOn}`}</h2>
               </div>
               <div className="p-6 space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Name</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Name</label>
                   <input
                     type="text"
                     value={adderForm.name}
                     onChange={(e) => setAdderForm(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                     placeholder="Ridge Vent Installation"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Category</label>
                   <select
                     value={adderForm.adder_category}
                     onChange={(e) => setAdderForm(prev => ({ ...prev, adder_category: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                    className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                   >
                     {/* an existing add-on keeps showing its own category even if the profile's list doesn't have it */}
                     {(pricebookProfile.adderCategories.includes(adderForm.adder_category) || !adderForm.adder_category
@@ -764,7 +720,7 @@ export default function AdminProposalsPage() {
 
                 {/* Price Type Selection */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Price Type</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Price Type</label>
                   <div className="flex gap-4">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -775,7 +731,7 @@ export default function AdminProposalsPage() {
                         onChange={() => setAdderForm(prev => ({ ...prev, price_type: 'fixed' }))}
                         className="w-4 h-4 text-brand-700 border-gray-300"
                       />
-                      <span className="text-sm text-gray-700">Fixed Amount ($)</span>
+                      <span className="text-sm text-ink">Fixed Amount ($)</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -786,7 +742,7 @@ export default function AdminProposalsPage() {
                         onChange={() => setAdderForm(prev => ({ ...prev, price_type: 'percentage' }))}
                         className="w-4 h-4 text-brand-700 border-gray-300"
                       />
-                      <span className="text-sm text-gray-700">% of Total Price</span>
+                      <span className="text-sm text-ink">% of Total Price</span>
                     </label>
                   </div>
                 </div>
@@ -795,11 +751,11 @@ export default function AdminProposalsPage() {
                   <>
                     {/* Unit Selection */}
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Unit</label>
+                      <label className="block text-sm font-medium text-ink mb-2">Unit</label>
                       <select
                         value={adderForm.unit}
                         onChange={(e) => setAdderForm(prev => ({ ...prev, unit: e.target.value }))}
-                        className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                        className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                       >
                         {pricebookProfile.units
                           // roof-square units only with squares pricing on, or when this add-on already uses one
@@ -811,7 +767,7 @@ export default function AdminProposalsPage() {
                         {adderForm.unit && !pricebookProfile.units.some((u) => u.value === adderForm.unit) && <option value={adderForm.unit}>{unitLabelForDisplay(adderForm.unit)}</option>}
                       </select>
                       {adderForm.unit === 'per_sqft' && (
-                        <p className="text-xs text-gray-700 mt-2">
+                        <p className="text-xs text-ink mt-2">
                           Use for materials priced by coverage area that differs from roof size (e.g. 760 sq ft siding on a 10-square roof).
                           Reps enter square feet on the proposal; it is not tied to roof squares.
                         </p>
@@ -819,9 +775,9 @@ export default function AdminProposalsPage() {
                     </div>
 
                     {/* Size options: optional named prices; the rep taps one on the quote */}
-                    <div className="p-4 border border-gray-200 rounded-lg">
-                      <p className="text-sm font-medium text-gray-900">Sizes (optional)</p>
-                      <p className="text-xs text-gray-600 mb-3">For items priced by size, e.g. Small lot $45, Large lot $80. The rep taps one on the quote.</p>
+                    <div className="p-4 border border-surface-line rounded-lg">
+                      <p className="text-sm font-medium text-ink">Sizes (optional)</p>
+                      <p className="text-xs text-ink mb-3">For items priced by size, e.g. Small lot $45, Large lot $80. The rep taps one on the quote.</p>
                       {adderForm.price_options.map((o, idx) => (
                         <div key={o.key ?? `new-${idx}`} className="flex items-center gap-2 mb-2">
                           <input
@@ -853,12 +809,12 @@ export default function AdminProposalsPage() {
                       <button
                         type="button"
                         onClick={() => setAdderForm((prev) => ({ ...prev, price_options: [...prev.price_options, { label: '', price: '' }] }))}
-                        className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50"
+                        className="min-h-[44px] px-4 border border-surface-line rounded-ui text-sm font-medium text-ink hover:bg-surface-subtle"
                       >
                         + Add a size
                       </button>
                       {adderForm.price_options.length > 0 && (
-                        <p className="text-xs text-gray-600 mt-2">With sizes, the selling price below is ignored; the lowest size shows as “from”.</p>
+                        <p className="text-xs text-ink mt-2">With sizes, the selling price below is ignored; the lowest size shows as “from”.</p>
                       )}
                     </div>
 
@@ -874,7 +830,7 @@ export default function AdminProposalsPage() {
                     )}
 
                     <div>
-                      <label htmlFor="adder-description" className="block text-sm font-medium text-gray-900 mb-1">Notes on the quote (optional)</label>
+                      <label htmlFor="adder-description" className="block text-sm font-medium text-ink mb-1">Notes on the quote (optional)</label>
                       <textarea
                         id="adder-description"
                         rows={2}
@@ -882,7 +838,7 @@ export default function AdminProposalsPage() {
                         value={adderForm.description}
                         onChange={(e) => setAdderForm((prev) => ({ ...prev, description: e.target.value }))}
                         placeholder="e.g. Only charged when more than one load is needed"
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
+                        className="min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink"
                       />
                     </div>
 
@@ -891,12 +847,12 @@ export default function AdminProposalsPage() {
                     <>
                     {/* Cost Inputs */}
                     <div className="p-4 bg-gray-50 rounded-lg">
-                      <p className="text-sm font-medium text-gray-700 mb-3">Your Costs (per {unitLabelForDisplay(adderForm.unit)})</p>
+                      <p className="text-sm font-medium text-ink mb-3">Your Costs (per {unitLabelForDisplay(adderForm.unit)})</p>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs text-gray-700 mb-1">Material Cost</label>
+                          <label className="block text-xs text-ink mb-1">Material Cost</label>
                           <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">$</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink">$</span>
                             <input
                               type="number"
                               step="0.01"
@@ -908,9 +864,9 @@ export default function AdminProposalsPage() {
                           </div>
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-700 mb-1">Labor Cost</label>
+                          <label className="block text-xs text-ink mb-1">Labor Cost</label>
                           <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">$</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink">$</span>
                             <input
                               type="number"
                               step="0.01"
@@ -923,10 +879,10 @@ export default function AdminProposalsPage() {
                         </div>
                       </div>
                       {(adderForm.material_cost || adderForm.labor_cost) && (
-                        <div className="mt-3 pt-3 border-t border-gray-200">
+                        <div className="mt-3 pt-3 border-t border-surface-line">
                           <div className="flex justify-between text-sm">
-                            <span className="text-gray-600">Total Cost:</span>
-                            <span className="font-semibold text-gray-900">
+                            <span className="text-ink">Total Cost:</span>
+                            <span className="font-semibold text-ink">
                               ${((parseFloat(adderForm.material_cost) || 0) + (parseFloat(adderForm.labor_cost) || 0)).toFixed(2)}
                             </span>
                           </div>
@@ -981,16 +937,16 @@ export default function AdminProposalsPage() {
                         <div className="w-full border-t border-gray-300"></div>
                       </div>
                       <div className="relative flex justify-center text-sm">
-                        <span className="px-2 bg-white text-gray-700">or set price directly</span>
+                        <span className="px-2 bg-white text-ink">or set price directly</span>
                       </div>
                     </div>
                     </>
                     )}
 
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Selling Price (per {unitLabelForDisplay(adderForm.unit)})</label>
+                      <label className="block text-sm font-medium text-ink mb-2">Selling Price (per {unitLabelForDisplay(adderForm.unit)})</label>
                       <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">$</span>
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink">$</span>
                         <input
                           type="number"
                           step="0.01"
@@ -1000,14 +956,14 @@ export default function AdminProposalsPage() {
                           placeholder="75.00"
                         />
                       </div>
-                      <p className="text-xs text-gray-700 mt-1">
+                      <p className="text-xs text-ink mt-1">
                         Override the calculated price or enter directly if not using cost + markup.
                       </p>
                     </div>
                   </>
                 ) : (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Percentage of Total (%)</label>
+                    <label className="block text-sm font-medium text-ink mb-2">Percentage of Total (%)</label>
                     <div className="relative">
                       <input
                         type="number"
@@ -1017,9 +973,9 @@ export default function AdminProposalsPage() {
                         className="w-full px-4 py-2 pr-8 border border-gray-300 rounded-lg"
                         placeholder="5"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600">%</span>
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink">%</span>
                     </div>
-                    <p className="text-xs text-gray-700 mt-1">
+                    <p className="text-xs text-ink mt-1">
                       This {addOnLc} will be calculated as a percentage of the proposal subtotal
                     </p>
                   </div>
@@ -1035,7 +991,7 @@ export default function AdminProposalsPage() {
                       className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                     />
                     <div>
-                      <span className="text-sm font-medium text-gray-900">Taxable</span>
+                      <span className="text-sm font-medium text-ink">Taxable</span>
                       <p className="text-sm text-[#2c2c2a] mt-0.5">
                         Charge sales tax on this item when your company uses sales tax rates. Can be changed on each quote line.
                       </p>
@@ -1054,7 +1010,7 @@ export default function AdminProposalsPage() {
                       data-testid="is-labor"
                     />
                     <div>
-                      <span className="text-sm font-medium text-gray-900">Labor (not shown on crew sheets)</span>
+                      <span className="text-sm font-medium text-ink">Labor (not shown on crew sheets)</span>
                       <p className="text-sm text-[#2c2c2a] mt-0.5">
                         A labor or pricing charge, not something the crew installs or loads. It stays on the quote and invoice but is left off the crew run sheet and the truck load list.
                       </p>
@@ -1066,14 +1022,14 @@ export default function AdminProposalsPage() {
                 {orgProfile.id === 'roofing' && !adderForm.is_labor && adderForm.price_type !== 'percentage' && (
                   <div className="pt-4 border-t">
                     <label className="block">
-                      <span className="block text-sm font-medium text-gray-900">Usually ordered from</span>
+                      <span className="block text-sm font-medium text-ink">Usually ordered from</span>
                       <select
                         value={adderForm.default_vendor_id ? `v:${adderForm.default_vendor_id}` : adderForm.default_material_source ? `s:${adderForm.default_material_source}` : ''}
                         onChange={(e) => {
                           const v = e.target.value
                           setAdderForm(prev => ({ ...prev, default_vendor_id: v.startsWith('v:') ? v.slice(2) : '', default_material_source: v.startsWith('s:') ? v.slice(2) : '' }))
                         }}
-                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900"
+                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                         data-testid="default-vendor"
                       >
                         <option value="">Not set (confirm on each job)</option>
@@ -1098,11 +1054,11 @@ export default function AdminProposalsPage() {
                 {orgProfile.id === 'roofing' && !adderForm.is_labor && adderForm.price_type !== 'percentage' && (
                   <div className="pt-4 border-t">
                     <label className="block">
-                      <span className="block text-sm font-medium text-gray-900">Replaces this order line</span>
+                      <span className="block text-sm font-medium text-ink">Replaces this order line</span>
                       <select
                         value={adderForm.replaces_order_line}
                         onChange={(e) => setAdderForm(prev => ({ ...prev, replaces_order_line: e.target.value }))}
-                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900"
+                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                         data-testid="replaces-order-line"
                       >
                         <option value="">None</option>
@@ -1129,7 +1085,7 @@ export default function AdminProposalsPage() {
                         data-testid="needs-ordering"
                       />
                       <div>
-                        <span className="text-sm font-medium text-gray-900">Needs ordering</span>
+                        <span className="text-sm font-medium text-ink">Needs ordering</span>
                         <p className="text-sm text-[#2c2c2a] mt-0.5">
                           A job that sells this item needs materials ordered (sod, plants, mulch). Jobs without one skip the ordering step.
                         </p>
@@ -1148,8 +1104,8 @@ export default function AdminProposalsPage() {
                       className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                     />
                     <div>
-                      <span className="text-sm font-medium text-gray-900">Show to Customer on Proposal</span>
-                      <p className="text-xs text-gray-700 mt-0.5">
+                      <span className="text-sm font-medium text-ink">Show to Customer on Proposal</span>
+                      <p className="text-xs text-ink mt-0.5">
                         When enabled, this {addOnLc} will be itemized on the customer-facing proposal. 
                         When disabled, it will only be included in the total price.
                       </p>
@@ -1159,14 +1115,14 @@ export default function AdminProposalsPage() {
 
                 {/* Commissionable Toggle */}
                 <div className="pt-4 border-t">
-                  <label className="block text-sm font-medium text-gray-700 mb-3">Commission Settings</label>
+                  <label className="block text-sm font-medium text-ink mb-3">Commission Settings</label>
                   
                   <div className="space-y-2">
                     {/* Option 1: Commissionable - flows through regular comp plan */}
                     <label className={`flex items-start gap-3 p-3 rounded-lg border-2 cursor-pointer transition-all ${
                       adderForm.is_commissionable && !adderForm.commission_percent && !adderForm.commission_cap
                         ? 'border-green-500 bg-green-50'
-                        : 'border-gray-200 hover:border-gray-300'
+                        : 'border-surface-line hover:border-gray-300'
                     }`}>
                       <input
                         type="radio"
@@ -1181,8 +1137,8 @@ export default function AdminProposalsPage() {
                         className="w-4 h-4 mt-0.5 text-green-600 border-gray-300"
                       />
                       <div>
-                        <span className="text-sm font-medium text-gray-900">Yes - Regular Commission</span>
-                        <p className="text-xs text-gray-700 mt-0.5">
+                        <span className="text-sm font-medium text-ink">Yes - Regular Commission</span>
+                        <p className="text-xs text-ink mt-0.5">
                           This {addOnLc} flows through the regular commission structure from compensation plans.
                         </p>
                       </div>
@@ -1192,7 +1148,7 @@ export default function AdminProposalsPage() {
                     <label className={`flex items-start gap-3 p-3 rounded-lg border-2 cursor-pointer transition-all ${
                       adderForm.is_commissionable && (adderForm.commission_percent || adderForm.commission_cap)
                         ? 'border-amber-500 bg-amber-50'
-                        : 'border-gray-200 hover:border-gray-300'
+                        : 'border-surface-line hover:border-gray-300'
                     }`}>
                       <input
                         type="radio"
@@ -1207,8 +1163,8 @@ export default function AdminProposalsPage() {
                         className="w-4 h-4 mt-0.5 text-amber-600 border-gray-300"
                       />
                       <div>
-                        <span className="text-sm font-medium text-gray-900">Yes - Custom Commission</span>
-                        <p className="text-xs text-gray-700 mt-0.5">
+                        <span className="text-sm font-medium text-ink">Yes - Custom Commission</span>
+                        <p className="text-xs text-ink mt-0.5">
                           Set a specific % or cap for this {addOnLc} (does NOT flow through regular comp plan).
                         </p>
                       </div>
@@ -1218,7 +1174,7 @@ export default function AdminProposalsPage() {
                     <label className={`flex items-start gap-3 p-3 rounded-lg border-2 cursor-pointer transition-all ${
                       !adderForm.is_commissionable
                         ? 'border-gray-500 bg-gray-50'
-                        : 'border-gray-200 hover:border-gray-300'
+                        : 'border-surface-line hover:border-gray-300'
                     }`}>
                       <input
                         type="radio"
@@ -1232,11 +1188,11 @@ export default function AdminProposalsPage() {
                           manager_spo_enabled: false,
                           manager_spo_percent: '',
                         }))}
-                        className="w-4 h-4 mt-0.5 text-gray-600 border-gray-300"
+                        className="w-4 h-4 mt-0.5 text-ink border-gray-300"
                       />
                       <div>
-                        <span className="text-sm font-medium text-gray-900">No - Not Commissionable</span>
-                        <p className="text-xs text-gray-700 mt-0.5">
+                        <span className="text-sm font-medium text-ink">No - Not Commissionable</span>
+                        <p className="text-xs text-ink mt-0.5">
                           No commission paid on this {addOnLc} (e.g., dumpsters, permits, pass-through costs).
                         </p>
                       </div>
@@ -1259,8 +1215,8 @@ export default function AdminProposalsPage() {
                           className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                         />
                         <div>
-                          <span className="text-sm font-medium text-gray-900">Manager SPO</span>
-                          <p className="text-xs text-gray-600 mt-0.5">
+                          <span className="text-sm font-medium text-ink">Manager SPO</span>
+                          <p className="text-xs text-ink mt-0.5">
                             When enabled, eligible management roles earn a separate % of this {addOnLc}&apos;s selling
                             price (sales performance override). Roles: {getManagerSpoRoleSummary()}.
                           </p>
@@ -1268,7 +1224,7 @@ export default function AdminProposalsPage() {
                       </label>
                       {adderForm.manager_spo_enabled && (
                         <div className="ml-8">
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <label className="block text-sm font-medium text-ink mb-1">
                             Manager SPO %
                           </label>
                           <div className="relative w-32">
@@ -1284,9 +1240,9 @@ export default function AdminProposalsPage() {
                               className="w-full px-3 py-2 pr-8 border border-gray-300 rounded-lg text-sm"
                               placeholder="0"
                             />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 text-sm">%</span>
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink text-sm">%</span>
                           </div>
-                          <p className="text-xs text-gray-700 mt-1">
+                          <p className="text-xs text-ink mt-1">
                             % of this {addOnLc} line&apos;s selling price for eligible managers (independent of rep
                             commission settings above).
                           </p>
@@ -1301,7 +1257,7 @@ export default function AdminProposalsPage() {
                       <h4 className="text-sm font-medium text-amber-800">Custom Commission Settings</h4>
                       
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label className="block text-sm font-medium text-ink mb-1">
                           Commission Percentage
                         </label>
                         <div className="relative w-32">
@@ -1315,19 +1271,19 @@ export default function AdminProposalsPage() {
                             className="w-full px-3 py-2 pr-8 border border-gray-300 rounded-lg text-sm"
                             placeholder="100"
                           />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 text-sm">%</span>
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink text-sm">%</span>
                         </div>
-                        <p className="text-xs text-gray-700 mt-1">
+                        <p className="text-xs text-ink mt-1">
                           What percentage of this {addOnLc} counts toward commission (e.g., 50% means rep earns on half the value)
                         </p>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                        <label className="block text-sm font-medium text-ink mb-1">
                           Commission Cap (Optional)
                         </label>
                         <div className="relative w-40">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600 text-sm">$</span>
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink text-sm">$</span>
                           <input
                             type="number"
                             min="0"
@@ -1338,16 +1294,16 @@ export default function AdminProposalsPage() {
                             placeholder="No cap"
                           />
                         </div>
-                        <p className="text-xs text-gray-700 mt-1">
+                        <p className="text-xs text-ink mt-1">
                           Maximum amount of this {addOnLc} that counts toward commission. Leave empty for no cap.
                         </p>
                       </div>
 
                       {/* Example calculation */}
                       {adderForm.unit_price && (
-                        <div className="p-3 bg-white rounded-lg border border-amber-200">
-                          <p className="text-xs font-medium text-gray-700 mb-1">Example:</p>
-                          <p className="text-xs text-gray-600">
+                        <div className="p-3 look-card rounded-card border border-surface-line bg-surface shadow-card border-amber-200">
+                          <p className="text-xs font-medium text-ink mb-1">Example:</p>
+                          <p className="text-xs text-ink">
                             {(() => {
                               const price = parseFloat(adderForm.unit_price) || 0
                               const percent = parseFloat(adderForm.commission_percent) || 100
@@ -1385,7 +1341,7 @@ export default function AdminProposalsPage() {
                     setShowAddAdder(false)
                     setEditingAdder(null)
                   }}
-                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
+                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-ink"
                 >
                   Cancel
                 </button>
