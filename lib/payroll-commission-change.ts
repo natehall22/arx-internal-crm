@@ -39,6 +39,7 @@ import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { orgTimeZone } from '@/lib/timezone'
 import { isChangedMeanwhile } from '@/lib/supabase/errors'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** A paid payout line as payroll stored it (payroll_payout_lines + the job snapshot's base). */
@@ -377,6 +378,13 @@ async function syncCommissionChangesOnce(admin: SupabaseClient, orgId: string, j
 }
 
 /** Retry every job marked waiting (the morning cron, the Pay this week screen). Never throws. */
+/** Whether any commission change still waits to be written on a week. Reads only. Before migration 202611120030 nothing ever waits; any other failure throws. */
+export async function hasCommissionChangesWaiting(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id').not('commission_change_due_at', 'is', null).limit(1)
+  if (error && !isMissingColumn(error, 'commission_change_due_at')) throw error
+  return (data?.length ?? 0) > 0
+}
+
 export async function retryDueCommissionChanges(admin: SupabaseClient, orgId: string): Promise<{ tried: number; written: number; waiting: number }> {
   const out = { tried: 0, written: 0, waiting: 0 }
   const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id, commission_change_wait').not('commission_change_due_at', 'is', null).limit(200)

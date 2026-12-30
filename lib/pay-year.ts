@@ -24,6 +24,8 @@ import { hasOutsidePayInYear, outsidePayOfYear } from '@/lib/external-pay-record
 import type { SuperAdminProfile } from '@/lib/super-admin'
 import { mapLimit } from '@/lib/map-limit'
 import { roundMoney } from '@/lib/money'
+import { withTimeout } from '@/lib/host-handoff'
+import { hasCommissionChangesWaiting } from '@/lib/payroll-commission-change'
 import { loadWeekPeople } from '@/lib/payroll-hours'
 import { loadPayWeekFull, loadUnits, placePeriod } from '@/lib/payroll-pay-week'
 import { PERIOD_COLS, type PeriodRow } from '@/lib/payroll-periods'
@@ -89,18 +91,33 @@ async function pages(run: (from: number, to: number) => PromiseLike<{ data: unkn
   }
 }
 
+/** How long the late weeks may take to work out, all together. The year's own totals never wait longer than this for them. */
+export const LATE_WEEKS_MS = 20_000
+
 /**
- * Whether an open week has anything to pay: the same reading the Approve button goes by, looked at and never written to. A bonus still waiting
- * for a yes on that week counts. null = it could not be worked out, and the page says so.
+ * Which open weeks past payday have anything to pay: the same reading the Approve button goes by, looked at and never written to. A bonus still
+ * waiting for a yes on that week counts, and so does somebody paid by the hour with no hours typed in. null = it could not be worked out (a
+ * failed read, no time left, or a commission change that still waits to be put on some week), and the page says so.
  */
-async function hasSomethingToPay(admin: SupabaseClient, orgId: string, periodId: string, now: Date): Promise<boolean | null> {
-  try {
-    const { week } = await loadPayWeekFull(admin, orgId, now, periodId, { readOnly: true })
-    return week.canApprove || week.blockedBy !== null || week.needs.some((n) => n.kind === 'bonus' && !n.fromWeek)
-  } catch (e) {
-    console.error('[pay year] open week not worked out', { orgId, periodId, error: e })
-    return null
+async function weeksWithPay(admin: SupabaseClient, orgId: string, ids: string[], now: Date): Promise<Map<string, boolean | null>> {
+  if (!ids.length) return new Map()
+  const until = Date.now() + LATE_WEEKS_MS
+  const orUnknown = async (read: () => Promise<boolean | null>): Promise<boolean | null> => {
+    const left = until - Date.now()
+    if (left <= 0) return null
+    try {
+      return await withTimeout(read(), left)
+    } catch (e) {
+      console.error('[pay year] open week not worked out', { orgId, error: e })
+      return null
+    }
   }
+  const waiting = await orUnknown(() => hasCommissionChangesWaiting(admin, orgId))
+  return new Map(await mapLimit(ids, 2, async (id) => [id, await orUnknown(async () => {
+    const { week } = await loadPayWeekFull(admin, orgId, now, id, { readOnly: true })
+    if (week.canApprove || week.blockedBy !== null || week.needs.some((n) => n.kind === 'hours' || (n.kind === 'bonus' && !n.fromWeek))) return true
+    return waiting === false ? false : null
+  })] as const))
 }
 
 export async function loadPayYear(admin: SupabaseClient, orgId: string, year: number, see: { /** Who is asking: outside pay is the owners'. */ viewer: SuperAdminProfile; /** Prize dollars (reports:financials). */ prizeDollars: boolean }, now = new Date()): Promise<PayYear> {
@@ -121,7 +138,7 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   weeks.sort((a, b) => payDay(a).localeCompare(payDay(b)) || String(a.cutoff_at).localeCompare(String(b.cutoff_at)))
   const periods = weeks.filter((p) => p.status !== 'open')
   const late = weeks.filter((p) => p.status === 'open' && payDay(p) < today)
-  const owes = new Map(await mapLimit(late, 2, async (p) => [p.id, await hasSomethingToPay(admin, orgId, p.id, now)] as const))
+  const owes = await weeksWithPay(admin, orgId, late.map((p) => p.id), now)
   const notApproved = late.filter((p) => payDay(p) <= to && owes.get(p.id) !== false).map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule), known: owes.get(p.id) === true }))
   /** Pay days of Jan 1 to 5 → each check, in cents. */
   const newYearChecks = new Map<string, Array<{ userId: string; cents: number }>>()

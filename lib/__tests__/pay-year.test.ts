@@ -12,7 +12,7 @@ jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/finan
 jest.mock('@/lib/org-features-server', () => ({ ...jest.requireActual('@/lib/org-features-server'), orgFeatureOffResponse: async () => null }))
 
 import * as route from '@/app/api/admin/payroll/pay-year/route'
-import { loadPayYear, payYearCsv } from '@/lib/pay-year'
+import { LATE_WEEKS_MS, loadPayYear, payYearCsv } from '@/lib/pay-year'
 import { loadWeekPeople } from '@/lib/payroll-hours'
 
 const GET = route.GET as unknown as (r: never) => Promise<Response>
@@ -177,6 +177,38 @@ describe('what is not in a total is named', () => {
     expect(y.notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }])
     expect(payYearCsv(y)).toContain('Could not work out if anything is owed.')
     log.mockRestore()
+  })
+  it('late weeks get 20 seconds in all: the rest say they could not be worked out, and the totals still come', async () => {
+    mockDb = createFakeDb({ ...base(), payroll_payout_lines: [pay('jun', 'con', 100)], payroll_periods: [...base().payroll_periods, wk('l1', '2026-11-09T04:59:59Z', '2026-11-13', { status: 'open' }), wk('l2', '2026-11-16T04:59:59Z', '2026-11-20', { status: 'open' })] })
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    let asked = 0
+    const hang: unknown = new Proxy(() => hang, { get: (_t, k) => (k === 'then' ? () => { asked++ } : () => hang) })
+    const client = { from: (t: string) => (t === 'payroll_disputes' ? hang : (mockDb.client as { from: (t: string) => unknown }).from(t)), rpc: (mockDb.client as unknown as { rpc: unknown }).rpc }
+    jest.useFakeTimers({ now: NOW })
+    try {
+      const read = loadPayYear(client as never, ORG, 2026, SEE, NOW)
+      await jest.advanceTimersByTimeAsync(LATE_WEEKS_MS + 1)
+      const y = await read
+      expect(y.notApproved.map((w) => [w.payDate, w.known])).toEqual([['2026-11-13', false], ['2026-11-20', false], ['2026-12-25', false]])
+      expect(row(y, 'con')?.paid).toBe(100)
+      expect(asked).toBe(2) // two at a time: the third was never started
+    } finally {
+      jest.useRealTimers()
+      log.mockRestore()
+    }
+  })
+  it('somebody paid by the hour with no hours typed in keeps the week on the list', async () => {
+    mockDb = createFakeDb(
+      { ...base(), comp_plans: [{ id: 'h', org_id: ORG, name: 'Hourly', plan_type: 'hourly', hourly_rate: 20, is_active: true }], user_comp_plans: [{ id: 'a', org_id: ORG, user_id: 'emp', comp_plan_id: 'h', effective_from: '2026-01-01', effective_to: null, override_percentage: null, hourly_rate_override: null }] },
+      { relations: { user_comp_plans: { comp_plans: { table: 'comp_plans', fk: 'comp_plan_id' } } } }
+    )
+    expect((await loadPayYear(mockDb.client as never, ORG, 2026, SEE, NOW)).notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: true }])
+  })
+  it('a commission change still waiting could land on any open week: an empty one says it could not be worked out', async () => {
+    const job = (due: string | null): Row => ({ id: 'j', org_id: ORG, job_number: '1', status: 'sold', completed_at: null, sale_date: null, commission_change_due_at: due, commission_change_wait: due ? 'approval_running' : null })
+    expect((await at({ production_jobs: [job('2026-12-01T00:00:00Z')] }, 2026)).notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }])
+    expect(mockDb.writes).toEqual([])
+    expect((await at({ production_jobs: [job(null)] }, 2026)).notApproved).toEqual([])
   })
   it('checks scheduled Jan 1 to 5 are named on both sides of the year, and only this year’s are counted', async () => {
     const over = { payroll_periods: [wk('a', '2025-12-29T04:59:59Z', '2026-01-02'), wk('b', '2026-12-28T04:59:59Z', '2027-01-01'), wk('c', '2027-01-04T04:59:59Z', '2027-01-08')], payroll_payout_lines: [pay('a', 'con', 100), pay('b', 'con', 250), pay('c', 'con', 9)] }
