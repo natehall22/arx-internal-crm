@@ -782,7 +782,7 @@ async function monthGoal(ctx: RoleCtx, card: DashboardCard): Promise<GoalData> {
 }
 
 /** Sisu goals in effect at any time in the month (one read; the proration picks the row in effect each day). Throws on a read error. */
-async function readIncentiveGoals(admin: SupabaseClient, orgId: string, monthStart: string, monthEnd: string, userIds: string[] | null): Promise<IncentiveGoalRow[]> {
+export async function readIncentiveGoals(admin: SupabaseClient, orgId: string, monthStart: string, monthEnd: string, userIds: string[] | null): Promise<IncentiveGoalRow[]> {
   let q = orgDb(admin, orgId).from('user_incentive_goals').select('user_id, weekly_sales_target, weekly_revenue_target, effective_from, effective_to').lte('effective_from', monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`)
   if (userIds) q = q.in('user_id', userIds)
   const { data, error } = await q.order('id').limit(5000)

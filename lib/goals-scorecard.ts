@@ -167,10 +167,10 @@ export async function fetchSignedContracts(
   endIso: string
 ) {
   // `rpt_sales`, the ONE definition of a sale: signed installation / repair agreements plus door soft wash sales.
-  return fetchSupabaseAllPages<{ id: string; opportunity_id: string | null; customer_signed_at: string; project_cost: number | string | null; agreement_type: string | null }>((from, to) =>
+  return fetchSupabaseAllPages<{ id: string; opportunity_id: string | null; customer_signed_at: string; project_cost: number | string | null; agreement_type: string | null; closer_user_id?: string | null; setter_user_id?: string | null }>((from, to) =>
     supabase
       .from('rpt_sales')
-      .select('id:contract_id, opportunity_id, customer_signed_at:signed_at, project_cost:amount, agreement_type')
+      .select('id:contract_id, opportunity_id, customer_signed_at:signed_at, project_cost:amount, agreement_type, closer_user_id, setter_user_id')
       .eq('org_id', orgId)
       .gte('signed_at', startIso)
       .lt('signed_at', endIso)
@@ -627,7 +627,7 @@ export async function upsertOrgMonthlyGoal(
   return full
 }
 
-type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null }
+type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null; canvasser_user_id?: string | null; closer_user_id?: string | null }
 type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
 type OutcomeUpdate = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at?: string | null }
 /**
@@ -648,7 +648,7 @@ export async function buildForecastHistory(
   historyStartIso: string,
   historyEndIso: string,
   sitOutcomeIdSet: Set<string>,
-  opts: { payments?: boolean; reads?: HistoryReads } = {}
+  opts: { payments?: boolean; reads?: Partial<HistoryReads> } = {}
 ): Promise<ForecastHistory> {
   const { reads } = opts
   const ids = (list: (string | null)[]) => Array.from(new Set(list.filter((id): id is string => !!id)))
@@ -656,12 +656,12 @@ export async function buildForecastHistory(
   const endMs = Date.parse(historyEndIso)
   const inWindow = (at: string) => { const t = Date.parse(at); return t >= startMs && t < endMs }
 
-  const setRowsRead = reads
+  const setRowsRead = reads?.visits
     ? reads.visits.then((rows) => rows.filter((r) => inWindow(r.scheduled_for)).sort((x, y) => Date.parse(x.scheduled_for) - Date.parse(y.scheduled_for) || (x.id < y.id ? -1 : 1)))
     : fetchSupabaseAllPages<SetRow>(async (from, to) =>
         supabase
           .from('scheduled_appointments')
-          .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status')
+          .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status, canvasser_user_id, closer_user_id')
           .eq('org_id', orgId)
           .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
           .gte('scheduled_for', historyStartIso)
@@ -686,13 +686,13 @@ export async function buildForecastHistory(
     dealsRead,
     leadOfDealRead,
     Promise.all([setsRead, leadOfDealRead]).then(([sets, leadOfDeal]) => fetchLeadMap(supabase, orgId, ids(sets.map((r) => leadIn(leadOfDeal, r))))),
-    reads
+    reads?.updates
       ? reads.updates.then((rows) => rows.filter((u) => !!u.created_at && Date.parse(u.created_at) >= startMs))
       : fetchSupabaseAllPages<OutcomeUpdate>((from, to) => supabase.from('inspection_status_updates').select('id, appointment_id, opportunity_id, lead_id, outcome').eq('org_id', orgId).gte('created_at', historyStartIso).order('id').range(from, to)),
     sitOutcomeIdSet.size === 0
       ? Promise.resolve([])
       : fetchEffectiveSitOpportunitiesInPeriod(supabase, { orgId, startIso: historyStartIso, endIso: historyEndIso, sitOutcomeIdSet }),
-    reads ? reads.contracts.then((rows) => rows.filter((c) => inWindow(c.customer_signed_at))) : fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
+    reads?.contracts ? reads.contracts.then((rows) => rows.filter((c) => inWindow(c.customer_signed_at))) : fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
   ])
 
   // "Rescheduled" says the visit moved, not how it went.
@@ -719,6 +719,8 @@ export async function buildForecastHistory(
     opportunityId: row.opportunity_id,
     leadId: row.lead_id,
     fromDoor: fromDoor(row),
+    setterId: row.canvasser_user_id ?? null,
+    closerId: row.closer_user_id ?? null,
     ...(resultSaved(row) ? {} : { noResult: true }),
   }))
 
@@ -726,6 +728,8 @@ export async function buildForecastHistory(
     at: row.inspection_outcome_at,
     opportunityId: row.id,
     leadId: row.lead_id,
+    setterId: row.setter_user_id,
+    closerId: row.owner_user_id,
   }))
 
   // Sales are agreements (counts, conversion, typical sale value); signed change orders are dollars only (`changeOrders`).
@@ -733,6 +737,8 @@ export async function buildForecastHistory(
     signedAt: c.customer_signed_at as string,
     projectCost: Number(c.project_cost || 0),
     opportunityId: c.opportunity_id,
+    setterId: c.setter_user_id ?? null,
+    closerId: c.closer_user_id ?? null,
   })
   const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(toHistory)
   const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(toHistory)

@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadContractedValue } from '@/lib/dashboard-role-loaders'
 import { buildForecastRows, liveRows, loadForecastDealList, quietRows, saidNoRow, startForecastReads, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
 import { workdays, type Pace, type StageKey } from '@/lib/forecast-plan'
-import { learnFunnel, learnQuotes, type LearnedFunnel, type LearnedStep, type NamedSpan } from '@/lib/goals-forecast'
+import { learnFunnel, learnQuotes, quoteRecords, type LearnedFunnel, type LearnedStep, type NamedSpan } from '@/lib/goals-forecast'
 import { SOLD_HISTORY_MS, buildForecastHistory, fetchMonthlyGoalRows, loadSavedGoals, sitOutcomesOf, soldRowsOf } from '@/lib/goals-scorecard'
 import { addGoalMonths } from '@/lib/goals-period'
 import { readOrgFeatureSettings } from '@/lib/org-features'
@@ -68,7 +68,7 @@ function quarterSpans(today: string, firstDay: string | null, zone: string): (Na
   return out
 }
 
-function averageSale(rows: readonly SoldRow[], today: string, quarters: { label: string; start: string; end: string }[]): AverageSale {
+export function averageSale(rows: readonly SoldRow[], today: string, quarters: { label: string; start: string; end: string }[]): AverageSale {
   // Dollars include signed change orders; the count never does.
   const over = (from: string, to: string) => {
     const r = rows.filter((x) => x.day >= from && x.day <= to)
@@ -108,7 +108,7 @@ export async function loadForecastGoals(admin: SupabaseClient, orgId: string, to
 }
 
 /** The door times of the last year, read when first asked for and once. */
-function yearOfDoors(admin: SupabaseClient, orgId: string, now: Date, repeatMinutes?: number): () => Promise<string[]> {
+export function yearOfDoors(admin: SupabaseClient, orgId: string, now: Date, repeatMinutes?: number): () => Promise<string[]> {
   let read: Promise<string[]> | null = null
   return () => (read ??= loadBoardDoors(admin, orgId, { start: new Date(now.getTime() - 365 * DAY), end: now }, { repeatMinutes }).then((doors) => doors.map((d) => d.at).sort()))
 }
@@ -125,7 +125,7 @@ export async function loadForecastShape(admin: SupabaseClient, orgId: string, pr
 }
 
 /** The company's own row: its settings and its clock. */
-async function readCompany(admin: SupabaseClient, orgId: string): Promise<{ settings: Record<string, unknown>; timezone: unknown }> {
+export async function readCompany(admin: SupabaseClient, orgId: string): Promise<{ settings: Record<string, unknown>; timezone: unknown }> {
   const { data, error } = await admin.from('orgs').select('settings, timezone').eq('id', orgId).single()
   if (error) throw error
   return { settings: (data?.settings ?? {}) as Record<string, unknown>, timezone: data?.timezone }
@@ -175,10 +175,7 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
   ])
   const rows = soldRowsOf(sales.filter((r) => { const t = Date.parse(r.customer_signed_at); return t >= soldFrom && t < now.getTime() }), zone)
 
-  const sent = quoteRows.flatMap((q) => {
-    const at = q.sent_at ?? q.accepted_at
-    return at && at < nowIso ? [{ at, converted: !!q.accepted_at || q.status === 'accepted' }] : []
-  })
+  const sent = quoteRecords(quoteRows, nowIso)
 
   // ── Goals ──
   const goals = goalsOf(today, goalRows, readSavedGoals(settings))

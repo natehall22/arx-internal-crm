@@ -2,6 +2,7 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
+import { PersonMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
 import { ReportHeader } from '@/components/reports/ReportHeader'
@@ -536,6 +537,13 @@ export default function CoachingClient({
       {/* One person (or a group): pace against the goal first, then the trend, then the goal's own numbers. */}
       {(selectedMember || !isManager) && !(trendError && !loading) && (
         <>
+          {!isCoachingAggregateId(selectedMember?.id) ? (
+            <PersonMonth
+              userId={selectedMember?.id || currentUserId}
+              self={(selectedMember?.id || currentUserId) === currentUserId}
+              goal={targets && goalsFor === (selectedMember?.id || currentUserId) ? { sales: targets.salesPerMonth, sets: targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null } : null}
+            />
+          ) : null}
           {!isCoachingAggregateId(selectedMember?.id) && (
             <Card className="p-4 sm:p-6">
               <h2 className="mb-3 text-ui-base font-semibold text-ink">What it takes</h2>

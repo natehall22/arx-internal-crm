@@ -105,11 +105,12 @@ export function soldOutlook(rows: readonly SoldRow[], p: { start: string; end: s
 
 /** Fewer past months than this and a score would itself be a guess. */
 export const MIN_TESTED = 4
-export type LookBack = { /** Days left in each month it was tested at: the same as now. */ left: number; months: number; averageMiss: number; insideRange: number }
+export type LookBack = { /** Days left in each month it was tested at: the same as now. */ left: number; months: number; averageMiss: number; insideRange: number; /** The average miss of saying "nothing more will be sold" in the same months. */ nothingMiss?: number }
 
 /** The rule on screen, run on the company's own finished months with exactly as many days left as this month has now (`left`, today included). */
 export function lookBack(rows: readonly SoldRow[], today: string, left: number): LookBack | null {
   const misses: number[] = []
+  const nothing: number[] = []
   let inside = 0
   const first = rows.reduce<string | null>((m, r) => (m === null || r.day < m ? r.day : m), null)
   if (!first || left < 1) return null
@@ -120,7 +121,19 @@ export function lookBack(rows: readonly SoldRow[], today: string, left: number):
     if (o.likely === null || o.low === null || o.high === null) continue
     const finish = rows.reduce((t, r) => (r.day >= start && r.day <= end ? t + r.amount : t), 0)
     misses.push(Math.abs(o.likely - finish))
+    nothing.push(Math.abs(o.soFar - finish))
     if (finish >= Math.floor(o.low) && finish <= Math.ceil(o.high)) inside++
   }
-  return misses.length ? { left, months: misses.length, averageMiss: misses.reduce((a, b) => a + b, 0) / misses.length, insideRange: inside } : null
+  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length
+  return misses.length ? { left, months: misses.length, averageMiss: mean(misses), insideRange: inside, nothingMiss: mean(nothing) } : null
+}
+
+/**
+ * May ONE person's likely finish be shown? A person sells few enough that the rule can be no better than saying "nothing more this
+ * month", so it is shown only when it beat that on at least MIN_TESTED of their own past months with as many days left. 'untested' =
+ * too few such months; 'no_better' = it did not beat it.
+ */
+export function personFinishRefusal(test: LookBack | null): 'untested' | 'no_better' | null {
+  if (!test || test.months < MIN_TESTED || test.nothingMiss === undefined) return 'untested'
+  return test.averageMiss < test.nothingMiss * 0.9 ? null : 'no_better'
 }

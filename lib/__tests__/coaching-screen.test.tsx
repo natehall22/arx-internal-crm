@@ -7,17 +7,24 @@ import CoachingClient from '@/app/reports/coaching/CoachingClient'
 
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', totals: counts, buckets: [{ label: 'Dec', ...counts }] })
+const MONTH = {
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits' }, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  sold: null, thin: [], empty: false, goal: null,
+  step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
+}
 let put: { ok: boolean; body: Record<string, unknown> }
 let trendOk = true
 let goalsOk = true
+let month: Record<string, unknown> | null
 let sent: Array<Record<string, unknown>> = []
 beforeEach(() => {
-  put = { ok: true, body: { goals: {} } }; trendOk = true; goalsOk = true; sent = []
+  put = { ok: true, body: { goals: {} } }; trendOk = true; goalsOk = true; sent = []; month = MONTH
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const reply = (ok: boolean, body: unknown) => ({ ok, status: ok ? 200 : 500, json: async () => body })
     if (init?.method === 'PUT') { sent.push(JSON.parse(String(init.body))); return reply(put.ok, put.body) }
     if (url.includes('/trend')) return trendOk ? reply(true, { members: [rep('a', 'Ana'), rep('b', 'Ben')], team: rep('t', 'Team'), regions: {} }) : reply(false, { error: 'The numbers could not be loaded. Try again.' })
+    if (url.includes('/forecast')) return reply(!!month, month)
     if (!goalsOk) return reply(false, { error: 'The goals could not be loaded. Try again.' })
     return reply(true, { goals: url.includes('userId=a') ? { annual_income_goal: 90000, avg_deal_value: 12000 } : null, commissionRate: null })
   }) as never
@@ -88,4 +95,37 @@ it('numbers that did not load: the reason and Try again, no table', async () => 
   trendOk = true
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await screen.findByRole('button', { name: /Ana/ })
+})
+
+describe('one person’s month', () => {
+  it('no dollars for a viewer without them: counts, the goal in sales, and the one step', async () => {
+    show()
+    await open(/Ana/)
+    expect((await screen.findByTestId('coach-month')).textContent).toBe('1 sale so far this month, with 11 days left.')
+    const step = screen.getByTestId('coach-step').textContent
+    expect(step).toContain('Coach this: Close rate')
+    expect(step).toContain('20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days).')
+    expect(step).not.toContain('$')
+  })
+  it('a finish that was not earned is a reason, not a number', async () => {
+    month = { ...MONTH, sold: { soFar: 12500, likely: null, low: null, high: null, why: 'no_better', tested: null }, step: null }
+    show()
+    await open(/Ana/)
+    expect((await screen.findByTestId('coach-month')).textContent).toBe('Sold $12,500 so far this month, with 11 days left. No likely finish: with this many days left, a guess has been no better than what is already sold.')
+  })
+  it('a failed read is said, with a way to try again; the group view asks for nobody', async () => {
+    month = null
+    show()
+    await open(/Ana/)
+    expect(await screen.findByText('This month could not be loaded.')).toBeTruthy()
+    month = MONTH
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByTestId('coach-month')
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    const asked = () => (global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/forecast')).length
+    const before = asked()
+    fireEvent.click(screen.getByRole('button', { name: /See the team/ }))
+    await screen.findByText('Goals are per person')
+    expect(asked()).toBe(before)
+  })
 })

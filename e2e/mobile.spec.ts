@@ -3796,6 +3796,37 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
 })
 
+const COACH_COUNTS = { sets: 0, booked: 6, sits: 4, sales: 1 }
+const COACH_REP = { id: 'r1', name: 'Alex Field', role: 'rep', trend: 'flat', totals: COACH_COUNTS, buckets: [{ label: 'Dec', ...COACH_COUNTS }], team_id: null, region_id: null, region_name: null }
+const COACH_MONTH = {
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits' }, month: { label: 'December 2026', daysLeft: 11, counts: COACH_COUNTS, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  sold: { soFar: 14200, likely: 31000, low: 14200, high: 52000, why: null, tested: { months: 6, averageMiss: 9400 } }, thin: [], empty: false, goal: null,
+  step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: 30000 } },
+}
+async function openCoachedRep(page: Page, month: unknown) {
+  await mockApi(page)
+  await page.route('**/api/coaching/trend**', (route) => route.fulfill(json({ members: [COACH_REP], team: { trend: 'flat', totals: COACH_COUNTS, buckets: COACH_REP.buckets }, regions: {} })))
+  await page.route('**/api/coaching/goals**', (route) => route.fulfill(json({ goals: { annual_income_goal: 96000, avg_deal_value: 16000, working_days_per_week: 5, working_weeks_per_year: 50 }, commissionRate: 10 })))
+  await page.route('**/api/coaching/forecast**', (route) => route.fulfill(json(month)))
+  await page.goto('/dev-harness/reports-coaching')
+  await page.getByRole('button', { name: /Alex Field/ }).click()
+}
+test('team coaching / one closer: the month, the goal and the one step to coach', async ({ page }) => {
+  await openCoachedRep(page, COACH_MONTH)
+  await expect(page.getByTestId('coach-month')).toHaveText('Sold $14,200 so far this month, with 11 days left. Likely finish: about $31,000.')
+  await expect(page.getByText('Goal: 5 sales this month, from the income goal below. 4 to go.')).toBeVisible()
+  await expect(page.getByTestId('coach-step')).toContainText('Coach this: Close rate')
+  await expect(page.getByTestId('coach-step')).toContainText('about 2.5 more sales a month ($30,000)')
+  await expectNoSidewaysScroll(page)
+})
+test('team coaching / a new setter: counts only, no money, why there is no step', async ({ page }) => {
+  await openCoachedRep(page, { ...COACH_MONTH, kind: 'setter', sold: null, step: null, thin: [{ key: 'setToSit', sample: 8 }] })
+  await expect(page.getByTestId('coach-step')).toContainText('Too early to pick a step: 8 sets so far, and a rate takes 20')
+  await expect(page.getByTestId('coach-month')).not.toContainText('$')
+  await expect(page.getByTestId('coach-step')).not.toContainText('$')
+  await expectNoSidewaysScroll(page)
+})
+
 test('nav shows the company name as text when it has no logo, never ARX', async ({ page }) => {
   await mockApi(page)
   await page.goto('/dev-harness/nav')

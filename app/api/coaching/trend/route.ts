@@ -4,15 +4,14 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { toZonedTime, fromZonedTime } from 'date-fns-tz'
 import {
   getSitOutcomeNormalizedIdSet,
-  normalizeInspectionOutcomeId,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { coachingPeople, isCoachingManager, mayCoach } from '@/lib/coaching-access'
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
-import { saleKeyOf } from '@/lib/reporting/period-metrics'
-import { coachingSeries, type CoachingAppt, type CoachingData } from '@/lib/coaching-trend'
+import { loadCoachingData } from '@/lib/coaching-data'
+import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
@@ -179,73 +178,7 @@ export async function GET(request: NextRequest) {
     const overallStart = buckets[0].start
     const overallEnd = buckets[buckets.length - 1].end
 
-    // Everything in the full range, past the database's 1,000-row stop, in a fixed order; bucketed in memory. A read that fails is an error
-    // (below), never a 0. The people's ids come from the company's own user rows, never straight from the request.
-    const from0 = overallStart.toISOString()
-    const to0 = overallEnd.toISOString()
-    type SitRow = { id: string; owner_user_id: string | null; setter_user_id: string | null; inspection_outcome: string | null; inspection_outcome_at: string | null }
-    const [apptParts, sitRows, saleRows] = await Promise.all([
-      Promise.all(chunks(memberDetails.map(m => m.id)).map(part => {
-        const ids = part.join(',')
-        return fetchSupabaseAllPages<CoachingAppt>((from, to) =>
-          db
-            .from('scheduled_appointments')
-            .select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
-            .or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`)
-            .gte('created_at', from0)
-            .lt('created_at', to0)
-            .order('created_at')
-            .order('id')
-            .range(from, to)
-        )
-      })),
-      fetchSupabaseAllPages<SitRow>((from, to) =>
-        db
-          .from('opportunities')
-          .select('id, owner_user_id, setter_user_id, inspection_outcome, inspection_outcome_at')
-          .not('inspection_outcome', 'is', null)
-          .not('inspection_outcome_at', 'is', null)
-          .gte('inspection_outcome_at', from0)
-          .lt('inspection_outcome_at', to0)
-          .order('inspection_outcome_at')
-          .order('id')
-          .range(from, to)
-      ),
-      fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>
-        db
-          // `rpt_sales`, the ONE definition of a sale (signed agreements + door soft wash sales), credited as the boards credit it.
-          .from('rpt_sales')
-          .select('contract_id, opportunity_id, agreement_type, signed_at, closer_user_id, setter_user_id')
-          .gte('signed_at', from0)
-          .lt('signed_at', to0)
-          .order('signed_at', { ascending: false })
-          .order('contract_id')
-          .range(from, to)
-      ),
-    ])
-
-    // An inspection set by one person for another can come back in two parts: once each.
-    const allAppts = Array.from(new Map(apptParts.flat().map(a => [a.id, a])).values())
-    const allSitRows = sitRows.filter(o => sitOutcomeIdSet.has(normalizeInspectionOutcomeId(o.inspection_outcome)))
-    // Each sale once (a split deal's two agreements = one sale; a door soft wash = its own sale).
-    const saleSeen = new Set<string>()
-    const allSales: Array<{ owner_user_id: string | null; setter_user_id: string | null; signed_at: string | null }> = []
-    for (const r of saleRows) {
-      const key = saleKeyOf(r)
-      if (!key || saleSeen.has(key)) continue
-      saleSeen.add(key)
-      allSales.push({
-        owner_user_id: (r.closer_user_id as string | null) ?? null,
-        setter_user_id: (r.setter_user_id as string | null) ?? null,
-        signed_at: (r.signed_at as string | null) ?? null,
-      })
-    }
-
-    const data: CoachingData = {
-      appts: allAppts,
-      sits: allSitRows.map(o => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.inspection_outcome_at })),
-      sales: allSales.map(o => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.signed_at })),
-    }
+    const data = await loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), sitOutcomeIdSet, overallStart.toISOString(), overallEnd.toISOString())
 
     const result = memberDetails.map(member => {
       const tid = member.team_id
