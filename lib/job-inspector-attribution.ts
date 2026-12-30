@@ -9,6 +9,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   INSPECTION_SET_APPOINTMENT_TYPE_OR,
   countsAsInspectionSet,
@@ -48,22 +49,24 @@ export async function loadInspectorByOpportunity(
   const out = new Map<string, string>()
   if (opportunityIds.length === 0) return out
 
-  const { data, error } = await supabase
-    .from('scheduled_appointments')
-    .select('opportunity_id, closer_user_id, appointment_type, status, scheduled_for')
-    .eq('org_id', orgId)
-    .in('opportunity_id', opportunityIds)
-    .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-    .order('scheduled_for', { ascending: true })
+  // Fails closed (selectIn throws): an error swallowed into an empty map would silently drop real pay.
+  const rows = await selectIn<AppointmentRow>(opportunityIds, (ids, from, to) =>
+    supabase
+      .from('scheduled_appointments')
+      .select('opportunity_id, closer_user_id, appointment_type, status, scheduled_for')
+      .eq('org_id', orgId)
+      .in('opportunity_id', ids)
+      .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
+      .order('scheduled_for', { ascending: true })
+      .order('id')
+      .range(from, to)
+  )
 
-  // Fail closed: an error swallowed into an empty map would silently drop real pay.
-  if (error) throw error
-
-  for (const row of (data || []) as AppointmentRow[]) {
+  for (const row of rows) {
     const oppId = row.opportunity_id
     if (!oppId || !row.closer_user_id) continue
     if (!countsAsCompletedInspection(row)) continue
-    // Ordered ascending, so the first row seen for an opportunity is the earliest.
+    // Ordered ascending (all of one deal's visits are in one chunk), so the first row seen for an opportunity is the earliest.
     if (!out.has(oppId)) out.set(oppId, row.closer_user_id)
   }
 

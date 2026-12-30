@@ -34,6 +34,12 @@ export async function fetchSupabaseAllPages<T>(runRange: (from: number, to: numb
   return rows
 }
 
+/** One row per id, the first one: a row that changed place between two pages is read twice. */
+export function oneRowPerId<T extends { id: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>()
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
+}
+
 /**
  * Every row of an `.in(ids)` query: chunks of {@link IN_CHUNK} ids, {@link IN_AT_ONCE} at a time, rows in the order of the ids'
  * chunks, and the error of the first chunk that failed. The ONE "read by a list of ids".

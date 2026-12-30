@@ -75,6 +75,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ...out, payLabels: sheet.labels })
   } catch (e) {
     console.error('commissions/statement', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Your statement could not be loaded. Refresh to try again.' }, { status: 500 })
   }
 }

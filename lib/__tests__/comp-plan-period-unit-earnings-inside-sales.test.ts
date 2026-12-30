@@ -96,6 +96,14 @@ function makeSupabase(opts: {
       return Promise.resolve({ data: [], error: null })
     }
 
+    // The deals' names are read by a list of ids, with no range (one row per id).
+    if (table === 'opportunities') {
+      node.then = (done: (v: unknown) => unknown) => {
+        calls.push('opportunities')
+        return Promise.resolve({ data: opts.opportunities ?? [], error: null }).then(done)
+      }
+    }
+
     return node
   }
 

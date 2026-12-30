@@ -24,6 +24,7 @@ import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { lateFundingUntil, nextCutoffAfter, payDateFor } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { isMissingTable } from '@/lib/supabase/errors'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { randomUUID } from 'crypto'
 
 import { isNoCommissionReason, type JobCommission } from '@/lib/job-commission-actual-shared'
@@ -52,24 +53,34 @@ export class CommissionUnavailableError extends Error {
 export async function loadCrmPaidCents(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<{ paid: Map<string, number>; failed: boolean }> {
   const paid = new Map<string, number>()
   if (jobIds.length === 0) return { paid, failed: false }
-  const { data: lines, error: linesError } = await admin.from('payroll_payout_lines').select('job_id, net_amount').eq('org_id', orgId).in('job_id', jobIds)
-  for (const l of (lines ?? []) as Array<{ job_id: string; net_amount: number | string | null }>) {
+  let failed = false
+  const orFailed = () => { failed = true; return [] }
+  const lines = await selectIn<{ job_id: string; net_amount: number | string | null }>(jobIds, (ids, from, to) =>
+    admin.from('payroll_payout_lines').select('job_id, net_amount').eq('org_id', orgId).in('job_id', ids).order('id').range(from, to)).catch(orFailed)
+  for (const l of lines) {
     paid.set(l.job_id, (paid.get(l.job_id) ?? 0) + toCents(l.net_amount))
   }
-  const { data: changes, error: changesError } = await admin.from('payroll_adjustments').select('job_id, amount').eq('org_id', orgId).eq('kind', 'commission_change').eq('status', 'applied').in('job_id', jobIds)
-  for (const c of (changes ?? []) as Array<{ job_id: string; amount: number | string | null }>) {
+  const changes = await selectIn<{ job_id: string; amount: number | string | null }>(jobIds, (ids, from, to) =>
+    admin.from('payroll_adjustments').select('job_id, amount').eq('org_id', orgId).eq('kind', 'commission_change').eq('status', 'applied').in('job_id', ids).order('id').range(from, to)).catch(orFailed)
+  for (const c of changes) {
     if (paid.has(c.job_id)) paid.set(c.job_id, (paid.get(c.job_id) ?? 0) + toCents(c.amount))
   }
-  return { paid, failed: !!linesError || !!changesError }
+  return { paid, failed }
 }
 
 /** Live (not voided) pay recorded outside the CRM of kind 'commission', per job, in cents. `missing` = table not there yet. */
 export async function loadOutsideCommissionCents(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<{ cents: Map<string, number>; error: { message: string } | null; missing: boolean }> {
   const cents = new Map<string, number>()
   if (jobIds.length === 0) return { cents, error: null, missing: false }
-  const { data, error } = await admin.from('external_pay_records').select('job_id, amount').eq('org_id', orgId).eq('kind', 'commission').is('voided_at', null).in('job_id', jobIds)
-  if (error) return { cents, error: isMissingTable(error) ? null : error, missing: isMissingTable(error) }
-  for (const e of (data ?? []) as Array<{ job_id: string; amount: number | string | null }>) cents.set(e.job_id, (cents.get(e.job_id) ?? 0) + toCents(e.amount))
+  let data: Array<{ job_id: string; amount: number | string | null }>
+  try {
+    data = await selectIn(jobIds, (ids, from, to) =>
+      admin.from('external_pay_records').select('job_id, amount').eq('org_id', orgId).eq('kind', 'commission').is('voided_at', null).in('job_id', ids).order('id').range(from, to))
+  } catch (e) {
+    const error = e as { code?: string; message: string }
+    return { cents, error: isMissingTable(error) ? null : error, missing: isMissingTable(error) }
+  }
+  for (const e of data) cents.set(e.job_id, (cents.get(e.job_id) ?? 0) + toCents(e.amount))
   return { cents, error: null, missing: false }
 }
 
@@ -84,12 +95,13 @@ export async function loadJobCommissions(admin: SupabaseClient, orgId: string, j
   // 1b. Pay made outside the CRM, and which jobs were marked paid outside the CRM. A failed read is an error state, never a
   //     silent "nothing paid outside" (that would overstate profit). Before the migration the table is missing = none recorded.
   const [settledRead, externalRead] = await Promise.all([
-    admin.from('production_jobs').select('id, payroll_settled_externally_at, settled_externally_reason').eq('org_id', orgId).in('id', jobIds),
+    selectIn<{ id: string; payroll_settled_externally_at: string | null; settled_externally_reason?: string | null }>(jobIds, (ids) =>
+      admin.from('production_jobs').select('id, payroll_settled_externally_at, settled_externally_reason').eq('org_id', orgId).in('id', ids)
+    ).catch((e: Error) => { throw new CommissionUnavailableError(`could not read which jobs were paid outside the CRM: ${e.message}`) }),
     loadOutsideCommissionCents(admin, orgId, jobIds),
   ])
-  if (settledRead.error) throw new CommissionUnavailableError(`could not read which jobs were paid outside the CRM: ${settledRead.error.message}`)
   if (externalRead.error) throw new CommissionUnavailableError(`could not read pay made outside the CRM: ${externalRead.error.message}`)
-  const settled = new Map(((settledRead.data ?? []) as Array<{ id: string; payroll_settled_externally_at: string | null; settled_externally_reason?: string | null }>).filter((j) => j.payroll_settled_externally_at).map((j) => [j.id, j.settled_externally_reason]))
+  const settled = new Map(settledRead.filter((j) => j.payroll_settled_externally_at).map((j) => [j.id, j.settled_externally_reason]))
   const external = externalRead.cents
 
   for (const [jobId, cents] of Array.from(paid)) out.set(jobId, { cents: cents + (external.get(jobId) ?? 0), source: 'paid' })

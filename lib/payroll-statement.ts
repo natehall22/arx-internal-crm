@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   computePeriodUnitEarningsForUser,
   loadStoredUnitEarnings,
@@ -204,52 +205,43 @@ export async function buildPayrollStatement(
   const jobIds = Array.from(new Set((payoutLines || []).map((l) => l.job_id as string)))
   const payoutLineIds = (payoutLines || []).map((l) => l.id as string)
 
-  const [{ data: jobs }, { data: roleRows }, { data: cbApps, error: cbError }] = await Promise.all([
-    jobIds.length
-      ? supabase
-          .from('production_jobs')
-          .select(
-            'id, job_number, customer_id, address_text, commission_comp_base, ntp_date, commission_hold_status, completed_at, sale_date'
-          )
-          .eq('org_id', orgId)
-          .in('id', jobIds)
-      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-    jobIds.length
-      ? supabase
-          .from('deal_commission_roles')
-          .select('job_id, role, override_amount, premier_pricing_amount')
-          .eq('org_id', orgId)
-          .eq('user_id', userId)
-          .in('job_id', jobIds)
-      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-    payoutLineIds.length > 0
-      ? supabase
-          .from('payroll_chargeback_applications')
-          .select('applied_amount, payout_line_id, chargeback_id, payroll_chargebacks(reason, job_id)')
-          .eq('payroll_period_id', periodId)
-          .in('payout_line_id', payoutLineIds)
-      : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
+  const [jobs, roleRows, cbApps] = await Promise.all([
+    selectIn<Record<string, unknown>>(jobIds, (part) =>
+      supabase
+        .from('production_jobs')
+        .select(
+          'id, job_number, customer_id, address_text, commission_comp_base, ntp_date, commission_hold_status, completed_at, sale_date'
+        )
+        .eq('org_id', orgId)
+        .in('id', part)),
+    selectIn<Record<string, unknown>>(jobIds, (part, from, to) =>
+      supabase
+        .from('deal_commission_roles')
+        .select('job_id, role, override_amount, premier_pricing_amount')
+        .eq('org_id', orgId)
+        .eq('user_id', userId)
+        .in('job_id', part)
+        .order('id')
+        .range(from, to)),
+    selectIn<Record<string, unknown>>(payoutLineIds, (part, from, to) =>
+      supabase
+        .from('payroll_chargeback_applications')
+        .select('applied_amount, payout_line_id, chargeback_id, payroll_chargebacks(reason, job_id)')
+        .eq('payroll_period_id', periodId)
+        .in('payout_line_id', part)
+        .order('id')
+        .range(from, to)),
   ])
-  if (cbError) throw cbError
 
   const customerIds = Array.from(
-    new Set((jobs || []).map((j) => j.customer_id as string | null).filter(Boolean))
+    new Set(jobs.map((j) => j.customer_id as string | null).filter(Boolean))
   ) as string[]
-  const customerNameById = new Map<string, string>()
-  if (customerIds.length > 0) {
-    const { data: customers } = await supabase
-      .from('customers')
-      .select('id, name')
-      .eq('org_id', orgId)
-      .in('id', customerIds)
-    for (const c of customers || []) {
-      customerNameById.set(c.id as string, (c.name as string) || '')
-    }
-  }
+  const customers = await selectIn<{ id: string; name: string | null }>(customerIds, (part) => supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', part))
+  const customerNameById = new Map(customers.map((c) => [c.id, c.name || '']))
 
-  const jobById = new Map((jobs || []).map((j) => [j.id as string, j]))
+  const jobById = new Map(jobs.map((j) => [j.id as string, j]))
   const rolesByJob = new Map<string, Record<string, unknown>[]>()
-  for (const r of roleRows || []) {
+  for (const r of roleRows) {
     const jid = r.job_id as string
     const list = rolesByJob.get(jid) || []
     list.push(r)
@@ -371,11 +363,11 @@ export async function buildPayrollStatement(
   const fixJobIds = Array.from(new Set([...adjustmentRows.map((a) => a.jobId), ...chargebacks.map((c) => c.jobId)].filter((id): id is string => !!id)))
   const fixJobs = new Map<string, { jobNumber: string | null; customer: string | null; address: string | null }>()
   if (fixJobIds.length > 0) {
-    const { data: fjobs } = await supabase.from('production_jobs').select('id, job_number, customer_id, address_text').eq('org_id', orgId).in('id', fixJobIds)
-    const fcids = Array.from(new Set((fjobs ?? []).map((j) => j.customer_id as string | null).filter((id): id is string => !!id)))
-    const { data: fcust } = fcids.length > 0 ? await supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', fcids) : { data: [] as Array<Record<string, unknown>> }
-    const nameById = new Map((fcust ?? []).map((c) => [c.id as string, ((c.name as string) || '').trim()]))
-    for (const j of fjobs ?? []) fixJobs.set(j.id as string, { jobNumber: (j.job_number as string) || null, customer: j.customer_id ? nameById.get(j.customer_id as string) || null : null, address: (j.address_text as string) || null })
+    const fjobs = await selectIn<Record<string, unknown>>(fixJobIds, (part) => supabase.from('production_jobs').select('id, job_number, customer_id, address_text').eq('org_id', orgId).in('id', part)).catch(() => [])
+    const fcids = Array.from(new Set(fjobs.map((j) => j.customer_id as string | null).filter((id): id is string => !!id)))
+    const fcust = await selectIn<{ id: string; name: string | null }>(fcids, (part) => supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', part)).catch(() => [])
+    const nameById = new Map(fcust.map((c) => [c.id, (c.name || '').trim()]))
+    for (const j of fjobs) fixJobs.set(j.id as string, { jobNumber: (j.job_number as string) || null, customer: j.customer_id ? nameById.get(j.customer_id as string) || null : null, address: (j.address_text as string) || null })
   }
   const adjustments: PayrollStatementAdjustment[] = adjustmentRows.map((a) => {
     const fj = a.jobId ? fixJobs.get(a.jobId) : undefined

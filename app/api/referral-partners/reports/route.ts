@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { partnerApiError, partnerRequestContext } from '@/lib/referral-partner-api'
 import { loadReferredJobs } from '@/lib/referral-partner-stats'
 import { PARTNER_SELECT, assignedToLabel, daysUntilOpen, type ReferralPartnerRow } from '@/lib/referral-partners'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { canSeeFinancials } from '@/lib/financials-access'
 
 export const dynamic = 'force-dynamic'
@@ -68,22 +69,19 @@ export async function GET(request: NextRequest) {
 
     if (kind === 'rep') {
       const jobIds = jobs.map((j) => j.job_id)
-      const { data: roles, error: rolesErr } = jobIds.length
-        ? await supabase
-            .from('deal_commission_roles')
-            .select('job_id, user_id, user:users!deal_commission_roles_user_id_fkey(full_name)')
-            .eq('org_id', orgId)
-            .eq('role', 'partner_owner')
-            .in('job_id', jobIds)
-        : { data: [], error: null }
-      if (rolesErr) throw rolesErr
+      const roles = await selectIn<{ job_id: string; user_id: string; user: { full_name: string | null } | null }>(jobIds, (ids, from, to) =>
+        supabase
+          .from('deal_commission_roles')
+          .select('job_id, user_id, user:users!deal_commission_roles_user_id_fkey(full_name)')
+          .eq('org_id', orgId)
+          .eq('role', 'partner_owner')
+          .in('job_id', ids)
+          .order('id')
+          .range(from, to)
+      )
       const amountByJob = new Map(jobs.map((j) => [j.job_id, j.sale_amount]))
       const byRep = new Map<string, { user_id: string; rep: string; jobs_sold: number; revenue: number }>()
-      for (const r of (roles ?? []) as unknown as Array<{
-        job_id: string
-        user_id: string
-        user: { full_name: string | null } | null
-      }>) {
+      for (const r of roles) {
         const row = byRep.get(r.user_id) ?? {
           user_id: r.user_id,
           rep: r.user?.full_name ?? 'Unknown rep',

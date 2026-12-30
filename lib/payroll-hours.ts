@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
@@ -76,11 +77,9 @@ export async function loadWeekPeople(supabase: SupabaseClient, orgId: string, pe
   const people = new Map<string, WeekPerson>()
   for (const u of activeUsers || []) people.set(u.id as string, { id: u.id as string, full_name: (u.full_name as string) || (u.id as string), role: u.role as string, active: true })
   const extra = Array.from(new Set([...(savedRows || []).map((r) => r.user_id as string), ...(overlapping || []).map((r) => r.user_id as string)])).filter((id) => !people.has(id))
-  if (extra.length) {
-    const { data: others, error: othersError } = await supabase.from('users').select('id, full_name, role, active').eq('org_id', orgId).in('id', extra)
-    if (othersError) throw othersError
-    for (const u of others || []) people.set(u.id as string, { id: u.id as string, full_name: (u.full_name as string) || (u.id as string), role: u.role as string, active: u.active !== false })
-  }
+  const others = await selectIn<{ id: string; full_name: string | null; role: string; active: boolean | null }>(extra, (part) =>
+    supabase.from('users').select('id, full_name, role, active').eq('org_id', orgId).in('id', part))
+  for (const u of others) people.set(u.id, { id: u.id, full_name: u.full_name || u.id, role: u.role, active: u.active !== false })
   return Array.from(people.values()).sort((a, b) => a.full_name.localeCompare(b.full_name))
 }
 
