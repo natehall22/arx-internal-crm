@@ -60,7 +60,7 @@ const API: Record<'payroll' | 'jobCosts' | 'fullReports', string[]> = {
     'ops/jobs/[id]/supplier-orders', 'ops/jobs/[id]/supplier-orders/preview', 'ops/jobs/[id]/supplier-orders/received', 'ops/jobs/[id]/supplier-orders/send',
     'ops/purchase-orders', 'ops/purchase-orders/items', 'ops/purchase-orders/[id]', 'ops/purchase-orders/[id]/acknowledge', 'ops/purchase-orders/[id]/bills', 'ops/purchase-orders/[id]/bills/[billId]', 'ops/purchase-orders/[id]/preview', 'ops/purchase-orders/[id]/receive', 'ops/purchase-orders/[id]/send',
   ],
-  fullReports: ['admin/goals', 'admin/goals/forecast', 'admin/goals/scorecard', 'coaching/goals', 'coaching/trend', 'reports/forecast', 'reports/forecast/ids', 'reports/labor', 'reports/saved'],
+  fullReports: ['admin/goals', 'admin/goals/forecast', 'admin/goals/scorecard', 'coaching/forecast', 'coaching/goals', 'coaching/trend', 'reports/forecast', 'reports/forecast/ids', 'reports/labor', 'reports/saved'],
 }
 /** Growth and Door-to-door parts that already had a switch: one door each, so the presets are proven to close them too. */
 const OLDER: Array<[OrgFeature, string]> = [

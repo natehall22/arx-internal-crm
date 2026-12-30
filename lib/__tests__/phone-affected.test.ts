@@ -16,10 +16,12 @@ type Plan = { kind: string; screens: string[]; grep: string; tests: number; reas
 /** `before` = base-commit text per file, for the diff-aware picks. */
 function planFor(files: string[], before: Record<string, string> = {}): Plan {
   const code = `import { plan } from ${JSON.stringify(SCRIPT)}; import { readFileSync } from 'node:fs'; const { files, before } = JSON.parse(readFileSync(0, 'utf8')); process.stdout.write(JSON.stringify(plan(process.cwd(), files, undefined, (f) => before[f] ?? null)))`
-  return JSON.parse(execFileSync('node', ['--input-type=module', '-e', code], { cwd: ROOT, input: JSON.stringify({ files, before }), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }))
+  return JSON.parse(execFileSync('node', ['--input-type=module', '-e', code], { cwd: ROOT, input: JSON.stringify({ files, before }), encoding: 'utf8', maxBuffer: MAX_OUTPUT }))
 }
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 const CAP = 12
+/** The parsed suite is over 1 MB of JSON: Node's own limit (1 MiB) kills the child, and the error it throws cannot even be reported. */
+const MAX_OUTPUT = 16 * 1024 * 1024
 
 describe('phone-affected plan', () => {
   it('no change runs the whole suite on a branch: capped, never an empty grep', () => {
@@ -86,7 +88,7 @@ describe('phone-affected plan', () => {
 describe('phone-affected data stays in step with the suite', () => {
   const specs: Record<string, string> = {}
   for (const f of fs.readdirSync(path.join(ROOT, 'e2e'))) if (f.endsWith('.spec.ts')) specs[`e2e/${f}`] = fs.readFileSync(path.join(ROOT, 'e2e', f), 'utf8')
-  const run = (code: string) => JSON.parse(execFileSync('node', ['--input-type=module', '-e', `import * as m from ${JSON.stringify(SCRIPT)}; ${code}`], { cwd: ROOT, encoding: 'utf8' }))
+  const run = (code: string) => JSON.parse(execFileSync('node', ['--input-type=module', '-e', `import * as m from ${JSON.stringify(SCRIPT)}; ${code}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: MAX_OUTPUT }))
 
   it('every smoke title matches a real test', () => {
     const units: Array<{ title: string }> = run('process.stdout.write(JSON.stringify(m.parseSpecs(m.readSpecs(process.cwd()))))')

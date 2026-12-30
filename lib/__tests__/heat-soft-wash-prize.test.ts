@@ -146,11 +146,14 @@ describe('every sales-count reader goes through rpt_sales (KR-112)', () => {
   })
 
   it('no sales metric reads order_form_contracts on its own any more (goals, coaching, morning update)', () => {
-    for (const f of ['lib/goals-scorecard.ts', 'app/api/coaching/trend/route.ts', 'lib/morning-update-metrics.ts']) {
-      const src = readFileSync(join(process.cwd(), f), 'utf8')
-      expect(src).not.toMatch(/from\('order_form_contracts'\)/)
-      expect(src).toMatch(/from\('rpt_sales'\)/)
+    const source = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
+    for (const f of ['lib/goals-scorecard.ts', 'lib/coaching-data.ts', 'lib/morning-update-metrics.ts']) {
+      expect([f, source(f)]).toEqual([f, expect.not.stringMatching(/from\('order_form_contracts'\)/)])
+      expect([f, source(f)]).toEqual([f, expect.stringMatching(/from\('rpt_sales'\)/)])
     }
+    // Coaching's two routes count through that one reader, and neither they nor the person's month read a contract on their own.
+    for (const f of ['app/api/coaching/trend/route.ts', 'app/api/coaching/forecast/route.ts', 'lib/coaching-forecast.ts']) expect([f, source(f)]).toEqual([f, expect.not.stringMatching(/order_form_contracts/)])
+    for (const f of ['app/api/coaching/trend/route.ts', 'lib/coaching-forecast.ts']) expect([f, source(f)]).toEqual([f, expect.stringMatching(/loadCoachingData\(/)])
   })
 
   it('close rate\'s "sold" (rpt_opportunities.is_sold) reads rpt_sales', () => {
