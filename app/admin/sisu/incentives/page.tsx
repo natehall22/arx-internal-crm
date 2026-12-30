@@ -17,7 +17,7 @@ export default async function SisuIncentivesPage({ searchParams }: PageProps) {
   await requireOrgFeaturePage(profile.org_id, 'incentives')
 
   const params = await searchParams
-  const initialTab = params.tab === 'badges' ? 'badges' : 'heats'
+  const initialTab = params.tab === 'badges' || params.tab === 'cycles' ? params.tab : 'heats'
 
   return (
     <AdminIncentivesClient currentUserId={authUser.id} initialTab={initialTab} />

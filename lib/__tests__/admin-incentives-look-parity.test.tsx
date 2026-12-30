@@ -1,15 +1,19 @@
 /**
  * Restyling Admin → Sisu → Heats / Cycles / Badges must not change what it says, does or sends. The snapshot was written by
  * running this file on the screen BEFORE the restyle (feat/light-tints fcaa278d) with the same sample data.
+ * Changed on purpose since (2026-12-30): one tab row (links, drawn with the screen here), plain words, company-zone
+ * days, roles in words, and the badge picture takes a drop.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { HARNESS_ADMIN_INCENTIVES as DATA, HARNESS_PAYOUT_QUEUE } from '@/e2e/fixtures'
 import { formatDate } from '@/lib/format'
 import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
+import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 
 let did: string[] = []
-jest.mock('next/navigation', () => ({ usePathname: () => '/admin/sisu/incentives', useRouter: () => ({ replace: (u: string) => did.push(`GO ${u}`) }) }))
+let search = ''
+jest.mock('next/navigation', () => ({ usePathname: () => '/admin/sisu/incentives', useSearchParams: () => new URLSearchParams(search) }))
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_York' }))
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign((m: string) => did.push(`TOAST ${m}`), { error: (m: string) => did.push(`ERROR ${m}`), success: (m: string) => did.push(`OK ${m}`) }) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async (o: unknown) => { did.push(`CONFIRM ${JSON.stringify(o)}`); return true } }))
@@ -39,12 +43,23 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 const named = (name: string) => Array.from(document.querySelectorAll<HTMLElement>('button')).filter((b) => clean(b.textContent ?? '') === name || b.title === name)
 /** A tap. The kit's tabs pick on mouse down, a plain button on click. */
 const tap = async (name: string, nth = 0) => {
+  const link = links().find((a) => clean(a.textContent ?? '') === name)
+  if (link) return follow(link.getAttribute('href')!)
   const el = named(name)[nth]
   if (!el) throw new Error(`no button "${name}" #${nth}`)
-  if (el.getAttribute('role') === 'tab') fireEvent.mouseDown(el)
   fireEvent.click(el)
   await flush()
 }
+const links = () => Array.from(document.querySelectorAll('a'))
+/** A tab is a link: the page is asked for again with the new address, and the screen stays mounted. */
+let again: (tab?: 'cycles' | 'badges') => void
+const follow = async (href: string) => {
+  did.push(`GO ${href}`)
+  search = href.split('?')[1] ?? ''
+  again((new URLSearchParams(search).get('tab') as 'cycles' | 'badges' | null) ?? undefined)
+  await flush()
+}
+const screenAt = (tab?: 'cycles' | 'badges') => <><SisuHubNav /><AdminIncentivesClient currentUserId="me" initialTab={tab} /></>
 const type = (placeholder: string, value: string) => fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } })
 const pick = (value: string) => {
   const select = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === value))!
@@ -61,7 +76,7 @@ function said() {
     ...DATA.heats.flatMap((h) => [h.name, h.description, String(h.threshold), h.reward_note, h.starts_at.split('T')[0], h.ends_at.split('T')[0]]),
     ...DATA.cycles.flatMap((c) => [c.label, c.cadence, c.starts_at.split('T')[0], c.ends_at.split('T')[0]]),
     ...DATA.badges.flatMap((b) => [b.name, b.description]),
-    ...DATA.users.map((u) => u.full_name),
+    ...DATA.users.map((u) => u.full_name), 'Sales Rep', 'sales_rep',
     'Inspections Set', 'Closed Sales', 'Doors Knocked', 'Close Rate (%)', 'Doors Knocked Milestone (weekly threshold) (300)', 'First Closed Sale', 'Heat Winner',
     'On payroll — pending owner approval', 'pay by hand', 'No qualified winners for this cycle yet', 'No Heats found', 'No cycles created yet', 'No badges created yet',
     'Name is required', 'Cash and gift-card rewards are set by an owner or admin.', 'Winners show up in the prize store for the owner to approve and hand out. No money, no points.',
@@ -80,9 +95,11 @@ function said() {
   }
 }
 const see = (label: string) => expect(said()).toMatchSnapshot(label)
-const open = async (data: unknown = DATA, ok = true, tab?: 'badges') => {
+const open = async (data: unknown = DATA, ok = true, tab?: 'cycles' | 'badges') => {
   serve(data, ok)
-  render(<AdminIncentivesClient currentUserId="me" initialTab={tab} />)
+  search = tab ? `tab=${tab}` : ''
+  const view = render(screenAt(tab))
+  again = (t) => view.rerender(screenAt(t))
   await flush()
 }
 
@@ -174,6 +191,43 @@ describe('the Sisu heats, cycles and badges screen says and does the same after 
     type('e.g., Inspection All-Star', 'All-Star'); pick('close_rate_threshold'); type('e.g., 50', '40'); see('new filled')
     await tap('Create Badge'); see('created')
     await tap('+ New Badge'); await tap('Cancel'); see('closed')
+  })
+
+  it('a day is the company\'s day: an end stored late on Dec 31 Eastern shows Dec 31', async () => {
+    const late = '2027-01-01T04:59:59.999Z' // 11:59 pm on Dec 31 in New York
+    const data = {
+      ...DATA,
+      heats: [{ ...DATA.heats[0], starts_on: undefined, ends_on: undefined, ends_at: late }],
+      // The second cycle is how this screen saves one: the picked day, kept as midnight UTC.
+      cycles: [{ ...DATA.cycles[0], ends_at: late }, { ...DATA.cycles[1], starts_at: '2026-12-01T00:00:00+00:00', ends_at: '2026-12-31T00:00:00+00:00' }],
+    }
+    await open(data)
+    const row = (i: number) => clean(document.querySelectorAll('tbody tr')[i].textContent ?? '')
+    expect(row(0)).toContain('to Dec 31, 2026')
+    await tap('Edit', 0)
+    for (let i = 0; i < 2; i++) await tap('Next →')
+    expect(document.querySelectorAll<HTMLInputElement>('input[type=date]')[1].value).toBe('2026-12-31')
+    for (let i = 0; i < 2; i++) await tap('← Back')
+    await tap('Cancel', named('Cancel').length - 1)
+    await tap('Cycles (2)')
+    expect(row(0)).toContain('Dec 31, 2026')
+    expect(row(0)).not.toContain('2027')
+    expect(row(1)).toContain('Dec 1, 2026')
+    expect(row(1)).toContain('Dec 31, 2026')
+  })
+
+  it('one row of tabs marks the current one, and a badge picture can be dropped', async () => {
+    await open()
+    const current = () => links().filter((a) => a.getAttribute('aria-current') === 'page').map((a) => clean(a.textContent ?? ''))
+    expect(current()).toEqual(['Heats (4)'])
+    await tap('Cycles (2)'); expect(current()).toEqual(['Cycles (2)'])
+    await tap('Badges (3)'); expect(current()).toEqual(['Badges (3)'])
+    expect(screen.queryByRole('tablist')).toBeNull()
+    await tap('Edit', 0)
+    did = []
+    fireEvent.drop(screen.getByRole('button', { name: 'Drop the picture here, or tap to upload' }), { dataTransfer: { files: [new File(['x'], 'medal.png', { type: 'image/png' })] } })
+    await flush()
+    expect(did[0]).toBe('POST /api/admin/incentives/badges/b1/image file:medal.png')
   })
 
   it('tabs change the address', async () => {
