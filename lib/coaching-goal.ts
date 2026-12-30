@@ -17,12 +17,14 @@ export type CoachingGoals = {
 
 const n = (v: number) => v.toLocaleString('en-US')
 const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+/** Rounded up, but 5.000000001 (how a computer divides $42,600 by $710 a sale) is 5, not 6. The same allowance as workBack. */
+const upTo = (v: number) => Math.ceil(v - 1e-9)
 const one = (v: number) => (v < 9.95 ? v.toFixed(1).replace(/\.0$/, '') : n(Math.round(v)))
 
 /** The income goal as sales a month, at the pay plan's rate (else the typed one). null = not enough typed to say. */
 export function incomeSales(g: CoachingGoals, commissionRate: number | null): { sales: number; perSale: number; income: number } | null {
   const perSale = (g.avg_deal_value ?? 0) * ((commissionRate ?? g.commission_rate_override ?? 0) / 100)
-  return g.annual_income_goal && g.annual_income_goal > 0 && perSale > 0 ? { sales: Math.ceil(g.annual_income_goal / perSale / 12), perSale: Math.round(perSale), income: g.annual_income_goal } : null
+  return g.annual_income_goal && g.annual_income_goal > 0 && perSale > 0 ? { sales: upTo(g.annual_income_goal / perSale / 12), perSale: Math.round(perSale), income: g.annual_income_goal } : null
 }
 
 type Rate = { value: number; typed: boolean; own: number | null; /** Sales with no sit saved, counted in. */ noSit: number }
@@ -65,7 +67,9 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
 
   // ── The goal: Sisu's first, else what the income goal works out to. A goal in dollars is judged in dollars. ──
   const dollars = f.goal?.dollars && f.sold ? f.goal.dollars : null
-  const sales = f.goal?.sales ?? (dollars ? (g.avg_deal_value ? Math.ceil(dollars / g.avg_deal_value) : null) : income?.sales ?? null)
+  // A dollar goal beside a sales goal: whichever takes more sales, so a plan never falls short of the dollars it is judged by.
+  const forDollars = dollars && g.avg_deal_value ? upTo(dollars / g.avg_deal_value) : null
+  const sales = f.goal?.sales ? Math.max(f.goal.sales, forDollars ?? 0) : dollars ? forDollars : income?.sales ?? null
   if (sales === null && !dollars) return null
   const close = rateOf(f, byQuote ? 'quoteToSale' : 'sitToSale', g.close_rate_override)
   const show = byQuote ? null : rateOf(f, 'setToSit', g.stick_rate_override)
@@ -97,7 +101,7 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
   // ── The rest of this month, or next month when this one is past helping. ──
   const next = planNextMonth(f.month.workdays, state)
   const days = next ? f.next.workdays : f.month.workdays
-  const need = next ? count : dollars ? Math.max(1, Math.ceil(togo / (g.avg_deal_value || dollars / sales))) : count - done
+  const need = next ? count : dollars ? Math.max(1, upTo(togo / (g.avg_deal_value || dollars / sales))) : count - done
   const name = (next ? f.next.label : f.month.label).split(' ')[0]
   const recent = (v: number) => (v / f.lately.days) * 7
   const weekly = (v: number) => (days > 0 ? (v / days) * 5 : v)
@@ -117,7 +121,7 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
   const uses = `That uses ${rateSaid}${booked !== null && show?.typed ? `, and the ${pct(show.value)} sit rate typed below` : ''}.`
   const aWeek = one(weekly(total))
   const now = `Lately: ${one(recent(lately))}${setter ? ' a week' : ''}.`
-  const takes = setter ? `${start}, about ${one(weekly(total))} a week${typedForSets ? `, from the ${typedForSets} typed below` : ''}.` : `${start} takes about ${n(total)} ${what}${booked === null ? '' : `, or ${n(booked)} booked ${low(w.visits)}`} (${aWeek}${booked === null || aWeek === '1' ? '' : ` ${what}`} a week).`
+  const takes = setter ? `${start}, about ${one(weekly(total))} a week${typedForSets ? `, from the ${typedForSets} typed below` : ''}.` : `${start} takes about ${n(total)} ${what} (${aWeek} a week)${booked === null ? '' : `, from about ${n(booked)} booked ${low(w.visits)}`}.`
   if (recent(lately) >= weekly(total)) return plan('enough_pace', [`${takes} ${now}${setter ? '' : ` ${uses}`} ${Your} pace is enough.`])
 
   // ── The one gap. A rate that is clearly behind comes first only when fixing it closes at least half of what is really missing. ──
