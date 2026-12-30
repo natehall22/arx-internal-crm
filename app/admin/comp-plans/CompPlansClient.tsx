@@ -1791,13 +1791,13 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     {planForm.hybrid_components.map((comp, index) => (
                       <div key={index} className="p-3 bg-white rounded-lg border border-purple-200">
                         <div className="flex items-start gap-3">
-                          <div className="flex-1 grid grid-cols-3 gap-3">
+                          <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                               <label className="text-sm text-gray-600">Type</label>
                               <select
                                 value={comp.type}
                                 onChange={(e) => updateHybridComponent(index, 'type', e.target.value)}
-                                className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                                className="min-h-tap w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                               >
                                 <option value="hourly">Hourly Rate</option>
                                 <option value="percentage">% of Sale</option>
@@ -1815,7 +1815,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                                 type="number"
                                 value={comp.rate}
                                 onChange={(e) => updateHybridComponent(index, 'rate', e.target.value)}
-                                className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                                className="min-h-tap w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                                 step={comp.type === 'percentage' ? '0.1' : '0.01'}
                               />
                             </div>
@@ -1827,7 +1827,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                                 <select
                                   value={comp.unit_type || 'square'}
                                   onChange={(e) => updateHybridComponent(index, 'unit_type', e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                                  className="min-h-tap w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                                 >
                                   <option value="square">Square</option>
                                   <option value="kw">kW</option>
@@ -1841,7 +1841,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                                   type="text"
                                   value={comp.description || ''}
                                   onChange={(e) => updateHybridComponent(index, 'description', e.target.value)}
-                                  className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                                  className="min-h-tap w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                                   placeholder="Optional"
                                 />
                               )}
@@ -1850,7 +1850,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                           <button
                             type="button"
                             onClick={() => removeHybridComponent(index)}
-                            className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                            className="min-h-tap min-w-tap p-1.5 text-red-500 hover:bg-red-50 rounded"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
