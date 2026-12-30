@@ -66,8 +66,8 @@ export default function AccountingPayCard({ periodId, approved, refreshKey }: { 
   const who = state?.toWords || ''
 
   return (
-    <section aria-labelledby="acct-h" className="rounded-ui border border-surface-line bg-surface p-4 text-ink">
-      <h2 id="acct-h" className="text-ui-base font-semibold text-ink">Approved pay email</h2>
+    <section aria-labelledby="acct-h" className="px-4 py-2 text-ink">
+      <h2 id="acct-h" className="pt-1 text-ui-sm font-semibold text-ink">Approved pay email</h2>
       {approved && state ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {state.status === 'sent' ? (
@@ -89,9 +89,9 @@ export default function AccountingPayCard({ periodId, approved, refreshKey }: { 
           ) : null}
         </div>
       ) : null}
-      <p className="mt-2 text-ui-sm text-ink">
+      <p className="text-ui-sm text-ink">
         {who ? <>Goes to {who} when an owner approves.</> : <>No one gets it yet.</>}{' '}
-        <button type="button" onClick={() => setEditing(true)} className="min-h-tap font-semibold text-brand-700 underline underline-offset-2">{who ? 'Change' : 'Choose who'}</button>
+        <button type="button" onClick={() => setEditing(true)} className="min-h-tap min-w-tap font-semibold text-brand-700 underline underline-offset-2">{who ? 'Change' : 'Choose who'}</button>
       </p>
       <RecipientsSheet open={editing} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load() }} />
     </section>

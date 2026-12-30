@@ -8,7 +8,6 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 // (design-crm-layout-system.md section 5: S-6 Billing, S-7 Dashboard, S-8 Reports, S-10 Payroll); the list may only shrink.
 const STILL_LOCAL = new Set([
   'app/reports/page.tsx',
-  'components/payroll/PayrollStatementView.tsx',
   'components/referral-partners/MyPartnersCard.tsx',
   'components/dashboard/CardGrid.tsx',
   'app/sisu/IncentivesClient.tsx', // light since 2026-12-15; its local stat tile moves to StatTiles with the kit move (KR-87)

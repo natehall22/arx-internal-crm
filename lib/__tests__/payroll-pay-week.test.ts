@@ -1,6 +1,8 @@
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { lockPayrollPeriod } from '@/lib/payroll-period-lock'
 import { fakePayrollRpcs } from '@/lib/test-helpers/fake-payroll-rpc'
+import { waitingReason } from '@/lib/payroll-period-materialization'
+import { formatDatesInText } from '@/lib/format'
 import { buildWarnings, composeWeek, describeCommission, loadPayWeek, payWeekCsv, resolvePayWeekPeriod, type PayWeek } from '@/lib/payroll-pay-week'
 
 const ORG = 'org1'
@@ -68,6 +70,19 @@ describe('Pay this week', () => {
     expect(approved.people.map((p) => [p.name, p.total])).toEqual(week.people.map((p) => [p.name, p.total]))
   })
 
+  it("the page's total is the sum of the people it shows, fixes included", async () => {
+    const data = { ...seed(), payroll_bonus_lines: [] as Array<Record<string, unknown>> }
+    const db = createFakeDb(data, { relations })
+    const { period } = await loadPayWeek(db.client, ORG, NOW)
+    db.tables.payroll_bonus_lines.push({ id: 'b1', org_id: ORG, payroll_period_id: period.id, user_id: 's1', bonus_type: 'manual', amount: 75.5, description: 'spiff', status: 'approved' })
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    const shown = week.people.filter((p) => p.total > 0)
+    expect(week.totals.amount).toBe(2475.5)
+    expect(week.totals.amount).toBe(shown.reduce((s, p) => s + p.total, 0))
+    expect(week.totals.people).toBe(shown.length)
+    for (const p of week.people) expect(p.raw).toBe(p.lines.reduce((s, l) => s + l.amount, 0))
+  })
+
   it('each job lists everyone paid, with the math', async () => {
     const db = createFakeDb(seed(), { relations })
     const week = await loadPayWeek(db.client, ORG, NOW)
@@ -75,6 +90,21 @@ describe('Pay this week', () => {
     expect(job.total).toBe(2400)
     expect(job.paid.map((p) => [p.name, p.roleLabel, p.amount])).toEqual(expect.arrayContaining([['Jordan Vale', 'closer', 1400], ['Riley Moss', 'setter', 1000]]))
     expect(job.paid.find((p) => p.name === 'Jordan Vale')?.math).toBe('$20,000 × 7% closer = $1,400')
+  })
+})
+
+describe('screen marks and dates', () => {
+  it('a waiting job says why as a code: only a missing amount is the office\'s to fix', () => {
+    expect(waitingReason('not_funded', 0, null).code).toBe('no_sale_amount')
+    expect(waitingReason('not_funded', 0, 100).code).toBe('owes')
+    expect(waitingReason('not_funded', 0, null, null, 0).code).toBe('nothing_invoiced')
+    expect(waitingReason('not_funded', 0, 100, null, null, true).code).toBe('billing')
+    expect(waitingReason('missing_costs', 0, 100).code).toBe('missing_costs')
+  })
+  it('a date from another year keeps its year', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-29T12:00:00Z'))
+    expect(formatDatesInText('given 2026-10-12, before 2025-12-12')).toBe('given Oct 12, before Dec 12, 2025')
+    jest.useRealTimers()
   })
 })
 
