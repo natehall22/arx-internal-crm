@@ -563,3 +563,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · No regex lookbehind in code a browser loads: Safari before 16.4 drops the whole file (lib/__tests__/no-lookbehind.test.ts).
 - 2026-12-29 · An import() inside a Playwright test does not get the "@/" paths: it passed only when an earlier spec in the same worker had loaded the file. Import fixtures at the top.
 - 2026-12-30 · Hidden screen-reader text (`sr-only`) is placed absolutely, so inside a table that scrolls on its own it escapes and makes the whole page slide sideways, sometimes only while a number counts · give it `left-0` or a `relative` parent inside any scrolling box; a sideways failure that comes and goes is a real one.
+- 2026-12-30 · Kit Tabs that write the address bar fire twice per click (focus, then activate). Use activationMode="manual" and count router calls in the look-parity test.

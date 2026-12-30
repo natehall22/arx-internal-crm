@@ -20,8 +20,6 @@ export default async function SisuIncentivesPage({ searchParams }: PageProps) {
   const initialTab = params.tab === 'badges' ? 'badges' : 'heats'
 
   return (
-    <div className="rounded-xl border border-surface-line bg-gray-50 p-6 shadow-sm">
-      <AdminIncentivesClient currentUserId={authUser.id} initialTab={initialTab} />
-    </div>
+    <AdminIncentivesClient currentUserId={authUser.id} initialTab={initialTab} />
   )
 }

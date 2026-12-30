@@ -114,6 +114,8 @@ import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
+import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
+import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 import { HARNESS_INCENTIVES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
@@ -895,6 +897,20 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div></div>
     case 'sisu-store-manage':
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div></div>
+    case 'admin-incentives': // the frame of app/admin/sisu/layout.tsx and incentives/page.tsx
+      return (
+        <>{harnessLook(searchParams)}<div className="min-h-screen bg-surface-subtle text-ink">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3">
+            <SettingsBackLink className="mb-3" />
+            <div className="mb-6 max-sm:mb-3"><h1 className="look-h1 text-ui-title text-ink">Sisu program</h1></div>
+            <SisuHubNav />
+            <div className="mt-6 max-sm:mt-3">
+              <AdminIncentivesClient currentUserId="u1" initialTab={searchParams?.tab === 'badges' ? 'badges' : 'heats'} />
+            </div>
+          </div>
+        </div></>
+      )
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':
