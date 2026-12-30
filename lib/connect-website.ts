@@ -9,7 +9,7 @@ import type { CompanyRecipient } from '@/lib/company-recipient'
 import { readCustomerButton } from '@/lib/company-look'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
-import { REASON_RULES, dayWords, doorStatus, heldPeople, triesWords, type DoorStatus, type HeldDetails } from '@/lib/lead-doors'
+import { REASON_RULES, dayWords, doorStatus, heldPeople, lastNotKept, triesWords, type DoorStatus, type HeldDetails } from '@/lib/lead-doors'
 import { loadDoors, loadHeldRows } from '@/lib/lead-doors-db'
 import { chunks } from '@/lib/id-chunks'
 import { parseServiceOptions, readServiceOptions } from '@/lib/lead-intake'
@@ -38,6 +38,8 @@ export type ConnectWebsite = {
   people: Array<{ id: string; details: HeldDetails; day: string; tries: number; door: string; why: string }>
   /** People on the pages after this one. */
   morePeople: number
+  /** Set when so many came that not everyone could be kept: what the list shows is not everyone. */
+  notEveryone: string | null
   /** When this was read: "It's fixed" covers what the person saw, never something that came in since. */
   asOf: string
   /** False until the database update has run: nothing is counted or kept yet. */
@@ -80,6 +82,7 @@ export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, o
   const known = REQUEST_LINKS.map((l) => l.from as string)
   const own = Array.from(counts.keys()).filter((f) => !known.includes(f)).slice(0, 12)
   const people = heldPeople(held, doors.sources)
+  const notKept = lastNotKept(doors.rows, now)
   const shown = Math.max(PEOPLE_SHOWN, opts.people ?? 0)
   return {
     page: {
@@ -97,6 +100,7 @@ export async function loadConnectWebsite(admin: SupabaseClient, orgId: string, o
     hasTrouble: doors.troubles.length > 0,
     people: people.slice(0, shown).map((p) => ({ id: p.id, details: p.details, day: dayWords(p.at, zone), tries: p.tries, door: p.door, why: REASON_RULES[p.reason].why })),
     morePeople: Math.max(0, people.length - shown),
+    notEveryone: notKept ? `So many requests were turned away around ${dayWords(notKept, zone)} that we could not keep every person’s details. This list is not everyone. It is usually spam, but check that your website form works.` : null,
     asOf: now.toISOString(),
     counting: doors.counting,
   }

@@ -91,11 +91,14 @@ export default function ConnectWebsite({ onChanged }: { onChanged?: () => void }
         </Card>
       )}
 
+      {data.people.length === 0 && data.notEveryone ? <Card role="note" data-tint="none"><CardContent className="pt-4 sm:pt-5">{data.notEveryone}</CardContent></Card> : null}
+
       {data.people.length > 0 && (
         <Card data-tint="none">
           <CardHeader><CardTitle>People who could not get through ({data.people.length + data.morePeople})</CardTitle></CardHeader>
           <CardContent>
             <p>They tried to send you a request. Call them, or add them as leads. We keep them for 90 days.</p>
+            {data.notEveryone ? <p role="note" className="mt-2 font-semibold">{data.notEveryone}</p> : null}
             <ul className="mt-2 divide-y divide-surface-line">
               {data.people.map((p) => <Person key={p.id} person={p} busy={busy} act={act} />)}
             </ul>

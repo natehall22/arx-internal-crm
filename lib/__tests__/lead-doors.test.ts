@@ -1,4 +1,4 @@
-import { currentTroubles, doorStatus, goneQuiet, heldPeople, type DoorSource, type HeldRow, type TurnedAwayReason, type TurnedAwayRow } from '@/lib/lead-doors'
+import { currentTroubles, doorStatus, goneQuiet, heldPeople, lastNotKept, rowToDrop, type RoomRow, type DoorSource, type HeldRow, type TurnedAwayReason, type TurnedAwayRow } from '@/lib/lead-doors'
 
 const NOW = new Date('2026-12-30T15:00:00Z')
 const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * 86_400_000 - hours * 3_600_000).toISOString()
@@ -101,4 +101,35 @@ test('someone who tried three times is one person with everything they wrote', (
   // The same email under a post with no known link is a stranger's claim: its own line, last.
   const claim: HeldRow = { ...at(0, { name: 'Not Pat', email: 'p@x.test' }), reason: 'unknown_link', lead_source_id: null }
   expect(heldPeople([claim, at(1, { name: 'Pat Lee', email: 'p@x.test' })], [src()]).map((p) => p.details.name)).toEqual(['Pat Lee', 'Not Pat'])
+})
+
+describe('making room', () => {
+  const at = (id: string, created: number, extra: Partial<RoomRow> = {}): RoomRow => ({ id, lead_source_id: null, source_name: null, reason: 'unknown_link', sent_from: 'junk.test', created_at: ago(created), told_at: ago(0), fixed_at: null, handled_at: null, ...extra })
+  const drop = (rows: RoomRow[], limit = 100) => rowToDrop(rows, 'own', limit)?.id ?? null
+  const real = { lead_source_id: 's1', reason: 'off', sent_from: null }
+  test('dealt with first, then the oldest junk of the website with the most, never a real person', () => {
+    const junk = [at('a1', 9, { sent_from: 'a.test' }), at('b1', 8), at('b2', 7), at('b3', 6), at('a2', 5, { sent_from: 'a.test' })]
+    const person = at('p1', 20, real), person2 = at('p2', 19, real)
+    expect(drop([person, person2, ...junk, at('h', 1, { ...real, handled_at: ago(0) }), at('told', 0, real)])).toBe('h')
+    expect(drop([person, person2, ...junk])).toBe('b1')
+    expect(drop([person, person2])).toBeNull()
+    // A door marked fixed says nothing about its people: they stay.
+    expect(drop([at('f', 30, { ...real, fixed_at: ago(1) }), person, person2, ...junk])).toBe('b1')
+  })
+  test('what the alarm still needs stays, until strangers have filled the list twice over', () => {
+    const waiting = ['a', 'b', 'c'].flatMap((x) => [1, 2].map((n) => at(`${x}${n}`, 9 - n, { sent_from: `${x}.test`, told_at: null })))
+    expect(drop([...waiting, at('d1', 5), at('d2', 4)])).toBe('d1')
+    expect(drop(waiting)).toBeNull()
+    expect(drop(waiting, 2)).toBe('a1')
+  })
+  test('the company’s own website is told however many strangers rang this week', () => {
+    const from = (site: string, told: string | null) => [1, 2].map((h) => row('unknown_link', ago(0, h), { lead_source_id: null, source_name: null, sent_from: site, told_at: told }))
+    const rows = [...['a', 'b', 'c', 'd'].flatMap((x) => from(`${x}.test`, ago(1))), ...from('www.acme.test', null)]
+    const tell = (own: string | null) => currentTroubles(rows, [], NOW, own).find((t) => t.name === 'www.acme.test')!.tell
+    expect([tell(null), tell('acme.test')]).toEqual([null, 'first'])
+  })
+  test('left out lately is said for a week', () => {
+    expect(lastNotKept([{ reason: 'not_kept', created_at: ago(8) }, { reason: 'off', created_at: ago(0) }], NOW)).toBeNull()
+    expect(lastNotKept([{ reason: 'not_kept', created_at: ago(6) }, { reason: 'not_kept', created_at: ago(2) }], NOW)).toBe(ago(2))
+  })
 })

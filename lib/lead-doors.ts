@@ -91,15 +91,17 @@ const UNKNOWN_TOLD_PER_WEEK = 3
 
 export const isOn = (s: DoorSource) => s.is_active && (s.webhook_enabled || !!s.request_page)
 
+/** One door and one reason. By website too when no link is known: junk must not hide a real website that breaks later. */
+const troubleKey = (r: Pick<TurnedAwayRow, 'lead_source_id' | 'source_name' | 'reason' | 'sent_from'>) => `${r.lead_source_id ?? r.source_name ?? ''}|${r.reason}|${r.reason === 'unknown_link' ? r.sent_from ?? '' : ''}`
+
 /** What is going wrong right now, oldest first. `rows` = every row kept (fixed ones too: they say what was already told). */
-export function currentTroubles(rows: readonly TurnedAwayRow[], sources: readonly DoorSource[], now: Date): Trouble[] {
+export function currentTroubles(rows: readonly TurnedAwayRow[], sources: readonly DoorSource[], now: Date, /** The company's own website: always told, however many strangers rang first. */ ownSite: string | null = null): Trouble[] {
   const byId = new Map(sources.map((s) => [s.id, s]))
   const daysSince = (iso: string) => (now.getTime() - Date.parse(iso)) / DAY
   const groups = new Map<string, TurnedAwayRow[]>()
   for (const r of rows) {
     if (!isTurnedAwayReason(r.reason)) continue
-    // By website too: junk with no known link must not hide a real website that breaks later.
-    const key = `${r.lead_source_id ?? r.source_name ?? ''}|${r.reason}|${r.reason === 'unknown_link' ? r.sent_from ?? '' : ''}`
+    const key = troubleKey(r)
     groups.set(key, [...(groups.get(key) ?? []), r])
   }
   let unknownTold = Array.from(groups.values()).filter((g) => g[0].reason === 'unknown_link' && g.some((r) => r.told_at && daysSince(r.told_at) < 7)).length
@@ -123,10 +125,54 @@ export function currentTroubles(rows: readonly TurnedAwayRow[], sources: readonl
       // Told, and it still goes on: once more after a week, only when someone was turned away since.
       if (now.getTime() - lastTold >= TELL_AGAIN_DAYS * DAY && open.some((r) => !r.told_at && Date.parse(r.created_at) > lastTold)) tell = 'reminder'
     } else if (!all.some((r) => r.told_at && !r.fixed_at && daysSince(r.told_at) < TELL_AGAIN_DAYS)) tell = 'first'
-    if (tell === 'first' && reason === 'unknown_link' && unknownTold++ >= UNKNOWN_TOLD_PER_WEEK) tell = null
+    const own = !!ownSite && all[0].sent_from?.replace(/^www\./, '') === ownSite.replace(/^www\./, '')
+    if (tell === 'first' && reason === 'unknown_link' && !own && unknownTold++ >= UNKNOWN_TOLD_PER_WEEK) tell = null
     out.push({ doorId: source ? source.id : null, name: source?.name || all[0].source_name || all[0].sent_from || 'Your website', reason, rows: open, since: open[0].created_at, tell })
   }
   return out.sort((a, b) => Date.parse(a.since) - Date.parse(b.since))
+}
+
+/* ---- Making room when the list is full ---- */
+
+/** A row that only says "some people could not be kept", one a day at most. Not a reason a lead was refused: no trouble, no person. */
+export const NOT_KEPT = 'not_kept'
+/** How long the screen says so. */
+const NOT_KEPT_SHOWN_DAYS = 7
+/** When people were last left out, if lately. */
+export function lastNotKept(rows: readonly Pick<TurnedAwayRow, 'reason' | 'created_at'>[], now: Date): string | null {
+  const times = rows.filter((r) => r.reason === NOT_KEPT && now.getTime() - Date.parse(r.created_at) <= NOT_KEPT_SHOWN_DAYS * DAY).map((r) => r.created_at)
+  return times.sort().pop() ?? null
+}
+
+/** Tries of one door and reason that must be there for the alarm to see it. */
+export const triesToBeSeen = (reason: TurnedAwayReason): number => REASON_RULES[reason].tellAfter ?? 1
+
+export type RoomRow = Omit<TurnedAwayRow, 'created_at'> & { created_at: string; handled_at: string | null }
+/**
+ * The one row to delete when the list is full, for the post that made it so (`ownId`). In order: rows already dealt with, then the
+ * oldest post with no known link from the website that has the most. Never a real person nobody has handled: null = no room can be made.
+ * Kept back so the alarm still works: the first tries of a trouble the owner has not heard of, and the last one they were told about.
+ * Only when strangers have filled the list twice over are those of posts with no known link given up too.
+ */
+export function rowToDrop(rows: readonly RoomRow[], ownId: string, limit: number): RoomRow | null {
+  const oldestFirst = [...rows].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : 1))
+  const groups = new Map<string, RoomRow[]>()
+  for (const r of oldestFirst) groups.set(troubleKey(r), [...(groups.get(troubleKey(r)) ?? []), r])
+  const needed = new Set<string>([ownId])
+  for (const all of Array.from(groups.values())) {
+    const open = all.filter((r) => !r.fixed_at)
+    const told = open.filter((r) => r.told_at)
+    const keep = told.length ? told.slice(-1) : isTurnedAwayReason(all[0].reason) ? open.slice(0, triesToBeSeen(all[0].reason)) : []
+    keep.forEach((r) => needed.add(r.id))
+  }
+  const free = oldestFirst.filter((r) => !needed.has(r.id))
+  const unknown = (r: RoomRow) => r.reason === 'unknown_link'
+  const done = free.find((r) => r.fixed_at && (r.handled_at || unknown(r))) ?? free.find((r) => r.handled_at)
+  if (done) return done
+  const size = (r: RoomRow) => groups.get(troubleKey(r))!.length
+  const junk = free.filter(unknown).reduce<RoomRow | null>((best, r) => (!best || size(r) > size(best) ? r : best), null)
+  if (junk) return junk
+  return rows.length > limit * 2 ? oldestFirst.find((r) => unknown(r) && r.id !== ownId) ?? null : null
 }
 
 /* ---- Gone quiet ---- */

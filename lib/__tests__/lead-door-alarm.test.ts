@@ -187,7 +187,7 @@ describe('written down, for the right company', () => {
   })
   test('a stranger with the company’s id fills only a small part of the list, and a real website still gets in and is told', async () => {
     for (let i = 0; i < 40; i++) await send(null, { ...PAT, org_id: ORG, phone: `85055501${10 + i}` }, { ip: `198.51.100.${i}` })
-    expect(away()).toHaveLength(20)
+    expect(away().filter((r) => r.reason !== 'not_kept')).toHaveLength(22) // the two the alarm needs, and the day's 20
     await watch()
     for (const n of [1, 2]) await send(null, { ...PAT, org_id: ORG, phone: `850555020${n}` }, { origin: 'https://www.acme.example', ip: `192.0.2.${n}` })
     expect((await watch(new Date(NOW.getTime() + 3_600_000))).told).toBe(1)
@@ -196,13 +196,65 @@ describe('written down, for the right company', () => {
     await send('tok-site', { name: 'Real Person', phone: '8505550300' }, { ip: '192.0.2.9' })
     expect((await screen()).people[0].details.name).toBe('Real Person')
   })
-  test('the list is full: nothing more is written', async () => {
-    db.tables.lead_turned_away = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, org_id: ORG, reason: 'unknown_link', created_at: ago(1), details: null }))
-    await send(null, { ...PAT, org_id: ORG })
-    expect(away()).toHaveLength(300)
+const full = (n: number, extra: (i: number) => Record<string, unknown> = () => ({})) =>
+    Array.from({ length: n }, (_, i) => ({ id: `x${String(i).padStart(4, '0')}`, org_id: ORG, lead_source_id: null, source_name: null, reason: 'unknown_link', sent_from: 'junk.test', created_at: new Date(NOW.getTime() - 86_400_000 + i * 1000).toISOString(), told_at: ago(0), fixed_at: null, handled_at: null, details: { name: 'Junk', phone: '8505559999' }, ...extra(i) }))
+  const junkIds = () => away().filter((r) => String(r.id).startsWith('x')).map((r) => r.id)
+  const real = (n: number) => send(null, { org_id: ORG, name: `Real ${n}`, phone: `850555030${n}` }, { origin: 'https://www.acme.example', ip: `192.0.2.${n}` })
+  const later = (h: number) => new Date(NOW.getTime() + h * 3_600_000)
+
+  test('junk fills the list, then a real website breaks: it is written, and the owner is told within the hour', async () => {
+    db.tables.orgs[0].settings = { ...(db.tables.orgs[0].settings as object), brand: { website: 'acme.example' } }
+    // Four made-up websites were told already: the three new ones a week are used up.
+    db.tables.lead_turned_away = full(300, (i) => ({ sent_from: `junk${i % 4}.test` }))
+    for (const n of [1, 2]) await real(n)
+    expect(away()).toHaveLength(300 + 1) // and the mark that junk was left out
+    expect(junkIds()).toHaveLength(298)
+    expect(junkIds()).not.toContain('x0000') // the oldest went
+    expect((await watch(later(1))).told).toBe(1)
+    expect(bells()[0].body).toContain('www.acme.example: turning leads away')
+    expect((await screen()).notEveryone).toMatch(/not everyone/)
+  })
+  test('junk fills the list, then a source breaks: told within the hour, with today’s limits used up too', async () => {
+    db.tables.lead_turned_away = full(2000, (i) => ({ sent_from: `junk${i % 9}.test` }))
     db.tables.lead_sources[0].is_active = false
+    for (const k of [`leadaway:${ORG}:${SITE}:off`]) attempts[k] = 1000
     await send('tok-site', PAT)
-    expect(away()).toHaveLength(301)
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(1)
+    expect((await watch(later(1))).told).toBe(1)
+  })
+  test('two at once into a full list: two in, two out', async () => {
+    db.tables.lead_turned_away = full(300)
+    await Promise.all([real(1), real(2)])
+    expect([away().filter((r) => r.sent_from === 'www.acme.example').length, junkIds().length]).toEqual([2, 298])
+    db.tables.lead_turned_away = full(299)
+    await Promise.all([real(3), real(4)])
+    expect(junkIds()).toHaveLength(298) // one place was free
+  })
+  test('full of real people nobody has handled: none of them goes; the new one is refused and the screen says so', async () => {
+    db.tables.lead_sources[0].is_active = false
+    db.tables.lead_turned_away = full(2000, (i) => ({ lead_source_id: SITE, source_name: 'Website form', reason: 'off', sent_from: null, details: { name: `P${i}`, phone: String(8505550000 + i) } }))
+    await send('tok-site', PAT)
+    expect(junkIds()).toHaveLength(2000)
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(2000)
+    expect((await screen()).notEveryone).toMatch(/not everyone/)
+    // One of them is handled: that row makes the room.
+    db.tables.lead_turned_away.find((r) => r.id === 'x0700')!.handled_at = ago(0)
+    await send('tok-site', PAT)
+    expect(junkIds()).not.toContain('x0700')
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(2000)
+    // A new kind of refusal is stored even now.
+    await sources('PATCH', { id: ZAP, regenerate_token: true })
+    await send('tok-zap', PAT)
+    expect(away().filter((r) => r.reason === 'old_link')).toHaveLength(1)
+  }, 20_000)
+  test('after "It’s fixed" the next refusal is written although today’s limit is used up', async () => {
+    db.tables.lead_sources[0].is_active = false
+    for (let i = 0; i < 21; i++) await send('tok-site', { ...PAT, phone: `85055501${10 + i}` })
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(20)
+    await watch()
+    await act({ action: 'fixed' })
+    await send('tok-site', PAT)
+    expect((await watch(later(1))).told).toBe(1)
   })
   test('a link nobody ever had, on no company’s address: nobody is bothered', async () => {
     await send('made-up', PAT)
@@ -224,7 +276,8 @@ describe('written down, for the right company', () => {
   test('a flood adds at most twenty from one visitor', async () => {
     db.tables.lead_sources[0].is_active = false
     for (let i = 0; i < 30; i++) await send('tok-site', { ...PAT, phone: `85055501${10 + i}` })
-    expect(away()).toHaveLength(20)
+    expect(away().filter((r) => r.reason !== 'not_kept')).toHaveLength(20)
+    expect((await screen()).notEveryone).toMatch(/not everyone/)
   })
 })
 

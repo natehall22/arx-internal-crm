@@ -28,7 +28,8 @@ export const CONNECT_ON: ConnectWebsite = {
     { id: 'p2', details: { name: 'Marcus Bell', phone: '(850) 555-0188' }, day: 'Dec 19', tries: 1, door: 'Website contact form on the spring clean-up landing page', why: 'Your website still uses an old link that was replaced or deleted.' },
   ],
   morePeople: 0,
+  notEveryone: 'So many requests were turned away around Dec 28 that we could not keep every person’s details. This list is not everyone. It is usually spam, but check that your website form works.',
   asOf: '2026-12-30T15:00:00Z',
   counting: true,
 }
-export const CONNECT_OFF: ConnectWebsite = { ...CONNECT_ON, page: { ...CONNECT_ON.page, on: false, sourceId: null, status: null, links: [], services: [] }, doors: [], hasTrouble: false, people: [] }
+export const CONNECT_OFF: ConnectWebsite = { ...CONNECT_ON, page: { ...CONNECT_ON.page, on: false, sourceId: null, status: null, links: [], services: [] }, doors: [], hasTrouble: false, people: [], notEveryone: null }
