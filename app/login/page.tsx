@@ -26,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams?: { next?: string; error?: string; inactive?: string; problem?: string; address?: string }
+  searchParams?: { next?: string; error?: string; inactive?: string; problem?: string; company?: string }
 }) {
   // Empty when no page was asked for: the sign-in route then decides.
   const nextPath = safeNextPath(searchParams?.next, '')
@@ -55,7 +55,7 @@ export default async function LoginPage({
           baseDomain={appBaseDomain() ?? ''}
           nextPath={nextPath}
           problem={problem}
-          address={problem ? searchParams?.address : normalizeSubdomain(cookies().get(LAST_COMPANY_COOKIE)?.value) ?? ''}
+          company={problem ? searchParams?.company : normalizeSubdomain(cookies().get(LAST_COMPANY_COOKIE)?.value) ?? ''}
         />
       </AuthShell>
     )

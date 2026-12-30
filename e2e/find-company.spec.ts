@@ -10,11 +10,12 @@ test.describe('find your company', () => {
 
       test(`fits a small phone and sends what was typed, JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, async ({ page }) => {
         await page.setViewportSize({ width: 320, height: 568 })
-        await page.goto(`${PAGE}?problem=unknown&address=acmee-lawn-and-landscape`)
-        const field = page.getByLabel("Your company's address")
+        await page.goto(`${PAGE}?problem=unknown&company=acmee-lawn-and-landscape`)
+        const field = page.getByLabel("Your company's web address")
         await expect(field).toHaveValue('acmee-lawn-and-landscape')
         await expect(page.getByRole('alert').filter({ hasText: 'Check the spelling' })).toBeVisible()
 
+        await expect(field).toBeFocused()
         const button = page.getByRole('button', { name: 'Continue' })
         for (const el of [field, button]) {
           const box = (await el.boundingBox())!
@@ -37,7 +38,7 @@ test.describe('find your company', () => {
         await field.fill('acme')
         await button.click()
         await expect(page.getByText('Next page')).toBeVisible()
-        expect(Object.fromEntries(new URLSearchParams(sent))).toEqual({ next: '/customers', address: 'acme' })
+        expect(Object.fromEntries(new URLSearchParams(sent))).toEqual({ next: '/customers', company: 'acme' })
       })
     })
   }

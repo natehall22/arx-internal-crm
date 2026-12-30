@@ -2,10 +2,10 @@
 import FindCompanyForm from '@/app/login/FindCompanyForm'
 import AuthShell from '@/components/AuthShell'
 
-export default function Harness({ searchParams }: { searchParams?: { problem?: string; address?: string } }) {
+export default function Harness({ searchParams }: { searchParams?: { problem?: string; company?: string } }) {
   return (
     <AuthShell title="Sign in" company={{ name: null, logoSrc: null, product: true }}>
-      <FindCompanyForm baseDomain="crmproduct.test" nextPath="/customers" problem={searchParams?.problem} address={searchParams?.address} />
+      <FindCompanyForm baseDomain="crmproduct.test" nextPath="/customers" problem={searchParams?.problem} company={searchParams?.company} />
     </AuthShell>
   )
 }
