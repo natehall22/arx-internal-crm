@@ -991,14 +991,12 @@ export default function DashboardClient({
                 current={progressForTimeFrame.doors_knocked.current}
 
                 goal={progressForTimeFrame.doors_knocked.goal}
-                color="bg-blue-500"
               />
               <GoalBar
                 label="Contacts Made"
                 current={progressForTimeFrame.contacts.current}
 
                 goal={progressForTimeFrame.contacts.goal}
-                color="bg-purple-500"
               />
                 </>
               )}
@@ -1007,14 +1005,12 @@ export default function DashboardClient({
                 current={progressForTimeFrame.inspections.current}
 
                 goal={progressForTimeFrame.inspections.goal}
-                color="bg-amber-500"
               />
               <GoalBar
                 label="Sales Closed"
                 current={progressForTimeFrame.sales.current}
 
                 goal={progressForTimeFrame.sales.goal}
-                color="bg-green-500"
               />
             </div>
 

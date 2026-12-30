@@ -2,7 +2,7 @@ import type { Config } from 'tailwindcss'
 
 import plugin from 'tailwindcss/plugin'
 
-import { THEME_TOKENS } from './lib/company-look'
+import { THEME_TOKENS, tintRules } from './lib/company-look'
 import { BRAND, darkRules, themeColors } from './lib/theme-tokens'
 
 /**
@@ -72,6 +72,6 @@ const config: Config = {
       minWidth: { tap: '2.75rem' },
     },
   },
-  plugins: [plugin(({ addBase }) => addBase(darkRules() as never))],
+  plugins: [plugin(({ addBase }) => addBase(darkRules() as never)), plugin(({ addBase }) => addBase(tintRules() as never))],
 }
 export default config

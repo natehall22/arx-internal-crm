@@ -19,7 +19,7 @@ const CARD = 'look-card rounded-card border border-surface-line bg-surface text-
 export function NeedsList({ needs, onGo }: { needs: Need[]; onGo: (tab: JobTab, anchor: string) => void }) {
   if (needs.length === 0) return null
   return (
-    <section aria-label="Needs you" data-testid="job-needs" className={`${CARD} px-4 py-2`}>
+    <section aria-label="Needs you" data-testid="job-needs" data-tint="none" className={`${CARD} px-4 py-2`}>
       <h2 className="sr-only">Needs you</h2>
       <ul className="divide-y divide-surface-line">
         {needs.map((n) => (
@@ -114,7 +114,7 @@ export function BuildOverview({ stages, budget, crews, approved, todayYmd, onGo,
 
 export function RecentActivity({ lines, format, onAll }: { lines: ActivityLine[]; format: (iso: string) => string; onAll: () => void }) {
   return (
-    <section aria-label="Recent activity" data-testid="job-recent" className={`${CARD} px-4 py-2`}>
+    <section aria-label="Recent activity" data-testid="job-recent" data-tint="none" className={`${CARD} px-4 py-2`}>
       <div className="flex min-h-tap items-center justify-between gap-2">
         <h2 className="text-ui-section font-semibold">Recent activity</h2>
         <button type="button" onClick={onAll} className="inline-flex min-h-tap items-center text-ui-base font-semibold underline underline-offset-2">All activity</button>

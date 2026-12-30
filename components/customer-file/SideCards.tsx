@@ -76,7 +76,7 @@ export function PeopleCard({ closerWord, closer, setter }: { closerWord: string;
 export function FilesCard({ customerId, docs, allHref }: { customerId: string; docs: CustomerDocument[]; allHref: string }) {
   if (!docs.length) return null
   return (
-    <Card role="region" aria-label="Files" data-testid="files-card" className={CARD}>
+    <Card role="region" aria-label="Files" data-testid="files-card" data-tint="none" className={CARD}>
       <CardTitle>Files ({docs.length})</CardTitle>
       <ul className="mt-1 space-y-1">
         {docs.slice(0, 4).map((d) => {

@@ -111,7 +111,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
 
   return (
     <section aria-label={data.label}>
-      <Card className="p-4 sm:p-5">
+      <Card data-tint="eucalyptus" className="p-4 sm:p-5">
       <div className="flex items-center justify-between">
         <h2 className="text-ui-lg font-semibold text-ink">{data.label}</h2>
         <Link href="/ops/schedule" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Full calendar</Link>

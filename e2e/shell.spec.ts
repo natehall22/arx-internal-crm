@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+// Static on purpose: an import() inside a test does not get the "@/" paths the fixtures' own libraries use.
+import { PAY_WEEK } from './fixtures'
 
 // Desktop layout of the app shell: fixed sidebar, content pushed right, no sideways scroll.
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })
@@ -42,7 +44,6 @@ test('desktop sidebar', async ({ page }, info) => {
 })
 
 test('pay this week on desktop', async ({ page }, info) => {
-  const { PAY_WEEK } = await import('./fixtures')
   await page.route('http://127.0.0.1:9/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
   await page.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
   await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PAY_WEEK) }))

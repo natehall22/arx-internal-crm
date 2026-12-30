@@ -1,3 +1,4 @@
+import { LateWords } from '@/components/ui/late-words'
 import Link from 'next/link'
 import { Suspense } from 'react'
 
@@ -38,7 +39,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
     if (ctx.nextLater) return <Suspense fallback={null}><AllCaughtUp later={ctx.nextLater} /></Suspense>
   }
   return (
-    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" className="p-4 sm:p-5">
+    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" data-tint="none" className="p-4 sm:p-5">
       <CardTitle>Needs doing</CardTitle>
       {failed.length > 0 && <p role="alert" className="mt-1 text-ui-sm font-semibold text-ink">Couldn’t load: {failed.join(', ')}.</p>}
       {items.length === 0 && failed.length === 0 && <p className="mt-1 text-ui-base text-ink">All caught up.</p>}
@@ -48,7 +49,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
             <li key={i.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="min-w-0">
                 <p className="break-words text-ui-base font-semibold text-ink">{i.title}</p>
-                <p className="text-ui-sm text-ink">{i.detail}</p>
+                <p className="text-ui-sm text-ink"><LateWords text={i.detail} /></p>
               </div>
               {i.action?.reminderId ? (
                 <ReminderDoneButton id={i.action.reminderId} />
@@ -67,7 +68,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
 async function AllCaughtUp({ later }: { later: Promise<FileContext['next']> }) {
   if (await later) return null
   return (
-    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" className="p-4 sm:p-5">
+    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" data-tint="none" className="p-4 sm:p-5">
       <CardTitle>Needs doing</CardTitle>
       <p className="mt-1 text-ui-base text-ink">All caught up.</p>
     </Card>

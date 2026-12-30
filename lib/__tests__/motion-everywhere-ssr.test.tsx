@@ -73,7 +73,7 @@ describe('classic dashboard', () => {
 
 describe('GoalBar', () => {
   it('real value and a bar at the real share, held until mounted', () => {
-    const html = renderToStaticMarkup(<GoalBar label="Doors" current={40} goal={100} color="bg-blue-500" />)
+    const html = renderToStaticMarkup(<GoalBar label="Doors" current={40} goal={100} />)
     expect(html).toContain('40 / 100')
     expect(html).toContain('width:40%')
     expect(html).toContain('count-pre')

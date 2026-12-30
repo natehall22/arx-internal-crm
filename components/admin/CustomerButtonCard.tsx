@@ -41,7 +41,7 @@ export default function CustomerButtonCard({ initial }: { initial: string }) {
             </label>
             <Button type="button" variant="secondary" onClick={() => setColor('')} disabled={!color}>Use black</Button>
           </div>
-          <div data-testid="customer-color-preview" style={customerPageVars(color) as CSSProperties} className="keep-light rounded-ui border border-surface-line bg-white p-3">
+          <div data-testid="customer-color-preview" style={customerPageVars(color) as CSSProperties} className="keep-light look-plain rounded-ui border border-surface-line bg-white p-3">
             <p className="mb-2 text-ui-sm font-semibold text-ink">Preview</p>
             <span className={`${CUSTOMER_PRIMARY} inline-flex items-center`}>Approve</span>
             <span className={`${CUSTOMER_LINK} ml-4`}>Read the terms</span>
