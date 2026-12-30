@@ -3834,7 +3834,7 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
 const COACH_COUNTS = { sets: 0, booked: 6, sits: 4, sales: 1 }
 const COACH_REP = { id: 'r1', name: 'Alex Field', role: 'rep', trend: 'flat', totals: COACH_COUNTS, buckets: [{ label: 'Dec', ...COACH_COUNTS }], team_id: null, region_id: null, region_name: null }
 const COACH_MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, month: { label: 'December 2026', daysLeft: 11, counts: COACH_COUNTS, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600000, month: { label: 'December 2026', daysLeft: 11, counts: COACH_COUNTS, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
   sold: { soFar: 14200, likely: 31000, low: 14200, high: 52000, why: null, tested: { months: 6, averageMiss: 9400 } }, thin: [], empty: false, goal: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: 30000 } },
 }

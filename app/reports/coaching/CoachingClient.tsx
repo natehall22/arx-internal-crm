@@ -2,8 +2,7 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
-import type { CoachForecast } from '@/lib/coaching-step'
-import { PersonMonth } from '@/components/coaching/PersonMonth'
+import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
 import { ReportHeader } from '@/components/reports/ReportHeader'
@@ -280,8 +279,8 @@ export default function CoachingClient({
   const [saveNote, setSaveNote] = useState<string | null>(null)
   const [goalsLoaded, setGoalsLoaded] = useState(false)
 
-  /** One person's month, kept while this page is open. */
-  const kept = useRef(new Map<string, CoachForecast>())
+  /** One person's month, kept for a few minutes while this page is open. */
+  const kept = useRef(new Map<string, KeptMonth>())
 
   /** The newest request of each kind: an older, slower answer is dropped. */
   const goalsAsk = useRef(0)

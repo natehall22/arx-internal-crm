@@ -7,24 +7,28 @@ import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { fewerLine, finishRow, gainLine, goalRow, monthLine, noStepLine, paceHint, stepLine, stepTitle, type CoachForecast, type CoachRow } from '@/lib/coaching-step'
 
+/** An answer someone already opened, until it is too old to show again. */
+export type KeptMonth = { data: CoachForecast; until: number }
+const fresh = (kept: Map<string, KeptMonth>, id: string): CoachForecast | null => { const k = kept.get(id); return k && Date.now() < k.until ? k.data : null }
+
 const isForecast = (d: unknown): d is CoachForecast => { const x = d as Partial<CoachForecast> | null; return !!x && !!x.month?.counts && !!x.lately?.counts && !!x.words && Array.isArray(x.thin) && Array.isArray(x.compared) }
 
 /** One person's month at the top of their Team Coaching page: where it stands, and the one step to coach. `goal` = the count from their income goal. */
-export function PersonMonth({ userId, self, goal, kept }: { userId: string; self: boolean; goal: { sales: number; sets: number | null } | null; /** Answers of people already opened, for as long as the page is: each one reads a year of the company's work. */ kept: Map<string, CoachForecast> }) {
-  const [data, setData] = useState<CoachForecast | null>(() => kept.get(userId) ?? null)
+export function PersonMonth({ userId, self, goal, kept }: { userId: string; self: boolean; goal: { sales: number; sets: number | null } | null; /** Answers of people already opened, for as long as the server says they stay true: each one reads a year of the company's work. */ kept: Map<string, KeptMonth> }) {
+  const [data, setData] = useState<CoachForecast | null>(() => fresh(kept, userId))
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   useEffect(() => {
-    const have = kept.get(userId)
+    const have = fresh(kept, userId)
     setFailed(false)
-    setData(have ?? null)
+    setData(have)
     if (have) return
     let live = true
     fetch(`/api/coaching/forecast?userId=${encodeURIComponent(userId)}`, { cache: 'no-store' })
       .then(async (r) => (r.ok ? await r.json() : null))
       .catch(() => null)
       .then((d) => {
-        if (isForecast(d)) kept.set(userId, d)
+        if (isForecast(d)) kept.set(userId, { data: d, until: Date.now() + (d.freshForMs ?? 0) })
         if (live) isForecast(d) ? setData(d) : setFailed(true)
       })
     return () => { live = false }
@@ -63,7 +67,7 @@ export function PersonMonth({ userId, self, goal, kept }: { userId: string; self
       <StatTiles tiles={tiles} className="mt-3" />
       <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="coach-step">
         <h3 className="m-0 text-ui-base font-semibold">{self ? 'Work on this' : 'Coach this'}{step ? `: ${stepTitle(step, words)}` : ''}</h3>
-        {step ? <p className="m-0 mt-1 text-ui-base">{stepLine(step, words)}</p> : <p className="m-0 mt-1 text-ui-base">{noStepLine(data)}</p>}
+        {step ? <p className="m-0 mt-1 text-ui-base">{stepLine(step, words)}</p> : <p className="m-0 mt-1 text-ui-base">{noStepLine(data, self)}</p>}
         {step ? <p className="m-0 mt-1 text-ui-base font-semibold">{gainLine(step, words)}</p> : null}
         {fewer ? <p className="m-0 mt-2 text-ui-base">{fewer}</p> : null}
       </div>

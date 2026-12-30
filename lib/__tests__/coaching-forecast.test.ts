@@ -122,6 +122,7 @@ describe('whose records', () => {
     const { body } = await ask('ana')
     expect(body.step).toBeNull()
     expect(body.compared).toEqual(['past'])
+    expect(noStepLine(body, true)).toBe('Not clearly behind your own past.')
     expect(noStepLine(body)).toBe('Not clearly behind their own past.')
   })
   it('people outside the manager\'s team are never in the team rate', async () => {
@@ -138,9 +139,13 @@ describe('whose records', () => {
       const { body } = await ask('ana')
       expect([body.step, body.compared]).toEqual([null, ['past']])
     }
-    // Two on the team, but only one of them ever sat with anybody.
+    // Two on the team, but only one of them ever sat with anybody, or the second only four times. Five is a team.
     db = seed(TEAM().slice(0, 2))
     expect((await ask('ana')).body.compared).toEqual(['past'])
+    for (const [n, want] of [[4, ['past']], [5, ['team', 'past']]] as const) {
+      db = seed([...TEAM().slice(0, 2), work('dee', 'sam', n, { from: 40, every: 3, sat: () => true, sold: () => true })])
+      expect([n, (await ask('ana')).body.compared]).toEqual([n, want])
+    }
   })
   it('a set that sat counts as sat, whoever its deal is credited to now', async () => {
     // Every visit was booked for Ana and every one happened. Half the deals credit Ben, some from the start, some moved later.
@@ -225,6 +230,20 @@ describe('small numbers', () => {
   })
 })
 
+it('a setter with no doors is not told how few', async () => {
+  db = seed([work('ana', 'sid', 8, { from: 20, every: 3, sat: () => true, sold: () => false })])
+  as('admin')
+  const { body } = await ask('sid')
+  expect(body.thin).toEqual([{ key: 'setToSit', sample: 8 }])
+  expect(noStepLine({ ...body, thin: [] })).not.toContain('doors')
+})
+
+it.each([['2026-12-14T17:00:00Z', 600_000], ['2026-12-15T04:57:00Z', 180_000], ['2026-07-15T03:57:00Z', 180_000]])('asked at %s, the answer may be kept %i ms: ten minutes, or until the company\'s midnight', async (now, want) => {
+  jest.setSystemTime(new Date(now))
+  as('admin')
+  expect((await ask('ana')).body.freshForMs).toBe(want)
+})
+
 describe('days are the company\'s', () => {
   it.each([
     // 11:30 PM on the last evening is still that month in New York, in winter time and in summer time.
@@ -277,13 +296,36 @@ describe('less work than before', () => {
     as('ana') // alone on her own page: no team, so nothing is said about one
     expect((await ask('ana')).body.fewer).toBeNull()
   })
+  it('a steady or growing person is never "fewer" because a teammate was hired or grew', async () => {
+    const steady = (c: string, s: string) => work(c, s, 100, { from: 1, every: 3, sat: () => true, sold: (i) => i % 4 === 0 })
+    const hired = (c: string, s: string, days = 80) => work(c, s, 80, { from: 1, every: days / 80, sat: () => true, sold: (i) => i % 4 === 0 })
+    as('mgr')
+    // Dee was hired 80 days ago and is busy; Ben is as steady as Ana.
+    db = seed([steady('ana', 'sid'), steady('ben', 'sue'), hired('dee', 'sam')])
+    for (const id of ['ana', 'sid']) expect([id, (await ask(id)).body.fewer]).toEqual([id, null])
+    // Ana really did drop, but only one teammate was here before: no team to hold her against.
+    const dropped = [work('ana', 'sid', 4, { from: 1, every: 20, sat: () => true, sold: () => false }), work('ana', 'sid', 100, { from: 95, every: 1.5, sat: () => true, sold: () => false })]
+    db = seed([...dropped, steady('ben', 'sue'), hired('dee', 'sam')])
+    expect((await ask('ana')).body.fewer).toBeNull()
+    db = seed([...dropped, steady('ben', 'sue'), steady('dee', 'sam')])
+    expect((await ask('ana')).body.fewer).toMatchObject({ recent: 4 })
+    // Everyone grew, the others more than Ana.
+    const grew = (c: string, s: string, n: number) => [steady(c, s), work(c, s, n, { from: 1.5, every: 85 / n, sat: () => true, sold: () => false })]
+    db = seed([...grew('ana', 'sid', 10), ...grew('ben', 'sue', 120), ...grew('dee', 'sam', 120)])
+    expect((await ask('ana')).body.fewer).toBeNull()
+  })
   it('too little, too short a past, or one other person: nothing is said', () => {
     const own = { recent: 5, before: 100, recentDays: 90, beforeDays: 200 }
-    const team = { recent: 100, before: 200, people: 3 }
-    expect(fewerThanTeam(own, team)).toEqual(own)
-    expect(fewerThanTeam({ ...own, beforeDays: 44 }, team)).toBeNull()
-    expect(fewerThanTeam({ ...own, recent: 0, before: 19 }, team)).toBeNull()
-    expect(fewerThanTeam(own, { ...team, people: 1 })).toBeNull()
+    const day = 86_400_000
+    const cut = 200 * day
+    const mate = (id: string, from = 0) => Array.from({ length: 100 }, (_, i) => ({ id, t: (from + (i * (290 - from)) / 100) * day }))
+    const team = [...mate('b'), ...mate('c')]
+    expect(fewerThanTeam(own, team, cut)).toEqual(own)
+    expect(fewerThanTeam({ ...own, beforeDays: 44 }, team, cut)).toBeNull()
+    expect(fewerThanTeam({ ...own, recent: 0, before: 19 }, team, cut)).toBeNull()
+    expect(fewerThanTeam(own, mate('b'), cut)).toBeNull()
+    expect(fewerThanTeam(own, [...mate('b'), ...mate('c', 170)], cut)).toBeNull()
+    expect(fewerThanTeam({ ...own, recent: 45 }, [...team, ...mate('b', 200)], cut)).toBeNull()
   })
 })
 

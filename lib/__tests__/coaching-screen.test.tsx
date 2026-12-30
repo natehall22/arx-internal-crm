@@ -8,7 +8,7 @@ import CoachingClient from '@/app/reports/coaching/CoachingClient'
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, month: { label: 'December 2026', daysLeft: 11, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0 },
   sold: null, thin: [], empty: false, goal: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
@@ -121,7 +121,14 @@ describe('one person’s month', () => {
     fireEvent.click(screen.getByRole('button', { name: /Back/ }))
     await open(/Ana/)
     await screen.findByTestId('coach-month')
-    expect((global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/forecast?userId=a'))).toHaveLength(1)
+    const asked = () => (global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/forecast?userId=a')).length
+    expect(asked()).toBe(1)
+    // Past its time (ten minutes, or the company's midnight), it is asked for again.
+    const later = Date.now() + 600_001
+    jest.spyOn(Date, 'now').mockReturnValue(later)
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    await open(/Ana/)
+    await waitFor(() => expect(asked()).toBe(2))
   })
   it('a failed read is said, with a way to try again; the group view asks for nobody', async () => {
     month = null

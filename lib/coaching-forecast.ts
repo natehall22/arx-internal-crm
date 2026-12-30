@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { readIncentiveGoals } from '@/lib/dashboard-role-loaders'
 import { monthGoalsFromWeekly } from '@/lib/dashboard-roles'
 import { loadCoachingData } from '@/lib/coaching-data'
-import { MIN_TEAM, coachStep, creditedHistory, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
+import { MIN_EACH, MIN_TEAM, coachStep, creditedHistory, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
 import { coachingSeries, isSetterLike, type CoachingCounts } from '@/lib/coaching-trend'
 import { doorRepeatMinutes, loadBoardDoors, type BoardDoor } from '@/lib/door-counts'
 import { averageSale, loadForecastShape, readCompany, yearOfDoors } from '@/lib/forecast-page'
@@ -25,6 +25,7 @@ import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
 
 const YEAR = 365 * 86_400_000
+const KEEP_MS = 10 * 60_000
 
 type Person = { id: string; role: string }
 /**
@@ -84,10 +85,14 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   // ── The rates: theirs, and the rest of the team's (people who do the same work). ──
   const team = new Set(mates.map((m) => m.id))
   const teamQuotes = byQuote ? quotes.filter((q) => team.has(quoteOwner(q) ?? '')) : []
-  // "The team" is people with work in that very step, never one person under another name.
+  // "The team" is people with a few records each in that very step, never one person under another name.
   const credit = (c: Credited) => (kind === 'setter' ? c.setterId : c.closerId) ?? ''
   const doing: Record<LearnedStepKey, (string | null)[]> = { doorToSet: doors.map((d) => d.user_id), setToSit: history?.sets.map(credit) ?? [], sitToSale: history?.sits.map(credit) ?? [], quoteToSale: teamQuotes.map(quoteOwner) }
-  const isTeam = (k: LearnedStepKey) => new Set(doing[k].filter((id) => !!id && team.has(id))).size >= MIN_TEAM
+  const isTeam = (k: LearnedStepKey) => {
+    const each = new Map<string, number>()
+    for (const id of doing[k]) if (id && team.has(id)) each.set(id, (each.get(id) ?? 0) + 1)
+    return Array.from(each.values()).filter((n) => n >= MIN_EACH).length >= MIN_TEAM
+  }
   const learn = (people: ReadonlySet<string>): LearnedStep[] => {
     if (byQuote) return [learnQuotes(quotesOf(people), now, [])]
     if (!history) return []
@@ -112,8 +117,7 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   const [from, cut] = [firstAt ?? now.getTime(), recentStart.getTime()]
   const mateEvents = byQuote ? teamQuotes.flatMap((q) => quoteRecords([q], nowIso).map((x) => ({ id: quoteOwner(q)!, t: Date.parse(x.at) })))
     : data.appts.filter(countsAsInspectionSet).map((a) => ({ id: (kind === 'setter' ? a.canvasser_user_id : a.closer_user_id) ?? '', t: Date.parse(a.created_at) }))
-  const same = mateEvents.filter((e) => team.has(e.id) && e.t >= from)
-  const fewer = fewerThanTeam({ ...own, recentDays, beforeDays }, { recent: same.filter((e) => e.t >= cut).length, before: same.filter((e) => e.t < cut).length, people: new Set(same.map((e) => e.id)).size })
+  const fewer = fewerThanTeam({ ...own, recentDays, beforeDays }, mateEvents.filter((e) => team.has(e.id) && e.t >= from), cut)
 
   // ── Dollars: a closer's own sales only, and only for a viewer who may see them. ──
   const rows = soldRowsOf(sales.filter((r) => kind === 'closer' && r.closer_user_id === person.id), zone)
@@ -138,7 +142,9 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
     sold: !dollars ? null : { soFar: outlook.soFar, likely: refusal ? null : outlook.likely, low: refusal ? null : outlook.low, high: refusal ? null : outlook.high, why: refusal, tested: refusal || !tested ? null : { months: tested.months, averageMiss: tested.averageMiss } },
     ...answer,
     fewer,
-    thin: steps.filter((s) => s.rate === null).map((s) => ({ key: s.key, sample: s.sample })),
+    // Someone who knocks no doors is not short of doors.
+    thin: steps.filter((s) => s.rate === null && !(s.key === 'doorToSet' && s.sample === 0)).map((s) => ({ key: s.key, sample: s.sample })),
+    freshForMs: Math.min(KEEP_MS, at(addDaysYmd(today, 1)).getTime() - now.getTime()),
     empty: firstAt === null,
     goal: goal.sales || (dollars && goal.dollars) ? { sales: goal.sales, dollars: dollars ? goal.dollars : null } : null,
   }

@@ -43,13 +43,14 @@ const STEPS_OF: Record<CoachKind, LearnedStepKey[]> = { setter: ['doorToSet', 's
 /**
  * How far behind counts as behind, for ONE person's card. A card makes up to four comparisons (two rates, each with the team and with
  * their past), so each needs a higher bar than the Forecast's: with this one, about 1 card in 20 names a step for someone who is not
- * behind at all (coaching-step.test.ts plays it out).
+ * behind at all (coaching-forecast.test.ts plays it out).
  */
 export const PERSON_BAR = 2.3
 /** The past must hold this many days for a count to be compared with it (half a quarter, as the Forecast's quarters). */
 export const MIN_PAST_DAYS = 45
-/** A "team" is at least this many other people with work in the step. */
+/** A "team" is at least this many other people, each with at least MIN_EACH records in the step. */
 export const MIN_TEAM = 2
+export const MIN_EACH = 5
 
 export type CoachAnswer = { step: CoachStep | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
 
@@ -96,17 +97,23 @@ export function coachStep(p: {
   return { step: found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null, compared: Array.from(compared) }
 }
 
-export type RecentAndBefore = { recent: number; before: number }
 /** Said as a fact, never as a step: a closer does not control what is booked for them. */
-export type FewerFact = RecentAndBefore & { recentDays: number; beforeDays: number }
+export type FewerFact = { recent: number; before: number; recentDays: number; beforeDays: number }
 /**
- * Did their work fall MORE than the rest of the team's over the same days? Measured that way, so a slow season is never held against
- * anyone. null = no, or too little to say.
+ * Did their own pace drop, AND by more than the rest of the team's over the same days? Both, each by more than chance: a slow season is
+ * never held against anyone, and nobody steady looks slow because someone else grew. Only teammates who were already working half a quarter
+ * before the last 90 days count: a new hire's work is all recent. `cut` = when those 90 days began. null = no, or too little to say.
  */
-export function fewerThanTeam(own: FewerFact, team: RecentAndBefore & { people: number }): FewerFact | null {
-  const [mine, theirs] = [own.recent + own.before, team.recent + team.before]
-  if (own.beforeDays < MIN_PAST_DAYS || mine < MIN_RATE_SAMPLE || theirs < MIN_RATE_SAMPLE || team.people < MIN_TEAM) return null
-  const [a, b] = [{ rate: own.recent / mine, sample: mine }, { rate: team.recent / theirs, sample: theirs }]
+export function fewerThanTeam(own: FewerFact, mates: readonly { id: string; t: number }[], cut: number): FewerFact | null {
+  const first = new Map<string, number>()
+  for (const m of mates) first.set(m.id, Math.min(m.t, first.get(m.id) ?? Infinity))
+  const steady = mates.filter((m) => first.get(m.id)! <= cut - MIN_PAST_DAYS * 86_400_000)
+  const mine = own.recent + own.before
+  if (own.beforeDays < MIN_PAST_DAYS || own.recentDays < 1 || mine < MIN_RATE_SAMPLE || steady.length < MIN_RATE_SAMPLE || new Set(steady.map((m) => m.id)).size < MIN_TEAM) return null
+  // Counts over days: the same test as a rate's, on how many a day.
+  const drop = own.before / own.beforeDays - own.recent / own.recentDays
+  if (drop <= Math.sqrt((mine / (own.recentDays + own.beforeDays)) * (1 / own.recentDays + 1 / own.beforeDays)) * PERSON_BAR) return null
+  const [a, b] = [{ rate: own.recent / mine, sample: mine }, { rate: steady.filter((m) => m.t >= cut).length / steady.length, sample: steady.length }]
   return a.rate < b.rate && realGap(a, b, PERSON_BAR) ? own : null
 }
 
@@ -128,6 +135,8 @@ export type CoachForecast = {
   fewer: FewerFact | null
   /** Rates this person has too few records for: what there is, and what it takes. */
   thin: { key: LearnedStepKey; sample: number }[]
+  /** How long this answer may be shown again without asking: ten minutes, less when the company's day ends sooner. */
+  freshForMs: number
   /** Nothing at all in the last year. */
   empty: boolean
   /** Their own goal for the month from Sisu. null = none set (the page then uses the one from their income goal). */
@@ -165,12 +174,12 @@ function thinLine(t: { key: LearnedStepKey; sample: number }, w: CoachWords): st
 }
 
 /** Said in place of a step. Nothing is called fine unless it was really compared. */
-export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' | 'words' | 'empty'>): string | null {
+export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' | 'words' | 'empty'>, self = false): string | null {
   if (f.step) return null
   if (f.empty) return 'Nothing recorded in the last year, so there is nothing to coach from yet.'
   const short = f.thin.length ? ` ${thinLine(f.thin[f.thin.length - 1], f.words)}` : ''
   if (!f.compared.length) return `Too early to tell.${short || ' There is no earlier rate and no team to compare with yet.'}`
-  return `Not clearly behind ${f.compared.map((c) => (c === 'team' ? 'the team' : 'their own past')).join(' or ')}.${short}`
+  return `Not clearly behind ${f.compared.map((c) => (c === 'team' ? 'the team' : self ? 'your own past' : 'their own past')).join(' or ')}.${short}`
 }
 
 /** "Fewer inspections were booked for them: 5 in the last 90 days, 150 in the 190 days before. The rest of the team did not drop as much." */

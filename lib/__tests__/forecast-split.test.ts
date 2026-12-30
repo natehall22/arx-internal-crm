@@ -221,6 +221,8 @@ it('plans at a month\'s edge: ended on the last day of the month before is not t
   // A new price: the old plan ends and another begins at the same place. Neither started nor ended.
   const two = (o: Row) => planMoves([{ ...plan('old', '2026-01-01'), included_services: [], steps: [], status: 'ended', end_date: '2026-12-05' }, { ...plan('new', '2026-12-06'), included_services: [], steps: [], ...o }] as never, '2026-12-01', '2026-12-14')
   expect([two({}).started.plans, two({}).ended.plans]).toEqual([0, 0])
+  // Mowing ended and pest control started: two different things.
+  expect([two({ trade: 'pest', price: 40 }).started, two({ trade: 'pest', price: 40 }).ended]).toEqual([{ plans: 1, perMonth: 40 }, { plans: 1, perMonth: 120 }])
   expect([two({ property_id: 'p2' }).started.plans, two({ property_id: 'p2' }).ended.plans]).toEqual([1, 1])
 })
 

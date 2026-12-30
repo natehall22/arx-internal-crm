@@ -38,7 +38,7 @@ type PlanCount = { plans: number; perMonth: number }
 export type RecurringView = PlanCount & { started?: PlanCount; ended?: PlanCount }
 
 /** Plans that began and stopped since the month began, by their own dates (`recurringPlanInForceOn`), each at its value over a full
- * year. A plan replaced by another at the same place (a new price, a new template) neither started nor ended. */
+ * year. A plan replaced by another of the same trade at the same place (a new price, a new template) neither started nor ended. */
 export function planMoves(plans: readonly ServicePlan[], monthStart: string, today: string): { started: PlanCount; ended: PlanCount } {
   const dayBefore = addDaysYmd(monthStart, -1)
   const sum = (list: ServicePlan[], day: string): PlanCount => ({
@@ -51,7 +51,7 @@ export function planMoves(plans: readonly ServicePlan[], monthStart: string, tod
   })
   const started = plans.filter((p) => recurringPlanInForceOn(p, today) === true && recurringPlanInForceOn(p, dayBefore) === false)
   const ended = plans.filter((p) => recurringPlanInForceOn(p, dayBefore) === true && recurringPlanInForceOn(p, today) === false).filter((old) => {
-    const next = started.findIndex((p) => p.customer_id === old.customer_id && p.property_id === old.property_id)
+    const next = started.findIndex((p) => p.customer_id === old.customer_id && p.property_id === old.property_id && p.trade === old.trade)
     if (next >= 0) started.splice(next, 1)
     return next < 0
   })
