@@ -591,7 +591,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
                     className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     title={b.is_active ? 'Deactivate' : 'Activate'}
                   >
-                    <span className={cn('relative inline-flex h-6 w-11 rounded-full border border-gray-500 transition-colors', b.is_active ? 'bg-accent-soft' : 'bg-gray-200')}>
+                    <span className={cn('relative inline-flex h-6 w-11 rounded-full border border-gray-500 transition-colors', b.is_active ? 'bg-accent-soft' : 'bg-gray-200')}>{/* ui-ok: an on/off switch track is round */}
                       <span className={cn('absolute top-0.5 h-[18px] w-[18px] rounded-full transition-transform', b.is_active ? 'translate-x-[22px] bg-[rgb(var(--p-t-ink,44_44_42))]' : 'translate-x-0.5 bg-[rgb(var(--p-t-gray-600,75_85_99))]')} />
                     </span>
                   </button>
