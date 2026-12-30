@@ -40,6 +40,8 @@ export function JobProgressNext({
   // A job marked materials while that step is off waits in Sold, like on the board.
   const labels = stages?.labels ?? steps.map((s) => (shortLabels && s === 'materials' ? 'Materials' : JOB_STATUS_CONFIG[s]?.label ?? s))
   const at = stages ? stages.index : raw >= 0 ? raw : status === 'materials' ? 0 : -1
+  // "Completed" and "Collected" are things that happened: their step is green, not the "you are here" color.
+  const finished = !stages && (status === 'complete' || status === 'collected')
   return (
     <div className="flex flex-col gap-4 max-md:gap-2">
       {at >= 0 && !hideStrip ? (
@@ -47,7 +49,7 @@ export function JobProgressNext({
           <ol className="flex gap-1.5" aria-label="Job progress">
             {labels.map((label, i) => (
               <li key={label} aria-current={i === at ? 'step' : undefined} className="min-w-0 flex-1">
-                <span aria-hidden="true" className={`block h-2 rounded-full ${i < at ? 'bg-green-700' : i === at ? 'bg-brand-700' : 'bg-surface-line'}`} />
+                <span aria-hidden="true" className={`block h-2 rounded-full ${i < at || (i === at && finished) ? 'bg-green-700' : i === at ? 'bg-brand-700' : 'bg-surface-line'}`} />
                 <span className={`mt-1.5 hidden truncate text-center text-ui-sm sm:block ${i === at ? 'font-semibold text-ink' : i < at ? 'text-ink' : 'text-ink-muted'}`}>
                   {label}
                 </span>

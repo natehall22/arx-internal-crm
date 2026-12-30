@@ -64,7 +64,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 ## Box tints (2026-12-29)
 - Very light tints live in `TINTS` (`lib/company-look.ts`), never a hex in a component; `tintFor` names a box's color from its title, `data-tint` overrides it, `data-tint="none"` keeps it white.
-- Pink ONLY = late, stuck or needs fixing. Green ONLY = money in or done. Gold = waiting on something. Eucalyptus = work in progress. A box with no meaning is blue, stone or white.
+- Pink ONLY = late, stuck or needs fixing (a partly-late total stays gold, its late words marked: `LateWords`). Green ONLY = money in or done. Gold = waiting on something. Eucalyptus = work in progress. A box with no meaning is blue, stone or white.
 - White: tab bars, notes, explanation strips (`details`), lists of records, tables, forms, menus. Plain, customer, crew and print pages are never tinted.
 
 ## Record side panel (2026-12-22, owner: records open on the far right; the list stays visible and clickable, no dark scrim)

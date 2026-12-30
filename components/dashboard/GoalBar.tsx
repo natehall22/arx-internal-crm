@@ -14,14 +14,12 @@ export default function GoalBar({
   label,
   current,
   goal,
-  color,
   format,
   instant = false,
 }: {
   label: string
   current: number
   goal: number
-  color: string
   format?: (n: number) => string
   /** Money: drawn as it is, never counted. */
   instant?: boolean
@@ -47,8 +45,9 @@ export default function GoalBar({
       </div>
       <div className="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
         <div
-          className={`h-full rounded-full ${color} ${
-            isComplete ? 'ring-2 ring-green-400/80 ring-offset-1 ring-offset-white' : ''
+          className={`h-full rounded-full ${
+            // Muted teal on the way, green once reached.
+            isComplete ? 'bg-green-600 ring-2 ring-green-400/80 ring-offset-1 ring-offset-white' : 'bg-cc-teal-solid'
           }`}
           style={{ width: `${shownPercentage}%` }}
         />

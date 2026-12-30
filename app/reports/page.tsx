@@ -29,8 +29,6 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  */
 type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
-/** A report card's color by its group, as on the All reports list. */
-const REPORT_TINT: Record<string, string> = { Sales: 'blue', Money: 'sage', Jobs: 'eucalyptus', Field: 'eucalyptus', Pipeline: 'eucalyptus', Payroll: 'gold' }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -101,7 +99,7 @@ function Tile({ template, preset, clock, labelled = false }: { template: ReportT
   }))
   return (
     <Link href={exploreHref(template.key, preset)} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-      <Card className="h-full p-4" data-tint={template.key === 'ar-aging' ? 'rose' : REPORT_TINT[template.group] ?? 'stone'}>
+      <Card className="h-full p-4" data-tint="none">
       <strong>{template.title}</strong>
       {result && rows.length > 0 && <div className="mt-1"><ChartLegend series={series} /></div>}
       {result === undefined && <p>Loading…</p>}

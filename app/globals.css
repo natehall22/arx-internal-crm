@@ -544,7 +544,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
     .stat-grid[data-count="5"] > :last-child { grid-column: span 2; }
   }
   @container stat-row (max-width: 35.99rem) {
-    .stat-grid.stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-grid.stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
     .stat-grid.stat-grid > * { grid-column: auto; }
     .stat-grid.stat-grid > :last-child:nth-child(odd) { grid-column: span 2; }
     .stat-grid .whitespace-nowrap[data-testid="ticker-change"] { white-space: normal; }
@@ -560,7 +560,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
   }
   @container stat-row (max-width: 43.99rem) {
     .filter-row { flex-wrap: wrap; }
-    .filter-row > * { flex: 1 1 calc(33.333% - 0.5rem); min-width: 0; max-width: none; }
+    .filter-row.filter-row > * { flex: 1 1 calc(33.333% - 0.5rem); min-width: 0; max-width: none; }
     .filter-row[data-count="2"] > *, .filter-row[data-count="4"] > * { flex-basis: calc(50% - 0.375rem); }
     .filter-row .home-value { font-size: min(var(--ui-value-size, 1.75rem), var(--row-size, 1.875rem)) !important; }
   }

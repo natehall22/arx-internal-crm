@@ -67,7 +67,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 text-[#2c2c2a]">
-      <section aria-label="Forms at a glance"><StatTiles phoneRow tiles={tiles} className="max-sm:-mx-3 max-sm:px-3" /></section>
+      <section aria-label="Forms at a glance"><StatTiles tiles={tiles} /></section>
       <a href="/signing/new" className="flex min-h-[52px] items-center justify-center rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white">Send a form</a>
 
       <section aria-labelledby="tp">

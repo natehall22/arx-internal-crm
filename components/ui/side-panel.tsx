@@ -309,12 +309,12 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
 
 /** A fact's box color, the same on every record: when and who does it blue, money in green, money still owed gold (rose once late), the person stone (gold while nobody has it). The address stays white. */
 function factTint(label: string, empty?: boolean): string {
-  if (/address/i.test(label)) return 'none'
-  if (empty && /owner|closer|crew|scheduled|date/i.test(label)) return 'gold'
-  if (/crew|schedul|date|appointment|visit|next/i.test(label)) return 'blue'
-  if (/late|overdue/i.test(label)) return 'rose'
-  if (/balance|owed|\bdue\b/i.test(label)) return 'gold'
-  if (/price|sale|paid|collected/i.test(label)) return 'sage'
+  if (/\baddress\b/i.test(label)) return 'none'
+  if (empty && /\b(owner|closer|crew|scheduled|date)\b/i.test(label)) return 'gold'
+  if (/\b(crew|schedul\w*|date|appointment|visit|next)\b/i.test(label)) return 'blue'
+  if (/\b(late|overdue)\b/i.test(label)) return 'rose'
+  if (/\b(balance|owed?|due)\b/i.test(label)) return 'gold'
+  if (/\b(paid|collected)\b/i.test(label)) return 'sage'
   return 'stone'
 }
 

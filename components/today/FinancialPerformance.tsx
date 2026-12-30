@@ -81,7 +81,7 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
   const empty = !!s && !view?.truncated && s.total === 0 && s.actual.every((v) => !v)
 
   return (
-    <Card role="region" aria-label={data.label} data-tint="sage" className="h-full p-4 sm:p-5">
+    <Card role="region" aria-label={data.label} data-tint="none" className="h-full p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-ui-lg font-semibold text-ink">{data.label}</h2>
         <label className="sr-only" htmlFor="perf-metric">Measure</label>

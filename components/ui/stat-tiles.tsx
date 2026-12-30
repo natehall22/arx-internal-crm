@@ -8,7 +8,8 @@ import { Sparkline } from '@/components/ui/sparkline'
 import { computeStatChange } from '@/lib/stat-change'
 import { hueColor } from '@/lib/color-code'
 import { openInPanel } from '@/components/ui/side-panel'
-import { TINT_ORDER, tintFor, type TintName } from '@/lib/company-look'
+import { LateWords } from '@/components/ui/late-words'
+import { TINT_ORDER, boxTint, type TintName } from '@/lib/company-look'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
 type StatTileBase = {
@@ -78,7 +79,7 @@ function Bullet({ share, target }: { share: number; target: number }) {
 const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
 
 /** A tile's box color: said, else what it means, else its turn. */
-const tileTint = (t: StatTile, i: number): TintName => t.tint ?? tintFor(t.label) ?? (t.tone === 'bad' ? 'rose' : t.tone === 'warn' ? 'gold' : t.tone === 'good' ? 'sage' : TINT_ORDER[i % TINT_ORDER.length])
+const tileTint = (t: StatTile, i: number): TintName => t.tint ?? boxTint(t.label, t.value, t.tone) ?? TINT_ORDER[i % TINT_ORDER.length]
 
 /** A filter tile is a button; one with an `href` is also a real link (open in a new tab, copy), and a plain click filters in place. */
 function TileControl({ tile: t, className, children }: { tile: StatTile; className: string; children: ReactNode }) {
@@ -159,7 +160,8 @@ const PHONE_ROW = 'max-sm:relative max-sm:[&>*]:relative max-sm:-mx-4 max-sm:fle
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
 export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false, big = false }: { /** With `compact`: a report's totals, in taller tiles with a big number. */ big?: boolean; /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
-  if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid} />
+  // Four filter boxes are a full two by two on a phone, never a row cut at the edge.
+  if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid || (tiles.length === 4 && !tiles.some((t) => t.extra))} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
   // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.
@@ -194,7 +196,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
         const extras = (
           <>
             {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden">{t.shortHint}</span><span className="hidden sm:inline">{t.hint}</span></> : t.hint}</p> : null}
+            {t.hint ? <p className="text-ui-sm text-ink-muted">{home && t.shortHint ? <><span className="sm:hidden"><LateWords text={t.shortHint} mark /></span><span className="hidden sm:inline"><LateWords text={t.hint} mark /></span></> : <LateWords text={t.hint} mark />}</p> : null}
           </>
         )
         const body = home ? (
