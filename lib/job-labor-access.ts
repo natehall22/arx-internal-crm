@@ -13,6 +13,9 @@ import { loadOrgFeatures } from '@/lib/org-features'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
+/** May this person open the company-wide labor report (and so every crew's coaching card): the job board, and every record. */
+export const mayOpenLaborReport = (canJobBoard: boolean, profile: Parameters<typeof recordScopeOf>[0]): boolean => canJobBoard && seesEveryRecord(recordScopeOf(profile))
+
 export type LaborCaller = { admin: SupabaseClient; orgId: string; withMoney: boolean }
 
 export async function laborGate(jobId?: string): Promise<{ ok: true; c: LaborCaller } | { ok: false; res: NextResponse }> {
@@ -28,7 +31,7 @@ export async function laborGate(jobId?: string): Promise<{ ok: true; c: LaborCal
   if (!access.canJobBoard) return { ok: false, res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   if (jobId) {
     if (await jobHiddenFrom(admin, profile, jobId)) return { ok: false, res: NextResponse.json({ error: 'Job not found' }, { status: 404 }) }
-  } else if (!seesEveryRecord(recordScopeOf(profile))) {
+  } else if (!mayOpenLaborReport(access.canJobBoard, profile)) {
     // The report is company-wide; a closer or a person limited to some work categories gets the job page block only.
     return { ok: false, res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   }

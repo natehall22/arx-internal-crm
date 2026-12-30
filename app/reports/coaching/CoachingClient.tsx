@@ -5,6 +5,8 @@ import { closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
+import { CrewCoaching } from '@/components/coaching/CrewCoaching'
+import { Segmented } from '@/components/ui/segmented'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
 import { ReportHeader } from '@/components/reports/ReportHeader'
@@ -176,6 +178,8 @@ export default function CoachingClient({
   tabs = null,
   canReports = false,
   canExport = false,
+  crews = false,
+  initialView = 'sales',
 }: {
   currentUserId: string
   currentUserName: string
@@ -187,6 +191,9 @@ export default function CoachingClient({
   canReports?: boolean
   /** reports:export, as the report files ask. */
   canExport?: boolean
+  /** The company clocks its own crews and this person may see them: the Sales | Crews switch (server decides). */
+  crews?: boolean
+  initialView?: 'sales' | 'crews'
 }) {
   const company = useOrgBrandNames().name
   const [lookback, setLookback] = useState<Lookback>('3mo')
@@ -196,6 +203,9 @@ export default function CoachingClient({
   const [regions, setRegions] = useState<Record<string, CoachingSeries & { close?: CloseRate }>>({})
   const [loading, setLoading] = useState(true)
   const [selectedMember, setSelectedMember] = useState<MemberTrend | null>(null)
+  const [view, setView] = useState<'sales' | 'crews'>(initialView)
+  const onCrews = crews && view === 'crews'
+  const [openCrew, setOpenCrew] = useState<string | null>(null)
   /** Admin: filtered view for one region’s reps */
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null)
 
@@ -379,7 +389,7 @@ export default function CoachingClient({
     selectedRegionId && adminRegionSections.find(s => s.key === selectedRegionId)?.displayName
 
   const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
-  const drilled = !!(selectedMember || selectedRegionId)
+  const drilled = !onCrews && !!(selectedMember || selectedRegionId)
   // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
   const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
     const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
@@ -399,25 +409,32 @@ export default function CoachingClient({
       ) : null}
       {/* The same top as every report page; a person or region opened from the table is named. */}
       <ReportHeader
-        title={selectedMember
+        title={onCrews ? 'Reports' : selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID ? 'Team (combined)' : selectedMember.name
           : selectedRegionId ? regionDrillTitle || 'Region' : 'Reports'}
-        line={selectedMember
+        line={onCrews ? 'Each crew, judged by the size of its jobs.' : selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID
             ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
             : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
           : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Sets, sits and sales, and who needs help.'}
         aside={canReports && !drilled ? <AllReportsButton /> : undefined}
-        tabs={tabs}
-        dates={
+        tabs={crews ? (
+          <>
+            {tabs}
+            <Segmented label="Coach" value={view} onChange={setView} items={[{ value: 'sales', label: 'Sales' }, { value: 'crews', label: 'Crews' }]} className="self-start" />
+          </>
+        ) : tabs}
+        dates={onCrews ? undefined :
           <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-full sm:w-52">
             {LOOKBACK_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
         }
-        exports={exportSheet ? { canExport, sheet: exportSheet } : undefined}
+        exports={exportSheet && !onCrews ? { canExport, sheet: exportSheet } : undefined}
       />
+
+      {onCrews ? <CrewCoaching openId={openCrew} onOpen={setOpenCrew} /> : <>
 
       {trendError && !loading ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -581,6 +598,7 @@ export default function CoachingClient({
           )}
         </>
       )}
+      </>}
     </PageShell>
   )
 }

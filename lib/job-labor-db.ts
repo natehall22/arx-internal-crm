@@ -279,7 +279,7 @@ const num = (v: unknown): number | null => (v === null || v === undefined || v =
 type SoldLine = { itemId: string | null; qty: number; hoursPerUnit: number | null }
 
 /** Sold lot-work lines (live, not the automatic small-order charge) with their item's crew hours per unit. Missing table = none. */
-async function loadSoldLaborLines(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Map<string, SoldLine[]>> {
+export async function loadSoldLaborLines(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Map<string, SoldLine[]>> {
   const out = new Map<string, SoldLine[]>()
   const db = orgDb(admin, orgId)
   const raw: Array<{ job_id: string; item_id: string | null; qty: number | string; auto_kind?: string | null }> = []
