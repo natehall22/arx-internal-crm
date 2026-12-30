@@ -58,6 +58,8 @@ it('only the late part of a line is marked, and never "0 overdue"', () => {
   expect(late('9 unpaid · 3 overdue')).toBe('3 overdue')
   expect(late('Overdue · Mon, Nov 30')).toBe('Overdue')
   expect(late('9 unpaid · 0 overdue')).toBeNull()
+  expect(late('10 overdue')).toBe('10 overdue')
+  expect(late('0 days late')).toBeNull()
 })
 
 // The color a box really ends up with: name, tone and number together.
@@ -113,6 +115,9 @@ it('the Completed step is green once the job is complete; Collected stays its ow
   const bars = (status: string) => Array.from(renderToStaticMarkup(createElement(JobProgressNext, { status, materialsStep: false, next: null })).matchAll(/block h-2 rounded-full (bg-[a-z0-9-]+)/g)).map((m) => m[1])
   expect(bars('complete')).toEqual(['bg-green-700', 'bg-green-700', 'bg-green-700', 'bg-green-700', 'bg-surface-line'])
   expect(bars('in_progress')[2]).toBe('bg-brand-700')
+  const lot = (index: number) => Array.from(renderToStaticMarkup(createElement(JobProgressNext, { status: 'complete', materialsStep: false, next: null, stages: { labels: ['Scheduled', 'Done', 'Paid'], index } })).matchAll(/block h-2 rounded-full (bg-[a-z0-9-]+)/g)).map((m) => m[1])
+  expect(lot(2)[2]).toBe('bg-green-700')
+  expect(lot(1)[1]).toBe('bg-brand-700')
 })
 
 it('customer, crew and print pages are never tinted', () => {

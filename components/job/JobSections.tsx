@@ -41,7 +41,7 @@ export function JobProgressNext({
   const labels = stages?.labels ?? steps.map((s) => (shortLabels && s === 'materials' ? 'Materials' : JOB_STATUS_CONFIG[s]?.label ?? s))
   const at = stages ? stages.index : raw >= 0 ? raw : status === 'materials' ? 0 : -1
   // "Completed" and "Collected" are things that happened: their step is green, not the "you are here" color.
-  const finished = !stages && (status === 'complete' || status === 'collected')
+  const finished = stages ? at === labels.length - 1 : status === 'complete' || status === 'collected'
   return (
     <div className="flex flex-col gap-4 max-md:gap-2">
       {at >= 0 && !hideStrip ? (

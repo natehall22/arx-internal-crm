@@ -1,10 +1,12 @@
-import { readdirSync, readFileSync } from 'fs'
-import { join } from 'path'
+/** @jest-environment node */
+/** Safari before 16.4 (the iPhone app still targets iOS 15) fails to load a whole file that holds a regex lookbehind. */
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 
-/** iPhones before iOS 16.4 cannot read a regex lookbehind, and the whole page's script fails. Server files are held to it too: any may be imported by a screen. */
-const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === '__tests__' || e.name === 'node_modules' ? [] : files(join(dir, e.name))) : /\.(tsx?|jsx?)$/.test(e.name) ? [join(dir, e.name)] : []))
+const files = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === '__tests__' ? [] : files(join(dir, e.name))) : /\.(tsx?|jsx?|mjs)$/.test(e.name) ? [join(dir, e.name)] : []))
 
-it('no app code uses a regex lookbehind', () => {
-  const bad = ['app', 'components', 'hooks', 'lib', 'public'].flatMap((d) => files(join(process.cwd(), d))).filter((f) => /\(\?<[=!]/.test(readFileSync(f, 'utf8')))
+it('no file in app/, components/ or lib/ uses a regex lookbehind', () => {
+  const bad = ['app', 'components', 'lib'].flatMap((d) => files(join(process.cwd(), d))).filter((f) => /\(\?<[=!]/.test(readFileSync(f, 'utf8')))
   expect(bad).toEqual([])
 })

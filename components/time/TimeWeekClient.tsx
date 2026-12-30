@@ -89,7 +89,7 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
         </Button>
       ) : null}
 
-      <section aria-label="Time at a glance"><StatTiles tiles={timeTiles(week.people, '/admin/time', weekRangeLabel)} /></section>
+      <section aria-label="Time at a glance"><StatTiles className="max-sm:[&>*:last-child]:order-first" tiles={timeTiles(week.people, '/admin/time', weekRangeLabel)} /></section>
       {show ? (
         <p className="flex flex-wrap items-center gap-2 text-base font-bold">
           {`Showing: ${show === 'look' ? 'needs a look' : 'not in payroll yet'}`}
