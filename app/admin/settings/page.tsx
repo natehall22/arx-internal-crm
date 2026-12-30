@@ -1134,7 +1134,7 @@ export default function AdminSettingsPage() {
                             style={{ backgroundColor: dispo.color }}
                           />
                         </td>
-                        <td className="px-4 py-3 max-sm:p-0 max-sm:min-w-0 max-sm:flex-1 max-sm:break-words">
+                        <td className="px-4 py-3 max-sm:p-0 max-sm:min-w-0 max-sm:basis-[calc(100%-2.5rem)] max-sm:break-words">
                           <span className="font-medium text-ink">{dispo.label}</span>
                         </td>
                         <td className="px-4 py-3 max-sm:p-0">

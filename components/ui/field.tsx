@@ -79,7 +79,7 @@ export function PercentBox({ children, className, show = true }: { children: Rea
   return (
     <span className={cn('relative block', className)}>
       {children}
-      {show ? <span aria-hidden="true" className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-base text-ink">%</span> : null}
+      {show ? <span aria-hidden="true" className="pointer-events-none absolute right-3 sm:right-8 top-1/2 -translate-y-1/2 text-base text-ink">%</span> : null}
     </span>
   )
 }

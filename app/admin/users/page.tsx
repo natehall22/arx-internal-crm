@@ -436,7 +436,7 @@ export default function UsersPage() {
     if (user.custom_role) {
       return user.custom_role.display_name
     }
-    return getRoleDisplayName(user.role as UserRole)
+    return user.role === 'owner' ? 'Owner' : getRoleDisplayName(user.role as UserRole)
   }
 
   // The ONE place that activates / deactivates a person (toggle button and the delete-refused offer).

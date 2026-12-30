@@ -163,7 +163,7 @@ export default function SubContractorsPage() {
       if (!s) return papersById.get(x.id)?.ours ? <span className="text-ui-sm text-ink">Your own crew</span> : null
       return (
         <button type="button" onClick={(e) => { e.stopPropagation(); setPapersFor(x.id) }} aria-label={`Papers for ${x.company_name}: ${s.text}`} className="inline-flex min-h-tap items-center">
-          <Badge className={`${PAPER_PILL[s.state]} whitespace-nowrap`}>{s.text} <span aria-hidden="true">›</span></Badge>
+          <Badge className={`${PAPER_PILL[s.state]} whitespace-nowrap max-sm:whitespace-normal max-sm:text-left`}>{s.text} <span aria-hidden="true">›</span></Badge>
         </button>
       )
     },
