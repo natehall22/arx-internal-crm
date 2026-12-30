@@ -200,12 +200,12 @@ export const ORG_FEATURE_DEFS = {
   },
   jobCosts: {
     label: 'Job costs, profit & purchase orders',
-    description: 'What each job costs and makes, the Job profit page, purchase orders, vendor bills and supplier orders. Off hides them; costs already recorded are kept.',
+    description: 'What each job costs and makes, the Job profit page, purchase orders, supplier bills and supplier orders. Off hides them; costs already recorded are kept.',
     hadBefore: true,
   },
   tradeBills: {
-    label: 'Trade bills (due, OK to pay, paid)',
-    description: 'On each job: when a supplier or sub bill is due, whether it is OK to pay, what was paid and with which check, what is held back, and the lien waiver. Bills due show on Today. It keeps a record only: no money moves. With Project tools on, the budget also shows ordered, billed, paid and left.',
+    label: 'Supplier bills',
+    description: 'One page to type in supplier bills and see what you owe, and on each job: when a bill is due, whether it is OK to pay, what was paid and with which check, what is held back, and the lien waiver. Bills due show on Today. It keeps a record only: no money moves. With Project tools on, the budget also shows ordered, billed, paid and left.',
     defaultOn: false,
     requires: 'jobCosts',
   },

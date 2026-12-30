@@ -284,7 +284,9 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   }
 
   const voidBill = async (po: PurchaseOrder, billId: string) => {
-    if (!window.confirm('Void this bill? Its cost comes off the job.')) return
+    const b = po.bills.find((x) => x.id === billId)
+    const does = b?.tiedPart ? 'It goes back to the cost it was part of. If the rest of that cost was already billed or deleted, the job’s total goes down instead.' : b?.tied ? 'The cost it was for goes back to what it was before.' : 'Its cost comes off the job.'
+    if (!window.confirm(`Void this bill? ${does}`)) return
     const res = await fetch(`/api/ops/purchase-orders/${po.id}/bills/${billId}`, { method: 'DELETE' })
     const json = await res.json().catch(() => ({}))
     setMessage(res.ok ? 'Bill voided.' : json.error || 'Could not void the bill')
@@ -358,7 +360,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
               )}
               {data.canBill && po.status !== 'draft' && po.status !== 'cancelled' && (
                 <div className="mt-2">
-                  <button type="button" className={btn} onClick={() => setBilling({ po, amount: '', number: '', date: '', due: '', code: '', credit: false, file: null, confirm: null, confirmKind: null, doneOver: false, doneDup: false, error: null, key: crypto.randomUUID() })}>Add vendor bill</button>
+                  <button type="button" className={btn} onClick={() => setBilling({ po, amount: '', number: '', date: '', due: '', code: '', credit: false, file: null, confirm: null, confirmKind: null, doneOver: false, doneDup: false, error: null, key: crypto.randomUUID() })}>Add supplier bill</button>
                 </div>
               )}
             </li>
@@ -535,10 +537,10 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
 
       {/* Vendor bill */}
       {billing && (
-        <div className={sheet} role="dialog" aria-modal="true" aria-label="Add vendor bill">
+        <div className={sheet} role="dialog" aria-modal="true" aria-label="Add supplier bill">
           <div className={panel}>
             <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              <h2 className="m-0 text-lg font-bold">Vendor bill · PO {billing.po.label}</h2>
+              <h2 className="m-0 text-lg font-bold">Supplier bill · PO {billing.po.label}</h2>
               <label className="block text-sm font-medium">Amount $
                 <input className={ctl} inputMode="decimal" value={billing.amount} onChange={(e) => setBilling({ ...billing, amount: e.target.value, confirm: null })} />
               </label>

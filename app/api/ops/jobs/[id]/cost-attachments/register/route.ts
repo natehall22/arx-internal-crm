@@ -44,14 +44,12 @@ export async function POST(
           ? body.jobCostLineId
           : ''
 
-    if (!rawName.trim() || !jobCostLineId) {
-      return NextResponse.json(
-        { error: 'filename and job_cost_line_id are required' },
-        { status: 400 }
-      )
+    if (!rawName.trim()) {
+      return NextResponse.json({ error: 'filename is required' }, { status: 400 })
     }
 
-    const { data: costLine } = await supabase
+    // No cost line yet = a supplier bill that is saved after its file is up; finalize still needs the line, so nothing is listed without one.
+    const { data: costLine } = !jobCostLineId ? { data: true } : await supabase
       .from('job_cost_lines')
       .select('id, job_id')
       .eq('id', jobCostLineId)

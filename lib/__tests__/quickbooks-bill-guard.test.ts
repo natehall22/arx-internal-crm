@@ -22,9 +22,9 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 const ALL = ['app', 'lib', 'components'].flatMap((d) => sourceFiles(d))
 
 describe('QuickBooks: only approved PO bills enqueue bill.recorded', () => {
-  it("the 'bill.recorded' event is written from exactly one place that records a bill, plus the sweep's catch-up of the same table", () => {
+  it("the 'bill.recorded' event is written only from the two places that record a bill (its order's sheet, the Supplier bills form), plus the sweep's catch-up of the same table", () => {
     const writers = ALL.filter((f) => /eventType:\s*'bill\.recorded'/.test(read(f))).sort()
-    expect(writers).toEqual(['lib/purchase-orders-db.ts', 'lib/quickbooks/sweep.ts'])
+    expect(writers).toEqual(['lib/bill-entry-db.ts', 'lib/purchase-orders-db.ts', 'lib/quickbooks/sweep.ts'])
   })
 
   it('the sweep only catches up ACTIVE purchase_order_bills, never job cost lines', () => {
@@ -43,6 +43,12 @@ describe('QuickBooks: only approved PO bills enqueue bill.recorded', () => {
     expect(at).toBeGreaterThan(fn)
     expect(at).toBeLessThan(next)
     expect(src.indexOf(".from('purchase_order_bills')\n    .insert", fn)).toBeLessThan(at)
+  })
+
+  it('in bill-entry-db the event comes after the bill is saved, and only for that bill', () => {
+    const src = read('lib/bill-entry-db.ts')
+    expect(src.indexOf("rpc('enter_vendor_bill'")).toBeLessThan(src.indexOf("eventType: 'bill.recorded'"))
+    expect(src).toContain("table: 'purchase_order_bills', id: saved.id }")
   })
 
   it('typed job costs never touch the outbox: the cost ledger writer and the cost-lines route do not import it', () => {

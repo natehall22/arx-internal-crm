@@ -385,50 +385,59 @@ export async function loadRecentJobCostLines(
   })
 }
 
+type NewCostLine = {
+  /** The line's own id, when the caller claimed it first (a permit's fee): the same id twice is `duplicate`, never a second cost. */
+  id?: string
+  orgId: string
+  jobId: string
+  userId: string | null
+  description: string
+  amount: number
+  costType: JobCostType
+  credit?: boolean
+  vendorId: string | null
+  source: JobCostLineSource
+  incurredOn?: string | null
+  purchaseOrderBillId?: string | null
+  /** Project tools: a cost code from the company's list (the caller has already validated it). */
+  costCode?: string | null
+}
+
+/**
+ * THE row of a new cost line: born unapproved, never reducing the commission base (NEW_COST_LINE_PAYROLL_FLAGS), credits negative. Written by
+ * `addJobCostLine`, or by the database function `enter_vendor_bill` together with its bill, so a bill never stands without its cost.
+ */
+export async function costLineRow(client: LedgerClient, args: NewCostLine) {
+  return {
+    ...(args.id ? { id: args.id } : {}),
+    org_id: args.orgId,
+    job_id: args.jobId,
+    description: args.description,
+    vendor_id: args.vendorId,
+    source: args.source,
+    amount: signedCostAmount(args.amount, args.credit === true),
+    cost_type: args.costType,
+    status: 'active',
+    incurred_on: args.incurredOn ?? (await orgTodayYmd(client as unknown as SupabaseClient, args.orgId)),
+    created_by: args.userId,
+    ...(args.purchaseOrderBillId ? { purchase_order_bill_id: args.purchaseOrderBillId } : {}),
+    ...(args.costCode ? { cost_code: args.costCode } : {}),
+    ...NEW_COST_LINE_PAYROLL_FLAGS,
+  }
+}
+
 /**
  * THE one writer of a manual-style cost line (POST /api/ops/jobs/[id]/cost-lines and a vendor bill recorded on a
- * purchase order both call it). New lines are born unapproved and never reduce the commission base
- * (NEW_COST_LINE_PAYROLL_FLAGS). `purchaseOrderBillId` ties the line to its bill: a unique index allows one line per
+ * purchase order both call it). `purchaseOrderBillId` ties the line to its bill: a unique index allows one line per
  * bill, so a retried bill can never double a cost.
  */
 export async function addJobCostLine(
   client: LedgerClient,
-  args: {
-    /** The line's own id, when the caller claimed it first (a permit's fee): the same id twice is `duplicate`, never a second cost. */
-    id?: string
-    orgId: string
-    jobId: string
-    userId: string | null
-    description: string
-    amount: number
-    costType: JobCostType
-    credit?: boolean
-    vendorId: string | null
-    source: JobCostLineSource
-    incurredOn?: string | null
-    purchaseOrderBillId?: string | null
-    /** Project tools: a cost code from the company's list (the caller has already validated it). */
-    costCode?: string | null
-  }
+  args: NewCostLine
 ): Promise<{ ok: true; line: { id: string; description: string; amount: number; cost_type: string; status: string; approved: boolean } } | { ok: false; error: string; duplicate?: boolean; missingSchema?: boolean }> {
   const { data, error } = await client
     .from('job_cost_lines')
-    .insert({
-      ...(args.id ? { id: args.id } : {}),
-      org_id: args.orgId,
-      job_id: args.jobId,
-      description: args.description,
-      vendor_id: args.vendorId,
-      source: args.source,
-      amount: signedCostAmount(args.amount, args.credit === true),
-      cost_type: args.costType,
-      status: 'active',
-      incurred_on: args.incurredOn ?? (await orgTodayYmd(client as unknown as SupabaseClient, args.orgId)),
-      created_by: args.userId,
-      ...(args.purchaseOrderBillId ? { purchase_order_bill_id: args.purchaseOrderBillId } : {}),
-      ...(args.costCode ? { cost_code: args.costCode } : {}),
-      ...NEW_COST_LINE_PAYROLL_FLAGS,
-    })
+    .insert(await costLineRow(client, args))
     .select('id, description, amount, cost_type, status, approved')
     .single()
   if (error) return { ok: false, error: error.message, duplicate: error.code === '23505', missingSchema: !!args.costCode && isMissingProjectToolsSchema(error) }

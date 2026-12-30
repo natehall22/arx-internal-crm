@@ -56,9 +56,12 @@ describe('QuickBooks outbox: who can enqueue', () => {
   it('invoice and bill events are queued only from their own writers', () => {
     expect(callersOf('enqueueRecordEvent')).toEqual([
       'app/api/ops/jobs/[id]/cancel/route.ts',
+      'lib/bill-entry-db.ts',
       'lib/invoices.ts',
       'lib/job-commission-base.ts',
       'lib/purchase-orders-db.ts',
+      // Only the "voided" line of a bill that is still there, so an owner has something to skip.
+      'lib/quickbooks/handlers.ts',
     ])
   })
 

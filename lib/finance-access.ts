@@ -17,7 +17,7 @@ function isFinanceAdminLabel(value: MaybeString): boolean {
 }
 
 /** The finance_admin custom-role label (a custom role named so records money without holding money:record). */
-function hasFinanceAdminLabel(args: { customRoleName?: MaybeString; customRoleDisplayName?: MaybeString }): boolean {
+export function hasFinanceAdminLabel(args: { customRoleName?: MaybeString; customRoleDisplayName?: MaybeString }): boolean {
   return isFinanceAdminLabel(args.customRoleName) || isFinanceAdminLabel(args.customRoleDisplayName)
 }
 

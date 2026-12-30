@@ -66,6 +66,7 @@ const API: Record<'payroll' | 'jobCosts' | 'fullReports', string[]> = {
 const OLDER: Array<[OrgFeature, string]> = [
   ['timeTracking', 'time/clock'], ['timeTracking', 'admin/time'], ['equipment', 'equipment'], ['inventory', 'inventory'],
   ['canvassing', 'mobile/leads'], ['canvassing', 'mobile/territories'], ['canvassRoofAge', 'canvass/roof-age'], ['canvassSolar', 'canvass/solar'], ['canvassWeather', 'canvass/weather'],
+  ['tradeBills', 'ops/bills'], ['tradeBills', 'ops/bills/form'], ['tradeBills', 'ops/bills/[id]'],
   ['incentives', 'sisu/leaderboard'], ['incentives', 'sisu/contests'], ['incentives', 'sisu/store'],
 ]
 /** Under a gated folder, open on purpose. */
@@ -178,7 +179,7 @@ const PAGES: Array<[OrgFeature, string]> = [
   ['payroll', 'admin/payroll/layout'], ['payroll', 'commissions/layout'], ['payroll', 'admin/bonuses/page'], ['payroll', 'admin/comp-plans/page'], ['payroll', 'admin/sisu/setter-ramp/page'], ['payroll', 'crew-bonuses/page'], ['payroll', 'my-pay/page'],
   ['jobCosts', 'admin/job-profit-tracker/page'], ['jobCosts', 'admin/suppliers/page'],
   ['fullReports', 'admin/goals/page'], ['fullReports', 'reports/coaching/page'],
-  ['timeTracking', 'admin/time/page'], ['equipment', 'equipment/page'], ['inventory', 'inventory/page'], ['canvassing', '(canvass-app)/layout'], ['incentives', 'sisu/page'], ['incentives', 'sisu/contests/page'],
+  ['tradeBills', 'ops/bills/page'], ['timeTracking', 'admin/time/page'], ['equipment', 'equipment/page'], ['inventory', 'inventory/page'], ['canvassing', '(canvass-app)/layout'], ['incentives', 'sisu/page'], ['incentives', 'sisu/contests/page'],
 ]
 describe('a direct link to a page', () => {
   it.each(PAGES)('%s: /%s goes to "Not in your plan" on Essentials, and is a plain 404 when the company turned it off itself', async (feature, page) => {

@@ -10,7 +10,7 @@
  *   - an API-connected vendor is refused (general POs go by email or "I sent it myself").
  * A vendor bill's cost goes into the job ledger through `addJobCostLine` — the one writer — once per bill.
  */
-import { firstForeignRef } from '@/lib/supabase/org-db'
+import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes } from 'crypto'
 
@@ -67,7 +67,7 @@ import { supplierChannelProblem, type SupplierOrderTransmission, type SupplierOr
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { isMissingTable } from '@/lib/supabase/errors'
-import { newBillExtras } from '@/lib/trade-bills-ready'
+import { billsPageReady, newBillExtras } from '@/lib/trade-bills-ready'
 
 export type PoScope = { jobId: string } | { workOrderId: string }
 
@@ -106,6 +106,10 @@ export type PoBillRow = {
   costLineId: string | null
   createdAt: string
   notes: string | null
+  /** Matched to a cost already on the job: voiding puts that cost back, it does not come off. */
+  tied: boolean
+  /** It took only part of that cost. */
+  tiedPart: boolean
 }
 
 export type PurchaseOrder = {
@@ -247,6 +251,8 @@ async function assemble(admin: SupabaseClient, orgId: string, rows: OrderRow[], 
       costLineId: s(b.cost_line_id),
       createdAt: String(b.created_at),
       notes: s(b.notes),
+      tied: !!b.tied_cost,
+      tiedPart: !!(b.tied_cost as { part?: unknown } | null | undefined)?.part,
     })
     billsBy.set(String(b.supplier_order_id), list)
   }
@@ -1098,6 +1104,32 @@ export type RecordBillResult =
   | { ok: true; billId: string; costLineId: string | null; status: PoStatus | null; warning: string | null }
   | { ok: false; status: number; message: string; needsConfirm?: boolean; confirmKind?: 'over' | 'duplicate' }
 
+/**
+ * What to ask before a bill goes on an order, when it may be one that is already in: the supplier's same (or nearly the same) number, or the same
+ * amount on this job where that bill has no order or one of the two has no number. Null = nothing to ask; always null for a company without
+ * Supplier bills, or before migration 202612290520 (its order card is as it was).
+ */
+async function alreadyABill(admin: SupabaseClient, orgId: string, po: PurchaseOrder, input: BillInput): Promise<string | null> {
+  if (!(await billsPageReady(admin, orgId))) return null
+  const db = orgDb(admin, orgId)
+  const say = (b: OrderRow, where: string) => `${b.is_credit ? 'A credit' : 'A bill'} from ${po.vendorName}${b.bill_number ? ` with number ${b.bill_number}` : ''} for ${formatMoney(Math.round(n(b.amount) * 100))} is already ${where}. Record this one too? It would count twice if it is the same.`
+  if (input.billNumber) {
+    const { data, error } = await admin.rpc('find_vendor_bill', { p_org: orgId, p_vendor: po.vendorId, p_number: input.billNumber })
+    if (error) throw new Error(`bill number: ${error.message}`)
+    const hit = ((data ?? []) as Array<{ id: string }>)[0]
+    if (hit) {
+      const bill = await db.from('purchase_order_bills').select('bill_number, amount, is_credit, job_id').eq('id', hit.id).maybeSingle()
+      if (bill.error) throw new Error(`bill number: ${bill.error.message}`)
+      if (bill.data) return say(bill.data as OrderRow, (bill.data as OrderRow).job_id === po.jobId ? 'entered on this job' : 'entered on another job')
+    }
+  }
+  if (!po.jobId || input.isCredit) return null
+  const { data, error } = await db.from('purchase_order_bills').select('bill_number, amount, is_credit, supplier_order_id').eq('job_id', po.jobId).eq('vendor_id', po.vendorId).eq('status', 'active').eq('is_credit', false).eq('amount', centsToDollars(input.amountCents)).limit(50)
+  if (error) throw new Error(`bills on the job: ${error.message}`)
+  const same = ((data ?? []) as OrderRow[]).find((b) => !b.supplier_order_id || !b.bill_number || !input.billNumber)
+  return same ? say(same, 'on this job') : null
+}
+
 export async function recordPoBill(
   admin: SupabaseClient,
   orgId: string,
@@ -1121,6 +1153,12 @@ export async function recordPoBill(
   if (!input.isCredit) {
     const check = checkBillAgainstPo(po.totalCents, po.billedCents, input.amountCents)
     if (check.message && !confirm.over) return { ok: false, status: 409, message: check.message, needsConfirm: true, confirmKind: 'over' }
+  }
+
+  // Supplier bills on: the same paper may already be in, from the page or another order. Ask first (one paper for two jobs is a real thing).
+  if (!confirm.duplicate) {
+    const same = await alreadyABill(admin, orgId, po, input)
+    if (same) return { ok: false, status: 409, needsConfirm: true, confirmKind: 'duplicate', message: same }
   }
 
   // The same money entered by hand on the job's cost list = a double count; ask first.
@@ -1212,10 +1250,26 @@ export async function recordPoBill(
   return { ok: true, billId, costLineId, status, warning }
 }
 
-export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: string, poId: string, billId: string): Promise<{ ok: boolean; status?: PoStatus | null; message?: string }> {
-  const { data } = await admin.from('purchase_order_bills').select('id, status, cost_line_id').eq('org_id', orgId).eq('supplier_order_id', poId).eq('id', billId).maybeSingle()
+const PAY_FIRST = 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).'
+
+/** Voids a bill. `onOrder` = only if it is on that order (the order's own route); null = the caller has checked the bill. */
+export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: string, onOrder: string | null, billId: string): Promise<{ ok: boolean; status?: PoStatus | null; message?: string }> {
+  // Every column: `tied_cost` is there only once migration 202612290520 has run.
+  const { data } = await admin.from('purchase_order_bills').select('*').eq('org_id', orgId).eq('id', billId).maybeSingle()
   const b = data as OrderRow | null
-  if (!b) return { ok: false, message: 'Bill not found.' }
+  if (!b || (onOrder && b.supplier_order_id !== onOrder)) return { ok: false, message: 'Bill not found.' }
+  const poId = s(b.supplier_order_id)
+  if (!poId || b.tied_cost) {
+    // Entered with no order, or matched to a cost that was already there: one database step voids it and puts the cost right.
+    const { error } = await admin.rpc('void_vendor_bill', { p_org: orgId, p_user: userId, p_bill: billId })
+    if (error) {
+      if (/bill_has_payments/.test(error.message)) return { ok: false, message: PAY_FIRST }
+      console.error('[purchase-orders] void', billId, error.message)
+      return { ok: false, message: 'Could not void the bill. Try again.' }
+    }
+    await enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+    return { ok: true, status: poId ? await refreshPoStatus(admin, orgId, poId) : null }
+  }
   // Same soft delete the cost list uses: drops out of every total. A line already off keeps its own day.
   const costOff = async (): Promise<boolean> => {
     if (!b.cost_line_id) return true
@@ -1237,7 +1291,7 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
   // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
   const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
   if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
-  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
+  if (paid.data?.length) return { ok: false, message: PAY_FIRST }
   if (!(await costOff())) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
   const { error } = await admin.from('purchase_order_bills').update({ status: 'void', voided_at: new Date().toISOString(), voided_by: userId }).eq('org_id', orgId).eq('id', billId)
   if (error) {
