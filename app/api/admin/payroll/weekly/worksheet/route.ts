@@ -248,6 +248,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (e) {
     console.error('GET /api/admin/payroll/weekly/worksheet', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'The worksheet could not be loaded. Refresh to try again.' }, { status: 500 })
   }
 }

@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/format'
 import { roundMoney } from '@/lib/money'
 import { cutoffYmd } from '@/lib/payroll-week-schedule'
 import { mapLimit } from '@/lib/map-limit'
-import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, oneRowPerId, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { PLAN_READ_CONCURRENCY, planOnDay, type PlanDayCache } from '@/lib/payroll-hours'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
@@ -381,9 +381,10 @@ export async function planPayrollPeriod(
     // Deterministic: the once-per-month flat bonus lands on the same job in the preview and in Approve.
     return q.order('sale_date', { ascending: true }).order('id', { ascending: true }).range(from, to)
   }
-  const candidateJobs = input.onlyJobIds?.length
+  // One row per job: a job edited between two pages must not be paid twice.
+  const candidateJobs = oneRowPerId(input.onlyJobIds?.length
     ? (await selectIn<JobRow>(Array.from(new Set(input.onlyJobIds)), (ids, from, to) => jobsPage(ids, from, to))).sort(bySaleDateThenId)
-    : await fetchSupabaseAllPages<JobRow>((from, to) => jobsPage(null, from, to))
+    : await fetchSupabaseAllPages<JobRow>((from, to) => jobsPage(null, from, to)))
   const jobIds = candidateJobs.map((j) => j.id)
   if (jobIds.length === 0) return emptyPlan()
 

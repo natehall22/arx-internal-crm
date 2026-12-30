@@ -1,7 +1,10 @@
 /** @jest-environment node */
 /** Reads by a long list of ids (KR-150): never more than 200 ids in one address, never cut at 1,000 rows, and a failed read changes nothing. */
+jest.mock('@/lib/payroll-statement-email', () => ({ sendPayrollStatementEmail: jest.fn() }))
+
 import { NextRequest } from 'next/server'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { fakePayrollRpcs } from '@/lib/test-helpers/fake-payroll-rpc'
 
 type Row = Record<string, unknown>
 const ORG = 'cccccccc-0000-4000-8000-000000000001'
@@ -10,6 +13,9 @@ let lists: number[] = []
 /** Reads that answer with an error: table, plus the column of its id list when that matters. */
 let broken: { table: string; column?: string; after?: number } | null = null
 let seen = 0
+/** Runs before the first write to a table named here: someone else working at the same time. */
+let meanwhile: ((table: string, reads: number) => void) | null = null
+let reads: Record<string, number> = {}
 
 /** The fake database, noting how many ids each `.in()` carries and failing the read a test names. */
 function client() {
@@ -26,7 +32,7 @@ function client() {
       return out === t ? watch(table, t, state) : out
     }
   } })
-  return { ...(db.client as unknown as Row), from: (t: string) => watch(t, real.from(t), {}) } as never
+  return { ...(db.client as unknown as Row), from: (t: string) => { reads[t] = (reads[t] ?? 0) + 1; meanwhile?.(t, reads[t]); return watch(t, real.from(t), {}) } } as never
 }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => client() }))
 
@@ -34,6 +40,8 @@ import { GET as promote } from '@/app/api/cron/promote-insurance-follow-ups/rout
 import { HANDOFF_INSIDE_SALES_PIPELINE_PREFIX } from '@/lib/inside-sales-follow-up'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
 import { materializePayrollPeriod } from '@/lib/legacy-payroll-materialization'
+import { approvePayWeek } from '@/lib/payroll-approve'
+import { loadPayWeek } from '@/lib/payroll-pay-week'
 import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 
 const ENV = { ...process.env }
@@ -41,7 +49,7 @@ const pad = (n: number) => String(n).padStart(4, '0')
 const N = 1200
 const every = Array.from({ length: N }, (_, i) => i)
 beforeEach(() => {
-  lists = []; broken = null; seen = 0
+  lists = []; broken = null; seen = 0; meanwhile = null; reads = {}
   process.env = { ...ENV, CRON_SECRET: 's3cret' }
   delete process.env.DEPLOYMENT_ORG_ID
   jest.spyOn(console, 'log').mockImplementation(() => {})
@@ -80,6 +88,53 @@ describe('promote-insurance-follow-ups', () => {
     expect([stage(1), stage(3)]).toEqual([new Set([null]), new Set([null])])
     expect(Array.from(stage(2))).toEqual([expect.stringMatching(/_unresponsive$/)])
     short()
+  })
+  /** Two deals due to move and one due to retire (0, 4 and 2 of the seed), read once; `change` happens after the lists were read. */
+  const small = (change: () => void) => {
+    seed()
+    for (const t of ['opportunities', 'inspection_status_updates', 'scheduled_appointments', 'activities'] as const) db.tables[t] = (db.tables[t] as Row[]).filter((r) => ['d0000', 'd0002', 'd0004'].includes(String(r.opportunity_id ?? r.id)))
+    let done = false
+    // The staff list is the last read before the first move.
+    meanwhile = (t) => { if (t === 'users' && reads.scheduled_appointments && !done) { done = true; change() } }
+  }
+  const deal = (id: string) => (db.tables.opportunities as Row[]).find((o) => o.id === id)!
+  const tally = async () => { const b = await (await run()).json(); return [b.promoted, b.retired] }
+  it('with nobody else at work, both move and one retires', async () => {
+    small(() => {})
+    expect(await tally()).toEqual([2, 1])
+    expect(db.writes.filter((w) => w.table === 'notifications')).toHaveLength(2)
+  })
+  it.each<[string, Row]>([
+    ['won', { status: 'won' }],
+    ['lost', { status: 'lost' }],
+    ['moved to another stage', { pipeline_stage: 'inside_sales_knockback' }],
+    ['claimed by someone', { assigned_user_id: 'u9' }],
+    ['given a new follow-up day', { follow_up_at: '2027-01-05T15:00:00.000Z' }],
+  ])('a deal %s since it was read is left alone, with no history line and no notice', async (_what, change) => {
+    small(() => { for (const id of ['d0000', 'd0002']) Object.assign(deal(id), change) })
+    expect(await tally()).toEqual([1, 0])
+    expect(deal('d0000')).toMatchObject(change)
+    expect(deal('d0002')).toMatchObject(change)
+    const said = db.writes.filter((w) => w.op === 'insert').flatMap((w) => w.rows).map((r) => r.opportunity_id ?? (r.data as Row).opportunity_id)
+    expect(said).toEqual(['d0004', 'd0004'])
+  })
+  it.each([['inspection', 'scheduled'], ['close', 'scheduled']])('a new %s visit booked since then keeps the deal where it is', async (appointment_type, status) => {
+    small(() => { (db.tables.scheduled_appointments as Row[]).push({ id: 'new', org_id: ORG, opportunity_id: 'd0000', appointment_type, status, scheduled_for: new Date(Date.now() + DAY).toISOString() }) })
+    expect(await tally()).toEqual([1, 1])
+    expect(deal('d0000').pipeline_stage).toBeNull()
+  })
+  it('stops between two deals at its time limit, and the next run goes on', async () => {
+    seed()
+    const real = Date.now
+    let late = 0
+    jest.spyOn(Date, 'now').mockImplementation(() => real() + late)
+    meanwhile = () => { if (db.writes.filter((w) => w.table === 'opportunities').length >= 10) late = 250_000 }
+    const first = await (await run()).json()
+    expect(first).toEqual({ orgs: 1, promoted: 10, retired: 0, failedOrgs: [], stoppedEarly: true })
+    // Whole moves only: each has its history line.
+    expect(db.writes.filter((w) => w.table === 'activities')).toHaveLength(10)
+    meanwhile = null; late = 0
+    expect(await (await run()).json()).toEqual({ orgs: 1, promoted: N / 4 - 10, retired: N / 4, failedOrgs: [] })
   })
   it.each([
     ['the deals', { table: 'opportunities' }],
@@ -128,6 +183,21 @@ describe('payroll over 1,200 finished jobs with two payments each', () => {
     expect(r.eligibleJobs).toBe(N)
     short()
   })
+  it('a job read on two pages is one job', async () => {
+    seed()
+    // The page boundary moves while it is read: job 999 of the first page is the first of the second too.
+    const jobs = db.tables.production_jobs as Row[]
+    let pages = 0
+    meanwhile = (t) => { if (t === 'production_jobs' && ++pages === 2) jobs.push({ ...jobs.find((j) => j.sale_date === '2026-01-15')!, id: 'j-early', sale_date: '2026-01-01' }) }
+    const plan = await planPayrollPeriod(client(), { orgId: ORG, periodId: 'p1', now: new Date('2026-12-29T12:00:00Z') } as never)
+    expect(pages).toBeGreaterThan(1)
+    expect(plan.eligibleJobs).toBe(N)
+    seed()
+    pages = 0
+    const again = db.tables.production_jobs as Row[]
+    meanwhile = (t) => { if (t === 'production_jobs' && ++pages === 2) again.push({ ...again[0], id: 'j-early', sale_date: '2026-01-01' }) }
+    expect((await materializePayrollPeriod(client(), { orgId: ORG, periodId: 'p1', actorUserId: 'u' })).eligibleJobs).toBe(N)
+  })
   it('a failed payment read stops the plan, never "not funded"', async () => {
     seed()
     broken = { table: 'job_payments', after: 5 }
@@ -140,4 +210,37 @@ describe('payroll over 1,200 finished jobs with two payments each', () => {
     expect(new Set(Array.from(m.values()).map((c) => `${c.source} ${c.cents}`))).toEqual(new Set(['paid 1025']))
     short()
   })
+})
+
+describe('Pay this week with 1,200 waiting jobs, each with its own customer', () => {
+  const NOW = new Date('2026-10-22T20:00:00Z')
+  const seed = () => {
+    const plan = { id: 'plan', org_id: ORG, name: 'Closer', plan_type: 'percentage', base_percentage: 7, is_active: true }
+    const job = (id: string, status: string, more: Row = {}) => ({ id, org_id: ORG, job_number: id, status, address_text: '12 Elm St', sale_date: '2026-10-05', sale_amount: 20000, commission_comp_base: 20000, commission_pre_tax_subtotal: 20000, dealer_fee_amount: 0, salesperson_id: 'c1', project_id: null, payroll_settled_externally_at: null, completed_at: null, ...more })
+    db = createFakeDb({
+      orgs: [{ id: ORG, settings: {} }],
+      payroll_periods: [],
+      users: [{ id: 'c1', org_id: ORG, full_name: 'Jordan Vale', role: 'sales_rep', active: true }, { id: 'owner', org_id: ORG, full_name: 'Owner', role: 'admin', active: true, is_super_admin: true }],
+      comp_plans: [plan],
+      user_comp_plans: [{ id: 'up', user_id: 'c1', org_id: ORG, comp_plan_id: 'plan', effective_from: '2026-01-01', effective_to: null, override_percentage: null, hourly_rate_override: null }],
+      customers: every.map((i) => ({ id: `k${pad(i)}`, org_id: ORG, name: `Customer ${i}` })),
+      production_jobs: [job('paid', 'complete', { completed_at: '2026-10-10T15:00:00Z', customer_id: 'k0000' }), ...every.map((i) => job(`j${pad(i)}`, 'sold', { customer_id: `k${pad(i)}` }))],
+      job_payments: [{ id: 'y', job_id: 'paid', amount_cents: 2_000_000, funding_status: 'cleared', paid_at: '2026-10-12', created_at: '2026-10-12T12:00:00Z' }],
+    }, { maxRows: 1000, relations: { user_comp_plans: { comp_plans: { table: 'comp_plans', fk: 'comp_plan_id' } } }, rpc: fakePayrollRpcs })
+  }
+  it('opens with every job on it, and approves', async () => {
+    seed()
+    const week = await loadPayWeek(client(), ORG, NOW)
+    expect(week.totals).toEqual({ amount: 1400, people: 1 })
+    expect(week.waiting).toHaveLength(N)
+    expect(new Set(week.waiting.map((w) => w.jobNumber)).size).toBe(N)
+    const res = await approvePayWeek(client(), { orgId: ORG, actorUserId: 'owner', periodId: week.period.id, expectedTotal: 1400, now: NOW })
+    expect(res).toMatchObject({ ok: true, total: 1400 })
+    short()
+  }, 60_000)
+  it.each(['production_jobs', 'customers'])('a failed read of %s fails the week, never a line with no name', async (table) => {
+    seed()
+    broken = { table, column: 'id', after: 2 }
+    await expect(loadPayWeek(client(), ORG, NOW)).rejects.toThrow('URI too long')
+  }, 60_000)
 })

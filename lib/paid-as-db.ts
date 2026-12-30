@@ -21,7 +21,7 @@ import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { orgDb } from '@/lib/supabase/org-db'
 import { withTimeout } from '@/lib/host-handoff'
 import { isMissingTable } from '@/lib/supabase/errors'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isCalendarDateString } from '@/lib/time-frames'
 import { isUuid } from '@/lib/uuid'
 
@@ -147,9 +147,8 @@ const refused = (e: { code?: string }) => (isMissingTable(e) ? fail(409, NOT_REA
 
 /** Everyone named must be a person of this company who can be paid here (never another company's id, never a crew's own login). */
 async function allMine(admin: SupabaseClient, orgId: string, ids: string[]): Promise<boolean> {
-  const { data, error } = await orgDb(admin, orgId).from('users').select('id, role').in('id', ids)
-  if (error) throw error
-  return ((data ?? []) as Array<{ id: string; role: string | null }>).filter((u) => u.role !== SUB_LOGIN_ROLE).length === ids.length
+  const people = await selectIn<{ id: string; role: string | null }>(ids, (part) => orgDb(admin, orgId).from('users').select('id, role').in('id', part))
+  return people.filter((u) => u.role !== SUB_LOGIN_ROLE).length === ids.length
 }
 
 /** Set one or many people to a type from a day (`startsOn` null = from the start). Someone who already has that type on that day is left alone, so a double tap adds nothing. */

@@ -5,7 +5,7 @@ import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } fr
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { roundMoney } from '@/lib/money'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
-import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, oneRowPerId, selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   buildAdditiveParticipantsForJob,
   loadDerivedCommissionContext,
@@ -247,9 +247,10 @@ export async function materializePayrollPeriod(
     // Pages need an order; this is the one the pay-week planner uses.
     return q.order('sale_date', { ascending: true }).order('id', { ascending: true }).range(from, to)
   }
-  const candidateJobs = input.onlyJobIds?.length
+  // One row per job: a job edited between two pages must not be paid twice.
+  const candidateJobs = oneRowPerId(input.onlyJobIds?.length
     ? await selectIn<JobRow>(Array.from(new Set(input.onlyJobIds)), (ids, from, to) => jobsPage(ids, from, to))
-    : await fetchSupabaseAllPages<JobRow>((from, to) => jobsPage(null, from, to))
+    : await fetchSupabaseAllPages<JobRow>((from, to) => jobsPage(null, from, to)))
   const jobIds = candidateJobs.map((j) => j.id)
   // Invoice sales tax is owed on top of sale_amount (lib/job-invoice-tax.ts); 0 for jobs without it.
   const invoiceTaxByJob = jobIds.length ? await loadJobInvoiceFacts(supabase, jobIds) : new Map<string, JobInvoiceFacts>()

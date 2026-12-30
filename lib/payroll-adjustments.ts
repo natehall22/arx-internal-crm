@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 import { roundMoney } from '@/lib/money'
 import { streetOf } from '@/lib/payroll-pay-sheet'
@@ -55,16 +56,15 @@ async function recurringLineWho(admin: SupabaseClient, orgId: string, rows: Arra
   const planIds = Array.from(new Set(rows.filter((r) => r.kind === 'recurring_commission' && r.service_plan_id).map((r) => r.service_plan_id as string)))
   if (!planIds.length) return out
   const db = orgDb(admin, orgId)
-  const { data: plans } = await db.from('service_plans').select('id, customer_id, property_id').in('id', planIds)
-  const ps = (plans ?? []) as Array<{ id: string; customer_id: string | null; property_id: string | null }>
+  const ps = await selectIn<{ id: string; customer_id: string | null; property_id: string | null }>(planIds, (part) => db.from('service_plans').select('id, customer_id, property_id').in('id', part))
   const cIds = Array.from(new Set(ps.map((p) => p.customer_id).filter(Boolean))) as string[]
   const pIds = Array.from(new Set(ps.map((p) => p.property_id).filter(Boolean))) as string[]
   const [cs, pr] = await Promise.all([
-    cIds.length ? db.from('customers').select('id, name').in('id', cIds) : Promise.resolve({ data: [] }),
-    pIds.length ? db.from('properties').select('id, address_line1').in('id', pIds) : Promise.resolve({ data: [] }),
+    selectIn<{ id: string; name: string | null }>(cIds, (part) => db.from('customers').select('id, name').in('id', part)),
+    selectIn<{ id: string; address_line1: string | null }>(pIds, (part) => db.from('properties').select('id, address_line1').in('id', part)),
   ])
-  const cName = new Map(((cs.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name ?? '']))
-  const pAddr = new Map(((pr.data ?? []) as Array<{ id: string; address_line1: string | null }>).map((p) => [p.id, p.address_line1 ?? '']))
+  const cName = new Map(cs.map((c) => [c.id, c.name ?? '']))
+  const pAddr = new Map(pr.map((p) => [p.id, p.address_line1 ?? '']))
   for (const p of ps) out.set(p.id, { customer: cName.get(p.customer_id ?? '') || undefined, address: streetOf(pAddr.get(p.property_id ?? '')) })
   return out
 }

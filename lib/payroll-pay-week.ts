@@ -4,7 +4,7 @@
  *  - approved: the stored payout lines of the locked period
  * Both are composed by `composeWeek`, so the people list, the by-job view, the totals and the CSV cannot disagree.
  */
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { computePeriodUnitEarningsForUser, loadStoredUnitEarnings, type PeriodUnitEarningsResult, type UnitEarnings } from '@/lib/comp-plan-period-unit-earnings'
@@ -500,16 +500,13 @@ export async function loadUnits(admin: SupabaseClient, orgId: string, period: Pa
 
 export async function loadJobs(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, JobInfo>> {
   const out = new Map<string, JobInfo>()
-  if (ids.length === 0) return out
-  const { data, error } = await admin.from('production_jobs').select('id, job_number, address_text, commission_comp_base, customer_id').eq('org_id', orgId).in('id', ids)
-  if (error) throw error
-  const cids = Array.from(new Set((data ?? []).map((j) => j.customer_id as string | null).filter(Boolean))) as string[]
-  const cname = new Map<string, string>()
-  if (cids.length) {
-    const { data: cs } = await admin.from('customers').select('id, name').eq('org_id', orgId).in('id', cids)
-    for (const c of cs ?? []) cname.set(c.id as string, (c.name as string) || '')
-  }
-  for (const j of data ?? []) out.set(j.id as string, { ...(j as unknown as JobInfo), customer_name: cname.get(j.customer_id as string) ?? null })
+  // Every waiting job is in `ids`: read in parts, and a failed read (the names too) fails the week, never a line with no name.
+  const jobs = await selectIn<Omit<JobInfo, 'customer_name'> & { customer_id: string | null }>(Array.from(new Set(ids)), (part) =>
+    admin.from('production_jobs').select('id, job_number, address_text, commission_comp_base, customer_id').eq('org_id', orgId).in('id', part))
+  const cids = Array.from(new Set(jobs.map((j) => j.customer_id).filter((id): id is string => !!id)))
+  const customers = await selectIn<{ id: string; name: string | null }>(cids, (part) => admin.from('customers').select('id, name').eq('org_id', orgId).in('id', part))
+  const cname = new Map(customers.map((c) => [c.id, c.name || '']))
+  for (const j of jobs) out.set(j.id, { ...j, customer_name: cname.get(j.customer_id ?? '') ?? null })
   return out
 }
 

@@ -180,7 +180,7 @@ export async function comingCloseVisits(admin: SupabaseClient, orgId: string, de
 }
 
 /**
- * Inside sales does not call while a close visit is booked: whatever queue the deal waits in (also after the nightly job put it there), its
+ * Inside sales does not call while a close visit is booked: whatever queue the deal waits in (also after the hourly job put it there), its
  * follow-up moves to 2 days after the visit. Only ever later, never earlier.
  */
 export async function holdInsideSales(admin: SupabaseClient, orgId: string, opportunityId: string): Promise<void> {
