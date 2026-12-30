@@ -331,7 +331,7 @@ function Needed({ data, plan, tryDoors, onTry }: { data: ForecastData; plan: Pla
     <div>
       <p className="m-0 text-ui-base font-semibold">{usd(plan.dollars)} over {plural(plan.target.workdays, 'working day')} takes:</p>
       <table className="mt-1 w-full border-collapse text-ui-base tabular-nums">
-        <thead><tr className="border-b border-surface-line text-right text-ui-sm"><th scope="col" className="py-2 text-left"><span className="sr-only">What</span></th><th scope="col" className="px-1 py-2">In all</th><th scope="col" className="px-1 py-2">A working day</th><th scope="col" className="py-2 pl-1">You do now</th></tr></thead>
+        <thead><tr className="border-b border-surface-line text-right text-ui-sm"><th scope="col" className="py-2 text-left"><span className="sr-only left-0">What</span></th><th scope="col" className="px-1 py-2">In all</th><th scope="col" className="px-1 py-2">A working day</th><th scope="col" className="py-2 pl-1">You do now</th></tr></thead>
         <tbody>{plan.stages!.map((s) => {
           const l = stageLine(s, data.pace[s.stage]?.now)
           return <tr key={s.stage} className="border-b border-surface-line text-right"><th scope="row" className="py-2 pr-2 text-left font-semibold">{STAGE_LABEL[s.stage]}</th><td className="px-1">{l.need}</td><td className="px-1 font-semibold">{l.each}</td><td className="pl-1">{l.pace ?? '–'}</td></tr>

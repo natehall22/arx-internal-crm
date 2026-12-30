@@ -7,6 +7,6 @@ const LATE = /(\b\d+ overdue\b|\b\d+ days? late\b|\boverdue\b)/i
 export function LateWords({ text, mark }: { text: string; mark?: boolean }) {
   const parts = text.split(LATE)
   if (parts.length === 1) return <>{text}</>
-  const cls = mark ? 'whitespace-nowrap rounded-ui bg-red-100 px-1.5 font-semibold text-red-900' : 'font-semibold text-danger'
+  const cls = mark ? 'rounded-ui bg-red-100 px-1.5 font-semibold text-red-900' : 'font-semibold text-danger'
   return <>{parts.map((p, i) => <Fragment key={i}>{i % 2 && !p.startsWith('0 ') ? <span className={cls} data-late>{p}</span> : p}</Fragment>)}</>
 }

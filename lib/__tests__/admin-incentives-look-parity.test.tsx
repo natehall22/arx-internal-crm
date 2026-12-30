@@ -1,0 +1,197 @@
+/**
+ * Restyling Admin → Sisu → Heats / Cycles / Badges must not change what it says, does or sends. The snapshot was written by
+ * running this file on the screen BEFORE the restyle (feat/light-tints fcaa278d) with the same sample data.
+ */
+import { act, fireEvent, render, screen } from '@testing-library/react'
+
+import { HARNESS_ADMIN_INCENTIVES as DATA, HARNESS_PAYOUT_QUEUE } from '@/e2e/fixtures'
+import { formatDate } from '@/lib/format'
+import AdminIncentivesClient from '@/app/admin/sisu/incentives/AdminIncentivesClient'
+
+let did: string[] = []
+jest.mock('next/navigation', () => ({ usePathname: () => '/admin/sisu/incentives', useRouter: () => ({ replace: (u: string) => did.push(`GO ${u}`) }) }))
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_York' }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign((m: string) => did.push(`TOAST ${m}`), { error: (m: string) => did.push(`ERROR ${m}`), success: (m: string) => did.push(`OK ${m}`) }) }))
+jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async (o: unknown) => { did.push(`CONFIRM ${JSON.stringify(o)}`); return true } }))
+
+// The new heat and cycle forms start on today: hold the day still, leave the timers real.
+beforeAll(() => {
+  const real = Date
+  const now = real.parse('2026-12-29T17:00:00Z')
+  global.Date = class extends real {
+    constructor(...a: unknown[]) { super(...((a.length ? a : [now]) as [number])) }
+    static now() { return now }
+  } as DateConstructor
+})
+
+const serve = (data: unknown, ok = true) => {
+  did = []
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const body = init?.body
+    did.push(`${init?.method ?? 'GET'} ${url}${body ? ` ${typeof body === 'string' ? body : `file:${((body as FormData).get('file') as File).name}`}` : ''}`)
+    const u = String(url)
+    return { ok, status: ok ? 200 : 500, json: async () => (!ok ? { error: 'The database is busy.' } : u.includes('payout_queue') ? HARNESS_PAYOUT_QUEUE : u.includes('/image') ? { image_url: 'https://example.test/badge.png' } : data) }
+  }) as never
+}
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
+const named = (name: string) => Array.from(document.querySelectorAll<HTMLElement>('button')).filter((b) => clean(b.textContent ?? '') === name || b.title === name)
+/** A tap. The kit's tabs pick on mouse down, a plain button on click. */
+const tap = async (name: string, nth = 0) => {
+  const el = named(name)[nth]
+  if (!el) throw new Error(`no button "${name}" #${nth}`)
+  if (el.getAttribute('role') === 'tab') fireEvent.mouseDown(el)
+  fireEvent.click(el)
+  await flush()
+}
+const type = (placeholder: string, value: string) => fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } })
+const pick = (value: string) => {
+  const select = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === value))!
+  fireEvent.change(select, { target: { value } })
+}
+
+/** Every amount, button, link and box on the screen, and which of the sample's words are on it. */
+function said() {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  const money: string[] = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) money.push(...(n.textContent?.match(/[-+−]?\$\d[\d,]*(\.\d\d)?/g) ?? []))
+  const text = clean(document.body.textContent ?? '')
+  const words = [
+    ...DATA.heats.flatMap((h) => [h.name, h.description, String(h.threshold), h.reward_note, h.starts_at.split('T')[0], h.ends_at.split('T')[0]]),
+    ...DATA.cycles.flatMap((c) => [c.label, c.cadence, c.starts_at.split('T')[0], c.ends_at.split('T')[0]]),
+    ...DATA.badges.flatMap((b) => [b.name, b.description]),
+    ...DATA.users.map((u) => u.full_name),
+    'Inspections Set', 'Closed Sales', 'Doors Knocked', 'Close Rate (%)', 'Doors Knocked Milestone (weekly threshold) (300)', 'First Closed Sale', 'Heat Winner',
+    'On payroll — pending owner approval', 'pay by hand', 'No qualified winners for this cycle yet', 'No Heats found', 'No cycles created yet', 'No badges created yet',
+    'Name is required', 'Cash and gift-card rewards are set by an owner or admin.', 'Winners show up in the prize store for the owner to approve and hand out. No money, no points.',
+    'Save the badge first, then you can upload a custom image.', 'Recognition', 'Prize · Company hat', 'The database is busy.', 'Not yet locked', 'Locked', 'Open', 'Draft', 'Active', 'Completed', 'Cancelled',
+    'All roles', 'Field Marketer / Setter', 'Closer', 'Sales Manager', 'Visible on leaderboard', 'Team members can see this Heat and their progress',
+  ].filter(Boolean) as string[]
+  // A date may be drawn in words ("Dec 1, 2026"): the same day.
+  const there = (w: string) => text.includes(w) || (/^\d{4}-\d{2}-\d{2}$/.test(w) && text.includes(formatDate(w)))
+  return {
+    money: money.sort(),
+    buttons: Array.from(document.querySelectorAll('button')).map((b) => `${clean(b.textContent ?? '') || b.title}${b.disabled ? ' [off]' : ''}`).sort(),
+    links: Array.from(document.querySelectorAll('a')).map((a) => `${clean(a.textContent ?? '')} -> ${a.getAttribute('href')}`).sort(),
+    boxes: Array.from(document.querySelectorAll<HTMLInputElement>('input, select, textarea')).map((i) => `${i.tagName.toLowerCase()} ${i.type} ${i.type === 'checkbox' ? i.checked : i.type === 'file' ? '' : i.value} ${i.placeholder ?? ''}${i.disabled ? ' [off]' : ''}${i instanceof HTMLSelectElement ? ` of ${Array.from(i.options).map((o) => `${o.value}=${o.textContent}`).join('|')}` : ''}${i.accept ? ` accept ${i.accept}` : ''}${i.maxLength > 0 ? ` max ${i.maxLength}` : ''}${i.min ? ` min ${i.min}` : ''}${i.step ? ` step ${i.step}` : ''}`),
+    words: Array.from(new Set(words.filter(there))).sort(),
+    did: did.slice(),
+  }
+}
+const see = (label: string) => expect(said()).toMatchSnapshot(label)
+const open = async (data: unknown = DATA, ok = true, tab?: 'badges') => {
+  serve(data, ok)
+  render(<AdminIncentivesClient currentUserId="me" initialTab={tab} />)
+  await flush()
+}
+
+describe('the Sisu heats, cycles and badges screen says and does the same after the restyle', () => {
+  it('heats: the list and its filters', async () => {
+    await open()
+    see('all')
+    for (const f of ['Active', 'Draft', 'Completed', 'All']) { await tap(f); see(f) }
+  })
+
+  it('heats: the four steps of a new heat, then publish', async () => {
+    await open()
+    await tap('+ New Heat'); see('step 1')
+    type('e.g., June Inspection Blitz', 'Blitz')
+    type('Short description shown to the team', 'Go')
+    pick('closed_sales'); type('e.g., 10', '12'); see('step 1 filled')
+    await tap('Next →'); see('step 2 cash')
+    await tap('Recognition Only'); see('step 2 recognition')
+    await tap('Prize'); see('step 2 prize')
+    pick('Cooler'); see('step 2 prize picked')
+    await tap('Gift Card'); type('e.g., 100', '75'); type('e.g., "Amazon gift card via manager"', 'From Sam'); see('step 2 gift card')
+    await tap('← Back'); see('back on 1')
+    await tap('Next →'); await tap('Next →'); see('step 3')
+    const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[type=checkbox]'))
+    fireEvent.click(boxes()[1]); fireEvent.click(boxes()[4]); see('step 3 one role, hidden')
+    fireEvent.click(boxes()[0]); see('step 3 all roles')
+    await tap('Next →'); see('review')
+    await tap('Publish Now'); see('published')
+  })
+
+  it('heats: missing answers are said, a draft saves, Cancel closes', async () => {
+    await open()
+    await tap('+ New Heat')
+    for (let i = 0; i < 3; i++) await tap('Next →')
+    await tap('Save as Draft'); see('nothing filled')
+    for (let i = 0; i < 3; i++) await tap('← Back')
+    type('e.g., June Inspection Blitz', 'Blitz'); type('e.g., 10', '3')
+    await tap('Next →'); await tap('Recognition Only'); await tap('Next →'); await tap('Next →'); await tap('Save as Draft'); see('saved draft')
+    await tap('+ New Heat'); await tap('Cancel'); see('closed')
+  })
+
+  it('heats: edit, publish a finished one, and cancel', async () => {
+    await open()
+    await tap('Edit', 0); see('edit step 1')
+    for (let i = 0; i < 3; i++) await tap('Next →')
+    see('edit review')
+    await tap('Save Changes'); see('saved')
+    await tap('Edit', 2)
+    for (let i = 0; i < 3; i++) await tap('Next →')
+    see('completed heat review')
+    for (let i = 0; i < 3; i++) await tap('← Back')
+    await tap('Cancel', named('Cancel').length - 1)
+    await tap('Cancel', 0); see('cancel asked')
+  })
+
+  it('heats: a person who may not set money', async () => {
+    await open({ ...DATA, heatOptions: { canSetMoneyReward: false, metrics: ['inspections_set'], rewardTypes: ['recognition'], prizeItems: [] } })
+    await tap('+ New Heat'); see('step 1')
+    await tap('Next →'); see('step 2')
+  })
+
+  it('cycles: list, new cycle, payout queue and lock', async () => {
+    await open()
+    await tap('Cycles (2)'); see('cycles')
+    await tap('+ New Cycle'); see('new cycle')
+    await tap('Create Cycle'); see('no label')
+    type('e.g., "Week of 2026-06-08" or "June 2026"', 'January 2027'); pick('monthly')
+    await tap('Create Cycle'); see('created')
+    await tap('+ New Cycle'); await tap('Cancel'); see('closed')
+    await tap('Payout Queue'); see('payout open week')
+    await tap('Lock Cycle', named('Lock Cycle').length - 1); see('locked from the queue')
+    await tap('Close'); await tap('View Payout'); see('payout locked month')
+    await tap('Close'); await tap('Lock Cycle'); see('locked from the list')
+  })
+
+  it('badges: list, on and off, edit with a picture, award, new', async () => {
+    await open(DATA, true, 'badges'); see('badges')
+    await tap('Deactivate'); see('turned off')
+    await tap('Activate'); see('turned on')
+    await tap('Edit', 0); see('edit')
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'medal.png', { type: 'image/png' })] } }); await flush(); see('uploaded')
+    await tap('Remove'); see('removed')
+    await tap('Update Badge'); see('updated')
+    await tap('Award Manually', 0); see('award')
+    pick('u2'); type('Why are you awarding this?', 'Great week'); see('award filled')
+    await tap('Award Badge'); see('awarded')
+    await tap('+ New Badge'); see('new')
+    await tap('Create Badge'); see('no name')
+    type('e.g., Inspection All-Star', 'All-Star'); pick('close_rate_threshold'); type('e.g., 50', '40'); see('new filled')
+    await tap('Create Badge'); see('created')
+    await tap('+ New Badge'); await tap('Cancel'); see('closed')
+  })
+
+  it('tabs change the address', async () => {
+    await open()
+    await tap('Badges (3)'); await tap('Heats (4)'); see('there and back')
+  })
+
+  it('empty, then seeding the default badges', async () => {
+    await open({ heats: [], cycles: [], badges: [], users: [], heatOptions: DATA.heatOptions })
+    see('heats')
+    await tap('Draft'); see('heats draft')
+    await tap('Cycles (0)'); see('cycles')
+    await tap('Badges (0)'); see('badges')
+    await tap('Seed Default Badges'); see('seeded')
+  })
+
+  it('a load that fails says why', async () => {
+    await open(DATA, false)
+    see('error')
+  })
+})
