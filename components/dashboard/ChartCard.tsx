@@ -188,7 +188,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
   }
 
   return (
-    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
+    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} data-tint={chart.chart === 'progress' ? 'eucalyptus' : 'none'} aria-label={chart.label}>
       <div className="mb-3">
         <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
         <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>

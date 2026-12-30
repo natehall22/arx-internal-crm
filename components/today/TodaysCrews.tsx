@@ -52,7 +52,7 @@ export function NextWorkLink({ next }: { next?: { day: string; line: string } })
 export function TodaysCrews({ rows, total, link, next, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; next?: { day: string; line: string }; empty?: string }) {
   return (
     <section aria-label="Today's schedule">
-      <Card className="p-4 sm:p-5">
+      <Card data-tint="blue" className="p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <h2 className="py-2 text-ui-lg font-semibold text-ink">Today’s schedule</h2>
         {link ? <Link href={link.href} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{link.label}</Link> : null}

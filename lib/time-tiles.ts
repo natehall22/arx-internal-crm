@@ -32,6 +32,6 @@ export function timeTiles(people: readonly TimePerson[] | null, base = '/admin/t
     { key: 'hours', label: 'Paid hours', value: hours === null ? null : `${hours.toLocaleString('en-US')} h`, hint: weekLabel },
     { key: 'people', label: 'People with time', value: people ? people.length : null },
     { key: 'look', label: 'Needs a look', value: looks, hint: 'flagged, or payroll differs', tone: looks ? 'warn' : undefined, href: `${base}?show=look` },
-    { key: 'nopayroll', label: 'Not in payroll yet', value: n(notInPayroll), tone: n(notInPayroll) ? 'warn' : undefined, phoneOrder: -1, href: `${base}?show=nopayroll` },
+    { key: 'nopayroll', label: 'Not in payroll yet', value: n(notInPayroll), tone: n(notInPayroll) ? 'warn' : undefined, href: `${base}?show=nopayroll` },
   ]
 }
