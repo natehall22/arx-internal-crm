@@ -114,7 +114,9 @@ export type ForecastReads = {
   deals: Promise<DealRead[]>
   sits: Promise<{ opportunity_id: string; sat_at: string | null }[]>
   sales: Promise<SignedRow[]>
-  jobs: Promise<{ id: string; status: string | null; project_id: string | null }[]>
+  jobs: Promise<{ id: string; status: string | null; project_id: string | null; customer_id?: string | null; property_id?: string | null; category?: string | null; sale_amount?: number | string | null; sale_date?: string | null; created_at?: string | null }[]>
+  /** The deal behind each live job's project. */
+  dealOfProject: Promise<Map<string, string | null>>
   visits: Promise<{ id: string; opportunity_id: string | null; lead_id: string | null; scheduled_for: string; status: string | null; created_at: string | null; appointment_type: string | null }[]>
   results: Promise<{ id: string; appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at: string | null }[]>
   quotes: Promise<{ id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_at: string | null; updated_at: string | null }[]>
@@ -128,11 +130,17 @@ export type ForecastReads = {
 export function startForecastReads(admin: SupabaseClient, orgId: string): ForecastReads {
   const db = orgDb(admin, orgId)
   const all = <T>(table: string, cols: string, id = 'id') => fetchSupabaseAllPages<T>((a, b) => db.from(table).select(cols).order(id).range(a, b))
+  const jobs: ForecastReads['jobs'] = all('production_jobs', 'id, status, project_id, customer_id, property_id, category, sale_amount, sale_date, created_at')
   const reads: ForecastReads = {
     deals: all('opportunities', 'id, customer_id, lead_id, status, insurance_stage, estimated_value, inspection_outcome, inspection_outcome_at, created_at, updated_at'),
     sits: all('rpt_sits', 'opportunity_id, sat_at', 'opportunity_id'),
     sales: fetchSignedContracts(admin, orgId, '1970-01-01T00:00:00Z', '9999-12-31T00:00:00Z'),
-    jobs: all('production_jobs', 'id, status, project_id'),
+    jobs,
+    // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is open work again.
+    dealOfProject: jobs.then(async (list) => {
+      const live = Array.from(new Set(list.filter((j) => j.status !== CANCELLED_JOB_STATUS && j.project_id).map((j) => j.project_id as string)))
+      return new Map((await selectIn<{ id: string; opportunity_id: string | null }>(live, (part) => db.from('projects').select('id, opportunity_id').in('id', part))).map((p) => [p.id, p.opportunity_id]))
+    }),
     visits: all('scheduled_appointments', 'id, opportunity_id, lead_id, scheduled_for, status, created_at, appointment_type'),
     results: all('inspection_status_updates', 'id, appointment_id, opportunity_id, lead_id, outcome, created_at'),
     quotes: all('proposals', 'id, opportunity_id, status, sent_at, accepted_at, created_at, updated_at'),
@@ -145,12 +153,7 @@ export function startForecastReads(admin: SupabaseClient, orgId: string): Foreca
 
 /** Every deal with what happened on it. `viewerId` = who is looking: a contact they may not read is not counted as a touch. `settings` = the company's own. */
 export async function loadForecastDealList(admin: SupabaseClient, orgId: string, reads: ForecastReads, viewerId: string, now: number, settings: Promise<unknown>): Promise<ForecastDeal[]> {
-  const db = orgDb(admin, orgId)
-  // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is open work again.
-  const withJobRead = reads.jobs.then(async (jobs) => {
-    const live = Array.from(new Set(jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS && j.project_id).map((j) => j.project_id as string)))
-    return new Set((await selectIn<{ id: string; opportunity_id: string | null }>(live, (part) => db.from('projects').select('id, opportunity_id').in('id', part))).map((p) => p.opportunity_id))
-  })
+  const withJobRead = reads.dealOfProject.then((deals) => new Set(Array.from(deals.values())))
   const contactsRead = reads.deals.then((deals): Promise<Map<string, { at: string }>> | Map<string, { at: string }> => {
     const openCustomers = deals.filter((d) => dealIsOpen(d.status) && d.customer_id).map((d) => d.customer_id as string)
     return openCustomers.length ? loadLastContacts(admin, orgId, viewerId, openCustomers) : new Map()

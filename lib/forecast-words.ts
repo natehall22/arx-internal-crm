@@ -1,11 +1,12 @@
 /** Reports -> Forecast: every sentence the page says, from the numbers it was given. Pure, so the words are tested with the maths. */
 import type { ForecastPage, PeriodView } from '@/lib/forecast-page'
 import { forecastRowLabel } from '@/lib/forecast-row-keys'
-import { monthName, type Goal } from '@/lib/revenue-goal'
+import { monthName, type Goal, type PeriodKey } from '@/lib/revenue-goal'
 import type { ForecastRow, ForecastShape } from '@/lib/forecast-rows'
 import { HISTORY_TIMES, MIN_TESTED } from '@/lib/sold-outlook'
 import type { Lever, PlanStage, StageKey } from '@/lib/forecast-plan'
 import type { LearnedStep, LearnedStepKey } from '@/lib/goals-forecast'
+import type { BuilderWork, SplitPart } from '@/lib/forecast-split'
 import type { ExportSheet } from '@/lib/xlsx-export'
 
 /** What the route sends: the page with each deal row's list as a count. */
@@ -177,11 +178,33 @@ export function dealWorth(r: DealRow): string {
   return `Deals open this long have signed ${pct(r.chance)} of the time (${plural(r.like, 'deal')} to go by)`
 }
 
+// ── Where it comes from ──
+/** "3 sales · likely about $40,000". */
+export const partHint = (p: SplitPart): string => `${plural(p.sales, 'sale')}${p.likely === null ? '' : ` · likely about ${about(Math.max(p.amount, p.likely))}`}`
+export type NotInSoldRow = { key: string; label: string; value: string; note?: string }
+export const NOT_IN_SOLD_LINE = 'Sold counts signed agreements only.'
+/** Real work that Sold leaves out, one figure a row: builder lots, then recurring plans. */
+export function notInSoldRows(b: BuilderWork | null | undefined, r: ForecastPage['recurring']): NotInSoldRow[] {
+  const n = (v: number) => v.toLocaleString('en-US')
+  const plans = (key: string, label: string, v: { plans: number; perMonth: number } | undefined) => (v?.plans ? [{ key, label: `${label} (${n(v.plans)})`, value: `${usd(v.perMonth)} a month` }] : [])
+  return [
+    ...(b?.jobs ? [{ key: 'builder', label: `Builder work (${plural(b.jobs, 'lot job')})`, value: usd(b.amount), note: 'Not covered by a signed sale' }] : []),
+    ...(b?.unpriced ? [{ key: 'unpriced', label: 'Lot jobs with no price yet', value: n(b.unpriced) }] : []),
+    ...(r ? [{ key: 'plans', label: `Recurring plans (${n(r.plans)} active)`, value: `${usd(r.perMonth)} a month`, note: 'Average over the 12 months from this month' }] : []),
+    ...plans('started', 'Started this month', r?.started),
+    ...plans('ended', 'Ended this month', r?.ended),
+  ]
+}
+/** For a company with nothing sold yet: what will show, and what it needs. */
+export const emptySplitLine = (types: string[] | null): string =>
+  `Nothing sold yet, so there is nothing to split. Once customers sign off on quotes, sales show here${types?.length ? ` by type (${types.join(', ')}) and` : ''} as new accounts or existing customers. Set each customer's type so the sale lands in the right group.`
+
 export const shapeStart = (shape: ForecastShape): StageKey => (shape === 'field' ? 'doors' : 'quotes')
 
 /** The Export file: the months as the table, and the rest of what is on screen as lines under it. */
-export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | null, plan: { title: string; stages: PlanStage[] } | null, company: string): ExportSheet {
+export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | null, plan: { title: string; stages: PlanStage[] } | null, company: string, period?: PeriodKey): ExportSheet {
   const field = d.shape === 'field'
+  const split = period ? d.split?.periods[period] : undefined
   return {
     file: `forecast-${p.label}`, title: `${p.label} forecast`, company, dates: p.label,
     columns: [{ label: 'Month' }, { label: 'Sold', type: 'money' }, { label: 'Sales', type: 'number' }, ...(field ? [{ label: STAGE_LABEL.doors, type: 'number' }, { label: STAGE_LABEL.sets, type: 'number' }, { label: STAGE_LABEL.sits, type: 'number' }] : [{ label: STAGE_LABEL.quotes, type: 'number' }])],
@@ -190,6 +213,8 @@ export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | nul
       headline(p, goal),
       p.low !== null && p.high !== null && p.low !== p.high ? `Likely range: ${rangeText({ low: p.low, high: p.high, soFar: p.soFar })}.` : whyNoGuess(p),
       widenedLine(p),
+      ...[...(split?.types ?? []), ...(split?.accounts ?? [])].map((x) => `${x.label}: ${usd(x.amount)} (${partHint(x)}).`),
+      ...notInSoldRows(split?.builder, d.recurring).map((x) => `Not in Sold: ${x.label}: ${x.value}${x.note ? ` (${x.note.charAt(0).toLowerCase()}${x.note.slice(1)})` : ''}.`),
       ...d.steps.map((s) => `${STEP_LABEL[s.key]}: ${s.rate === null ? 'not enough yet' : pct(s.rate)} (${stepBasis(s)}).${s.before ? ` Before that: ${pct(s.before.rate)} (${s.before.sample.toLocaleString('en-US')}).` : ''}`),
       d.averageSale.value === null ? null : `Average sale: ${usd(d.averageSale.value)} (${plural(d.averageSale.sales, 'sale')}).`,
       plan ? `${plan.title}: ${plan.stages.map((s) => `${STAGE_LABEL[s.stage]} ${stageLine(s, undefined).need} (${stageLine(s, undefined).each} a working day)`).join(', ')}.` : null,

@@ -16,7 +16,7 @@ import { formatDateShort } from '@/lib/format'
 import { levers, workBack, workForward, type LeverKey, type Rates } from '@/lib/forecast-plan'
 import { QUIET_ALL_KEY, QUIET_DAYS, forecastRowHref, forecastRowLabel, type ForecastPeriod } from '@/lib/forecast-row-keys'
 import {
-  MOVE_WORD, STAGE_LABEL, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
+  MOVE_WORD, STAGE_LABEL, NOT_IN_SOLD_LINE, emptySplitLine, notInSoldRows, partHint, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
   stageLine, stepBasis, trendLine, usd, whyNoGuess, widenedLine, type DealRow, type ForecastData,
 } from '@/lib/forecast-words'
 import type { LearnedStepKey } from '@/lib/goals-forecast'
@@ -98,9 +98,9 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
   }, [data, view, goal, nextGoal, typed, planFor, period, thisMonth])
 
   useEffect(() => {
-    onSheet(data && view ? forecastSheet(data, view, goal, plan?.stages && plan.target.goal ? { title: `To reach ${usd(plan.target.goal)} in ${plan.target.label}`, stages: plan.stages } : null, company) : null)
+    onSheet(data && view ? forecastSheet(data, view, goal, plan?.stages && plan.target.goal ? { title: `To reach ${usd(plan.target.goal)} in ${plan.target.label}`, stages: plan.stages } : null, company, period) : null)
     return () => onSheet(null)
-  }, [data, view, goal, plan, company, onSheet])
+  }, [data, view, goal, plan, company, onSheet, period])
 
   async function saveGoal() {
     if (!plan?.target.month || !plan.target.goal) return
@@ -125,6 +125,7 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
   return (
     <div className="flex flex-col gap-3 text-ink">
       <Headed view={view} goal={goal} period={period} data={data} />
+      <Split data={data} period={period} />
       <Basis data={data} goal={typedGoal('month', data.periods.month.goal?.dollars ?? null)} />
       <Card className="p-4">
         <h2 className="m-0 text-ui-section font-semibold">What would it take?</h2>
@@ -235,6 +236,60 @@ function Headed({ view, goal, period, data }: { view: ForecastData['periods']['m
   )
 }
 
+/** Where it comes from: by type, new or existing, builder work and recurring plans. Drawn only when there is something to tell apart. */
+function Split({ data, period }: { data: ForecastData; period: ForecastPeriod }) {
+  const s = data.split?.periods[period]
+  const groups = [s?.types ? { title: 'By type', parts: s.types } : null, s?.accounts ? { title: 'New or existing', parts: s.accounts } : null].filter((g): g is NonNullable<typeof g> => g !== null)
+  const empty = data.shape === 'quotes' && !!data.split && !data.months.some((m) => m.sales > 0)
+  const noTypes = !!data.split?.noTypes
+  const left = notInSoldRows(s?.builder, data.recurring)
+  if (!groups.length && !left.length && !empty && !noTypes) return null
+  const sold = data.periods[period].soFar
+  const guessed = groups.some((g) => g.parts.some((p) => p.likely !== null))
+  return (
+    <Card className="p-4" data-testid="forecast-split">
+      <h2 className="m-0 text-ui-section font-semibold">Where does it come from?</h2>
+      {empty ? <p className="m-0 mt-1 text-ui-base">{emptySplitLine(data.split!.typeNames)}</p> : null}
+      {groups.length ? (
+        <div className={`mt-2 grid grid-cols-1 gap-4 ${groups.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+          {groups.map((g) => (
+            <div key={g.title}>
+              <h3 className="m-0 text-ui-base font-semibold">{g.title}</h3>
+              <ul className="m-0 mt-1 list-none p-0">
+                {g.parts.map((p) => (
+                  <li key={p.key} className="border-b border-surface-line py-2">
+                    <div className="flex items-baseline justify-between gap-3 text-ui-base font-semibold"><span className="min-w-0 break-words">{p.label}</span><span className="tabular-nums">{usd(p.amount)}</span></div>
+                    <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-ui bg-surface-line"><span className="block h-2" style={{ width: `${sold > 0 ? Math.max(0, Math.min(100, (p.amount / sold) * 100)) : 0}%`, background: seriesColor(0) }} /></span>
+                    <span className="mt-1 block text-ui-sm">{partHint(p)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="m-0 flex justify-between gap-3 py-2 text-ui-base"><span>Sold so far</span><span className="font-semibold tabular-nums">{usd(sold)}</span></p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {guessed ? <p className="m-0 mt-1 text-ui-sm">Each type is guessed from its own sales, so they may not add up to the likely finish above.</p> : null}
+      {noTypes && !empty ? <p className="m-0 mt-2 text-ui-base">None of these customers has a type yet. Set it on the customer to see sales by type.</p> : null}
+      {left.length ? (
+        <div className="mt-3" data-testid="forecast-not-in-sold">
+          <h3 className="m-0 text-ui-base font-semibold">Not in Sold</h3>
+          <dl className="m-0 mt-1">
+            {left.map((r) => (
+              <div key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-surface-line py-2 text-ui-base">
+                <dt className="min-w-0 break-words">{r.label}</dt>
+                <dd className="m-0 whitespace-nowrap text-right font-semibold tabular-nums">{r.value}</dd>
+                {r.note ? <dd className="col-span-2 m-0 text-ui-sm">{r.note}</dd> : null}
+              </div>
+            ))}
+          </dl>
+          <p className="m-0 mt-2 text-ui-sm">{NOT_IN_SOLD_LINE}</p>
+        </div>
+      ) : null}
+    </Card>
+  )
+}
+
 /** 2. What it is based on: the months, and the company's own rates against its own past. */
 function Basis({ data, goal }: { data: ForecastData; goal: number | null }) {
   const field = data.shape === 'field'
@@ -294,7 +349,6 @@ function Basis({ data, goal }: { data: ForecastData; goal: number | null }) {
       {field && gaps.notInYet > 0 ? <p className="m-0 mt-2 text-ui-sm">{plural(gaps.notInYet, 'inspection')} from the last week: result not in yet.</p> : null}
       {field && gaps.noResult > 0 ? <p className="m-0 mt-2 text-ui-sm">{gaps.noResult} of {plural(gaps.booked, 'inspection')} set in the last year (up to a week ago) have no result saved anywhere, so they are left out of &ldquo;{STEP_LABEL.setToSit.toLowerCase()}&rdquo;.{gaps.salesNoSit > 0 ? ` ${gaps.salesNoSit} of ${plural(gaps.sales, 'sale')} had no inspection saved at all.` : ''}</p> : null}
       </Fold>
-      {data.recurring ? <p className="m-0 mt-2 text-ui-base">Not in any number above: {plural(data.recurring.plans, 'active recurring plan')}, about {usd(data.recurring.perMonth)} a month over the next year.</p> : null}
     </Card>
   )
 }

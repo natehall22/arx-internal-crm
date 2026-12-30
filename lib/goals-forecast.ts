@@ -58,7 +58,10 @@ export type ForecastResult = {
   goalCoverage: GoalCoverage
 }
 
-export type HistorySet = {
+/** Who a record is credited to: the same two people the boards and Team Coaching credit. Left out = not read. */
+export type Credited = { setterId?: string | null; closerId?: string | null }
+
+export type HistorySet = Credited & {
   at: string
   opportunityId: string | null
   leadId: string | null
@@ -68,13 +71,13 @@ export type HistorySet = {
   fromDoor?: boolean
 }
 
-export type HistorySit = {
+export type HistorySit = Credited & {
   at: string
   opportunityId: string
   leadId: string | null
 }
 
-export type HistorySale = {
+export type HistorySale = Credited & {
   signedAt: string
   projectCost: number
   opportunityId: string | null
@@ -84,6 +87,8 @@ export type ForecastHistory = {
   doors: string[]
   sets: HistorySet[]
   sits: HistorySit[]
+  /** One person's history only: every sit of the company, to look a set's result up in. A visit and its deal can credit different people, so `sits` (theirs) would call it "did not happen". */
+  everySit?: HistorySit[]
   sales: HistorySale[]
   /** Signed change orders (their signed delta, on the day signed): part of revenue sold, never a sale. Optional for older callers. */
   changeOrders?: HistorySale[]
@@ -111,13 +116,13 @@ const MAX_OPEN_SIT_AGE_DAYS = 90
 const MAX_PLAUSIBLE_LAG_DAYS = 180
 
 /** Minimum matured records before a conversion rate is trusted over a wider window (ten could read 75% on a 55% rate). */
-const MIN_RATE_SAMPLE = 20
+export const MIN_RATE_SAMPLE = 20
 
 /** Minimum records before a middle value (sale size, days to sign) is trusted over a wider window. */
 const MIN_MEDIAN_SAMPLE = 10
 
 /** Doors are high-volume, so the door→set ratio needs a proportionally larger denominator. */
-const MIN_DOOR_SAMPLE = 100
+export const MIN_DOOR_SAMPLE = 100
 
 /** Below this many observed lags, the CDF falls back to a linear ramp. */
 const MIN_LAG_CDF_SAMPLE = 8
@@ -734,6 +739,12 @@ const countRecords = (records: StepRecord[]): StepCount => (from, to) => {
   return { through, entered }
 }
 
+/** Is the difference between two rates more than chance makes? At the usual `bar`, about one in five differences this size would show up with nothing really different; smaller ones are "about the same". */
+export function realGap(a: { rate: number; sample: number }, b: { rate: number; sample: number }, bar = 1.28): boolean {
+  const all = (a.rate * a.sample + b.rate * b.sample) / (a.sample + b.sample)
+  return Math.abs(a.rate - b.rate) > Math.sqrt(all * (1 - all) * (1 / a.sample + 1 / b.sample)) * bar
+}
+
 /** The windows and minimum samples are the ones `pickConversionRate` uses, so this and the Goals page can never disagree on a rate. */
 export function learnStep(key: LearnedStepKey, count: StepCount, asOf: Date, maturityDays: number, minSample: number, spans: readonly NamedSpan[]): LearnedStep {
   const until = daysAgo(asOf, maturityDays).getTime()
@@ -749,13 +760,7 @@ export function learnStep(key: LearnedStepKey, count: StepCount, asOf: Date, mat
     .map((s) => ({ ...rateOf(s.c), label: s.label }))
     .sort((a, b) => b.rate - a.rate)[0] ?? null
   let move: LearnedStep['move'] = null
-  if (before && earlier) {
-    // About one in five differences this size would show up with nothing really changed; smaller ones are called "about the same".
-    const all = (now.through + earlier.through) / (now.entered + earlier.entered)
-    const noise = Math.sqrt(all * (1 - all) * (1 / now.entered + 1 / earlier.entered)) * 1.28
-    const diff = now.through / now.entered - before.rate
-    move = Math.abs(diff) <= noise ? 'same' : diff > 0 ? 'up' : 'down'
-  }
+  if (before) move = !realGap(rateOf(now), before) ? 'same' : now.through / now.entered > before.rate ? 'up' : 'down'
   return { key, ...rateOf(now), days: picked.window === 'all' ? null : picked.days, before, best, move }
 }
 
@@ -784,12 +789,20 @@ export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonl
   const sets = countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false })))
   const steps = [
     learnStep('doorToSet', (from, to) => ({ through: sets(from, to).entered, entered: doors(from, to).entered }), asOf, 0, MIN_DOOR_SAMPLE, spans),
-    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
+    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.everySit ?? history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
     learnStep('sitToSale', countRecords(sitToSaleRecords(history.sits, salesByOpp)), asOf, sitMaturityDays(sitToSaleLagSamples(history.sits, salesByOpp)), MIN_RATE_SAMPLE, spans),
   ]
   const half = daysAgo(asOf, 180).getTime()
   const enough = (l: { days: number; sample: number }) => (l.sample >= 5 ? l : null)
   return { steps, signDays: { now: enough(signLag(history, half, asOf.getTime())), before: enough(signLag(history, -Infinity, half)) } }
+}
+
+/** The quotes a company or a person has sent, as records for {@link learnQuotes}. One approved without being sent counts from its approval. */
+export function quoteRecords(rows: readonly { status: string | null; sent_at: string | null; accepted_at: string | null }[], beforeIso: string): StepRecord[] {
+  return rows.flatMap((q) => {
+    const at = q.sent_at ?? q.accepted_at
+    return at && at < beforeIso ? [{ at, converted: !!q.accepted_at || q.status === 'accepted' }] : []
+  })
 }
 
 /** Quotes sent -> approved, for companies that sell by quote. A quote gets two weeks before "no answer" counts against the rate. */
