@@ -291,10 +291,10 @@ const CLAIM_VIEW = {
   mortgage: { company: 'Example Bank', status: 'received' }, meetings: [{ id: 'a1', at: '2026-12-12T16:00:00Z', localDate: '2026-12-12', localTime: '11:00 AM', status: 'scheduled', attendee: 'Dana Whitfield' }], package: { sentAt: null, sentTo: null, followUpDue: false, daysSince: 0, sending: false }, timeZone: 'America/New_York',
   money: { rows: [{ kind: 'acv', label: 'First payment', payer: 'carrier', expectedCents: 900000, invoice: null, owedCents: 900000 }, { kind: 'deductible', label: 'Deductible', payer: 'homeowner', expectedCents: 100000, invoice: null, owedCents: 100000 }], carrierOwedCents: 900000, homeownerOwedCents: 100000, deductibleCents: 100000, supplementRequestedCents: null, invoices: [] },
 }
-const CLAIM_PREVIEW = { to: 'adjuster@example.test', subject: 'Claim C-1001 - completion documents - 1 Main St', text: 'Hello,\n\nAttached is the completion documentation.', attachments: [{ kind: 'certificate', name: 'Certificate of completion' }], blockers: [], warnings: ['No final invoice has been made for this claim yet, so none is attached.'], fingerprint: 'fp', alreadySentAt: null }
+const CLAIM_PREVIEW = { to: 'adjuster@example.test', subject: 'Claim C-1001 - completion documents - 1 Main St', text: 'Hello,\n\nAttached is the completion documentation.', attachments: [{ kind: 'certificate', name: 'Certificate of completion' }, { kind: 'invoice', name: 'Invoice INV-26-0158' }], blockers: [], warnings: ['This job has no final photos, so none are attached.'], fingerprint: 'fp', alreadySentAt: null }
 const claimScreenMock = async (p: Page) => {
   await p.route('**/api/ops/jobs/*/claim', (route) => route.fulfill(json({ claim: CLAIM_VIEW })))
-  await p.route('**/api/ops/jobs/*/claim/package', (route) => route.fulfill(json({ preview: CLAIM_PREVIEW })))
+  await p.route('**/api/ops/jobs/*/claim/package*', (route) => route.fulfill(json({ preview: CLAIM_PREVIEW })))
   await p.route('**/api/admin/insurance-claims', (route) => route.fulfill(json({ settings: { nextSteps: true, packageReminderDays: 7, portalShowClaim: false, packageEnabled: false, steps: Object.fromEntries(['contingency_signed', 'claim_filed', 'claim_approved', 'acv_received', 'job_complete', 'depreciation_filed', 'depreciation_received', 'supplements_filed', 'fully_collected'].map((k) => [k, { step: 'Next step', days: 3 }])) } })))
   await p.route('**/api/admin/customer-messages', (route) => route.fulfill(json({ settings: { claimAcvReceived: false, claimDepreciationFiled: true } })))
 }
@@ -1031,7 +1031,7 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
     states: [
-      { name: 'package-preview', run: async (p) => { await p.getByRole('button', { name: 'Review package' }).click(); await p.waitForSelector('text=Send to the adjuster') } },
+      { name: 'package-preview', run: async (p) => { await p.getByRole('button', { name: 'Review package' }).click(); await p.waitForSelector('text=Send to the adjuster'); await p.waitForSelector('text=Show line prices on the invoice') } },
     ] },
   { name: 'purchase-orders-sold', path: '/dev-harness/purchase-orders-sold', ready: 'text=Order what was sold',
     states: [
@@ -1049,7 +1049,7 @@ const SCREENS: Screen[] = [
         await p.waitForSelector('text=Send to Concord Lumber Supply')
       } },
       { name: 'receive', run: async (p) => { await p.getByRole('button', { name: 'Mark received' }).click(); await p.waitForSelector('role=dialog[name="Mark received"]') } },
-      { name: 'vendor-bill', run: async (p) => { await p.getByRole('button', { name: 'Add vendor bill' }).click(); await p.waitForSelector('role=dialog[name="Add vendor bill"]') } },
+      { name: 'vendor-bill', run: async (p) => { await p.getByRole('button', { name: 'Add supplier bill' }).click(); await p.waitForSelector('role=dialog[name="Add supplier bill"]') } },
     ] },
   { name: 'supplier-orders', path: '/dev-harness/supplier-orders', ready: 'text=Supplier orders',
     states: [
@@ -4508,7 +4508,7 @@ test('app shell / pop-up: the page does not slide under the sidebar while a pop-
 })
 
 // ----- The number tiles on a phone are one short row, so the list under them starts high up (2026-12-27) -----
-for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'bonuses', 'work-orders', 'signing-list'])
+for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'work-orders', 'signing-list'])
   test(`phone: ${screen} keeps its numbers in one row`, async ({ page }) => {
     await mockApi(page)
     await page.goto(`/dev-harness/${screen}`)
@@ -4521,6 +4521,18 @@ for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'b
 /** Label of the tile furthest to the left: on a phone the warning one leads the row. */
 const firstTile = (page: Page) => page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)
 
+// Payroll's boxes are read as a block, so they are a full grid with nothing cut at the edge (2026-12-29).
+for (const screen of ['pay-week', 'bonuses'])
+  test(`phone: ${screen} shows every number box on screen, two across`, async ({ page }) => {
+    await mockApi(page)
+    await page.goto(`/dev-harness/${screen}`)
+    const tiles = page.locator('.look-stat >> visible=true')
+    await tiles.first().waitFor()
+    const boxes = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), left: r.left, right: r.right })))
+    expect(new Set(boxes.map((b) => b.top)).size).toBe(2)
+    for (const b of boxes) { expect(b.left).toBeGreaterThanOrEqual(0); expect(b.right).toBeLessThanOrEqual(page.viewportSize()!.width) }
+  })
+
 test('phone: a seven-figure total stays inside its small tile, and Needs you leads', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, totals: { ...PAY_WEEK.totals, amount: 1230684 } })))
@@ -4528,7 +4540,7 @@ test('phone: a seven-figure total stays inside its small tile, and Needs you lea
   const amount = page.locator('.look-stat p', { hasText: '$1,230,684.00' })
   await amount.waitFor()
   expect(await amount.evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); const tile = p.closest('.look-stat')!.getBoundingClientRect(); return Math.ceil(r.getBoundingClientRect().right - (tile.right - 8)) })).toBeLessThanOrEqual(0)
-  expect(await firstTile(page)).toBe('Needs you')
+  expect(await page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)).toBe('Needs you')
 })
 
 test('phone: Declined or expired leads the forms tiles', async ({ page }) => {

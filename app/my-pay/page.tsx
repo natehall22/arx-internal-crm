@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
-import Nav from '@/components/Nav'
 import MyPayClient from '@/components/payroll/MyPayClient'
+import { PageShell } from '@/components/ui/page-shell'
 import { notFound } from 'next/navigation'
 
 import { requireAuth } from '@/lib/auth'
@@ -14,11 +14,8 @@ export default async function MyPayPage() {
   const { profile } = await requireAuth()
   await requireOrgFeaturePage(profile.org_id, 'payroll')
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto max-w-xl px-4 py-4">
-        <MyPayClient />
-      </main>
-    </div>
+    <PageShell width="detail" className="max-w-5xl">
+      <MyPayClient />
+    </PageShell>
   )
 }

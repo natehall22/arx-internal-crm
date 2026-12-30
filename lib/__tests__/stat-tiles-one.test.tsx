@@ -9,7 +9,6 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 const STILL_LOCAL = new Set([
   'app/admin/goals/GoalsClient.tsx',
   'app/reports/page.tsx',
-  'components/payroll/PayrollStatementView.tsx',
   'components/referral-partners/MyPartnersCard.tsx',
   'components/dashboard/CardGrid.tsx',
   'app/sisu/IncentivesClient.tsx', // light since 2026-12-15; its local stat tile moves to StatTiles with the kit move (KR-87)

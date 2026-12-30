@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import Nav from '@/components/Nav'
 import PayrollStatementView from '@/components/payroll/PayrollStatementView'
+import { Select } from '@/components/ui/field'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { formatDate } from '@/lib/format'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 
 type PeriodOption = {
@@ -66,49 +69,27 @@ export default function CommissionStatementPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="mb-6 flex flex-wrap items-center gap-4">
-          <Link href="/dashboard" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
-            ← Dashboard
-          </Link>
-          {userIdParam && (
-            <Link href="/commissions/team" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
-              Team pay
-            </Link>
-          )}
-        </div>
-
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-6">
-            <div>
-              <h1 className="text-2xl font-semibold text-gray-900">Pay statement</h1>
-              <p className="text-gray-600 mt-1 text-sm">
-                Read-only commission and hourly breakdown for the selected pay period.
-              </p>
-            </div>
-            {periods.length > 0 && (
-              <label className="text-sm">
-                <span className="text-gray-600 block mb-1">Pay period</span>
-                <select
-                  className="rounded-lg border px-3 py-2 min-w-[200px]"
-                  value={periodId}
-                  onChange={(e) => changePeriod(e.target.value)}
-                >
-                  {periods.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.period_label} — pay {p.scheduled_pay_date} ({p.status})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-
-          <PayrollStatementView statement={statement} loading={loading} error={error} />
-        </div>
-      </div>
-    </div>
+    <PageShell width="detail">
+      <PageHeader
+        title="Pay statement"
+        subtitle="Read-only commission and hourly breakdown for the selected pay period."
+        back={{ href: '/dashboard', label: 'Dashboard' }}
+        meta={userIdParam ? <Link href="/commissions/team" className="inline-flex min-h-tap items-center font-semibold text-brand-700 underline underline-offset-2">Team pay</Link> : undefined}
+        actions={periods.length > 0 ? (
+          <label className="flex w-full flex-col gap-1 text-ui-sm font-semibold text-ink sm:w-auto">
+            Pay period
+            <Select className="sm:min-w-[18rem]" value={periodId} onChange={(e) => changePeriod(e.target.value)}>
+              {periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Pay {formatDate(p.scheduled_pay_date)} · {p.status}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : undefined}
+        className="pb-0"
+      />
+      <PayrollStatementView statement={statement} loading={loading} error={error} />
+    </PageShell>
   )
 }

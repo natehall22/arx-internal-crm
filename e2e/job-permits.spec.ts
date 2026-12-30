@@ -30,21 +30,22 @@ async function open(page: Page, state: 'build' | 'scheduled', permits: JobPermit
   return saved
 }
 /** Badges and arrows cut off inside the card (the page itself does not scroll sideways then). */
-const outside = (page: Page) => page.locator('#job-permit').evaluate((card) => Array.from(card.querySelectorAll('li button > *')).filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > card.getBoundingClientRect().right).map((e) => e.textContent))
+const outside = (page: Page) => page.locator('#job-permit').evaluate((card) => Array.from(card.querySelectorAll('li button *')).filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > card.getBoundingClientRect().right).map((e) => e.textContent))
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 const smallTaps = (page: Page, root: string) =>
   page.locator(`${root} :is(button, a, input, select):visible`).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => `${e.tagName} ${e.textContent || e.getAttribute('type')}: ${e.getBoundingClientRect().height}`))
 
 for (const width of [320, 390, 1440]) {
-  test(`a builder's permits at ${width}px: one line each, problems first, details on tap`, async ({ page }) => {
+  test(`a builder's permits at ${width}px: names never cut, problems first, details on tap`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     const saved = await open(page, 'build', MANY)
     const list = page.getByTestId('permit-list')
     await expect(list.getByRole('listitem')).toHaveCount(4)
     await expect(list.getByRole('listitem').nth(0)).toContainText('Inspection failed')
     await expect(list.getByRole('listitem').nth(1)).toContainText('Expires Jan 14')
-    // One line per permit, however long its number is.
-    expect(await list.getByRole('listitem').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 50))).toEqual([])
+    // One line per permit on a computer; on a phone the badge may drop under the name, and the name is never cut.
+    if (width > 640) expect(await list.getByRole('listitem').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 50))).toEqual([])
+    else expect(await list.locator('li button > span > span:first-child').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent))).toEqual([])
     expect(await sideways(page)).toBeLessThanOrEqual(0)
     expect(await smallTaps(page, '#job-permit')).toEqual([])
     expect(await outside(page)).toEqual([])

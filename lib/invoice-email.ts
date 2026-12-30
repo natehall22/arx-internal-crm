@@ -40,9 +40,9 @@ function dateLabel(ymd: string | null | undefined): string {
 }
 
 /** One line of the plain text: with its price, or the work alone (its quantity when not 1, its amount when it is a credit). */
-function lineText(it: InvoiceDocItem, hidden: boolean): string {
+function lineText(it: InvoiceDocItem): string {
   const words = `${it.description}${it.service_date ? ` (${dateLabel(it.service_date)})` : ''}`
-  if (!hidden) return `${words}: ${invoiceItemQtyLabel(it)} × ${invoiceItemPriceLabel({ unit: it.unit, unit_price_cents: it.unit_price_cents ?? 0 })} = ${money(it.line_total_cents ?? 0)}`
+  if (it.unit_price_cents !== null) return `${words}: ${invoiceItemQtyLabel(it)} × ${invoiceItemPriceLabel({ unit: it.unit, unit_price_cents: it.unit_price_cents })} = ${money(it.line_total_cents ?? 0)}`
   const qty = quantityNote(it.qty)
   return `${words}${qty ? ` (${qty})` : ''}${it.line_total_cents === null ? '' : `: ${money(it.line_total_cents)}`}`
 }
@@ -68,7 +68,7 @@ export function renderInvoiceEmail(doc: InvoiceDocument, opts: { payUrl?: string
     ...(billTo.reference ?? []),
     ...(invoice.customer_po ? [`PO # ${invoice.customer_po}`] : []),
     '',
-    ...doc.items.map((it) => lineText(it, !!doc.linePricesHidden)),
+    ...doc.items.map(lineText),
     '',
     ...(showsSubtotal(doc) ? [`Subtotal ${money(invoice.subtotal_cents)}`] : []),
     ...doc.taxRows.map((r) => `${r.label} ${money(r.amountCents)}`),

@@ -55,6 +55,7 @@ CREATE TABLE payroll_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org
 \i supabase/migrations/202611120030_hourly_billing.sql
 -- Idempotent: a second apply changes nothing and does not fail.
 \i supabase/migrations/202611120030_hourly_billing.sql
+\i supabase/migrations/202612290510_removed_commission_change_stays.sql
 
 -- Totals as the app sends them (tax added on top; lib/sales-tax.ts is tested in jest).
 CREATE FUNCTION tot(lines jsonb, tax int DEFAULT 0) RETURNS jsonb LANGUAGE sql AS $$
@@ -212,10 +213,18 @@ BEGIN
     ASSERT (SELECT sum(amount) FROM payroll_adjustments WHERE job_id = j1 AND kind = 'commission_change' AND payroll_period_id = p2) = 360, 'T10 on the open week';
     ASSERT (SELECT source_period_id FROM payroll_adjustments WHERE user_id = u1 AND kind = 'commission_change') = p1, 'T10 source week';
     -- the same run again (stale expected_prior 0) is refused: never paid twice
-    ok := false; BEGIN PERFORM payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u1, 'amount', 210, 'base_delta', 3000, 'reason', 'x', 'expected_prior', 0))); EXCEPTION WHEN serialization_failure THEN ok := true; END; ASSERT ok, 'T10 stale refused';
+    ok := false; BEGIN PERFORM payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u1, 'amount', 210, 'base_delta', 3000, 'reason', 'x', 'expected_prior', 0))); EXCEPTION WHEN SQLSTATE 'PT409' THEN ok := true; END; ASSERT ok, 'T10 stale refused';
     -- a clawback with the right prior is fine (negative amount)
     n := payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u1, 'amount', -210, 'base_delta', -3000, 'reason', 'Commission change: −$3,000 × 7%', 'expected_prior', 3000)));
     ASSERT (SELECT sum(amount) FROM payroll_adjustments WHERE user_id = u1 AND kind = 'commission_change') = 0, 'T10 clawback';
+    -- 202612290510: a removed line still counts when the app says what it read; an app from before (no key) keeps the live-lines check
+    UPDATE payroll_adjustments SET status = 'void' WHERE user_id = u2 AND kind = 'commission_change';
+    ASSERT (SELECT bool_and(removed_at IS NOT NULL) FROM payroll_adjustments WHERE user_id = u2 AND status = 'void') AND NOT EXISTS (SELECT 1 FROM payroll_adjustments WHERE status <> 'void' AND removed_at IS NOT NULL), 'T10 removal time';
+    ok := false; BEGIN PERFORM payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u2, 'amount', 150, 'base_delta', 3000, 'reason', 'x', 'expected_prior', 0, 'expected_covered', 0))); EXCEPTION WHEN SQLSTATE 'PT409' THEN ok := true; END; ASSERT ok, 'T10 removed line counts';
+    n := payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u2, 'amount', 50, 'base_delta', 1000, 'reason', 'x', 'expected_prior', 0, 'expected_covered', 3000)));
+    ASSERT n = 1, 'T10 only the new difference';
+    n := payroll_add_commission_changes(o1, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u2, 'amount', 100, 'base_delta', 2000, 'reason', 'x', 'expected_prior', 1000)));
+    ASSERT n = 1, 'T10 app without the key';
     -- a paid week can't take one; another company's job / person refused; a zero base change refused by the shape check
     ok := false; BEGIN PERFORM payroll_add_commission_changes(o1, j1, p1, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u1, 'amount', 1, 'base_delta', 1, 'reason', 'x', 'expected_prior', 0))); EXCEPTION WHEN SQLSTATE '55006' THEN ok := true; END; ASSERT ok, 'T10 paid week refused';
     ok := false; BEGIN PERFORM payroll_add_commission_changes(o2, j1, p2, p1, u1, jsonb_build_array(jsonb_build_object('user_id', u1, 'amount', 1, 'base_delta', 1, 'reason', 'x', 'expected_prior', 0))); EXCEPTION WHEN no_data_found THEN ok := true; END; ASSERT ok, 'T10 other company';

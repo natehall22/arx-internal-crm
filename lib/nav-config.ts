@@ -37,6 +37,8 @@ export type NavContext = {
     isPayrollAdmin: boolean
     /** The Job Profit Tracker opens for this person (lib/job-profit-access.ts, answered by the server). Missing = no. */
     jobProfit?: boolean
+    /** Supplier bills open for this person (lib/trade-bills-access.ts, answered by the server; the switch is on). Missing = no. */
+    bills?: boolean
     /** A commission/hourly role: sees "My pay". */
     earnsPay: boolean
     /** PAYROLL_PAY_WEEK_ENABLED: the new payroll screens (My pay) exist. */
@@ -153,6 +155,8 @@ export const NAV_SECTIONS: NavSection[] = [
     children: [
       { href: '/my-pay', label: 'My pay', show: (c) => featureOn(c, 'payroll') && c.permsReady && c.flags.payWeek && c.flags.earnsPay },
       { href: '/billing', label: 'Billing', show: gated('money:record') },
+      // Only a company with Trade bills on (default off): nobody else sees a new entry.
+      { href: '/ops/bills', label: 'Supplier bills', show: (c) => c.features?.tradeBills === true && c.permsReady && c.flags.bills === true },
       { href: '/admin/payroll', label: 'Payroll', show: (c) => featureOn(c, 'payroll') && c.permsReady && c.flags.isPayrollAdmin },
       // Approve every bonus line (was the Sisu hub's Bonus Approval tab; pay, so it does not depend on the incentives switch).
       // Same who as before: payroll admins, plus regional bonus approvers (API narrows them to their own reports).
@@ -314,6 +318,7 @@ const MENU_B: ReadonlyArray<{ id: MenuGroupId; label: string | null; slots: Slot
     label: 'Money',
     slots: [
       { key: 'invoices', from: '/billing', label: 'Invoices' },
+      { key: 'supplier-bills', from: '/ops/bills' },
       { key: 'payroll', from: '/admin/payroll' },
       { key: 'reports', from: '/reports' },
       { key: 'my-pay', from: '/my-pay' },

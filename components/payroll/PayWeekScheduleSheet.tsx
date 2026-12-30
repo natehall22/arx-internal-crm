@@ -117,7 +117,7 @@ export default function PayWeekScheduleSheet({ open, onClose, onSaved }: { open:
             {check.oldWeeks.map((w) => (
               <p key={w.periodId} className="text-ui-base">Open week ending {formatDateWeekday(w.weekEnding)} closes{w.what !== 'nothing' ? `; its ${w.what} move to the week ending ${formatDateWeekday(w.movesTo)}` : ''}.</p>
             ))}
-            {check.blockers.length ? <p className="font-semibold text-danger">Approve first: {check.blockers.map((b) => `week ending ${b.weekEnding} (${b.what})`).join('; ')}.</p> : null}
+            {check.blockers.length ? <p className="font-semibold text-danger">Approve first: {check.blockers.map((b) => `week ending ${formatDateWeekday(b.weekEnding)} (${b.what})`).join('; ')}.</p> : null}
           </div>
         ) : check?.unchanged ? <p className="text-ui-base text-ink-muted">This is the current pay week.</p> : null}
 

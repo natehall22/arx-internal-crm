@@ -111,10 +111,10 @@ const BEFORE_REMOVING: Partial<Record<OrgFeature, string>> = {
   payroll: 'Payroll: approve and pay the open pay week first. Commissions keep being worked out, but nobody can see or approve them until this is back on.',
   timeTracking: 'Time clock: have everyone clock out first. A clock left running is stopped by the morning check and waits for its finish time.',
   hourlyBilling: 'Hourly billing: bill the hours that are waiting first.',
-  jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on. Trade bills goes off with it.',
+  jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on. Supplier bills goes off with it.',
   projectTools: 'Project tools: budgets, selections, the job schedule and the daily log disappear from the jobs. They are kept.' + BACK_ON,
   fundingPlan: 'Funding plan: check for draws that are asked for and not paid yet. The plans are kept, and invoices already made stay.' + BACK_ON,
-  tradeBills: 'Trade bills: due dates, holds and recorded payments disappear from the jobs and Today. They are kept.' + BACK_ON,
+  tradeBills: 'Supplier bills: due dates, holds and recorded payments disappear from the jobs and Today. They are kept.' + BACK_ON,
   fullReports: 'Reports: emailed and saved reports stop. They are kept.',
   incentives: 'Contests: finish the running contests first. Their results are kept.',
   canvassing: 'Door knocking: reps lose the map on the web and in the iPhone app. Pins are kept.',  // roofing-ok: platform staff only, about the door-knocking part itself

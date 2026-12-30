@@ -114,9 +114,12 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
     return (
       <li key={p.id ?? 'old'}>
         <button type="button" onClick={() => show(p.id)} className="flex min-h-[48px] w-full min-w-0 items-center gap-x-3 text-left text-ink hover:bg-inset">
-          <span className="min-w-0 truncate text-base font-semibold max-sm:flex-1 sm:shrink-0 sm:max-w-[50%]">{p.type}{p.number ? <span className="font-normal"> #{p.number}</span> : null}</span>
-          <span className="min-w-0 flex-1 truncate text-ui-sm max-sm:hidden">{p.removed || !list ? '' : permitLine(p, list)}</span>
-          {p.removed || !badge ? <Badge>Removed</Badge> : <Badge tone={badge.tone} className="shrink-0">{badge.label}</Badge>}
+          {/* On a phone the badge drops under a name that does not fit beside it: the name is never cut. */}
+          <span className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 max-sm:flex-wrap max-sm:py-1">
+            <span className="min-w-0 text-base font-semibold max-sm:grow max-sm:break-words sm:shrink-0 sm:max-w-[50%] sm:truncate">{p.type}{p.number ? <span className="font-normal"> #{p.number}</span> : null}</span>
+            <span className="min-w-0 flex-1 truncate text-ui-sm max-sm:hidden">{p.removed || !list ? '' : permitLine(p, list)}</span>
+            {p.removed || !badge ? <Badge>Removed</Badge> : <Badge tone={badge.tone} className="shrink-0">{badge.label}</Badge>}
+          </span>
           <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.75} />
         </button>
       </li>

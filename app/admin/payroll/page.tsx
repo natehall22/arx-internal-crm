@@ -2,9 +2,9 @@ export const dynamic = 'force-dynamic'
 
 import { Suspense } from 'react'
 
-import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
+import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
@@ -20,14 +20,11 @@ export default async function PayrollPage() {
   }
   const { profile } = await requireAuth()
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-        <SettingsBackLink />
-        <Suspense fallback={null}>
-          <PayWeekClient />
-        </Suspense>
-      </main>
-    </div>
+    <PageShell width="detail">
+      <SettingsBackLink />
+      <Suspense fallback={null}>
+        <PayWeekClient />
+      </Suspense>
+    </PageShell>
   )
 }

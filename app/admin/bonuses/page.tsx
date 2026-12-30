@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { getOrgFeatures, requireOrgFeaturePage } from '@/lib/org-features-server'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
@@ -34,16 +34,13 @@ export default async function BonusesPage({ searchParams }: { searchParams?: { s
   const windows = tickerWindows(await loadOrgTimeZone(createServiceClient(), profile.org_id))
 
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-        {isPayrollAdmin && (
-          <Link href="/admin/payroll" className="mb-3 inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 hover:text-brand-900">
-            ← Payroll
-          </Link>
-        )}
-        <BonusApprovalClient key={searchParams?.show ?? ''} isFullAdmin={isPayrollAdmin} features={features} windows={windows} show={bonusShowFromParam(searchParams?.show)} />
-      </main>
-    </div>
+    <PageShell width="detail">
+      {isPayrollAdmin && (
+        <Link href="/admin/payroll" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 hover:text-brand-900">
+          ← Payroll
+        </Link>
+      )}
+      <BonusApprovalClient key={searchParams?.show ?? ''} isFullAdmin={isPayrollAdmin} features={features} windows={windows} show={bonusShowFromParam(searchParams?.show)} />
+    </PageShell>
   )
 }

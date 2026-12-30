@@ -22,7 +22,7 @@ import { sameDisputeLine } from '@/lib/my-pay-dispute-key'
 import { adjustmentPayTypeLabel, adjustmentReasonVisible, jobLineLabel, readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import { composeWeek, loadJobs, loadWeekMinimums, payWeekAt, placePeriod, planWeekAdvances, loadUnits, UNSAVED_WEEK_ID, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
 
-export type MyPayJob = { key: string; title: string; why: string; amount: number; math: string; jobId?: string; lineKind: string; /** The pay-type word shown instead of the kind for a job-tied fix (Commission / Withholding). */ typeWord?: string }
+export type MyPayJob = { key: string; title: string; why: string; amount: number; math: string; jobId?: string; lineKind: string; /** The pay-type word shown instead of the kind for a job-tied fix (Commission / Withholding). */ typeWord?: string; /** 'advance_recovery', 'fix'… on an adjustment line. */ adjustmentKind?: string }
 
 export type MyPayDispute = { id: string; label: string; jobId: string | null; periodId: string | null; message: string; status: string; reply: string | null; createdAt: string }
 
@@ -55,6 +55,7 @@ const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJ
   math: l.kind === 'Adjustment' && !adjustmentReasonVisible(l.adjustmentKind, showMath) ? '' : l.math,
   jobId: l.jobId,
   lineKind: l.kind,
+  ...(l.adjustmentKind ? { adjustmentKind: l.adjustmentKind } : {}),
   ...(l.kind === 'Adjustment' && (l.jobId || l.adjustmentKind === 'recurring_commission') ? { typeWord: adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) } : {}),
 })
 

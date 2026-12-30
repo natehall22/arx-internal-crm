@@ -129,15 +129,19 @@ export async function release(admin: SupabaseClient, orgId: string, f: Finish, l
 
 /** Owner pressed Retry: back to pending, attempts reset, due now. Only rows that are stuck (Needs you). */
 export async function retryRow(admin: SupabaseClient, orgId: string, id: string, now = Date.now()): Promise<boolean> {
-  const { data, error } = await orgDb(admin, orgId)
-    .from('integration_outbox')
-    .update({ status: 'pending', attempt_count: 0, next_attempt_at: null, locked_until: null, error_kind: null, last_error: null, error_code: null, updated_at: iso(now) })
-    .eq('id', id)
-    .eq('provider', 'quickbooks')
-    .or('status.eq.failed,error_kind.eq.needs_you')
-    .select('id')
-  if (error) throw new Error(`outbox retry failed: ${error.message}`)
-  return !!data && data.length === 1
+  // Two plain updates, like skipRow: an `or(...)` on an update that returns rows is also applied to the rows it returns, and fails.
+  for (const [column, stuck] of [['status', 'failed'], ['error_kind', 'needs_you']] as const) {
+    const { data, error } = await orgDb(admin, orgId)
+      .from('integration_outbox')
+      .update({ status: 'pending', attempt_count: 0, next_attempt_at: null, locked_until: null, error_kind: null, last_error: null, error_code: null, updated_at: iso(now) })
+      .eq('id', id)
+      .eq('provider', 'quickbooks')
+      .eq(column, stuck)
+      .select('id')
+    if (error) throw new Error(`outbox retry failed: ${error.message}`)
+    if (data?.length === 1) return true
+  }
+  return false
 }
 
 /** Owner pressed Skip ("handled in QuickBooks" / "never send this"): the row is closed and never sent. */

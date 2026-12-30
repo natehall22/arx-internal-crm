@@ -31,7 +31,7 @@ export interface InvoiceBillTo {
 export interface InvoiceDocument {
   invoice: JobInvoice
   items: InvoiceDocItem[]
-  /** The lines' prices are not for this reader and are not in `items` (lib/invoice-line-prices.ts); a credit keeps its amount. */
+  /** Some or all line prices are not for this reader and are null in `items` (lib/invoice-line-prices.ts). */
   linePricesHidden?: true
   appliedCents: number
   balanceCents: number
@@ -217,7 +217,8 @@ async function jobBillingMode(admin: SupabaseClient, orgId: string, jobId: strin
  * The whole document for an invoice already found in `orgId` (findOrgInvoice / findPrintableInvoice), as the one who owes it now gets it.
  * `office` = our own copy: always as it was billed, whoever was marked for the rest of a short draw since.
  * A fixed-price job's line prices are left out for everyone who reads it as a customer, our printed copy included (it is the paper the
- * customer gets; staff see the lines on the invoice window). `linePrices` = keep them: only the insurance carrier's copy.
+ * customer gets; staff see the lines on the invoice window). `linePrices` = a person
+ * chose for this copy, whatever the rule says: true keeps them, false leaves them out. Only the insurance carrier's copy asks.
  */
 export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, invoice: JobInvoice, opts: { office?: boolean; linePrices?: boolean } = {}): Promise<InvoiceDocument> {
   const [itemsRes, owed, orgRes, paper, billingMode] = await Promise.all([
@@ -253,7 +254,7 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     },
     billTo: paper.billTo,
   }
-  const hide = !opts.linePrices && hidesLinePrices({ settings: org?.settings, jobId: invoice.job_id, billingMode, items: doc.items })
+  const hide = opts.linePrices === undefined ? hidesLinePrices({ settings: org?.settings, jobId: invoice.job_id, billingMode }) : !opts.linePrices
   const shown = paper.rest ? restDocument(doc, paper.rest) : doc
-  return hide ? withoutLinePrices(shown) : shown
+  return hide ? withoutLinePrices(shown, { every: opts.linePrices === false }) : shown
 }

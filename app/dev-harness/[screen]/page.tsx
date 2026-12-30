@@ -167,6 +167,8 @@ import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import UiKitHarness from '@/components/ui/UiKitHarness'
 import Link from 'next/link'
 import Nav from '@/components/Nav'
+import CommissionStatementPage from '@/app/commissions/statement/[periodId]/page'
+import { PathParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import SettingsHub from '@/app/admin/SettingsHub'
 import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
 import CategoryField from '@/components/categories/CategoryField'
@@ -1172,6 +1174,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'job-sheets':
       return <JobSheetsEditor initialSheet={HARNESS_RUN_SHEET as never} canEdit scope={null} coverage={{} as never} showOrder={false} />
     case 'bonuses':
+      if (searchParams?.nav === '1') return <>{harnessLook(searchParams)}<PageShell width="detail"><BonusApprovalClient isFullAdmin windows={HARNESS_WEEK} /></PageShell></>
       return <div className="min-h-screen bg-surface-subtle"><main className="mx-auto max-w-3xl px-4 py-4"><BonusApprovalClient isFullAdmin windows={HARNESS_WEEK} /></main></div>
     case 'dashboard':
       return <DashboardClient profile={HARNESS_DASHBOARD.profile} stats={HARNESS_DASHBOARD.stats} progress={HARNESS_DASHBOARD.progress} pendingPrompts={[]} settings={{}} />
@@ -1480,7 +1483,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'crew-daily-log':
       return <CrewPhotoCapture token="tok" tradeLabel="Framing" addressText="12 Elm Street, Concord NC 28025" jobNumber="26-0042" initialCounts={{ final_front: 1 }} brand={DEFAULT_DOCUMENT_BRAND} dailyLog />
     case 'my-pay':
-      return <div className="mx-auto max-w-xl p-4"><MyPayClient /></div>
+      return searchParams?.nav === '1'
+        ? <>{harnessLook(searchParams)}<PageShell width="detail" className="max-w-5xl"><MyPayClient /></PageShell></>
+        : <div className="mx-auto max-w-xl p-4"><MyPayClient /></div>
     case 'admin-settings':
       return <GeneralSettingsHarness canEditBrand />
     case 'admin-settings-readonly':
@@ -1969,8 +1974,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       return <HarnessSchedule current="day" visitsOn q={searchParams}><DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} /></HarnessSchedule>
     }
-    case 'pay-week':
-      return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
+    case 'pay-statement':
+      return <PathParamsContext.Provider value={{ periodId: 'p1' }}><CommissionStatementPage /></PathParamsContext.Provider>
+    case 'pay-week': // ?nav=1: the frame of app/admin/payroll/page.tsx (menu included), for width checks
+      return searchParams?.nav === '1'
+        ? <>{harnessLook(searchParams)}<PageShell width="detail"><SettingsBackLink /><PayWeekClient /></PageShell></>
+        : <div className="mx-auto max-w-7xl p-4"><PayWeekClient /></div>
     case 'queued-edits':
       return (
         <div className="h-screen bg-gray-100">

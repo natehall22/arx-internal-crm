@@ -33,6 +33,7 @@ export type NavContextInput = {
   payWeek?: boolean
   roleDashboard?: boolean
   jobProfit?: boolean
+  bills?: boolean
 }
 
 export function navContextFor(i: NavContextInput): NavContext {
@@ -60,6 +61,7 @@ export function navContextFor(i: NavContextInput): NavContext {
       reports: canAccessReportsFromPermissionNames(perm) || canAccessReports(i.role || undefined),
       isPayrollAdmin: isPayrollAdminRole(i.role),
       jobProfit: i.jobProfit === true,
+      bills: i.bills === true,
       earnsPay: COMMISSION_ROLES.has(i.role ?? ''),
       payWeek: i.payWeek === true,
       roleDashboard: i.roleDashboard === true,

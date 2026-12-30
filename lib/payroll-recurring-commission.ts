@@ -29,6 +29,7 @@ import { roundMoney } from '@/lib/money'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { localInstant, weekCutoffContaining, ymdInZone } from '@/lib/payroll-week-schedule'
 import { resolveSelfGenCredit } from '@/lib/job-self-gen-attribution'
+import { isChangedMeanwhile } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { SOFT_WASH_SPLIT_BP, isSoftWashKey } from '@/lib/soft-wash'
 
@@ -603,7 +604,7 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
     if (!error) return { written: Number(data) || g.toWrite.length, ...conflicts }
     if (isMissing(error)) return none({ notReady: true })
     if (error.code === '55006') return waiting('approval_running')
-    if (error.code === '40001' && attempt === 0) continue // someone else wrote meanwhile: recompute once
+    if (isChangedMeanwhile(error) && attempt === 0) continue // someone else wrote meanwhile: recompute once
     throw new Error(`recurring commission: ${error.message}`)
   }
   return none()
