@@ -26,6 +26,10 @@ describe('middleware: the page asked for', () => {
     expect(safeNextPath(url.searchParams.get('next'), '')).toBe('/admin/pricing?tab=price-book')
   })
 
+  it('an address too long for sign-in keeps the page and drops the query', async () => {
+    expect((await signIn(`/customers?q=${'a'.repeat(2100)}`)).searchParams.get('next')).toBe('/customers')
+  })
+
   it('a path alone is as before', async () => {
     expect((await signIn('/customers')).search).toBe('?next=%2Fcustomers')
   })

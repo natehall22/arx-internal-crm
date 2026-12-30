@@ -168,6 +168,7 @@ export async function POST(req: NextRequest) {
   // The one session-cookie writer: sized for iPhones, and clears whatever an earlier session left behind.
   writeSessionCookies(res, req.cookies.getAll().map((c) => c.name), data.session, req.url.startsWith('https'))
 
-  console.log('LOGIN success for user', data.session!.user.id, '- redirecting to', nextPath)
+  // The page only: its query can hold a customer's name, address or a search, and never belongs in a log.
+  console.log('LOGIN success for user', data.session!.user.id, '- redirecting to', nextPath.split(/[?#]/)[0])
   return res
 }
