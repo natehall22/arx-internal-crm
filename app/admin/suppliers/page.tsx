@@ -1,4 +1,5 @@
-import Nav from '@/components/Nav'
+import SettingsShell from '@/components/admin/SettingsShell'
+import { EmptyState } from '@/components/ui/empty-state'
 import { requireAuth } from '@/lib/auth'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { canManageSuppliers } from '@/lib/supplier-admin'
@@ -12,19 +13,10 @@ export default async function SuppliersPage() {
   await requireOrgFeaturePage(profile.org_id, 'jobCosts')
   if (!canManageSuppliers(profile)) {
     return (
-      <>
-        <Nav />
-        <main className="mx-auto max-w-xl p-6 text-[#2c2c2a]">
-          <h1 className="look-h1 text-ui-title text-ink">Vendors</h1>
-          <p className="mt-2">Only owners can manage vendors.</p>
-        </main>
-      </>
+      <SettingsShell title="Vendors">
+        <EmptyState title="Only owners can manage vendors." />
+      </SettingsShell>
     )
   }
-  return (
-    <>
-      <Nav />
-      <SuppliersClient />
-    </>
-  )
+  return <SuppliersClient />
 }

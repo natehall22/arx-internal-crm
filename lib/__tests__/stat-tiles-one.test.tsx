@@ -7,7 +7,6 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 // The kit's StatTiles is THE number tile. These local copies are being moved onto it screen by screen
 // (design-crm-layout-system.md section 5: S-6 Billing, S-7 Dashboard, S-8 Reports, S-10 Payroll); the list may only shrink.
 const STILL_LOCAL = new Set([
-  'app/admin/goals/GoalsClient.tsx',
   'app/reports/page.tsx',
   'components/referral-partners/MyPartnersCard.tsx',
   'components/dashboard/CardGrid.tsx',

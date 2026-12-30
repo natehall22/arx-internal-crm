@@ -38,7 +38,7 @@ interface WorkOrder {
 
 const PRIORITY_LABEL: Record<string, string> = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'Low' }
 const typeLabels: Record<string, string> = {
-  go_back: 'Go Back',
+  go_back: 'Return visit',
   repair: 'Repair',
   warranty: 'Warranty',
   punch_list: 'Punch List',
@@ -156,7 +156,7 @@ export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = fal
       <main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6">
         <PageHeader
           title="Work orders"
-          subtitle="Go-backs, repairs and service calls"
+          subtitle="Return visits, repairs and service calls"
           actions={<Button asChild><Link href="/work-orders/new">New work order</Link></Button>}
         />
         <section aria-label="Work orders at a glance"><StatTiles tiles={tiles} /></section>

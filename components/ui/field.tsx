@@ -73,3 +73,13 @@ export function Field({ label, hint, error, children, className }: { label: stri
     </div>
   )
 }
+
+/** A "%" inside the right edge of a rate box. Give the box inside `pr-14` so the number never runs under it. */
+export function PercentBox({ children, className, show = true }: { children: React.ReactNode; className?: string; show?: boolean }) {
+  return (
+    <span className={cn('relative block', className)}>
+      {children}
+      {show ? <span aria-hidden="true" className="pointer-events-none absolute right-3 sm:right-8 top-1/2 -translate-y-1/2 text-base text-ink">%</span> : null}
+    </span>
+  )
+}

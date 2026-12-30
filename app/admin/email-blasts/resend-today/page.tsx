@@ -49,14 +49,14 @@ export default function ResendMorningEmailsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className="mx-auto max-w-2xl px-4 py-8">
         <SettingsBackLink href="/admin/email-blasts" label="Email blasts" />
 
-        <div className="mt-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="mt-4 rounded-2xl border border-surface-line bg-white p-6 shadow-sm">
           <h1 className="look-h1 text-ui-title text-ink">Resend Today&apos;s Morning Emails</h1>
-          <p className="mt-2 text-gray-600">
+          <p className="mt-2 text-ink">
             Sends the Morning Update and Setter Time In Field reports now using the current configured recipients. This bypasses the normal 5:30 AM send window.
           </p>
 

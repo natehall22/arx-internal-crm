@@ -31,7 +31,7 @@ describe('Settings sub-pages share one back link', () => {
   it.each(hrefs)('%s renders SettingsBackLink', (href) => {
     const files = filesFor(href)
     expect(files.length).toBeGreaterThan(0)
-    const uses = files.some((f) => /<SettingsBackLink\b/.test(readFileSync(f, 'utf8')))
+    const uses = files.some((f) => /<Settings(BackLink|Shell)\b/.test(readFileSync(f, 'utf8')))
     expect(uses).toBe(true)
   })
 

@@ -43,25 +43,25 @@ export default async function PrintKitPage() {
     : []
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className="mx-auto max-w-5xl px-4 py-8">
         <SettingsBackLink />
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Print Kit</h1>
-          <p className="mt-2 text-sm text-gray-600">Printable field marketing pieces and sales leave-behinds.</p>
+          <h1 className="look-h1 text-ui-title text-ink">Print Kit</h1>
+          <p className="mt-2 text-sm text-ink">Printable field marketing pieces and sales leave-behinds.</p>
         </div>
 
-        {printTools.length === 0 ? <p className="text-base font-semibold text-gray-900">{PRINT_KIT_EMPTY_TEXT}</p> : null}
+        {printTools.length === 0 ? <p className="text-base font-semibold text-ink">{PRINT_KIT_EMPTY_TEXT}</p> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {printTools.map((tool) => (
             <Link
               key={tool.href}
               href={tool.href}
-              className="block rounded-lg border border-gray-200 bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+              className="block rounded-lg border border-surface-line bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
             >
-              <h2 className="text-lg font-semibold text-gray-900">{tool.title}</h2>
-              <p className="mt-2 text-sm leading-6 text-gray-600">{tool.description}</p>
+              <h2 className="text-lg font-semibold text-ink">{tool.title}</h2>
+              <p className="mt-2 text-sm leading-6 text-ink">{tool.description}</p>
               <span className="mt-5 inline-flex text-sm font-semibold text-blue-700">Open tool</span>
             </Link>
           ))}

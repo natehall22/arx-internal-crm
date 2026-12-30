@@ -135,8 +135,8 @@ export default function CanvassStatsPage() {
   if (loadError) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-100 px-4 text-center" role="alert">
-        <p className="text-base text-gray-900">Could not load your stats.</p>
-        <button type="button" onClick={() => { setLoadError(false); setLoading(true); void loadStats() }} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
+        <p className="text-base text-ink">Could not load your stats.</p>
+        <button type="button" onClick={() => { setLoadError(false); setLoading(true); void loadStats() }} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-ink">
           Try again
         </button>
       </div>
@@ -144,7 +144,7 @@ export default function CanvassStatsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 pb-20">
+    <div className="min-h-screen bg-surface-subtle pb-20">
       {/* Header */}
       <header className="bg-indigo-600 text-white px-4 py-4 safe-area-top">
         <div className="flex items-center gap-3">
@@ -170,7 +170,7 @@ export default function CanvassStatsPage() {
               className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
                 selectedPeriod === period
                   ? 'bg-indigo-600 text-white'
-                  : 'bg-gray-100 text-gray-600'
+                  : 'bg-gray-100 text-ink'
               }`}
             >
               {period.charAt(0).toUpperCase() + period.slice(1)}
@@ -184,25 +184,25 @@ export default function CanvassStatsPage() {
         {/* Main Stats */}
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <p className="text-sm text-gray-700">Total Pins</p>
-            <p className="text-3xl font-bold text-gray-900">
+            <p className="text-sm text-ink">Total Pins</p>
+            <p className="text-3xl font-bold text-ink">
               {selectedPeriod === 'today' ? todayStats?.total_pins || 0 : weeklyStats?.total_pins || 0}
             </p>
           </div>
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <p className="text-sm text-gray-700">Hot Leads</p>
+            <p className="text-sm text-ink">Hot Leads</p>
             <p className="text-3xl font-bold text-red-600">
               {selectedPeriod === 'today' ? todayStats?.hot_leads || 0 : weeklyStats?.hot_leads || 0}
             </p>
           </div>
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <p className="text-sm text-gray-700">Conversion Rate</p>
+            <p className="text-sm text-ink">Conversion Rate</p>
             <p className="text-3xl font-bold text-green-600">
               {weeklyStats?.conversion_rate || 0}%
             </p>
           </div>
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <p className="text-sm text-gray-700">Avg/Day</p>
+            <p className="text-sm text-ink">Avg/Day</p>
             <p className="text-3xl font-bold text-indigo-600">
               {weeklyStats?.avg_per_day || 0}
             </p>
@@ -212,40 +212,40 @@ export default function CanvassStatsPage() {
         {/* Today's Breakdown */}
         {todayStats && (
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h3 className="font-semibold text-gray-900 mb-3">Today's Breakdown</h3>
+            <h3 className="font-semibold text-ink mb-3">Today's Breakdown</h3>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-red-500"></span>
-                  <span className="text-sm text-gray-600">Hot Leads</span>
+                  <span className="text-sm text-ink">Hot Leads</span>
                 </div>
                 <span className="font-semibold">{todayStats.hot_leads}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-yellow-500"></span>
-                  <span className="text-sm text-gray-600">Go Backs</span>
+                  <span className="text-sm text-ink">Go Backs</span>
                 </div>
                 <span className="font-semibold">{todayStats.go_backs}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-gray-400"></span>
-                  <span className="text-sm text-gray-600">Not Home</span>
+                  <span className="text-sm text-ink">Not Home</span>
                 </div>
                 <span className="font-semibold">{todayStats.not_home}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-gray-500"></span>
-                  <span className="text-sm text-gray-600">Not Interested</span>
+                  <span className="text-sm text-ink">Not Interested</span>
                 </div>
                 <span className="font-semibold">{todayStats.not_interested}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-indigo-500"></span>
-                  <span className="text-sm text-gray-600">Other</span>
+                  <span className="text-sm text-ink">Other</span>
                 </div>
                 <span className="font-semibold">{todayStats.other}</span>
               </div>
@@ -256,21 +256,21 @@ export default function CanvassStatsPage() {
         {/* Recent Days */}
         {recentDays.length > 0 && (
           <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h3 className="font-semibold text-gray-900 mb-3">Recent Days</h3>
+            <h3 className="font-semibold text-ink mb-3">Recent Days</h3>
             <div className="space-y-3">
               {recentDays.map((day) => (
                 <div key={day.date} className="flex items-center justify-between py-2 border-b last:border-0">
                   <div>
-                    <p className="font-medium text-gray-900">
+                    <p className="font-medium text-ink">
                       {new Date(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                     </p>
-                    <p className="text-xs text-gray-700">
+                    <p className="text-xs text-ink">
                       {day.hot_leads} hot leads
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xl font-bold text-gray-900">{day.total_pins}</p>
-                    <p className="text-xs text-gray-700">pins</p>
+                    <p className="text-xl font-bold text-ink">{day.total_pins}</p>
+                    <p className="text-xs text-ink">pins</p>
                   </div>
                 </div>
               ))}
@@ -284,8 +284,8 @@ export default function CanvassStatsPage() {
             <svg className="w-16 h-16 mx-auto mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
             </svg>
-            <p className="text-gray-700">No canvassing data yet</p>
-            <p className="text-sm text-gray-600 mt-1">Start dropping pins to see your stats</p>
+            <p className="text-ink">No canvassing data yet</p>
+            <p className="text-sm text-ink mt-1">Start dropping pins to see your stats</p>
             <Link
               href="/canvass"
               className="inline-block mt-4 px-6 py-2 bg-indigo-600 text-white rounded-lg font-medium"
@@ -297,11 +297,11 @@ export default function CanvassStatsPage() {
       </div>
 
       {/* Bottom Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-gray-200 px-3 pt-1.5 pb-1.5 safe-area-bottom shadow-[0_-6px_20px_rgba(15,15,20,0.06)]">
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-surface-line px-3 pt-1.5 pb-1.5 safe-area-bottom shadow-[0_-6px_20px_rgba(15,15,20,0.06)]">
         <div className="flex items-stretch gap-1 max-w-lg mx-auto">
           <Link
             href="/canvass"
-            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-gray-700 transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
+            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-ink transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -311,7 +311,7 @@ export default function CanvassStatsPage() {
           {incentivesOn && (
           <Link
             href="/sisu"
-            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-gray-700 transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
+            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-ink transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
           >
             {/* Sisu cut-S mark (see public/brand/sisu-mark.svg) */}
             <svg className="w-6 h-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -330,7 +330,7 @@ export default function CanvassStatsPage() {
           )}
           <Link
             href="/canvass/settings"
-            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-gray-700 transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
+            className="flex flex-1 basis-0 flex-col items-center gap-1 rounded-2xl py-2 text-ink transition-all duration-150 hover:text-indigo-600 active:scale-[0.96] select-none"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />

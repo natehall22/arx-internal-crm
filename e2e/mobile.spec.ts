@@ -317,7 +317,7 @@ const phoneApi = async (p: Page) => {
     return body ? route.fulfill(json(body)) : route.fallback()
   })
 }
-const tab = (name: string, label: string, ready: string) => ({ name, run: async (p: Page) => { await p.getByRole('button', { name: label, exact: true }).click(); await p.waitForSelector(`${ready} >> visible=true`) } })
+const tab = (name: string, label: string, ready: string) => ({ name, run: async (p: Page) => { await p.getByRole('tab', { name: label, exact: true }).click(); await p.waitForSelector(`${ready} >> visible=true`) } })
 const PHONE_STATES: Record<string, Screen['states']> = {
   'admin-subs': [{ name: 'papers', run: async (p) => { await p.getByRole('button', { name: /^Papers for .*: 2 papers expired/ }).locator('visible=true').first().click(); await p.waitForSelector('text=A paper is good through the day it expires'); await p.getByRole('button', { name: /^Insurance/ }).click(); await p.waitForSelector('text=Upload renewal >> visible=true') } }],
   'work-order-new': [{ name: 'papers-out', run: async (p) => { await p.getByRole('radio').last().check(); await p.locator('select').filter({ hasText: 'Select sub-contractor' }).selectOption({ index: 1 }); await p.waitForSelector('text=is only good to Dec 1, 2026') } }],
@@ -327,16 +327,17 @@ const PHONE_STATES: Record<string, Screen['states']> = {
   ],
   presets: [{ name: 'new-preset', run: async (p) => { await p.getByRole('button', { name: 'New Preset' }).click(); await p.getByText('Leads', { exact: true }).click(); await p.waitForSelector('text=Permission 0 >> visible=true') } }],
   pricing: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: '+ Add Type' }).click(); await p.waitForSelector('text=or set price directly') } }],
-  scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add Type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
+  scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add appointment type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
   'payroll-periods': [{ name: 'new-period', run: async (p) => { await p.getByRole('button', { name: 'New period' }).click(); await p.waitForSelector('text=Create period >> visible=true') } }],
   goals: [tab('goals-tab', 'Goals', 'text=Revenue target'), tab('forecast', 'Forecast', 'text=Conversion rates')],
 }
 const PHONE_SCREENS: Screen[] = ([
   ['fleet', 'text=Ford F-350'], ['builders', 'text=Bartholomew'], ['inventory', 'text=Trimmer line'], ['pricebook', 'text=Architectural'], ['pricebook-rep', 'text=Architectural'],
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
-  ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
-  ['admin-subs', 'text=20 total'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
-  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-Robin Queues'],
+  ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee (internal)'],
+  ['admin-subs', '.look-stat:has-text("Total Subs") >> text="20"'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
+  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'], ['dashboard-settings', 'text=Weekly goals'], ['setter-ramp', 'text=Enroll Rep'],
+  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-robin queues'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 
 const SCREENS: Screen[] = [
@@ -406,7 +407,7 @@ const SCREENS: Screen[] = [
     states: [
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('alex@'); await p.getByText('1 of 2 users', { exact: true }).waitFor() } },
       { name: 'clear-returns-to-org', run: async (p) => {
-        const org = p.getByRole('button', { name: 'Org', exact: true })
+        const org = p.getByRole('button', { name: 'Org chart', exact: true })
         const box = p.getByRole('searchbox')
         await org.click()
         for (const clear of [() => p.getByRole('button', { name: 'Clear search', exact: true }).click(), () => box.press('Escape')]) {
@@ -1175,7 +1176,7 @@ const SCREENS: Screen[] = [
         await p.getByText('Reset to standard').waitFor()
       } },
     ] },
-  { name: 'dashboard-cards-editor', path: '/dev-harness/dashboard-cards-editor', ready: 'text=Dashboard cards',
+  { name: 'dashboard-cards-editor', path: '/dev-harness/dashboard-cards-editor', ready: 'text=Cards shown',
     mock: async (p) => {
       let saved: unknown = null
       await p.route('**/api/admin/dashboard-cards', async (route) => {
@@ -4587,7 +4588,7 @@ test('phone: appointment type names never split a word at 375px', async ({ page 
   await phoneApi(page)
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto('/dev-harness/phone-scheduling')
-  await page.getByRole('heading', { name: 'Round-Robin Queues' }).waitFor()
+  await page.getByRole('heading', { name: 'Round-robin queues' }).waitFor()
   const split = await page.locator('p.font-medium').evaluateAll((els) => els.flatMap((el) => {
     const text = el.firstChild
     if (!text || text.nodeType !== 3) return []

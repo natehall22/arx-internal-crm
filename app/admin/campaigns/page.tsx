@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { clientLinkBase } from '@/lib/app-url'
 import WebsiteFormBox from '@/components/admin/WebsiteFormBox'
 import { readServiceOptions } from '@/lib/lead-intake'
@@ -84,6 +85,9 @@ const channelTypes = [
   { value: 'outbound', label: 'Outbound' },
 ]
 
+type ListLoad = 'ok' | 'denied' | 'failed'
+const listLoad = (res: Response): ListLoad => (res.ok ? 'ok' : res.status === 403 ? 'denied' : 'failed')
+
 export default function CampaignsPage() {
   /** Canvass / Door Knock sources only exist for a company that door-knocks (feature switch Canvassing). */
   const canvassing = useOrgFeatures().canvassing
@@ -125,7 +129,9 @@ export default function CampaignsPage() {
   
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState(false)
+  // The two lists load apart: someone may see campaigns and not lead sources (403).
+  const [campaignsLoad, setCampaignsLoad] = useState<ListLoad>('ok')
+  const [sourcesLoad, setSourcesLoad] = useState<ListLoad>('ok')
 
   useEffect(() => {
     loadData()
@@ -139,7 +145,8 @@ export default function CampaignsPage() {
         // Assignment choices: the company's active people (GET /api/users; the browser holds no database session).
         fetch('/api/users').catch(() => null),
       ])
-      setLoadError(!campaignsRes.ok)
+      setCampaignsLoad(listLoad(campaignsRes))
+      setSourcesLoad(listLoad(sourcesRes))
 
       const campaignsJson = campaignsRes.ok ? await campaignsRes.json() : { campaigns: [] }
       const sourcesJson = sourcesRes.ok ? await sourcesRes.json() : { leadSources: [] }
@@ -152,7 +159,8 @@ export default function CampaignsPage() {
       setUsers(usersJson.users || [])
     } catch (err) {
       console.error('Error loading campaigns data:', err)
-      setLoadError(true)
+      setCampaignsLoad('failed')
+      setSourcesLoad('failed')
     } finally {
       setLoading(false)
     }
@@ -392,60 +400,60 @@ export default function CampaignsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
         <div className="flex items-center justify-between mb-8 max-sm:mb-2">
           <div>
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Campaigns & Lead Sources</h1>
-            <p className="mt-1 text-gray-600 max-sm:hidden">Track marketing campaigns and configure inbound lead sources</p>
+            <p className="mt-1 text-ink max-sm:hidden">Track marketing campaigns and configure inbound lead sources</p>
           </div>
         </div>
 
-        {loadError && (
-          <div className="mb-6 rounded-ui border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">
-            Could not load campaigns. Refresh the page to try again.
-          </div>
-        )}
-
         {/* Tabs */}
-        <div className="border-b border-gray-200 mb-6 max-sm:mb-3">
+        <div className="border-b border-surface-line mb-6 max-sm:mb-3">
           <nav className="-mb-px flex space-x-8">
             <button
               onClick={() => setActiveTab('campaigns')}
-              className={`py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
+              className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'campaigns'
                   ? 'border-brand-600 text-brand-700'
-                  : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
+                  : 'border-transparent text-ink hover:text-gray-900 hover:border-gray-300'
               }`}
             >
-              Campaigns ({campaigns.length})
+              Campaigns{campaignsLoad === 'ok' ? ` (${campaigns.length})` : ''}
             </button>
             <button
               onClick={() => setActiveTab('sources')}
-              className={`py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
+              className={`min-h-tap py-4 max-sm:py-2 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'sources'
                   ? 'border-brand-600 text-brand-700'
-                  : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
+                  : 'border-transparent text-ink hover:text-gray-900 hover:border-gray-300'
               }`}
             >
-              Lead Sources ({leadSources.length})
+              Lead Sources{sourcesLoad === 'ok' ? ` (${leadSources.length})` : ''}
             </button>
           </nav>
         </div>
 
         {loading ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading...
           </div>
+        ) : (activeTab === 'campaigns' ? campaignsLoad : sourcesLoad) === 'denied' ? (
+          <p className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ui-base text-ink">
+            You do not have access to {activeTab === 'campaigns' ? 'campaigns' : 'lead sources'}.
+          </p>
+        ) : (activeTab === 'campaigns' ? campaignsLoad : sourcesLoad) === 'failed' ? (
+          <LoadFailed what={activeTab === 'campaigns' ? 'campaigns' : 'lead sources'} onRetry={() => { setLoading(true); void loadData() }} />
         ) : activeTab === 'campaigns' ? (
           /* Campaigns Tab */
           <div>
             <div className="flex justify-end mb-4 max-sm:mb-3">
               <button
                 onClick={() => openCampaignModal()}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
+                className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -455,8 +463,8 @@ export default function CampaignsPage() {
             </div>
 
             {campaigns.length === 0 ? (
-              <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
-                <p className="text-gray-700 mb-4">No campaigns yet</p>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
+                <p className="text-ink mb-4">No campaigns yet</p>
                 <button
                   onClick={() => openCampaignModal()}
                   className="text-brand-700 hover:text-brand-800 font-medium"
@@ -465,81 +473,78 @@ export default function CampaignsPage() {
                 </button>
               </div>
             ) : (
-              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                <table className={`min-w-full divide-y divide-gray-200 ${PHONE_CARDS}`}>
-                  <thead className="bg-gray-50">
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card overflow-hidden">
+                <table className={`min-w-full divide-y divide-surface-line ${PHONE_CARDS}`}>
+                  <thead className="border-b border-surface-line">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Campaign</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Source</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Leads</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Budget</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">CPL</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Status</th>
-                      <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase tracking-wider">Actions</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Campaign</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Source</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Leads</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Budget</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Cost per lead</th>
+                      <th className="px-6 py-3 text-left text-sm font-medium text-ink tracking-wider">Status</th>
+                      <th className="px-6 py-3 text-right text-sm font-medium text-ink tracking-wider">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
+                  <tbody className="bg-white divide-y divide-surface-line">
                     {campaigns.map((campaign) => (
                       <tr key={campaign.id} className="hover:bg-gray-50">
                         <td className="px-6 py-4">
-                          <div className="font-medium text-gray-900">{campaign.name}</div>
+                          <div className="font-medium text-ink">{campaign.name}</div>
                           {campaign.description && (
-                            <div className="text-sm text-gray-700 truncate max-w-xs max-sm:max-w-none max-sm:whitespace-normal">{campaign.description}</div>
+                            <div className="text-sm text-ink truncate max-w-xs max-sm:max-w-none max-sm:whitespace-normal">{campaign.description}</div>
                           )}
                         </td>
                         <td data-label="Source" className="px-6 py-4">
-                          <span className="max-sm:whitespace-nowrap">
-                            <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
+                          <span className="inline-flex flex-wrap gap-2">
+                            <span className="whitespace-nowrap px-2 py-1 bg-gray-100 text-ink text-sm rounded capitalize">
                               {campaign.source_type.replace('_', ' ')}
                             </span>
-                            <span className={`ml-2 px-2 py-1 text-xs rounded ${
+                            <span className={`whitespace-nowrap px-2 py-1 text-sm rounded capitalize ${
                               campaign.channel === 'inbound' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
                             }`}>
                               {campaign.channel}
                             </span>
                           </span>
                         </td>
-                        <td data-label="Leads" className="px-6 py-4 text-sm text-gray-900">
+                        <td data-label="Leads" className="px-6 py-4 text-sm text-ink">
                           {campaign.total_leads}
                         </td>
-                        <td data-label="Budget" className="px-6 py-4 text-sm text-gray-900">
+                        <td data-label="Budget" className="px-6 py-4 text-right text-sm tabular-nums text-ink">
                           <div>
                             {formatCurrency(campaign.budget)}
                             {campaign.spent && campaign.spent > 0 && (
-                              <div className="text-xs text-gray-700">
+                              <div className="text-sm text-ink">
                                 Spent: {formatCurrency(campaign.spent)}
                               </div>
                             )}
                           </div>
                         </td>
-                        <td data-label="CPL" className="px-6 py-4 text-sm text-gray-900">
+                        <td data-label="Cost per lead" className="px-6 py-4 text-right text-sm tabular-nums text-ink">
                           {formatCurrency(campaign.cost_per_lead)}
                         </td>
                         <td data-label="Status" className="px-6 py-4">
                           <button
                             onClick={() => toggleCampaignActive(campaign)}
-                            className={`px-2 py-1 text-xs rounded font-medium ${
+                            className={`min-h-tap min-w-tap px-3 py-1 text-sm rounded font-medium ${
                               campaign.is_active
                                 ? 'bg-green-100 text-green-700'
-                                : 'bg-gray-100 text-gray-700'
+                                : 'bg-gray-100 text-ink'
                             }`}
                           >
                             {campaign.is_active ? 'Active' : 'Inactive'}
                           </button>
                         </td>
                         <td className="px-6 py-4 text-right max-sm:!flex max-sm:!justify-end">
-                          <button
-                            onClick={() => openCampaignModal(campaign)}
-                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => deleteCampaign(campaign)}
-                            className="text-red-600 hover:text-red-900 text-sm font-medium"
-                          >
-                            Delete
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => openCampaignModal(campaign)}
+                              className="min-h-tap min-w-tap text-brand-700 hover:text-brand-900 text-sm font-medium"
+                            >
+                              Edit
+                            </button>
+                            <MoreMenu icon={<span className="px-2 text-ui-sm font-semibold">More</span>} label={`More for ${campaign.name}`} items={[{ key: 'delete', label: 'Delete', onSelect: () => void deleteCampaign(campaign) }]} />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -560,7 +565,7 @@ export default function CampaignsPage() {
               </div>
               <button
                 onClick={() => openSourceModal()}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 whitespace-nowrap max-sm:justify-center"
+                className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 whitespace-nowrap max-sm:justify-center"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -570,8 +575,8 @@ export default function CampaignsPage() {
             </div>
 
             {leadSources.length === 0 ? (
-              <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
-                <p className="text-gray-700 mb-4">No lead sources configured yet</p>
+              <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
+                <p className="text-ink mb-4">No lead sources configured yet</p>
                 <button
                   onClick={() => openSourceModal()}
                   className="text-brand-700 hover:text-brand-800 font-medium"
@@ -582,23 +587,23 @@ export default function CampaignsPage() {
             ) : (
               <div className="space-y-4">
                 {leadSources.map((source) => (
-                  <div key={source.id} className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4 max-sm:break-words">
+                  <div key={source.id} className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6 max-sm:p-4 max-sm:break-words">
                     <div className="flex items-start justify-between max-sm:gap-2">
                       <div className="max-sm:min-w-0">
                         <div className="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-2">
-                          <h3 className="font-semibold text-gray-900">{source.name}</h3>
-                          <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
+                          <h3 className="font-semibold text-ink">{source.name}</h3>
+                          <span className="px-2 py-1 bg-gray-100 text-ink text-sm rounded capitalize">
                             {source.source_type.replace('_', ' ')}
                           </span>
-                          <span className={`px-2 py-1 text-xs rounded font-medium ${
+                          <span className={`px-2 py-1 text-sm rounded font-medium ${
                             source.is_active
                               ? 'bg-green-100 text-green-700'
-                              : 'bg-gray-100 text-gray-700'
+                              : 'bg-gray-100 text-ink'
                           }`}>
                             {source.is_active ? 'Active' : 'Inactive'}
                           </span>
                         </div>
-                        <div className="mt-2 text-sm text-gray-700">
+                        <div className="mt-2 text-sm text-ink">
                           {source.total_leads_received} leads received
                           {source.last_lead_at && (
                             <span> • Last lead: {formatDate(source.last_lead_at)}</span>
@@ -606,7 +611,7 @@ export default function CampaignsPage() {
                         </div>
                       </div>
                       <div className="sm:hidden">
-                        <MoreMenu short="More" label={`More for ${source.name}`} items={[
+                        <MoreMenu icon={<span className="px-2 text-ui-sm font-semibold">More</span>} label={`More for ${source.name}`} items={[
                           { key: 'toggle', label: source.is_active ? 'Disable' : 'Enable', onSelect: () => void toggleSourceActive(source) },
                           { key: 'edit', label: 'Edit', onSelect: () => openSourceModal(source) },
                           { key: 'delete', label: 'Delete', onSelect: () => void deleteSource(source) },
@@ -615,19 +620,19 @@ export default function CampaignsPage() {
                       <div className="flex items-center gap-2 max-sm:hidden">
                         <button
                           onClick={() => toggleSourceActive(source)}
-                          className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-ink hover:bg-gray-100 rounded"
                         >
                           {source.is_active ? 'Disable' : 'Enable'}
                         </button>
                         <button
                           onClick={() => openSourceModal(source)}
-                          className="px-3 py-1.5 text-sm text-brand-700 hover:bg-brand-50 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-brand-700 hover:bg-brand-50 rounded"
                         >
                           Edit
                         </button>
                         <button
                           onClick={() => deleteSource(source)}
-                          className="px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded"
+                          className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded"
                         >
                           Delete
                         </button>
@@ -640,21 +645,21 @@ export default function CampaignsPage() {
                       <div className="mt-4 p-3 bg-gray-50 rounded-lg">
                         <div className="flex items-center justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
                           <div className="max-sm:min-w-0">
-                            <p className="text-xs font-medium text-gray-700 uppercase mb-1">Webhook URL</p>
-                            <code className="text-sm text-gray-700 break-all">
+                            <p className="text-sm font-medium text-ink uppercase mb-1">Webhook URL</p>
+                            <code className="text-sm text-ink break-all">
                               {typeof window !== 'undefined' && `${clientLinkBase()}/api/webhooks/leads?token=${source.webhook_token}`}
                             </code>
                           </div>
                           <div className="flex items-center gap-2 ml-4 max-sm:ml-0 max-sm:[&>*]:flex-1">
                             <button
                               onClick={() => copyWebhookUrl(source)}
-                              className="px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
+                              className="min-h-tap min-w-tap px-3 py-1.5 text-sm bg-white border rounded hover:bg-gray-50"
                             >
                               Copy
                             </button>
                             <button
                               onClick={() => regenerateToken(source)}
-                              className="px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
+                              className="min-h-tap min-w-tap px-3 py-1.5 text-sm text-orange-600 bg-white border rounded hover:bg-orange-50"
                             >
                               Regenerate
                             </button>
@@ -665,23 +670,23 @@ export default function CampaignsPage() {
                       <WebsiteFormBox source={{ ...source, webhook_token: source.webhook_token }} services={readServiceOptions(source.service_options)} onChanged={() => void loadData()} />
                       </>
                     ) : (
-                      <p className="mt-4 text-sm text-gray-800">Only admins and owners can see this source&apos;s webhook link and website form.</p>
+                      <p className="mt-4 text-sm text-ink">Only admins and owners can see this source&apos;s webhook link and website form.</p>
                     )}
 
                     {/* Configuration summary */}
                     <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                       <div>
-                        <p className="text-gray-700">Default Campaign</p>
+                        <p className="text-ink">Default Campaign</p>
                         <p className="font-medium">{source.campaigns?.name || 'None'}</p>
                       </div>
                       <div>
-                        <p className="text-gray-700">Auto-Assign To</p>
+                        <p className="text-ink">Auto-Assign To</p>
                         <p className="font-medium">
                           {source.auto_assign_user?.full_name || 'Queue'}
                         </p>
                       </div>
                       <div>
-                        <p className="text-gray-700">Webhook</p>
+                        <p className="text-ink">Webhook</p>
                         <p className="font-medium">{source.webhook_enabled ? 'Enabled' : 'Disabled'}</p>
                       </div>
                     </div>
@@ -697,12 +702,12 @@ export default function CampaignsPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
               <div className="px-6 py-4 border-b flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-gray-900">
+                <h2 className="text-xl font-semibold text-ink">
                   {editingCampaign ? 'Edit Campaign' : 'New Campaign'}
                 </h2>
                 <button
                   onClick={() => setShowCampaignModal(false)}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                  className="p-2 text-ink hover:text-gray-900 rounded-lg hover:bg-gray-100"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -717,7 +722,7 @@ export default function CampaignsPage() {
 
                 <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
                   <div className="col-span-2 max-sm:col-span-1">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Name *</label>
                     <input
                       type="text"
                       value={campaignForm.name}
@@ -728,7 +733,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <div className="col-span-2 max-sm:col-span-1">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Description</label>
                     <textarea
                       value={campaignForm.description}
                       onChange={(e) => setCampaignForm({ ...campaignForm, description: e.target.value })}
@@ -738,7 +743,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Source Type</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Source Type</label>
                     <select
                       value={campaignForm.source_type}
                       onChange={(e) => setCampaignForm({ ...campaignForm, source_type: e.target.value })}
@@ -751,7 +756,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Channel</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Channel</label>
                     <select
                       value={campaignForm.channel}
                       onChange={(e) => setCampaignForm({ ...campaignForm, channel: e.target.value })}
@@ -764,7 +769,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Budget</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Budget</label>
                     <input
                       type="number"
                       value={campaignForm.budget}
@@ -775,7 +780,7 @@ export default function CampaignsPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                    <label className="block text-sm font-medium text-ink mb-1">Start Date</label>
                     <input
                       type="date"
                       value={campaignForm.start_date}
@@ -787,10 +792,10 @@ export default function CampaignsPage() {
 
                 {/* UTM Parameters */}
                 <div className="border-t pt-4">
-                  <h3 className="text-sm font-medium text-gray-900 mb-3">UTM Parameters</h3>
+                  <h3 className="text-sm font-medium text-ink mb-3">UTM Parameters</h3>
                   <div className="grid grid-cols-3 gap-4 max-sm:grid-cols-1 max-sm:gap-2">
                     <div>
-                      <label className="block text-xs text-gray-700 mb-1">utm_source</label>
+                      <label className="block text-sm text-ink mb-1">utm_source</label>
                       <input
                         type="text"
                         value={campaignForm.utm_source}
@@ -800,7 +805,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-gray-700 mb-1">utm_medium</label>
+                      <label className="block text-sm text-ink mb-1">utm_medium</label>
                       <input
                         type="text"
                         value={campaignForm.utm_medium}
@@ -810,7 +815,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-gray-700 mb-1">utm_campaign</label>
+                      <label className="block text-sm text-ink mb-1">utm_campaign</label>
                       <input
                         type="text"
                         value={campaignForm.utm_campaign}
@@ -824,10 +829,10 @@ export default function CampaignsPage() {
 
                 {/* External IDs */}
                 <div className="border-t pt-4">
-                  <h3 className="text-sm font-medium text-gray-900 mb-3">External Campaign IDs</h3>
+                  <h3 className="text-sm font-medium text-ink mb-3">External Campaign IDs</h3>
                   <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
                     <div>
-                      <label className="block text-xs text-gray-700 mb-1">Google Ads Campaign ID</label>
+                      <label className="block text-sm text-ink mb-1">Google Ads Campaign ID</label>
                       <input
                         type="text"
                         value={campaignForm.google_campaign_id}
@@ -836,7 +841,7 @@ export default function CampaignsPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-gray-700 mb-1">Facebook Campaign ID</label>
+                      <label className="block text-sm text-ink mb-1">Facebook Campaign ID</label>
                       <input
                         type="text"
                         value={campaignForm.facebook_campaign_id}
@@ -851,14 +856,14 @@ export default function CampaignsPage() {
               <div className="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
                 <button
                   onClick={() => setShowCampaignModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg"
+                  className="px-4 py-2 text-ink hover:bg-gray-200 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={saveCampaign}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : editingCampaign ? 'Update' : 'Create'}
                 </button>
@@ -872,12 +877,12 @@ export default function CampaignsPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
               <div className="px-6 py-4 border-b flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-gray-900">
+                <h2 className="text-xl font-semibold text-ink">
                   {editingSource ? 'Edit Lead Source' : 'New Lead Source'}
                 </h2>
                 <button
                   onClick={() => setShowSourceModal(false)}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                  className="p-2 text-ink hover:text-gray-900 rounded-lg hover:bg-gray-100"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -891,7 +896,7 @@ export default function CampaignsPage() {
                 )}
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
+                  <label className="block text-sm font-medium text-ink mb-1">Name *</label>
                   <input
                     type="text"
                     value={sourceForm.name}
@@ -902,7 +907,7 @@ export default function CampaignsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Source Type</label>
+                  <label className="block text-sm font-medium text-ink mb-1">Source Type</label>
                   <select
                     value={sourceForm.source_type}
                     onChange={(e) => setSourceForm({ ...sourceForm, source_type: e.target.value })}
@@ -915,7 +920,7 @@ export default function CampaignsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Default Campaign</label>
+                  <label className="block text-sm font-medium text-ink mb-1">Default Campaign</label>
                   <select
                     value={sourceForm.default_campaign_id}
                     onChange={(e) => setSourceForm({ ...sourceForm, default_campaign_id: e.target.value })}
@@ -929,11 +934,11 @@ export default function CampaignsPage() {
                 </div>
 
                 <div className="border-t pt-4">
-                  <h3 className="text-sm font-medium text-gray-900 mb-3">Lead Assignment</h3>
+                  <h3 className="text-sm font-medium text-ink mb-3">Lead Assignment</h3>
                   
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-sm text-gray-700 mb-1">Auto-assign to User</label>
+                      <label className="block text-sm text-ink mb-1">Auto-assign to User</label>
                       <select
                         value={sourceForm.auto_assign_user_id}
                         onChange={(e) => setSourceForm({ ...sourceForm, auto_assign_user_id: e.target.value })}
@@ -950,7 +955,7 @@ export default function CampaignsPage() {
                 </div>
 
                 <div className="border-t pt-4">
-                  <label className="block text-sm font-medium text-gray-900 mb-1" htmlFor="source-services">Services for the website form (one per line)</label>
+                  <label className="block text-sm font-medium text-ink mb-1" htmlFor="source-services">Services for the website form (one per line)</label>
                   <textarea
                     id="source-services"
                     rows={4}
@@ -959,21 +964,21 @@ export default function CampaignsPage() {
                     placeholder={'Weekly lawn care\nPressure washing'}
                     className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white text-base"
                   />
-                  <p className="mt-1 text-sm text-gray-700">These become the Service list on the form. Leave empty for a form without one.</p>
+                  <p className="mt-1 text-sm text-ink">These become the Service list on the form. Leave empty for a form without one.</p>
                 </div>
               </div>
 
               <div className="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3">
                 <button
                   onClick={() => setShowSourceModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg"
+                  className="px-4 py-2 text-ink hover:bg-gray-200 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={saveSource}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : editingSource ? 'Update' : 'Create'}
                 </button>

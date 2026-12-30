@@ -3,14 +3,17 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell from '@/components/admin/SettingsShell'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { EmptyState, LoadFailed } from '@/components/ui/empty-state'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { useOrgBrandNames, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Button } from '@/components/ui/button'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { toast } from '@/components/ui/toast'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, useLeaveForm } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
@@ -20,8 +23,8 @@ import WeatherLimitsCard from '@/components/subs/WeatherLimitsCard'
 import CrewDayCard from '@/components/subs/CrewDayCard'
 import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
-import { CountTo } from '@/components/ui/count-to'
 import { Badge } from '@/components/ui/badge'
+import { wrappingEmail } from '@/components/ui/address-lines'
 import TradePapersDialog, { PAPER_PILL } from '@/components/subs/TradePapersDialog'
 import TradePapersBlockCard from '@/components/subs/TradePapersBlockCard'
 import { papersSummary, type PapersView } from '@/lib/trade-papers'
@@ -60,7 +63,7 @@ const subColumns: ColumnDef<SubContractor, any>[] = [
         <span>
           {x.contact_name ? <span className="block">{x.contact_name}</span> : null}
           {x.phone ? <span className="block text-ui-sm text-ink-muted"><PhoneLink value={x.phone} /></span> : null}
-          {x.email ? <span className="block break-all text-ui-sm text-ink-muted">{x.email}</span> : null}
+          {x.email ? <span className="block break-words text-ui-sm text-ink-muted">{wrappingEmail(x.email)}</span> : null}
         </span>
       )
     },
@@ -69,11 +72,11 @@ const subColumns: ColumnDef<SubContractor, any>[] = [
   { id: 'status', header: 'Status', accessorFn: (x) => (x.active ? 'Active' : 'Inactive') },
 ]
 const SUB_FILTERS: TableFilter<SubContractor>[] = [
-  { key: 'active', label: 'Status', options: [{ value: 'yes', label: 'Active' }, { value: 'no', label: 'Inactive' }], accessor: (x) => (x.active ? 'yes' : 'no') },
+  { key: 'active', label: 'Status', options: [{ value: 'yes', label: 'Status: Active' }, { value: 'no', label: 'Status: Inactive' }], accessor: (x) => (x.active ? 'yes' : 'no') },
 ]
 const SUB_VIEWS: TableView[] = [
-  { id: 'sys:active', name: 'Active', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'yes' } } },
-  { id: 'sys:inactive', name: 'Inactive', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'no' } } },
+  { id: 'sys:active', name: 'View: Active', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'yes' } } },
+  { id: 'sys:inactive', name: 'View: Inactive', state: { sorting: [{ id: 'company', desc: false }], search: '', filters: { active: 'no' } } },
 ]
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -99,6 +102,7 @@ export default function SubContractorsPage() {
   const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider, installSchedulingProblem)
   const calendarShareInstructions = shareInstructions.ready ? shareInstructions.text : ''
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [editingSub, setEditingSub] = useState<SubContractor | null>(null)
   const orgFeatures = useOrgFeatures()
@@ -159,7 +163,7 @@ export default function SubContractorsPage() {
       if (!s) return papersById.get(x.id)?.ours ? <span className="text-ui-sm text-ink">Your own crew</span> : null
       return (
         <button type="button" onClick={(e) => { e.stopPropagation(); setPapersFor(x.id) }} aria-label={`Papers for ${x.company_name}: ${s.text}`} className="inline-flex min-h-tap items-center">
-          <Badge className={`${PAPER_PILL[s.state]} whitespace-nowrap`}>{s.text} <span aria-hidden="true">›</span></Badge>
+          <Badge className={`${PAPER_PILL[s.state]} whitespace-nowrap max-sm:whitespace-normal max-sm:text-left`}>{s.text} <span aria-hidden="true">›</span></Badge>
         </button>
       )
     },
@@ -204,6 +208,7 @@ export default function SubContractorsPage() {
       if (!response.ok) {
         const data = await response.json()
         setError(data.error || 'Failed to load data')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -217,14 +222,17 @@ export default function SubContractorsPage() {
       setInstallSchedulingProvider(data.installSchedulingProvider === 'microsoft' ? 'microsoft' : data.installSchedulingProvider === 'google' ? 'google' : null)
       setInstallSchedulingProblem(data.installSchedulingProblem ?? null)
       setOrgId(data.orgId)
+      setLoadFailed(false)
       setLoading(false)
     } catch (err) {
       console.error('Subs page error:', err)
+      setLoadFailed(true)
       setError('Failed to load data')
       setLoading(false)
     }
   }
 
+  const form = useLeaveForm(showModal, saving, () => setShowModal(false))
   const openModal = (sub?: SubContractor) => {
     if (sub) {
       setEditingSub(sub)
@@ -268,6 +276,7 @@ export default function SubContractorsPage() {
   }
 
   const toggleTradeService = (trade: OrgTradeOption) => {
+    form.touch()
     setFormData(prev => ({
       ...prev,
       services: prev.services.some(v => serviceIsTrade(v, trade))
@@ -277,6 +286,7 @@ export default function SubContractorsPage() {
   }
 
   const removeService = (service: string) => {
+    form.touch()
     setFormData(prev => ({ ...prev, services: prev.services.filter(v => v !== service) }))
   }
 
@@ -402,60 +412,20 @@ export default function SubContractorsPage() {
     )
   }
 
+  const add = <Button onClick={() => openModal()}>{`Add ${oneWord}`}</Button>
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      
-      <div className="max-w-7xl mx-auto px-4 py-8 max-sm:flex max-sm:flex-col max-sm:py-4">
-        <div className="mb-6">
-          <SettingsBackLink />
-        </div>
-
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="look-h1 text-ui-title text-ink">{subsHeading}</h1>
-            <p className="text-gray-700 mt-1">{isBase ? 'Manage your sub-contractor network' : `Manage your ${manyLower}`}</p>
-          </div>
-          <button
-            onClick={() => openModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            {`Add ${oneWord}`}
-          </button>
-        </div>
-
-        {/* Phone: the list first, these company settings under it. */}
-        <div className="max-sm:order-last max-sm:mt-4">
-          <InstallAccountCard onChanged={loadSubs} />
-          <CrewDayCard />
-          <CompanyHolidaysCard />
-          <WeatherLimitsCard />
-          {papers.on && papers.canSetBlock ? <TradePapersBlockCard on={papers.block} onChanged={loadPapers} /> : null}
-        </div>
-
-        {/* Stats */}
-        <p className="mb-3 text-base font-semibold text-gray-900 sm:hidden">{subs.length} total · {subs.filter(s => s.active).length} active · {subs.filter(s => !s.active).length} inactive</p>
-        <div className="grid grid-cols-3 gap-4 mb-6 max-sm:hidden">
-          <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-gray-900"><CountTo value={subs.length} /></div>
-            <div className="text-sm text-gray-700">{isBase ? 'Total Subs' : 'Total'}</div>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-green-600">
-              <CountTo value={subs.filter(s => s.active).length} />
-            </div>
-            <div className="text-sm text-gray-700">Active</div>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-gray-600">
-              <CountTo value={subs.filter(s => !s.active).length} />
-            </div>
-            <div className="text-sm text-gray-700">Inactive</div>
-          </div>
-        </div>
+    <SettingsShell title={subsHeading} subtitle={isBase ? 'Manage your sub-contractor network' : `Manage your ${manyLower}`} primary={subs.length > 0 ? add : undefined}>
+        {subs.length > 0 && (
+          <StatTiles
+            compact
+            tiles={[
+              { label: isBase ? 'Total Subs' : 'Total', value: subs.length },
+              { label: 'Active', value: subs.filter(s => s.active).length },
+              { label: 'Inactive', value: subs.filter(s => !s.active).length },
+            ]}
+          />
+        )}
 
         {papersError ? (
           <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-ui-base font-semibold text-danger">
@@ -465,22 +435,10 @@ export default function SubContractorsPage() {
         {papers.on && openPapers ? <TradePapersDialog key={openPapers.id} row={openPapers} today={papers.today} onClose={() => setPapersFor(null)} onChanged={() => Promise.all([loadPapers(), loadSubs()])} /> : null}
 
         {/* Subs List */}
-        {subs.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border p-12 text-center">
-            <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-              </svg>
-            </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">{`No ${manyLower} yet`}</h3>
-            <p className="text-gray-700 mb-4">{`Add your first ${oneLower} to get started`}</p>
-            <button
-              onClick={() => openModal()}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
-            >
-              {`Add ${oneWord}`}
-            </button>
-          </div>
+        {loadFailed ? (
+          <LoadFailed what={manyLower} onRetry={() => { setLoading(true); void loadSubs() }} />
+        ) : subs.length === 0 ? (
+          <EmptyState title={`No ${manyLower} yet`} body={`Add your first ${oneLower} to get started.`} action={add} />
         ) : (
           <DataTable
             columns={columns}
@@ -503,16 +461,20 @@ export default function SubContractorsPage() {
           />
         )}
 
+        {/* The list comes first; calendar sharing and crew hours sit under it. */}
+        <div>
+          <InstallAccountCard onChanged={loadSubs} />
+          <CrewDayCard />
+          <CompanyHolidaysCard />
+          <WeatherLimitsCard />
+          {papers.on && papers.canSetBlock ? <TradePapersBlockCard on={papers.block} onChanged={loadPapers} /> : null}
+        </div>
+
         {/* Modal */}
         {showModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-              <div className="p-6 border-b">
-                <h2 className="text-xl font-bold text-gray-900">
-                  {editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`}
-                </h2>
-              </div>
-              <div className="p-6 space-y-4">
+          <Dialog open onOpenChange={(o) => { if (!o) void form.leave() }}>
+              <DialogContent title={editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`} showClose className="sm:max-w-2xl" onChange={form.touch} onInteractOutside={(e) => e.preventDefault()}>
+              <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">{isBase ? 'Company Name *' : 'Company name / crew name *'}</label>
@@ -568,9 +530,9 @@ export default function SubContractorsPage() {
                   <p className="text-sm mt-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Where install invites go. Whenever a job is scheduled, moved, or cancelled, this
                     address gets a calendar invite with the date, address and job number.
-                    <strong> Any email works</strong> — Gmail, Outlook, iCloud, whatever they already
+                    <strong> Any email works</strong>: Gmail, Outlook, iCloud, whatever they already
                     use. They don&apos;t need a Google account, and there&apos;s nothing for them to set
-                    up: the invite opens in their normal mail app and adds to their calendar in one tap.
+                    up. The invite opens in their normal mail app and adds to their calendar in one tap.
                     Leave blank and the job still schedules, but the crew won&apos;t be told.
                   </p>
                 </div>
@@ -591,7 +553,7 @@ export default function SubContractorsPage() {
                   <p className="text-sm mt-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                     Only needed if the calendar the crew shares with {brandNames.shortName} (see below) is a{' '}
                     <strong>different</strong> address than the scheduling email above.{' '}
-                    <strong>Leaving this blank is the normal case</strong> — {brandNames.shortName} will check the
+                    <strong>Leaving this blank is the normal case</strong>. {brandNames.shortName} will check the
                     scheduling email&apos;s calendar for availability instead.
                   </p>
                 </div>
@@ -605,7 +567,7 @@ export default function SubContractorsPage() {
                     {editingSub ? (
                       editingSub.calendar_share_verified_at ? (
                         <span>
-                          Calendar connected — last checked{' '}
+                          Calendar connected. Last checked{' '}
                           {new Date(editingSub.calendar_share_verified_at).toLocaleString('en-US', {
                             dateStyle: 'medium',
                             timeStyle: 'short',
@@ -671,7 +633,7 @@ export default function SubContractorsPage() {
                         key={`other-${service}`}
                         type="button"
                         onClick={() => removeService(service)}
-                        title="Saved earlier — not one of your trades. Tap to remove."
+                        title="Saved earlier. Not one of your trades. Tap to remove."
                         className="px-3 py-1.5 rounded-lg text-sm bg-brand-700 text-white"
                       >
                         {service} ✕
@@ -703,25 +665,13 @@ export default function SubContractorsPage() {
                 </div>
 
               </div>
-              <div className="p-6 border-t flex justify-end gap-3">
-                <button
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={saveSub}
-                  disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                >
-                  {saving ? 'Saving...' : 'Save'}
-                </button>
-              </div>
-            </div>
-          </div>
+              <DialogFooter>
+                <Button variant="secondary" disabled={saving} onClick={() => setShowModal(false)}>Cancel</Button>
+                <Button onClick={saveSub} disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         )}
-      </div>
-    </div>
+    </SettingsShell>
   )
 }

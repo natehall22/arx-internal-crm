@@ -1,8 +1,15 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useEffect, useMemo, useState } from 'react'
-import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell, { SettingsSection } from '@/components/admin/SettingsShell'
+import { Badge } from '@/components/ui/badge'
+import { BottomBar } from '@/components/ui/bottom-bar'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Select } from '@/components/ui/field'
+import { toast } from '@/components/ui/toast'
 import type { EmailBlastConfig, EmailBlastType, MorningUpdateFocus } from '@/lib/admin-email-blasts'
 
 type RoleOption = {
@@ -35,6 +42,8 @@ export default function EmailBlastsPage() {
   const [saving, setSaving] = useState(false)
   const [sendingTest, setSendingTest] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  /** The settings as last read or saved: the Save bar shows only when the screen differs from them. */
+  const [savedCopy, setSavedCopy] = useState('')
 
   useEffect(() => {
     loadData()
@@ -53,6 +62,7 @@ export default function EmailBlastsPage() {
       setRoleOptions(data.roleOptions || [])
       setUsers(data.users || [])
       setSettings(data.settings || null)
+      setSavedCopy(JSON.stringify(data.settings || null))
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message || 'Failed to load email blasts' })
     } finally {
@@ -121,9 +131,10 @@ export default function EmailBlastsPage() {
       }
 
       setSettings(data.settings || settings)
-      setMessage({ type: 'success', text: 'Email blast settings saved' })
+      setSavedCopy(JSON.stringify(data.settings || settings))
+      toast.success('Email blast settings saved')
     } catch (error: any) {
-      setMessage({ type: 'error', text: error.message || 'Failed to save email blasts' })
+      toast.error(error.message || 'Failed to save email blasts')
     } finally {
       setSaving(false)
     }
@@ -171,179 +182,124 @@ export default function EmailBlastsPage() {
     }, {} as Record<EmailBlastType, number>)
   }, [definitions, settings, users])
 
+  const changed = settings !== null && JSON.stringify(settings) !== savedCopy
+  const row = 'flex min-h-tap cursor-pointer items-center gap-3 text-ui-sm text-ink'
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-6xl mx-auto px-4 py-6">
-        <div className="mb-6">
-          <SettingsBackLink />
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h1 className="look-h1 text-ui-title text-ink">Email Blasts</h1>
-              <p className="text-gray-600 mt-1">
-                Control who gets sale, payment, owner morning update, and setter field-time emails. Scheduling and calendar emails are not changed here.
-              </p>
-            </div>
-            <button
-              onClick={saveSettings}
-              disabled={loading || saving || !settings}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+    <SettingsShell title="Email Blasts" subtitle="Who gets the sale, payment, owner morning and setter field time emails. Calendar emails are not changed here.">
+      {message && (
+        <Card role="status" className="flex items-center gap-3 p-4 text-ui-sm">
+          <Badge tone={message.type === 'success' ? 'success' : 'danger'}>{message.type === 'success' ? 'Sent' : 'Problem'}</Badge>
+          <span>{message.text}</span>
+        </Card>
+      )}
+
+      {loading ? (
+        <p className="text-ui-base text-ink">Loading email blast settings...</p>
+      ) : !settings ? (
+        <LoadFailed what="email settings" onRetry={() => { setMessage(null); setLoading(true); void loadData() }} />
+      ) : (
+        definitions.map((definition) => {
+          const config = settings[definition.id]
+          const selectedUsers = users.filter((user) => config.user_targets.includes(user.id))
+          const roleOptionsForBlast =
+            definition.id === 'morning_update'
+              ? roleOptions.filter((option) => option.role === 'owner' || option.role === 'admin')
+              : roleOptions
+          const userOptionsForBlast =
+            definition.id === 'morning_update'
+              ? users.filter((user) => user.role === 'owner' || user.role === 'admin')
+              : users
+
+          return (
+            <SettingsSection
+              key={definition.id}
+              title={<span className="flex flex-wrap items-center gap-2">{definition.title}<Badge tone={config.enabled ? 'success' : 'neutral'}>{config.enabled ? 'Enabled' : 'Disabled'}</Badge></span>}
+              description={<>{definition.description} <span className="block font-semibold">Current recipients: {recipientCounts[definition.id] || 0}</span></>}
             >
-              {saving ? 'Saving...' : 'Save changes'}
-            </button>
-          </div>
-        </div>
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <label className={`${row} font-semibold`}>
+                  <Checkbox
+                    checked={config.enabled}
+                    onChange={(e) => updateConfig(definition.id, (current) => ({ ...current, enabled: e.target.checked }))}
+                  />
+                  Enable this blast
+                </label>
+                {definition.id === 'morning_update' && (
+                  <>
+                    <Button variant="secondary" onClick={() => sendMorningUpdateTest()} disabled={loading || sendingTest}>
+                      {sendingTest ? 'Sending test…' : 'Send test to my email'}
+                    </Button>
+                    <Button variant="secondary" onClick={() => sendMorningUpdateTest('crews')} disabled={loading || sendingTest}>
+                      Test the crews-only version
+                    </Button>
+                  </>
+                )}
+              </div>
 
-        {message && (
-          <div className={`mb-6 rounded-lg border px-4 py-3 ${
-            message.type === 'success'
-              ? 'border-green-200 bg-green-50 text-green-700'
-              : 'border-red-200 bg-red-50 text-red-700'
-          }`}>
-            {message.text}
-          </div>
-        )}
+              <div>
+                <h3 className="text-ui-base font-semibold text-ink">Levels</h3>
+                <p className="text-ui-sm text-ink">Everyone with a checkmarked role always gets this email.</p>
+                <div className="mt-2 grid grid-cols-1 gap-x-4 sm:grid-cols-3 lg:grid-cols-4">
+                  {roleOptionsForBlast.map((option) => (
+                    <label key={`${definition.id}-${option.role}`} className={row}>
+                      <Checkbox checked={config.role_targets.includes(option.role)} onChange={() => toggleRole(definition.id, option.role)} />
+                      <span>{option.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
 
-        {loading || !settings ? (
-          <div className="rounded-xl border bg-white p-8 text-center text-gray-700">Loading email blast settings...</div>
-        ) : (
-          <div className="space-y-6">
-            {definitions.map((definition) => {
-              const config = settings[definition.id]
-              const selectedUsers = users.filter((user) => config.user_targets.includes(user.id))
-              const roleOptionsForBlast =
-                definition.id === 'morning_update'
-                  ? roleOptions.filter((option) => option.role === 'owner' || option.role === 'admin')
-                  : roleOptions
-              const userOptionsForBlast =
-                definition.id === 'morning_update'
-                  ? users.filter((user) => user.role === 'owner' || user.role === 'admin')
-                  : users
-
-              return (
-                <section key={definition.id} className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div>
-                      <div className="flex items-center gap-3">
-                        <h2 className="text-lg font-semibold text-gray-900">{definition.title}</h2>
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                          config.enabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
-                        }`}>
-                          {config.enabled ? 'Enabled' : 'Disabled'}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm text-gray-600">{definition.description}</p>
-                      <p className="mt-2 text-sm text-gray-700">
-                        Current recipients: {recipientCounts[definition.id] || 0}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col items-stretch gap-2 sm:items-end">
-                      <label className="inline-flex items-center gap-3 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700">
-                        <input
-                          type="checkbox"
-                          checked={config.enabled}
-                          onChange={(e) => updateConfig(definition.id, (current) => ({ ...current, enabled: e.target.checked }))}
-                          className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
-                        />
-                        Enable this blast
-                      </label>
-                      {definition.id === 'morning_update' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => sendMorningUpdateTest()}
-                            disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+              <details>
+                <summary className="flex min-h-tap cursor-pointer items-center text-ui-base font-semibold text-ink">
+                  Specific people ({selectedUsers.length} added)
+                </summary>
+                {selectedUsers.length > 0 && <p className="text-ui-sm text-ink">Added directly: {selectedUsers.map((user) => user.full_name || user.email).join(', ')}</p>}
+                <ul className="mt-2 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                  {userOptionsForBlast.map((user) => {
+                    const receives = config.user_targets.includes(user.id) || config.role_targets.includes(String(user.role || ''))
+                    return (
+                      <li key={`${definition.id}-${user.id}`} className="border-b border-surface-line py-2">
+                        <label className={row}>
+                          <Checkbox checked={config.user_targets.includes(user.id)} onChange={() => toggleUser(definition.id, user.id)} />
+                          <span className="min-w-0 flex-1 break-words">
+                            <span className="block font-semibold">{user.full_name || user.email}</span>
+                            <span className="block">
+                              {user.email} {user.role ? `• ${roleOptions.find((option) => option.role === user.role)?.label || user.role}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                        {definition.id === 'morning_update' && receives && (
+                          <Select
+                            aria-label={`What ${user.full_name || user.email} gets`}
+                            value={config.user_focus?.[user.id] === 'crews' ? 'crews' : 'all'}
+                            onChange={(e) => setFocus(user.id, e.target.value as MorningUpdateFocus)}
+                            className="mt-2"
                           >
-                            {sendingTest ? 'Sending test…' : 'Send test to my email'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => sendMorningUpdateTest('crews')}
-                            disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                          >
-                            Test the crews-only version
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                            <option value="all">Gets everything</option>
+                            <option value="crews">Crews only</option>
+                          </Select>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </details>
+            </SettingsSection>
+          )
+        })
+      )}
 
-                  <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-gray-900">Levels</h3>
-                      <p className="mt-1 text-sm text-gray-700">Choose the roles that should always receive this email.</p>
-                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {roleOptionsForBlast.map((option) => (
-                          <label
-                            key={`${definition.id}-${option.role}`}
-                            className="flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={config.role_targets.includes(option.role)}
-                              onChange={() => toggleRole(definition.id, option.role)}
-                              className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
-                            />
-                            <span>{option.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <h3 className="text-sm font-semibold text-gray-900">Specific People</h3>
-                      <p className="mt-1 text-sm text-gray-700">Add or remove named recipients without changing role-wide coverage.</p>
-                      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
-                        {userOptionsForBlast.map((user) => {
-                          const receives = config.user_targets.includes(user.id) || config.role_targets.includes(String(user.role || ''))
-                          return (
-                            <div key={`${definition.id}-${user.id}`} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700">
-                              <label className="flex items-start gap-3">
-                                <input
-                                  type="checkbox"
-                                  checked={config.user_targets.includes(user.id)}
-                                  onChange={() => toggleUser(definition.id, user.id)}
-                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
-                                />
-                                <span className="min-w-0 flex-1 text-ink">
-                                  <span className="block font-medium text-gray-900">{user.full_name || user.email}</span>
-                                  <span className="block text-xs text-gray-700">
-                                    {user.email} {user.role ? `• ${roleOptions.find((option) => option.role === user.role)?.label || user.role}` : ''}
-                                  </span>
-                                </span>
-                              </label>
-                              {definition.id === 'morning_update' && receives && (
-                                <select
-                                  aria-label={`What ${user.full_name || user.email} gets`}
-                                  value={config.user_focus?.[user.id] === 'crews' ? 'crews' : 'all'}
-                                  onChange={(e) => setFocus(user.id, e.target.value as MorningUpdateFocus)}
-                                  className="mt-2 block min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900"
-                                >
-                                  <option value="all">Gets everything</option>
-                                  <option value="crews">Crews only</option>
-                                </select>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedUsers.length > 0 && (
-                    <div className="mt-5 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600">
-                      Added directly: {selectedUsers.map((user) => user.full_name || user.email).join(', ')}
-                    </div>
-                  )}
-                </section>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
+      {changed && (
+        <>
+          {/* Room under the fixed bar, so it never covers the last section. */}
+          <div aria-hidden="true" className="h-16" />
+          <BottomBar nav inlineAt="never" className="justify-end">
+            <span className="mr-auto text-ui-sm font-semibold text-ink">Not saved yet</span>
+            <Button onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save changes'}</Button>
+          </BottomBar>
+        </>
+      )}
+    </SettingsShell>
   )
 }

@@ -53,8 +53,8 @@ describe('Vendors naming', () => {
     const page = read('app/settings/page.tsx')
     expect(page).not.toMatch(/'suppliers'/)
     expect(page).not.toContain('/admin/suppliers')
-    expect(read('app/admin/suppliers/page.tsx')).not.toContain('Suppliers</h1>')
-    expect(read('app/admin/suppliers/SuppliersClient.tsx')).toContain('>Vendors</h1>')
+    expect(read('app/admin/suppliers/page.tsx')).not.toContain('title="Suppliers"')
+    expect(read('app/admin/suppliers/SuppliersClient.tsx')).toContain('title="Vendors"')
   })
   it('no error text points people at "Settings → Suppliers", and the .replace patch is gone', () => {
     for (const f of ['lib/purchase-orders-db.ts', 'lib/material-sourcing.ts', 'lib/suppliers/send-order.ts']) {

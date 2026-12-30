@@ -1,5 +1,6 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -14,6 +15,7 @@ export default function RegionsPage() {
   const router = useRouter()
   const [regions, setRegions] = useState<RegionWithTeams[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingRegion, setEditingRegion] = useState<Region | null>(null)
   const [formName, setFormName] = useState('')
@@ -25,6 +27,7 @@ export default function RegionsPage() {
   }, [])
 
   const loadRegions = async () => {
+    setLoadFailed(false)
     try {
       const response = await fetch('/api/admin/data?resource=regions')
       
@@ -39,7 +42,7 @@ export default function RegionsPage() {
       }
       
       if (!response.ok) {
-        setError('Failed to load regions')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
@@ -47,7 +50,7 @@ export default function RegionsPage() {
       const data = await response.json()
       setRegions(data.regions || [])
     } catch (err) {
-      setError('Failed to load regions')
+      setLoadFailed(true)
     }
     setLoading(false)
   }
@@ -154,14 +157,14 @@ export default function RegionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Regions</h1>
-            <p className="mt-1 text-gray-600">Manage geographic regions for your organization</p>
+            <p className="mt-1 text-ink">Manage geographic regions for your organization</p>
           </div>
           <button
             onClick={() => setShowCreateModal(true)}
@@ -172,18 +175,20 @@ export default function RegionsPage() {
         </div>
 
         {loading ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center text-gray-700">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center text-ink">
             Loading regions...
           </div>
+        ) : loadFailed ? (
+          <LoadFailed what="regions" onRetry={() => { setLoading(true); void loadRegions() }} />
         ) : regions.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
-            <div className="text-gray-600 mb-4">
+          <div className="look-card rounded-card border border-surface-line bg-surface shadow-card p-8 text-center">
+            <div className="text-ink mb-4">
               <svg className="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-1">No regions yet</h3>
-            <p className="text-gray-700 mb-4">Create your first region to organize teams geographically.</p>
+            <h3 className="text-lg font-medium text-ink mb-1">No regions yet</h3>
+            <p className="text-ink mb-4">Create your first region to organize teams geographically.</p>
             <button
               onClick={() => setShowCreateModal(true)}
               className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
@@ -194,18 +199,18 @@ export default function RegionsPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {regions.map((region) => (
-              <div key={region.id} className="bg-white rounded-xl shadow-sm border p-6">
+              <div key={region.id} className="look-card rounded-card border border-surface-line bg-surface shadow-card p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div>
-                    <h3 className="text-lg font-semibold text-gray-900">{region.name}</h3>
-                    <p className="text-sm text-gray-700">
+                    <h3 className="text-lg font-semibold text-ink">{region.name}</h3>
+                    <p className="text-sm text-ink">
                       {region.teams?.length || 0} team{region.teams?.length !== 1 ? 's' : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openEditModal(region)}
-                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
+                      className="p-2 text-ink hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Edit"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -214,7 +219,7 @@ export default function RegionsPage() {
                     </button>
                     <button
                       onClick={() => handleDelete(region)}
-                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
+                      className="p-2 text-ink hover:text-red-600 rounded-lg hover:bg-red-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Delete"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -226,13 +231,13 @@ export default function RegionsPage() {
                 
                 {region.teams && region.teams.length > 0 ? (
                   <div className="space-y-2">
-                    <p className="text-xs font-medium text-gray-700 uppercase tracking-wide">Teams</p>
+                    <p className="text-xs font-medium text-ink">Teams</p>
                     <div className="flex flex-wrap gap-2">
                       {region.teams.map((team) => (
                         <Link
                           key={team.id}
                           href={`/admin/teams?region=${region.id}`}
-                          className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm hover:bg-gray-200 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
+                          className="px-3 py-1 bg-gray-100 text-ink rounded-full text-sm hover:bg-gray-200 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
                         >
                           {team.name}
                         </Link>
@@ -240,7 +245,7 @@ export default function RegionsPage() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-600 italic">No teams assigned</p>
+                  <p className="text-sm text-ink italic">No teams assigned</p>
                 )}
               </div>
             ))}
@@ -251,7 +256,7 @@ export default function RegionsPage() {
         {(showCreateModal || editingRegion) && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
             <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6">
-              <h2 className="text-xl font-semibold text-gray-900 mb-4">
+              <h2 className="text-xl font-semibold text-ink mb-4">
                 {editingRegion ? 'Edit Region' : 'Create Region'}
               </h2>
               
@@ -262,7 +267,7 @@ export default function RegionsPage() {
               )}
 
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-ink mb-2">
                   Region Name
                 </label>
                 <input
@@ -278,7 +283,7 @@ export default function RegionsPage() {
               <div className="flex justify-end gap-3">
                 <button
                   onClick={closeModal}
-                  className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg font-medium"
+                  className="px-4 py-2 text-ink hover:bg-gray-100 rounded-lg font-medium"
                 >
                   Cancel
                 </button>

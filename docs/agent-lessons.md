@@ -559,7 +559,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-29 · The "iPhone SE" test phone is 375 wide. For the smallest screens set 320 by hand, with seven-digit amounts.
 - 2026-12-29 · A file's NAME is not proof of what it holds ("BLANK lien waiver template.pdf"): say "check that it is signed", never count it as signed.
 - 2026-12-29 · A word check without word edges matches inside other words ("client" holds "lien"). Give it edges, count an underscore as one, and test a name that only contains the letters.
+- 2026-12-29 · A failed read is not an empty list: a restyled list keeps a load-failed flag and shows LoadFailed with Try again, never the "No ... yet" box.
 - 2026-12-29 · A rule that reads a box's words needs word edges ("late" was found inside "Plate"), and the box's TONE and number must beat its name: test name + tone + value together (negative margin, $0 overdue, a failed read).
 - 2026-12-29 · No regex lookbehind in code a browser loads: Safari before 16.4 drops the whole file (lib/__tests__/no-lookbehind.test.ts).
 - 2026-12-29 · An import() inside a Playwright test does not get the "@/" paths: it passed only when an earlier spec in the same worker had loaded the file. Import fixtures at the top.
 - 2026-12-30 · Hidden screen-reader text (`sr-only`) is placed absolutely, so inside a table that scrolls on its own it escapes and makes the whole page slide sideways, sometimes only while a number counts · give it `left-0` or a `relative` parent inside any scrolling box; a sideways failure that comes and goes is a real one.
+- 2026-12-29 · A test with fixed 2026 dates fails in 2027 wherever the screen adds the year to a date outside this one: hold the day still in that file, and run it with a shifted clock (jest --setupFiles) before trusting it.

@@ -1,6 +1,10 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
+import { Input, Select } from '@/components/ui/field'
 
 type EnrollmentStatus = 'active' | 'cancelled'
 
@@ -94,45 +98,27 @@ function weekLabel(weekNumber: number): string {
 }
 
 function gateChip(week: WeeklyStatus) {
-  if (week.gate_passed) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200">
-        🏆 Gate passed
-      </span>
-    )
-  }
-  const now = Date.now()
-  const ends = new Date(week.week_ends_at).getTime()
-  if (now >= ends) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-300">
-        🔴 Missed
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200">
-      🟡 In progress
-    </span>
-  )
+  if (week.gate_passed) return <Badge tone="success">Gate passed</Badge>
+  if (Date.now() >= new Date(week.week_ends_at).getTime()) return <Badge tone="danger">Missed</Badge>
+  return <Badge tone="warning">In progress</Badge>
 }
 
 function payoutChip(week: WeeklyStatus) {
   if (!week.payout_source) {
-    return <span className="text-xs text-slate-500">Awaiting payroll lock</span>
+    return <span className="text-ui-sm text-ink">Awaiting payroll lock</span>
   }
   if (week.payout_source === 'floor') {
     return (
-      <div className="text-xs">
-        <p className="font-semibold text-brand-700">Floor paid — ${week.floor_amount}</p>
-        <p className="text-slate-500">Commission was ${week.commission_total}</p>
+      <div className="text-ui-sm">
+        <p className="font-semibold text-ink">Floor paid: ${week.floor_amount}</p>
+        <p className="text-ink">Commission was ${week.commission_total}</p>
       </div>
     )
   }
   return (
-    <div className="text-xs">
-      <p className="font-semibold text-emerald-300">Commission paid — ${week.commission_total}</p>
-      <p className="text-slate-500">Beat the ${week.floor_amount} floor</p>
+    <div className="text-ui-sm">
+      <p className="font-semibold text-green-800">Commission paid: ${week.commission_total}</p>
+      <p className="text-ink">Beat the ${week.floor_amount} floor</p>
     </div>
   )
 }
@@ -171,8 +157,10 @@ export default function SetterRampClient({
     [users, activeEnrollmentUserIds]
   )
 
+  const [loadFailed, setLoadFailed] = useState(false)
   const loadEnrollments = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     setError(null)
     try {
       const response = await fetch('/api/admin/setter-ramp')
@@ -187,7 +175,7 @@ export default function SetterRampClient({
       }
       setEnrollments(payload.enrollments as Enrollment[])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load setter ramp enrollments')
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -262,16 +250,16 @@ export default function SetterRampClient({
   }
 
   return (
-    <div className="space-y-6 text-slate-100">
+    <div className="space-y-6 text-ink">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-ui-title text-white">
+          <h2 className="look-card-title text-xl font-semibold text-ink">
             Setter Ramp{' '}
-            <span className="bg-gradient-to-r from-amber-300 to-amber-500 bg-clip-text text-transparent">
+            <span>
               ${weeklyFloorAmount}/wk or {commissionRate}%
             </span>
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-400">
+          </h2>
+          <p className="mt-2 max-w-2xl text-ui-sm text-ink">
             Week 1: 200 doors. Week 2: 400 doors + 4 appointments. Week 3+: {week3AvgTarget}/week appointments on
             a trailing {avgWindowWeeks}-week average. Passing the current week&apos;s gate makes the ${weeklyFloorAmount}{' '}
             floor available that payroll week; missing it falls back to {commissionRate}% commission only.
@@ -284,41 +272,44 @@ export default function SetterRampClient({
             setEnrollError(null)
             setModalOpen(true)
           }}
-          className="inline-flex items-center justify-center rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-900/40 transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className={buttonVariants({ variant: 'primary', className: 'shrink-0' })}
           disabled={usersLoading}
         >
-          + Enroll Rep
+          Enroll Rep
         </button>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>
+        <div className="rounded-ui border border-red-200 bg-red-50 px-4 py-3 text-ui-sm text-red-800">{error}</div>
       )}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 shadow-2xl shadow-black/20">
-        <div className="overflow-x-auto rounded-xl">
-          <table className="min-w-[900px] w-full divide-y divide-slate-800">
-            <thead className="bg-slate-950/70">
+      {loadFailed ? (
+        <LoadFailed what="setter ramp" onRetry={() => void loadEnrollments()} />
+      ) : (
+      <div className="look-card rounded-card border border-surface-line bg-surface shadow-card">
+        <div className="overflow-x-auto rounded-card">
+          <table className="min-w-[900px] w-full divide-y divide-surface-line">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Rep</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Role</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Start date</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Weeks tracked</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Current gate</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Actions</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Rep</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Role</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Start date</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Weeks tracked</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Current gate</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Status</th>
+                <th className="px-4 py-3 text-left text-ui-sm font-semibold text-ink">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-surface-line">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={7} className="px-4 py-10 text-center text-ui-sm text-ink">
                     Loading enrollments...
                   </td>
                 </tr>
               ) : enrollments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={7} className="px-4 py-10 text-center text-ui-sm text-ink">
                     No setter ramp enrollments yet.
                   </td>
                 </tr>
@@ -333,29 +324,29 @@ export default function SetterRampClient({
                   return (
                     <Fragment key={enrollment.id}>
                       <tr
-                        className={`cursor-pointer align-top transition hover:bg-slate-800/35 ${isCancelled ? 'opacity-60' : ''}`}
+                        className={`cursor-pointer align-top transition hover:bg-inset ${isCancelled ? 'bg-inset' : ''}`}
                         onClick={() => setExpandedId(isExpanded ? null : enrollment.id)}
                       >
-                        <td className="px-4 py-4 text-sm font-semibold text-white">{user?.full_name ?? 'Unknown rep'}</td>
-                        <td className="px-4 py-4 text-sm text-slate-300">{displayRole(user?.role ?? null)}</td>
-                        <td className="px-4 py-4 text-sm text-slate-300">{formatDate(enrollment.start_date)}</td>
-                        <td className="px-4 py-4 text-sm text-slate-300">{weeks.length}</td>
+                        <td className="px-4 py-4 text-ui-sm font-semibold text-ink">{user?.full_name ?? 'Unknown rep'}</td>
+                        <td className="px-4 py-4 text-ui-sm text-ink">{displayRole(user?.role ?? null)}</td>
+                        <td className="px-4 py-4 text-ui-sm text-ink">{formatDate(enrollment.start_date)}</td>
+                        <td className="px-4 py-4 text-ui-sm text-ink">{weeks.length}</td>
                         <td className="px-4 py-4">
                           {latestWeek ? (
                             <div className="space-y-1">
-                              <p className="text-xs font-medium text-slate-400">{weekLabel(latestWeek.week_number)}</p>
+                              <p className="text-ui-sm font-medium text-ink">{weekLabel(latestWeek.week_number)}</p>
                               {gateChip(latestWeek)}
                             </div>
                           ) : (
-                            <span className="text-xs text-slate-500">Not started</span>
+                            <span className="text-ui-sm text-ink">Not started</span>
                           )}
                         </td>
                         <td className="px-4 py-4">
                           <span
-                            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${
+                            className={`inline-flex rounded-ui border px-2.5 py-1 text-ui-sm font-semibold capitalize ${
                               enrollment.status === 'active'
-                                ? 'border-brand-500/30 bg-brand-500/15 text-brand-100'
-                                : 'border-slate-600 bg-slate-700 text-slate-300'
+                                ? 'border-green-200 bg-green-50 text-green-800'
+                                : 'border-surface-line bg-inset text-ink'
                             }`}
                           >
                             {enrollment.status}
@@ -370,44 +361,44 @@ export default function SetterRampClient({
                                 void handleCancel(enrollment.id)
                               }}
                               disabled={actionId === enrollment.id}
-                              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-red-400/60 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-60"
+                              className={buttonVariants({ variant: 'secondary', size: 'sm' })}
                             >
                               {actionId === enrollment.id ? 'Cancelling...' : 'Cancel'}
                             </button>
                           ) : (
-                            <span className="text-xs text-slate-500">No actions</span>
+                            <span className="text-ui-sm text-ink">No actions</span>
                           )}
                         </td>
                       </tr>
                       {isExpanded && (
                         <tr>
-                          <td colSpan={7} className="bg-slate-950/60 px-4 py-4">
+                          <td colSpan={7} className="bg-inset px-4 py-4">
                             {weeks.length === 0 ? (
-                              <p className="text-sm text-slate-500">No weeks tracked yet.</p>
+                              <p className="text-ui-sm text-ink">No weeks tracked yet.</p>
                             ) : (
                               <div className="space-y-2">
                                 {weeks.map((week) => (
                                   <div
                                     key={week.id}
-                                    className="grid grid-cols-1 gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-3 sm:grid-cols-5"
+                                    className="grid grid-cols-1 gap-3 rounded-ui border border-surface-line bg-surface p-3 sm:grid-cols-5"
                                   >
                                     <div>
-                                      <p className="text-xs font-semibold text-slate-300">{weekLabel(week.week_number)}</p>
-                                      <p className="text-xs text-slate-500">
-                                        {formatDateTime(week.week_starts_at)} –{' '}
+                                      <p className="text-ui-sm font-semibold text-ink">{weekLabel(week.week_number)}</p>
+                                      <p className="text-ui-sm text-ink">
+                                        {formatDateTime(week.week_starts_at)} to{' '}
                                         {formatDateTime(new Date(new Date(week.week_ends_at).getTime() - 1).toISOString())} ET
                                       </p>
                                     </div>
-                                    <div className="text-xs text-slate-300">
-                                      <p className="text-slate-500">Doors</p>
-                                      <p className="font-bold text-white">{week.doors_knocked}</p>
+                                    <div className="text-ui-sm text-ink">
+                                      <p className="text-ink">Doors</p>
+                                      <p className="font-bold text-ink">{week.doors_knocked}</p>
                                     </div>
-                                    <div className="text-xs text-slate-300">
-                                      <p className="text-slate-500">Appointments</p>
-                                      <p className="font-bold text-white">
+                                    <div className="text-ui-sm text-ink">
+                                      <p className="text-ink">Appointments</p>
+                                      <p className="font-bold text-ink">
                                         {week.appointments_set}
                                         {week.rolling_avg_appointments != null && (
-                                          <span className="ml-1 font-medium text-slate-500">
+                                          <span className="ml-1 font-medium text-ink">
                                             (avg {week.rolling_avg_appointments})
                                           </span>
                                         )}
@@ -430,60 +421,57 @@ export default function SetterRampClient({
           </table>
         </div>
       </div>
+      )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl shadow-black/50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-lg rounded-card border border-surface-line bg-surface p-6 text-ink shadow-card">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold text-white">Enroll Rep</h2>
-                <p className="mt-1 text-sm text-slate-400">Choose a rep and their first day. Week 1 starts the following Sunday.</p>
+                <h2 className="text-xl font-semibold text-ink">Enroll Rep</h2>
+                <p className="mt-1 text-ui-sm text-ink">Choose a rep and their first day. Week 1 starts the following Sunday.</p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg px-2 py-1 text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
               >
                 Close
               </button>
             </div>
 
             {enrollError && (
-              <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+              <div className="mt-4 rounded-ui border border-red-200 bg-red-50 px-4 py-3 text-ui-sm text-red-800">
                 {enrollError}
               </div>
             )}
 
             <div className="mt-6 space-y-4">
               <label className="block">
-                <span className="text-sm font-medium text-slate-200">Rep</span>
-                <select
+                <span className="text-ui-sm font-semibold text-ink">Rep</span>
+                <Select
                   value={selectedUserId}
                   onChange={(event) => setSelectedUserId(event.target.value)}
-                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-600 [color-scheme:dark] ${
-                    selectedUserId ? 'text-white' : 'text-slate-300'
-                  }`}
+                  className="mt-2"
                 >
-                  <option value="" disabled className="bg-slate-950 text-slate-300">
+                  <option value="" disabled>
                     Select a rep
                   </option>
                   {eligibleUsers.map((user) => (
-                    <option key={user.id} value={user.id} className="bg-slate-950 text-white">
+                    <option key={user.id} value={user.id}>
                       {user.full_name ?? 'Unnamed rep'} - {displayRole(user.role)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <label className="block">
-                <span className="text-sm font-medium text-slate-200">Start date</span>
-                <input
+                <span className="text-ui-sm font-semibold text-ink">Start date</span>
+                <Input
                   type="date"
                   value={startDate}
                   onChange={(event) => setStartDate(event.target.value)}
-                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-600 [color-scheme:dark] ${
-                    startDate ? 'text-white' : 'text-slate-300'
-                  }`}
+                  className="mt-2"
                 />
               </label>
             </div>
@@ -492,7 +480,7 @@ export default function SetterRampClient({
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-500"
+                className={buttonVariants({ variant: 'secondary' })}
               >
                 Cancel
               </button>
@@ -500,7 +488,7 @@ export default function SetterRampClient({
                 type="button"
                 onClick={() => void handleEnroll()}
                 disabled={saving || !selectedUserId || !startDate}
-                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className={buttonVariants({ variant: 'primary' })}
               >
                 {saving ? 'Enrolling...' : 'Enroll'}
               </button>

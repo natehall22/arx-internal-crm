@@ -114,9 +114,25 @@ export const translations = {
     en: 'Required',
     es: 'Requerido',
   },
+  permitApproved: {
+    en: 'Approved',
+    es: 'Aprobado',
+  },
+  permitPending: {
+    en: 'Pending',
+    es: 'Pendiente',
+  },
+  permitDenied: {
+    en: 'Denied',
+    es: 'Negado',
+  },
+  estHour: {
+    en: 'About 1 hour',
+    es: 'Como 1 hora',
+  },
   estHours: {
-    en: 'Est. {hours} hours',
-    es: 'Est. {hours} horas',
+    en: 'About {hours} hours',
+    es: 'Unas {hours} horas',
   },
 
   // Scope
@@ -207,6 +223,14 @@ export const translations = {
   noWorkOrders: {
     en: 'No work orders assigned',
     es: 'No hay órdenes de trabajo asignadas',
+  },
+  couldNotLoadJobs: {
+    en: 'Couldn’t load your jobs',
+    es: 'No se pudieron cargar sus trabajos',
+  },
+  tryAgain: {
+    en: 'Try again',
+    es: 'Intentar de nuevo',
   },
   noJobs: {
     en: 'No jobs found',
@@ -307,8 +331,8 @@ export const translations = {
 
   // Work order types
   typeGoBack: {
-    en: 'Go Back',
-    es: 'Volver',
+    en: 'Return visit',
+    es: 'Visita de regreso',
   },
   typeRepair: {
     en: 'Repair',
