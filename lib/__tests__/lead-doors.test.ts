@@ -116,6 +116,12 @@ describe('making room', () => {
     // A door marked fixed says nothing about its people: they stay.
     expect(drop([at('f', 30, { ...real, fixed_at: ago(1) }), person, person2, ...junk])).toBe('b1')
   })
+  test('"It’s fixed" does not put unhandled people first in line: only handled rows go before the junk', () => {
+    const fixed = at('f1', 3, { sent_from: 'www.acme.test', fixed_at: ago(0) })
+    const junk = [at('j1', 9), at('j2', 8), at('j3', 7)]
+    expect(drop([fixed, ...junk])).toBe('j1')
+    expect(drop([fixed, ...junk, at('f2', 1, { fixed_at: ago(0), handled_at: ago(0) })])).toBe('f2')
+  })
   test('what the alarm still needs stays, until strangers have filled the list twice over', () => {
     const waiting = ['a', 'b', 'c'].flatMap((x) => [1, 2].map((n) => at(`${x}${n}`, 9 - n, { sent_from: `${x}.test`, told_at: null })))
     expect(drop([...waiting, at('d1', 5), at('d2', 4)])).toBe('d1')

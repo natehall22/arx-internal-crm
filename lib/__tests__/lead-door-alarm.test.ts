@@ -247,6 +247,31 @@ const full = (n: number, extra: (i: number) => Record<string, unknown> = () => (
     await send('tok-zap', PAT)
     expect(away().filter((r) => r.reason === 'old_link')).toHaveLength(1)
   }, 20_000)
+  test('only rows the alarm counts are counted: old ones, and ones from before the last lead, do not use up the place', async () => {
+    const row = (n: number, reason: string, days: number, extra = {}) => ({ id: id(700 + n), org_id: ORG, lead_source_id: SITE, source_name: 'Website form', reason, sent_from: null, created_at: ago(days), told_at: ago(days), fixed_at: null, handled_at: null, details: PAT, ...extra })
+    db.tables.lead_turned_away = [row(1, 'off', 40), row(2, 'daily_cap', 5)]
+    db.tables.leads = [{ id: 'l1', org_id: ORG, lead_source_id: SITE, channel: 'inbound', external_lead_id: null, created_at: ago(4) }]
+    for (const r of ['off', 'daily_cap']) attempts[`leadaway:${ORG}:${SITE}:${r}`] = 1000
+    db.tables.lead_sources[0].is_active = false
+    await send('tok-site', PAT)
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(2)
+    await send('tok-site', PAT) // one is there now: today's limit holds again
+    expect(away().filter((r) => r.reason === 'off')).toHaveLength(2)
+    Object.assign(db.tables.lead_sources[0], { is_active: true, public_form: true, form_daily_cap: 1 })
+    attempts[`leadform-day:${SITE}`] = 1
+    for (const ip of ['192.0.2.1', '192.0.2.2']) await send('tok-site', { ...PAT, hp_check: '' }, { ip })
+    expect(away().filter((r) => r.reason === 'daily_cap')).toHaveLength(2)
+  })
+  test('strangers use up the 60 a day: the company’s own website still gets in, another one does not', async () => {
+    db.tables.orgs[0].settings = { ...(db.tables.orgs[0].settings as object), brand: { website: 'https://acme.example/home' } }
+    for (const n of [1, 2]) await real(n)
+    for (const n of [1, 2]) await send(null, { ...PAT, org_id: ORG }, { origin: 'https://other.test', ip: `198.51.100.${n}` })
+    attempts[`leadaway:${ORG}:unknown-all`] = 60
+    await real(3)
+    await send(null, { ...PAT, org_id: ORG }, { origin: 'https://other.test', ip: '198.51.100.3' })
+    const from = (site: string) => away().filter((r) => r.sent_from === site).length
+    expect([from('www.acme.example'), from('other.test')]).toEqual([3, 2])
+  })
   test('after "It’s fixed" the next refusal is written although today’s limit is used up', async () => {
     db.tables.lead_sources[0].is_active = false
     for (let i = 0; i < 21; i++) await send('tok-site', { ...PAT, phone: `85055501${10 + i}` })

@@ -13,8 +13,8 @@ import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
 import { escapeHtml } from '@/lib/html'
 import {
-  KEEP_TURNED_AWAY_DAYS, NOT_KEPT, REASON_RULES, canBeReached, canWatchForQuiet, currentTroubles, dayWords, goneQuiet, isOn, triesWords,
-  rowToDrop, sharesContact, triesToBeSeen, type DoorSource, type RoomRow, type HeldDetails, type HeldRow, type Trouble, type TurnedAwayReason, type TurnedAwayRow,
+  KEEP_TURNED_AWAY_DAYS, NOT_KEPT, REASON_RULES, STILL_HAPPENING_DAYS, canBeReached, canWatchForQuiet, currentTroubles, dayWords, goneQuiet, isOn, triesWords,
+  rowToDrop, sameWebsite, sharesContact, triesToBeSeen, type DoorSource, type RoomRow, type HeldDetails, type HeldRow, type Trouble, type TurnedAwayReason, type TurnedAwayRow,
 } from '@/lib/lead-doors'
 import { LEAD_FORM_HONEYPOT_FIELD } from '@/lib/lead-intake'
 import { HAND_ADDED_ID_PREFIX, removeLeftoverTestLeads } from '@/lib/lead-intake-create'
@@ -104,7 +104,7 @@ async function noteNotKept(admin: SupabaseClient, orgId: string): Promise<void> 
 async function makeRoom(admin: SupabaseClient, orgId: string, ownId: string, unknown: boolean, mustStay: boolean): Promise<boolean> {
   const db = orgDb(admin, orgId)
   const limit = unknown ? MOST_KEPT_UNKNOWN : MOST_KEPT
-  const only = (q: ReturnType<ReturnType<typeof orgDb>['from']>['select']) => (unknown ? q.eq('reason', 'unknown_link') : q.neq('reason', NOT_KEPT))
+  const only = (q: ReturnType<ReturnType<ReturnType<typeof orgDb>['from']>['select']>) => (unknown ? q.eq('reason', 'unknown_link') : q.neq('reason', NOT_KEPT))
   const { count, error } = await only(db.from('lead_turned_away').select('id', { count: 'exact', head: true }))
   if (error) throw new Error(error.message)
   if ((count ?? 0) <= limit) return true
@@ -132,9 +132,15 @@ async function makeRoom(admin: SupabaseClient, orgId: string, ownId: string, unk
   return true
 }
 
-/** Fewer open rows than the alarm needs to see this door and reason: the post is written whatever today's limits say. */
+/** The company's own website, as `sent_from` writes one. */
+const ownWebsite = async (admin: SupabaseClient, orgId: string) => websiteOf(brandWebsiteHref(await getOrgBrand(admin, orgId)))
+
+/**
+ * Fewer rows than the alarm needs to see this door and reason: the post is written whatever today's limits say. Only rows the alarm
+ * would count: not marked fixed, from the last 30 days, and since the last lead where a lead getting in ends the trouble.
+ */
 async function alarmNeedsIt(admin: SupabaseClient, input: { orgId: string; source: { id: string | null; name: string } | null; reason: TurnedAwayReason; sentFrom?: string | null }): Promise<boolean> {
-  let q = orgDb(admin, input.orgId).from('lead_turned_away').select('id').eq('reason', input.reason).is('fixed_at', null)
+  let q = orgDb(admin, input.orgId).from('lead_turned_away').select('created_at').eq('reason', input.reason).is('fixed_at', null).gt('created_at', new Date(Date.now() - STILL_HAPPENING_DAYS * DAY).toISOString())
   if (input.source?.id) q = q.eq('lead_source_id', input.source.id)
   else {
     q = q.is('lead_source_id', null)
@@ -142,9 +148,13 @@ async function alarmNeedsIt(admin: SupabaseClient, input: { orgId: string; sourc
   }
   if (input.reason === 'unknown_link') q = input.sentFrom ? q.eq('sent_from', input.sentFrom) : q.is('sent_from', null)
   const need = triesToBeSeen(input.reason)
-  const { data, error } = await q.limit(need)
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(need)
   if (error) throw error
-  return (data?.length ?? 0) < need
+  const rows = (data ?? []) as Array<{ created_at: string }>
+  if (rows.length < need) return true
+  if (!input.source?.id || !REASON_RULES[input.reason].overWhenLeadArrives) return false
+  const last = (await arrivals(admin, input.orgId, input.source.id, 25)).times[0]
+  return !!last && rows.filter((r) => Date.parse(r.created_at) > Date.parse(last)).length < need
 }
 
 /**
@@ -174,7 +184,8 @@ export async function recordTurnedAway(
         : [
             { key: `leadaway-ip:unknown:${visitor}`, limit: UNKNOWN_PER_VISITOR, seconds: 86_400 },
             { key: `leadaway:${input.orgId}:unknown:${input.sentFrom ?? ''}`, limit: UNKNOWN_PER_WEBSITE, seconds: 86_400 },
-            { key: `leadaway:${input.orgId}:unknown-all`, limit: UNKNOWN_PER_DAY, seconds: 86_400 },
+            // Strangers may not use up the company's own website's share.
+            ...(sameWebsite(input.sentFrom, await ownWebsite(admin, input.orgId)) ? [] : [{ key: `leadaway:${input.orgId}:unknown-all`, limit: UNKNOWN_PER_DAY, seconds: 86_400 }]),
           ]
       : [
           { key: `leadaway-ip:${visitor}:${door}:${input.reason}`, limit: TURNED_AWAY_PER_VISITOR, seconds: 86_400 },
@@ -252,18 +263,23 @@ export type Doors = {
   counting: boolean
 }
 
+/** The newest leads that came in through a door by themselves; `read` = rows read, `all` = how many there are, hand-added ones in both. */
+async function arrivals(admin: SupabaseClient, orgId: string, sourceId: string, limit: number): Promise<{ times: string[]; read: number; all: number }> {
+  const { data, count, error } = await orgDb(admin, orgId).from('leads').select('created_at, external_lead_id', { count: 'exact' }).eq('lead_source_id', sourceId).eq('channel', 'inbound').order('created_at', { ascending: false }).limit(limit)
+  if (error) throw error
+  const rows = (data ?? []) as Array<{ created_at: string; external_lead_id: string | null }>
+  const times = rows.filter((l) => !String(l.external_lead_id ?? '').startsWith(HAND_ADDED_ID_PREFIX)).map((l) => l.created_at)
+  return { times, read: rows.length, all: count ?? rows.length }
+}
+
 /**
  * When leads came in through a door, newest first, and how many in all: THE one answer to "last lead" and "how many", for the Connect
  * your website tab and the Lead Sources tab. Read from the leads (the stored counters miss the website estimate and are not
  * proof). Left out: a lead typed in by hand, and a turned-away person added by hand, neither of which shows the door works.
  */
 export async function doorLeads(admin: SupabaseClient, orgId: string, sourceId: string): Promise<{ times: string[]; count: number }> {
-  const { data, count, error } = await orgDb(admin, orgId).from('leads').select('created_at, external_lead_id', { count: 'exact' }).eq('lead_source_id', sourceId).eq('channel', 'inbound').order('created_at', { ascending: false }).limit(1000)
-  if (error) throw error
-  const rows = (data ?? []) as Array<{ created_at: string; external_lead_id: string | null }>
-  const times = rows.filter((l) => !String(l.external_lead_id ?? '').startsWith(HAND_ADDED_ID_PREFIX)).map((l) => l.created_at)
-  const all = count ?? rows.length
-  if (all <= rows.length) return { times, count: times.length }
+  const { times, read, all } = await arrivals(admin, orgId, sourceId, 1000)
+  if (all <= read) return { times, count: times.length }
   // More than one answer holds: count the hand-added ones apart.
   const { count: byHand, error: countError } = await orgDb(admin, orgId).from('leads').select('id', { count: 'exact', head: true }).eq('lead_source_id', sourceId).eq('channel', 'inbound').like('external_lead_id', `${HAND_ADDED_ID_PREFIX}%`)
   if (countError) throw countError
@@ -289,7 +305,7 @@ export async function loadDoors(admin: SupabaseClient, orgId: string, settings: 
     if (!isMissingTable(e as { code?: string })) throw e
     counting = false
   }
-  const ownSite = rows.some((r) => r.reason === 'unknown_link') ? websiteOf(brandWebsiteHref(await getOrgBrand(admin, orgId))) : null
+  const ownSite = rows.some((r) => r.reason === 'unknown_link') ? await ownWebsite(admin, orgId) : null
   const troubles = currentTroubles(rows, sources, now, ownSite)
 
   const quiet: Doors['quiet'] = new Map()

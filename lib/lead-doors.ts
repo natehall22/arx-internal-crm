@@ -77,7 +77,7 @@ export type Trouble = { doorId: string | null; name: string; reason: TurnedAwayR
 
 const DAY = 86_400_000
 /** A try older than this says nothing about today. */
-const STILL_HAPPENING_DAYS = 30
+export const STILL_HAPPENING_DAYS = 30
 /** Never tell the owner about the same door and reason twice within this many days, unless they said it was fixed. */
 const TELL_AGAIN_DAYS = 7
 /** After this the row, and the person in it, is deleted. */
@@ -90,6 +90,9 @@ export const KEEP_TURNED_AWAY_DAYS = 90
 const UNKNOWN_TOLD_PER_WEEK = 3
 
 export const isOn = (s: DoorSource) => s.is_active && (s.webhook_enabled || !!s.request_page)
+
+/** "www.acme.com" and "acme.com" are one website. */
+export const sameWebsite = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a.replace(/^www\./, '') === b.replace(/^www\./, '')
 
 /** One door and one reason. By website too when no link is known: junk must not hide a real website that breaks later. */
 const troubleKey = (r: Pick<TurnedAwayRow, 'lead_source_id' | 'source_name' | 'reason' | 'sent_from'>) => `${r.lead_source_id ?? r.source_name ?? ''}|${r.reason}|${r.reason === 'unknown_link' ? r.sent_from ?? '' : ''}`
@@ -125,7 +128,7 @@ export function currentTroubles(rows: readonly TurnedAwayRow[], sources: readonl
       // Told, and it still goes on: once more after a week, only when someone was turned away since.
       if (now.getTime() - lastTold >= TELL_AGAIN_DAYS * DAY && open.some((r) => !r.told_at && Date.parse(r.created_at) > lastTold)) tell = 'reminder'
     } else if (!all.some((r) => r.told_at && !r.fixed_at && daysSince(r.told_at) < TELL_AGAIN_DAYS)) tell = 'first'
-    const own = !!ownSite && all[0].sent_from?.replace(/^www\./, '') === ownSite.replace(/^www\./, '')
+    const own = sameWebsite(all[0].sent_from, ownSite)
     if (tell === 'first' && reason === 'unknown_link' && !own && unknownTold++ >= UNKNOWN_TOLD_PER_WEEK) tell = null
     out.push({ doorId: source ? source.id : null, name: source?.name || all[0].source_name || all[0].sent_from || 'Your website', reason, rows: open, since: open[0].created_at, tell })
   }
@@ -167,7 +170,7 @@ export function rowToDrop(rows: readonly RoomRow[], ownId: string, limit: number
   }
   const free = oldestFirst.filter((r) => !needed.has(r.id))
   const unknown = (r: RoomRow) => r.reason === 'unknown_link'
-  const done = free.find((r) => r.fixed_at && (r.handled_at || unknown(r))) ?? free.find((r) => r.handled_at)
+  const done = free.find((r) => r.fixed_at && r.handled_at) ?? free.find((r) => r.handled_at)
   if (done) return done
   const size = (r: RoomRow) => groups.get(troubleKey(r))!.length
   const junk = free.filter(unknown).reduce<RoomRow | null>((best, r) => (!best || size(r) > size(best) ? r : best), null)
