@@ -44,8 +44,8 @@ describe('Sisu words', () => {
   })
   it('first-badge hint uses the profile word (review lows, 2026-12-17)', () => {
     const first = { criteria_type: 'first_inspection_set', criteria_value: null } as never
-    expect(badgeCriteriaHint(first, sisuWords(lawn))).toBe('1 estimate visit')
-    expect(badgeCriteriaHint(first, sisuWords(roof))).toBe('1 inspection')
-    expect(badgeCriteriaHint(first)).toBe('1 inspection')
+    expect(badgeCriteriaHint(first, sisuWords(lawn))).toBe('Set your first estimate visit')
+    expect(badgeCriteriaHint(first, sisuWords(roof))).toBe('Set your first inspection')
+    expect(badgeCriteriaHint(first)).toBe('Set your first inspection')
   })
 })

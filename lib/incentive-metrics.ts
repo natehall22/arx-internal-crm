@@ -54,6 +54,10 @@ export interface HeatWithProgress {
 export interface BadgeWithEarned extends IncentiveBadge {
   earned: boolean
   awarded_at: string | null
+  /** A person handed it out (user_badges.awarded_by is set); null there means the app awarded it from the count. */
+  by_hand?: boolean
+  /** What the manager wrote when giving it. Sent only to the person it is about and to the people who run Sisu. */
+  note?: string | null
 }
 
 // ─── Goals ────────────────────────────────────────────────────────────────────

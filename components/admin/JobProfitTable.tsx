@@ -241,7 +241,7 @@ function Change({ tile }: { tile: ProfitTile }) {
     // A phone has no room for arrows: the "This month so far" line says where things stand.
     <span data-testid="ticker-change" title={tile.compare?.vs ?? points?.text} className={cn('whitespace-nowrap text-ui-sm font-semibold max-sm:hidden', good === null ? 'text-ink' : good ? 'text-green-800' : 'text-red-800')}>
       {dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : ''}{text}
-      {good !== null ? <span className="sr-only">{good ? ' (better)' : ' (worse)'}</span> : null}
+      {good !== null ? <span className="sr-only left-0">{good ? ' (better)' : ' (worse)'}</span> : null}
     </span>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronRight, Flame, Medal, SlidersHorizontal, Trophy } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
-import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
 import type { User } from '@/lib/types/database'
@@ -27,7 +27,10 @@ import {
   computeOnPaceStatus,
   formatPayoutOnPayroll,
 } from '@/lib/incentive-metrics'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
+import { heatDay } from '@/lib/sisu-heat-input'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
@@ -109,13 +112,9 @@ type ProfileBadge = {
   id: string
   badge_id: string
   awarded_at: string
-  incentive_badges: {
-    name: string
-    description: string | null
-    icon_key: string
-    color_hex: string
-    image_url: string | null
-  }
+  by_hand: boolean
+  note: string | null
+  incentive_badges: Pick<BadgeWithEarned, 'name' | 'description' | 'icon_key' | 'color_hex' | 'image_url' | 'criteria_type' | 'criteria_value'>
 }
 
 function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
@@ -130,84 +129,111 @@ function formatRoleLabel(role: string) {
   return role.replace(/_/g, ' ')
 }
 
-export function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string | null {
-  if (badge.criteria_value != null && badge.criteria_value > 0) {
-    switch (badge.criteria_type) {
-      case 'inspections_set_milestone':
-      case 'streak_weekly_inspections':
-        return `${badge.criteria_value} ${words.inspections}`
-      case 'doors_knocked_milestone':
-        return `${badge.criteria_value} doors this week`
-      case 'closed_sales_milestone':
-        return `${badge.criteria_value} sales this month`
-      case 'streak_weekly_sales':
-        return `${badge.criteria_value} sales`
-      default:
-        return String(badge.criteria_value)
-    }
+const GIVEN = 'Given by a manager'
+
+/**
+ * What a badge takes, in one sentence. The badge's own description wins. "Knock ..." while it is still to get, "Knocked ..."
+ * once the app awarded it from the count. A rule nothing counts by itself (app/api/sisu/sync) says a manager gives it,
+ * after a description too: otherwise "10 of 10" could sit there and never arrive.
+ */
+export function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string {
+  const n = Number(badge.criteria_value ?? 0)
+  const byManager = (rule: string) => `${rule.replace(/[.!\s]+$/, '')}. A manager gives this one.`
+  const own = badge.description?.trim()
+  // What the app counts by itself (app/api/sisu/sync): the firsts, and the two milestones once they have a number.
+  const appCounts = badge.criteria_type.startsWith('first_') || (n > 0 && (badge.criteria_type === 'doors_knocked_milestone' || badge.criteria_type === 'closed_sales_milestone'))
+  if (own) return appCounts ? own : byManager(own)
+  const counted = badge.earned && !badge.by_hand
+  const sales = n === 1 ? 'sale' : 'sales'
+  switch (badge.criteria_type) {
+    case 'first_inspection_set':
+      return counted ? `Set a first ${words.inspection}` : `Set your first ${words.inspection}`
+    case 'first_closed_sale':
+      return counted ? 'Closed a first sale' : 'Close your first sale'
+    case 'doors_knocked_milestone':
+      return n > 0 ? `${counted ? 'Knocked' : 'Knock'} ${n} doors in one week` : GIVEN
+    case 'closed_sales_milestone':
+      return n > 0 ? `${counted ? 'Closed' : 'Close'} ${n} ${sales} in one month` : GIVEN
+    case 'inspections_set_milestone':
+      return n > 0 ? byManager(`Set ${n} ${n === 1 ? words.inspection : words.inspections} in one week`) : GIVEN
+    case 'streak_weekly_inspections':
+      return n > 0 ? byManager(`Hit the weekly ${words.inspection} goal ${n} weeks in a row`) : GIVEN
+    case 'streak_weekly_sales':
+      return n > 0 ? byManager(`Hit the weekly sales goal ${n} weeks in a row`) : GIVEN
+    case 'close_rate_threshold':
+      return n > 0 ? byManager(`Reach a ${n}% close rate`) : GIVEN
+    default:
+      return GIVEN
   }
-  if (badge.criteria_type === 'first_inspection_set') return `1 ${words.inspection}`
-  if (badge.criteria_type === 'first_closed_sale') return '1 sale'
-  return null
 }
 
-function EarnedTrophyBadge({
-  name,
-  iconKey,
-  colorHex,
-  imageUrl,
-  awardedAt,
-}: {
-  name: string
-  iconKey: string
-  colorHex: string
-  imageUrl: string | null
-  awardedAt: string | null
+/** Every badge on screen: the card is a button that opens what the badge is, what it takes and, once earned, whose and when. */
+function BadgeBox({ badge, whose, progress, className, style, children }: {
+  badge: BadgeWithEarned
+  /** Who earned it ("you" on your own screen). */
+  whose: string
+  /** How far along the viewer is, for one of their own still to get. */
+  progress?: string | null
+  className: string
+  style?: CSSProperties
+  children: ReactNode
 }) {
-  const earnedDate = awardedAt
-    ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-        new Date(awardedAt),
-      )
-    : null
-
-  const badgeStub: BadgeWithEarned = {
-    id: '',
-    org_id: '',
-    name,
-    description: null,
-    icon_key: iconKey,
-    color_hex: colorHex,
-    criteria_type: 'first_inspection_set',
-    criteria_value: null,
-    is_active: true,
-    sort_order: 0,
-    image_url: imageUrl,
-    created_at: '',
-    updated_at: '',
-    earned: true,
-    awarded_at: awardedAt,
-  }
-
+  const words = useSisuWords()
+  const zone = useOrgTimeZone()
+  const rule = badgeCriteriaHint(badge, words)
   return (
-    <div
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" aria-label={`About the ${badge.name} badge`} className={cn(className, 'min-h-tap focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent')} style={style}>
+          {children}
+        </button>
+      </DialogTrigger>
+      <DialogContent title={badge.name} titleClassName="break-words" showClose className="sm:max-w-sm">
+        <div className="flex flex-col items-center gap-3 break-words text-center text-ui-base text-ink">
+          <BadgeIcon badge={badge} size="lg" dimmed={!badge.earned} />
+          <p className="font-semibold">{rule}</p>
+          {badge.earned ? (
+            <>
+              <p>Earned by {whose}{badge.awarded_at ? ` on ${formatDate(heatDay(badge.awarded_at, zone))}` : ''}</p>
+              {badge.by_hand && rule !== GIVEN ? <p>{GIVEN}</p> : null}
+              {badge.note?.trim() ? <p>Note: {badge.note}</p> : null}
+            </>
+          ) : (
+            <>
+              <p>Not earned yet</p>
+              {progress ? <p className="tabular-nums">{progress}</p> : null}
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EarnedTrophyBadge({ badge, whose }: { badge: BadgeWithEarned; whose: string }) {
+  const zone = useOrgTimeZone()
+  return (
+    <BadgeBox
+      badge={badge}
+      whose={whose}
       className="min-w-0 rounded-2xl border p-3 sm:p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-white to-surface-subtle"
       style={{
-        borderColor: `${colorHex}66`,
-        boxShadow: `0 0 20px ${colorHex}20`,
+        borderColor: `${badge.color_hex}66`,
+        boxShadow: `0 0 20px ${badge.color_hex}20`,
       }}
     >
-      <div
-        className="rounded-full ring-2 p-0.5"
-        style={{ boxShadow: `0 0 12px ${colorHex}40`, outlineColor: `${colorHex}4D` }}
+      <span
+        className="block rounded-full ring-2 p-0.5"
+        style={{ boxShadow: `0 0 12px ${badge.color_hex}40`, outlineColor: `${badge.color_hex}4D` }}
       >
-        <BadgeIcon badge={badgeStub} size="lg" />
-      </div>
-      <p className="w-full text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{name}</p>
-      {earnedDate && <p className="text-sm text-amber-800">Earned {earnedDate}</p>}
-      <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
+        <BadgeIcon badge={badge} size="lg" />
+      </span>
+      <span className="w-full text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</span>
+      {badge.awarded_at && <span className="text-sm text-amber-800">Earned {formatDate(heatDay(badge.awarded_at, zone))}</span>}
+      <span className="text-ui-sm font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
         EARNED
       </span>
-    </div>
+    </BadgeBox>
   )
 }
 
@@ -300,11 +326,8 @@ export function RepProfileModal({
             {badges.map((b) => (
               <EarnedTrophyBadge
                 key={b.id}
-                name={b.incentive_badges.name}
-                iconKey={b.incentive_badges.icon_key}
-                colorHex={b.incentive_badges.color_hex}
-                imageUrl={b.incentive_badges.image_url}
-                awardedAt={b.awarded_at}
+                whose={entry.full_name}
+                badge={{ ...b.incentive_badges, id: b.badge_id, org_id: '', is_active: true, sort_order: 0, created_at: '', updated_at: '', earned: true, awarded_at: b.awarded_at, by_hand: b.by_hand, note: b.note }}
               />
             ))}
           </div>
@@ -633,53 +656,23 @@ function firstNameOnly(fullName: string) {
   return fullName.trim().split(/\s+/).filter(Boolean)[0] ?? 'Unknown'
 }
 
-function badgeProgressValue(
-  badge: BadgeWithEarned,
-  metrics: LiveMetrics,
-): { current: number; target: number } | null {
+/** How far along the viewer is, for the badges the app can count; null for the rest. */
+function badgeProgress(badge: BadgeWithEarned, metrics: LiveMetrics, words: SisuWords): string | null {
   if (badge.earned) return null
-
-  const target = badge.criteria_value
-  if (target == null || target <= 0) {
-    if (badge.criteria_type === 'first_inspection_set') {
-      return { current: metrics.inspectionsSet, target: 1 }
-    }
-    if (badge.criteria_type === 'first_closed_sale') {
-      return { current: metrics.closedSales, target: 1 }
-    }
-    return null
-  }
-
+  const n = Number(badge.criteria_value ?? 0)
+  if (badge.criteria_type === 'first_inspection_set') return `You: ${Math.min(metrics.inspectionsSet, 1)} of 1`
+  if (badge.criteria_type === 'first_closed_sale') return `You: ${Math.min(metrics.closedSales, 1)} of 1`
+  if (n <= 0) return null
   switch (badge.criteria_type) {
-    case 'inspections_set_milestone':
-    case 'streak_weekly_inspections':
-      return { current: metrics.inspectionsSet, target }
     case 'doors_knocked_milestone':
-      return { current: metrics.doorsKnockedForBadge, target }
+      return `You: ${metrics.doorsKnockedForBadge} of ${n} doors (your better week of this one and last)`
     case 'closed_sales_milestone':
-      return { current: metrics.closedSalesMonth, target }
-    case 'streak_weekly_sales':
-      return { current: metrics.closedSales, target }
+      return `You: ${metrics.closedSalesMonth} of ${n} sales (your better month of this one and last)`
+    case 'inspections_set_milestone':
+      return `You: ${metrics.inspectionsSet} of ${n} ${words.inspections} this week`
     default:
       return null
   }
-}
-
-function findNextUnlockBadge(badges: BadgeWithEarned[], metrics: LiveMetrics) {
-  let closest: { badge: BadgeWithEarned; current: number; target: number; pct: number } | null =
-    null
-
-  for (const badge of badges) {
-    const progress = badgeProgressValue(badge, metrics)
-    if (!progress || progress.current >= progress.target) continue
-
-    const pct = progress.current / progress.target
-    if (!closest || pct > closest.pct) {
-      closest = { badge, ...progress, pct }
-    }
-  }
-
-  return closest
 }
 
 // ─── SPIFF card ───────────────────────────────────────────────────────────────
@@ -847,8 +840,8 @@ function BadgeIcon({
 
   if (badge.image_url) {
     return (
-      <div
-        className={`${dim} rounded-full overflow-hidden flex-shrink-0 ${dimmed ? 'grayscale opacity-80' : ''}`}
+      <span
+        className={`${dim} block rounded-full overflow-hidden flex-shrink-0 ${dimmed ? 'grayscale opacity-80' : ''}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -856,35 +849,32 @@ function BadgeIcon({
           alt={badge.name}
           className="h-full w-full object-cover object-center"
         />
-      </div>
+      </span>
     )
   }
 
   return (
-    <div
+    <span
       className={`${dim} rounded-full flex items-center justify-center shadow-inner ${dimmed ? 'grayscale opacity-80 bg-gray-200' : ''}`}
       style={dimmed ? undefined : { backgroundColor: `${badge.color_hex}33`, outline: `2px solid ${badge.color_hex}55` }}
     >
       {emoji}
-    </div>
+    </span>
   )
 }
 
-function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
+function BadgeItem({ badge, metrics }: { badge: BadgeWithEarned; metrics: LiveMetrics }) {
   const words = useSisuWords()
-  const criteriaHint = badgeCriteriaHint(badge, words)
 
   return (
-    <div className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
-      <div className="relative">
+    <BadgeBox badge={badge} whose="you" progress={badgeProgress(badge, metrics, words)} className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
+      <span className="relative block">
         <BadgeIcon badge={badge} size="sm" dimmed />
         <span className="absolute inset-0 flex items-center justify-center text-sm">🔒</span>
-      </div>
-      <p className="w-full text-sm font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</p>
-      {criteriaHint && (
-        <p className="text-sm text-gray-600 leading-tight">{criteriaHint}</p>
-      )}
-    </div>
+      </span>
+      <span className="w-full text-sm font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</span>
+      <span className="text-sm text-gray-600 leading-tight break-words line-clamp-3">{badgeCriteriaHint(badge, words)}</span>
+    </BadgeBox>
   )
 }
 
@@ -897,11 +887,8 @@ function BadgesSection({
 }) {
   const earned = badges.filter((b) => b.earned)
   const locked = badges.filter((b) => !b.earned)
-  const nextUnlock = findNextUnlockBadge(badges, metrics)
 
   if (badges.length === 0) return null
-
-  const nextUnlockPct = nextUnlock != null ? nextUnlock.pct : 0
 
   return (
     <section>
@@ -912,14 +899,7 @@ function BadgesSection({
       ) : (
         <div className="grid grid-cols-2 gap-3 mb-4">
           {earned.map((b) => (
-            <EarnedTrophyBadge
-              key={b.id}
-              name={b.name}
-              iconKey={b.icon_key}
-              colorHex={b.color_hex}
-              imageUrl={b.image_url}
-              awardedAt={b.awarded_at}
-            />
+            <EarnedTrophyBadge key={b.id} badge={b} whose="you" />
           ))}
         </div>
       )}
@@ -931,7 +911,7 @@ function BadgesSection({
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {locked.map((b) => (
-              <BadgeItem key={b.id} badge={b} />
+              <BadgeItem key={b.id} badge={b} metrics={metrics} />
             ))}
           </div>
         </div>

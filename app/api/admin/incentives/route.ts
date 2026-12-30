@@ -4,12 +4,13 @@ import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { listHeatWins, setHeatWinHandedOut } from '@/lib/sisu-handout'
 import { cleanHeatInput, heatDay, heatMetricsFor, heatRewardTypesFor, HEAT_EXTRAS_NOT_READY, mayPutMoneyOnHeat, type HeatOptionsContext } from '@/lib/sisu-heat-input'
 import { heatExtrasReady } from '@/lib/sisu-heat-prize'
 
 export const dynamic = 'force-dynamic'
 
-/** canSetMoney: only owners / admins may put money (cash or gift card) on a heat (owner, 2026-12-16). Not PAYROLL_ADMIN_ROLES (that includes operations). */
+/** canSetMoney: only owners / admins may mark a heat win handed out, and may put money (cash or gift card) on a heat (owner, 2026-12-16). Not PAYROLL_ADMIN_ROLES (that includes operations). */
 type AdminContext = { userId: string; orgId: string; role: string; canSetMoney: boolean }
 
 /**
@@ -46,7 +47,7 @@ function heatSaveError(error: { code?: string; message: string }): NextResponse 
   return NextResponse.json({ error: error.message }, { status: 500 })
 }
 
-/** Sisu incentives switched off (Settings → Features): heats/badges/payout reads and every write are refused. */
+/** Sisu incentives switched off (Settings → Features): heats/badges/hand-out reads and every write are refused. */
 async function incentivesOffResponse(orgId: string): Promise<NextResponse | null> {
   return orgFeatureOffResponse(orgId, 'incentives')
 }
@@ -68,43 +69,26 @@ export async function GET(req: NextRequest) {
     if (resource) return (await incentivesOffResponse(orgId))!
     const { data: users, error } = await admin.from('users').select('id, full_name, role').eq('org_id', orgId).eq('active', true).order('full_name')
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ heats: [], cycles: [], badges: [], users: users ?? [] })
+    return NextResponse.json({ heats: [], badges: [], users: users ?? [] })
   }
 
-  // payout queue for a specific cycle — scoped to caller's org + cycle date range
-  if (resource === 'payout_queue') {
-    const cycleId = searchParams.get('cycle_id')
-    if (!cycleId) return NextResponse.json({ error: 'cycle_id required' }, { status: 400 })
+  // Cycles are gone; a screen left open from before still asks for this.
+  if (resource === 'payout_queue') return NextResponse.json({ error: 'The payout queue moved to "Prizes to hand out". Refresh the page.' }, { status: 410 })
 
-    // Fetch the cycle to get its date window — also verifies it belongs to this org
-    const { data: cycle, error: cycleError } = await admin
-      .from('incentive_cycles')
-      .select('id, starts_at, ends_at')
-      .eq('id', cycleId)
-      .eq('org_id', orgId)
-      .maybeSingle()
-
-    if (cycleError) return NextResponse.json({ error: cycleError.message }, { status: 500 })
-    if (!cycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 })
-
-    // Filter achievements that qualified within this cycle's window
-    const { data: achievements, error } = await admin
-      .from('spiff_achievements')
-      .select('*, users!spiff_achievements_user_id_fkey(full_name, role)')
-      .eq('org_id', orgId)
-      .eq('qualified', true)
-      .gte('qualified_at', cycle.starts_at)
-      .lte('qualified_at', cycle.ends_at)
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ achievements: achievements ?? [] })
+  // Heat wins still owed by hand (or, with view=handed_out, the history).
+  if (resource === 'prizes') {
+    try {
+      return NextResponse.json({ wins: await listHeatWins(admin, orgId, searchParams.get('view') === 'handed_out'), canMark: authResult.canSetMoney })
+    } catch (e) {
+      console.error('[sisu] prizes to hand out not read:', e)
+      return NextResponse.json({ error: 'Could not load the prizes. Try again.' }, { status: 500 })
+    }
   }
 
   // default: load all lists
 
-  const [spiffsRes, cyclesRes, badgesRes, usersRes, options] = await Promise.all([
+  const [spiffsRes, badgesRes, usersRes, options] = await Promise.all([
     admin.from('spiff_programs').select('*').eq('org_id', orgId).order('created_at', { ascending: false }),
-    admin.from('incentive_cycles').select('*').eq('org_id', orgId).order('starts_at', { ascending: false }),
     admin.from('incentive_badges').select('*').eq('org_id', orgId).order('sort_order'),
     admin.from('users').select('id, full_name, role').eq('org_id', orgId).eq('active', true).order('full_name'),
     heatOptionsContext(admin, orgId),
@@ -112,7 +96,7 @@ export async function GET(req: NextRequest) {
   // Prize store items to pick a heat prize from (names only; a failed read just means "type the prize").
   const storeRes = options.extrasReady ? await admin.from('sisu_store_items').select('id, name').eq('org_id', orgId).eq('active', true).order('name') : { data: [] }
 
-  const firstError = spiffsRes.error ?? cyclesRes.error ?? badgesRes.error ?? usersRes.error
+  const firstError = spiffsRes.error ?? badgesRes.error ?? usersRes.error
   if (firstError) return NextResponse.json({ error: firstError.message }, { status: 500 })
 
   // Heat dates are calendar days in the company's zone: the edit form shows these, never a UTC slice of the instant.
@@ -132,7 +116,6 @@ export async function GET(req: NextRequest) {
       canSetMoneyReward: authResult.canSetMoney,
       prizeItems: ((storeRes.data ?? []) as Array<{ id: string; name: string }>).map((i) => ({ id: i.id, name: i.name })),
     },
-    cycles: cyclesRes.data ?? [],
     badges: badgesRes.data ?? [],
     users: usersRes.data ?? [],
   })
@@ -171,18 +154,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ spiff: data })
   }
 
-  if (resource === 'incentive_cycle') {
-    const allowed = ['cadence','label','starts_at','ends_at']
-    const insertData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
-    const { data, error } = await admin
-      .from('incentive_cycles')
-      .insert({ ...insertData, org_id: orgId })
-      .select()
-      .single()
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ cycle: data })
-  }
-
   if (resource === 'incentive_badge') {
     const allowed = ['name','description','icon_key','color_hex','criteria_type','criteria_value','is_active','sort_order','image_url']
     const insertData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
@@ -196,8 +167,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (resource === 'user_badge') {
-    const allowed = ['user_id','badge_id','awarded_by','note','awarded_at']
-    const insertData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
+    const allowed = ['user_id','badge_id','note','awarded_at']
+    // Who gave it is the signed-in person, never a value from the request.
+    const insertData: Record<string, unknown> = { ...Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k))), awarded_by: authResult.userId }
 
     // Verify the target user belongs to this org — prevents awarding badges to users in other orgs
     if (typeof insertData.user_id === 'string') {
@@ -280,19 +252,12 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ spiff: data })
   }
 
-  if (resource === 'incentive_cycle') {
-    const allowed = ['cadence','label','starts_at','ends_at']
-    const updateData: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
-    if (rest.lock) updateData.locked_at = new Date().toISOString()
-    const { data, error } = await admin
-      .from('incentive_cycles')
-      .update(updateData)
-      .eq('id', id)
-      .eq('org_id', orgId) // prevent cross-org modification
-      .select()
-      .single()
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ cycle: data })
+  if (resource === 'heat_win') {
+    if (!authResult.canSetMoney) return NextResponse.json({ error: 'Only an owner or admin marks prizes handed out.' }, { status: 403 })
+    if (typeof rest.handed_out !== 'boolean') return NextResponse.json({ error: 'handed_out must be true or false' }, { status: 400 })
+    if (!rest.handed_out && !(typeof rest.paid_at === 'string' && rest.paid_at)) return NextResponse.json({ error: 'paid_at of the hand-out to undo is required' }, { status: 400 })
+    const done = await setHeatWinHandedOut(admin, orgId, authResult.userId, String(id), rest.handed_out ? null : rest.paid_at)
+    return done.ok ? NextResponse.json({ ok: true, paid_at: done.paid_at }) : NextResponse.json({ error: done.error }, { status: done.status })
   }
 
   if (resource === 'incentive_badge') {

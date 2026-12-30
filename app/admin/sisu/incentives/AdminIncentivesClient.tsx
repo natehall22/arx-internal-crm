@@ -1,536 +1,81 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { heatWinOnPayroll, ON_PAYROLL_LABEL } from '@/lib/sisu-cash'
-import { usePathname, useRouter } from 'next/navigation'
 import type {
   Heat,
-  HeatAchievement,
-  IncentiveCycle,
   IncentiveBadge,
-  UserBadge,
-  HeatTriggerMetric,
-  HeatRewardType,
   HeatStatus,
-  IncentiveCycleCadence,
   BadgeCriteriaType,
 } from '@/lib/types/incentive'
-import { isHeatMetric } from '@/lib/sisu-heat-input'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { todayYmd } from '@/lib/timezone'
-import { addDaysYmd } from '@/lib/service-plans'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
+import { Field, Input, Select, Textarea } from '@/components/ui/field'
+import { PHONE_CARDS, PHONE_FIELDS, TABLET_CARDS } from '@/components/ui/phone-cards'
+import { Segmented } from '@/components/ui/segmented'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
+import { getRoleDisplayName } from '@/lib/permissions'
+import { heatDay } from '@/lib/sisu-heat-input'
+import type { UserRole } from '@/lib/types/database'
 
-// ─── helpers ────────────────────────────────────────────────────────────────
+import { showSisuCounts } from '../SisuHubNav'
+import { HeatStep1, HeatStep2, HeatStep3, HeatStep4 } from './HeatSteps'
+import PrizesToHandOut from './PrizesToHandOut'
+import {
+  BADGE_CRITERIA_LABELS,
+  CRITERIA_VALUE_REQUIRED,
+  TRIGGER_METRIC_LABELS,
+  defaultBadgeForm,
+  defaultHeatForm,
+  rewardHasNoAmount,
+  rewardSummary,
+  type BadgeFormState,
+  type HeatFormState,
+  type HeatOptionsState,
+  type SimpleUser,
+} from './labels'
 
-const TRIGGER_METRIC_LABELS: Record<HeatTriggerMetric, string> = {
-  inspections_set: 'Inspections Set',
-  inspections_sat: 'Inspections Sat',
-  closed_sales: 'Closed Sales',
-  closed_revenue: 'Closed Revenue ($)',
-  doors_knocked: 'Doors Knocked',
-  close_rate: 'Close Rate (%)',
-  upgrade_attached: 'Upgrade Attached',
-  soft_wash_sales: 'Soft wash sales',
+const BOX = 'rounded-card border border-surface-line bg-surface shadow-card'
+const TH = 'px-4 py-3 text-left text-ui-sm font-semibold text-ink'
+const TD = 'h-14 px-4 py-3 text-ui-sm text-ink max-sm:h-auto'
+/** A heat's cell: the heats rows are cards up to iPad widths (TABLET_CARDS). */
+const HEAT_TD = cn(TD, 'max-[1100px]:h-auto')
+/** These dialogs close by their own buttons only, so a stray tap or Escape never loses what was typed. */
+const STAYS_OPEN = {
+  onEscapeKeyDown: (e: Event) => e.preventDefault(),
+  onInteractOutside: (e: Event) => e.preventDefault(),
 }
 
-const THRESHOLD_LABELS: Record<HeatTriggerMetric, string> = {
-  inspections_set: 'Number of inspections',
-  inspections_sat: 'Number of sat inspections',
-  closed_sales: 'Number of closed sales',
-  closed_revenue: 'Revenue target ($)',
-  doors_knocked: 'Number of doors knocked',
-  close_rate: 'Close rate target (%)',
-  upgrade_attached: 'Number of upgrades attached',
-  soft_wash_sales: 'Number of soft wash sales',
-}
-
-/** How a reward type reads on its button. */
-const REWARD_TYPE_LABELS: Record<HeatRewardType, string> = { cash: 'Cash', gift_card: 'Gift Card', recognition: 'Recognition Only', prize: 'Prize' }
-/** A reward with no dollar amount (recognition, or a prize: a thing handed out). */
-const rewardHasNoAmount = (t: HeatRewardType) => t === 'recognition' || t === 'prize'
-/** One line for a heat's reward in the list and the review step ("Prize · Company hat", "$100", "Recognition"). */
-function rewardSummary(h: { reward_type: HeatRewardType; reward_amount: number | string | null; reward_note: string | null }): string {
-  if (h.reward_type === 'recognition') return 'Recognition'
-  if (h.reward_type === 'prize') return h.reward_note ? `Prize · ${h.reward_note}` : 'Prize'
-  return `$${h.reward_amount || 0}${h.reward_type === 'gift_card' ? ' (gift card)' : ''}`
-}
-
-type HeatOptionsState = { metrics: HeatTriggerMetric[]; rewardTypes: HeatRewardType[]; prizeItems: Array<{ id: string; name: string }> }
-
-const BADGE_CRITERIA_LABELS: Record<BadgeCriteriaType, string> = {
-  // Auto-awarded by the sync engine (api/sisu/sync)
-  first_inspection_set: 'First Inspection Set',
-  first_closed_sale: 'First Closed Sale',
-  doors_knocked_milestone: 'Doors Knocked Milestone (weekly threshold)',
-  closed_sales_milestone: 'Closed Sales Milestone (this month)',
-  // Shown in UI; auto-award not wired yet — use manual award or wait for engine
-  inspections_set_milestone: 'Inspections Set Milestone (this week)',
-  streak_weekly_inspections: 'Streak: Weekly Inspections',
-  streak_weekly_sales: 'Streak: Weekly Sales',
-  close_rate_threshold: 'Close Rate Threshold',
-  // Manual-only: these are awarded by admins — no automated trigger exists
-  spiff_winner: 'Heat Winner',
-  top_leaderboard: 'Top Leaderboard',
-}
-
-const ELIGIBLE_ROLE_OPTIONS = [
-  { value: 'setter', label: 'Field Marketer / Setter' },
-  { value: 'sales_rep', label: 'Closer' },
-  { value: 'sales_manager', label: 'Sales Manager' },
-]
-
-const CRITERIA_VALUE_REQUIRED: BadgeCriteriaType[] = [
-  'inspections_set_milestone',
-  'closed_sales_milestone',
-  'doors_knocked_milestone',
-  'streak_weekly_inspections',
-  'streak_weekly_sales',
-  'close_rate_threshold',
-]
+const STATUS_TONE = { draft: 'neutral', active: 'success', completed: 'info', cancelled: 'danger' } as const
 
 function statusBadge(status: HeatStatus) {
-  const classes: Record<HeatStatus, string> = {
-    draft: 'bg-slate-800 text-slate-400',
-    active: 'bg-emerald-500/15 text-emerald-300',
-    completed: 'bg-blue-500/15 text-blue-300',
-    cancelled: 'bg-red-500/15 text-red-300',
+  return <Badge tone={STATUS_TONE[status]}>{status.charAt(0).toUpperCase() + status.slice(1)}</Badge>
+}
+
+/** A badge's picture, or its own color with the first two letters of its icon key. */
+function BadgeDot({ image, name, color, iconKey }: { image: string | null; name: string; color: string; iconKey: string }) {
+  if (image) {
+    return (
+      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={image} alt={name} className="h-full w-full object-cover object-center" />
+      </div>
+    )
   }
   return (
-    <span className={`px-2 py-1 text-xs rounded-full font-medium ${classes[status]}`}>
-      {status.charAt(0).toUpperCase() + status.slice(1)}
-    </span>
-  )
-}
-
-// ─── types ───────────────────────────────────────────────────────────────────
-
-interface SimpleUser {
-  id: string
-  full_name: string
-  role: string
-}
-
-interface HeatFormState {
-  name: string
-  description: string
-  trigger_metric: HeatTriggerMetric
-  threshold: string
-  reward_type: HeatRewardType
-  reward_amount: string
-  reward_note: string
-  eligible_roles: string[]
-  is_public: boolean
-  starts_at: string
-  ends_at: string
-  status: HeatStatus
-}
-
-interface CycleFormState {
-  cadence: IncentiveCycleCadence
-  label: string
-  starts_at: string
-  ends_at: string
-}
-
-interface BadgeFormState {
-  name: string
-  description: string
-  icon_key: string
-  color_hex: string
-  criteria_type: BadgeCriteriaType
-  criteria_value: string
-  is_active: boolean
-}
-
-// ─── defaults ────────────────────────────────────────────────────────────────
-
-function defaultHeatForm(timeZone: string, rewardTypes: readonly HeatRewardType[] = ['cash']): HeatFormState {
-  const today = todayYmd(timeZone)
-  const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
-  return {
-    name: '',
-    description: '',
-    trigger_metric: 'inspections_set',
-    threshold: '',
-    reward_type: rewardTypes.includes('cash') ? 'cash' : 'recognition',
-    reward_amount: '',
-    reward_note: '',
-    eligible_roles: [],
-    is_public: true,
-    starts_at: today,
-    ends_at: oneWeek,
-    status: 'draft',
-  }
-}
-
-function defaultCycleForm(timeZone: string): CycleFormState {
-  const today = todayYmd(timeZone)
-  const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
-  return {
-    cadence: 'weekly',
-    label: '',
-    starts_at: today,
-    ends_at: oneWeek,
-  }
-}
-
-function defaultBadgeForm(): BadgeFormState {
-  return {
-    name: '',
-    description: '',
-    icon_key: 'star',
-    color_hex: '#F59E0B',
-    criteria_type: 'first_inspection_set',
-    criteria_value: '',
-    is_active: true,
-  }
-}
-
-// ─── Heat wizard step components ────────────────────────────────────────────
-
-function HeatStep1({
-  form,
-  setForm,
-  metrics,
-}: {
-  form: HeatFormState
-  setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
-  /** What this company may count now (the server's `heatOptions.metrics`; soft wash sales only with the switch on). */
-  metrics: HeatTriggerMetric[]
-}) {
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-white">Step 1 — What are we rewarding?</h3>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1">Name</label>
-        <input
-          type="text"
-          value={form.name}
-          onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-          className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          placeholder="e.g., June Inspection Blitz"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1">
-          Description <span className="font-normal text-slate-500">(optional)</span>
-        </label>
-        <textarea
-          value={form.description}
-          onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-          className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          rows={2}
-          placeholder="Short description shown to the team"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1">Trigger metric</label>
-        <select
-          value={form.trigger_metric}
-          onChange={(e) =>
-            setForm((p) => ({ ...p, trigger_metric: e.target.value as HeatTriggerMetric }))
-          }
-          className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-        >
-          {(Object.entries(TRIGGER_METRIC_LABELS) as [HeatTriggerMetric, string][])
-            // What the server offers this company (lib/sisu-heat-input.ts heatMetricsFor); an old heat keeps showing its own metric.
-            .filter(([value]) => (isHeatMetric(value) && metrics.includes(value)) || value === form.trigger_metric)
-            .map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ),
-          )}
-        </select>
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1">
-          {THRESHOLD_LABELS[form.trigger_metric]}
-        </label>
-        <input
-          type="number"
-          value={form.threshold}
-          onChange={(e) => setForm((p) => ({ ...p, threshold: e.target.value }))}
-          className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          placeholder="e.g., 10"
-          min="0"
-          step={form.trigger_metric === 'close_rate' ? '0.1' : '1'}
-        />
-      </div>
-    </div>
-  )
-}
-
-function HeatStep2({
-  form,
-  setForm,
-  canSetMoney,
-  rewardTypes,
-  prizeItems,
-}: {
-  form: HeatFormState
-  setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
-  /** Only owners / admins may put money on a heat; others see recognition and prize only (the route enforces the same rule). */
-  canSetMoney: boolean
-  /** Reward types the server offers this person (`heatOptions.rewardTypes`); an edited heat keeps its own. */
-  rewardTypes: HeatRewardType[]
-  /** Prize store items to pick a prize from. */
-  prizeItems: Array<{ id: string; name: string }>
-}) {
-  const types = rewardTypes.includes(form.reward_type) ? rewardTypes : [...rewardTypes, form.reward_type]
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-white">Step 2 — What is the reward?</h3>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-2">Reward type</label>
-        <div className="flex gap-3">
-          {types.map((rt) => (
-            <button
-              key={rt}
-              type="button"
-              onClick={() => setForm((p) => ({ ...p, reward_type: rt }))}
-              className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium ${
-                form.reward_type === rt
-                  ? 'border-brand-600 bg-brand-500/10 text-brand-700'
-                  : 'border-slate-800 text-slate-400 hover:border-slate-600'
-              }`}
-            >
-              {REWARD_TYPE_LABELS[rt]}
-            </button>
-          ))}
-        </div>
-      </div>
-      {!canSetMoney && (
-        <p className="text-sm text-slate-300">Cash and gift-card rewards are set by an owner or admin.</p>
-      )}
-      {form.reward_type === 'prize' && (
-        <div className="space-y-3">
-          {prizeItems.length > 0 && (
-            <div>
-              <label htmlFor="heat-prize-pick" className="block text-sm font-medium text-slate-300 mb-1">Pick from the prize store</label>
-              <select
-                id="heat-prize-pick"
-                value={prizeItems.some((i) => i.name === form.reward_note) ? form.reward_note : ''}
-                onChange={(e) => setForm((p) => ({ ...p, reward_note: e.target.value }))}
-                className="w-full min-h-[44px] px-4 py-2 border border-slate-700 rounded-ui bg-slate-950 text-white [color-scheme:dark]"
-              >
-                <option value="">Type a prize instead</option>
-                {prizeItems.map((i) => (
-                  <option key={i.id} value={i.name}>{i.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div>
-            <label htmlFor="heat-prize-name" className="block text-sm font-medium text-slate-300 mb-1">Prize</label>
-            <input
-              id="heat-prize-name"
-              type="text"
-              maxLength={80}
-              value={form.reward_note}
-              onChange={(e) => setForm((p) => ({ ...p, reward_note: e.target.value }))}
-              className="w-full px-4 py-2 border border-slate-700 rounded-ui bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-              placeholder="e.g., Company hat"
-            />
-            <p className="mt-1 text-sm text-slate-300">Winners show up in the prize store for the owner to approve and hand out. No money, no points.</p>
-          </div>
-        </div>
-      )}
-      {!rewardHasNoAmount(form.reward_type) && (
-        <div>
-          <label className="block text-sm font-medium text-slate-300 mb-1">
-            Reward amount ($)
-          </label>
-          <input
-            type="number"
-            value={form.reward_amount}
-            onChange={(e) => setForm((p) => ({ ...p, reward_amount: e.target.value }))}
-            className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-            placeholder="e.g., 100"
-            min="0"
-            step="1"
-          />
-        </div>
-      )}
-      {form.reward_type !== 'prize' && <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1">
-          Reward note <span className="font-normal text-slate-500">(optional)</span>
-        </label>
-        <input
-          type="text"
-          value={form.reward_note}
-          onChange={(e) => setForm((p) => ({ ...p, reward_note: e.target.value }))}
-          className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          placeholder='e.g., "Amazon gift card via manager"'
-        />
-      </div>}
-    </div>
-  )
-}
-
-function HeatStep3({
-  form,
-  setForm,
-}: {
-  form: HeatFormState
-  setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
-}) {
-  const toggleRole = (role: string) => {
-    setForm((p) => ({
-      ...p,
-      eligible_roles: p.eligible_roles.includes(role)
-        ? p.eligible_roles.filter((r) => r !== role)
-        : [...p.eligible_roles, role],
-    }))
-  }
-
-  const setAllRoles = () => {
-    setForm((p) => ({
-      ...p,
-      eligible_roles:
-        p.eligible_roles.length === ELIGIBLE_ROLE_OPTIONS.length
-          ? []
-          : ELIGIBLE_ROLE_OPTIONS.map((o) => o.value),
-    }))
-  }
-
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-white">Step 3 — Who and when?</h3>
-      <div>
-        <label className="block text-sm font-medium text-slate-300 mb-2">
-          Eligible roles{' '}
-          <span className="font-normal text-slate-500">(empty = all roles eligible)</span>
-        </label>
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.eligible_roles.length === ELIGIBLE_ROLE_OPTIONS.length}
-              onChange={setAllRoles}
-              className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
-            />
-            <span className="text-sm font-medium text-slate-300">All Roles</span>
-          </label>
-          {ELIGIBLE_ROLE_OPTIONS.map((opt) => (
-            <label key={opt.value} className="flex items-center gap-2 cursor-pointer ml-4">
-              <input
-                type="checkbox"
-                checked={form.eligible_roles.includes(opt.value)}
-                onChange={() => toggleRole(opt.value)}
-                className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
-              />
-              <span className="text-sm text-slate-300">{opt.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-      <div>
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={form.is_public}
-            onChange={(e) => setForm((p) => ({ ...p, is_public: e.target.checked }))}
-            className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
-          />
-          <div>
-            <span className="text-sm font-medium text-slate-300">Visible on leaderboard</span>
-            <p className="text-xs text-slate-400">Team members can see this Heat and their progress</p>
-          </div>
-        </label>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-300 mb-1">Start date</label>
-          <input
-            type="date"
-            value={form.starts_at}
-            onChange={(e) => setForm((p) => ({ ...p, starts_at: e.target.value }))}
-            className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-300 mb-1">End date</label>
-          <input
-            type="date"
-            value={form.ends_at}
-            onChange={(e) => setForm((p) => ({ ...p, ends_at: e.target.value }))}
-            className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-          />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function HeatStep4({
-  form,
-}: {
-  form: HeatFormState
-}) {
-  return (
-    <div className="space-y-4">
-      <h3 className="font-semibold text-white">Step 4 — Review + Publish</h3>
-      <div className="bg-slate-950/60 rounded-lg p-4 space-y-3 text-sm">
-        <div className="flex justify-between">
-          <span className="text-slate-400">Name</span>
-          <span className="font-medium text-white">{form.name || '—'}</span>
-        </div>
-        {form.description && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Description</span>
-            <span className="font-medium text-white max-w-xs text-right">{form.description}</span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Metric</span>
-          <span className="font-medium text-white">
-            {TRIGGER_METRIC_LABELS[form.trigger_metric]}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Threshold</span>
-          <span className="font-medium text-white">{form.threshold || '—'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Reward</span>
-          <span className="font-medium text-white">
-            {form.reward_type === 'recognition'
-              ? 'Recognition Only'
-              : form.reward_type === 'prize'
-                ? rewardSummary(form)
-                : `${form.reward_type === 'cash' ? 'Cash' : 'Gift Card'} — $${form.reward_amount || '0'}`}
-          </span>
-        </div>
-        {form.reward_note && form.reward_type !== 'prize' && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Note</span>
-            <span className="font-medium text-white">{form.reward_note}</span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Eligible roles</span>
-          <span className="font-medium text-white">
-            {form.eligible_roles.length === 0
-              ? 'All roles'
-              : form.eligible_roles
-                  .map((r) => ELIGIBLE_ROLE_OPTIONS.find((o) => o.value === r)?.label ?? r)
-                  .join(', ')}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Leaderboard</span>
-          <span className="font-medium text-white">{form.is_public ? 'Visible' : 'Hidden'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Dates</span>
-          <span className="font-medium text-white">
-            {form.starts_at} → {form.ends_at}
-          </span>
-        </div>
-      </div>
+    <div
+      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+      style={{ backgroundColor: color }} // contrast-ok: the badge's own color, white letters on it
+    >
+      {iconKey.slice(0, 2).toUpperCase()}
     </div>
   )
 }
@@ -539,28 +84,11 @@ function HeatStep4({
 
 interface Props {
   currentUserId: string
-  initialTab?: 'heats' | 'cycles' | 'badges'
+  initialTab?: 'heats' | 'prizes' | 'badges'
 }
 
-export default function AdminIncentivesClient({ currentUserId, initialTab = 'heats' }: Props) {
+export default function AdminIncentivesClient({ currentUserId, initialTab: tab = 'heats' }: Props) {
   const timeZone = useOrgTimeZone()
-  const router = useRouter()
-  const pathname = usePathname()
-  const [activeTab, setActiveTab] = useState<'heats' | 'cycles' | 'badges'>(initialTab)
-
-  // Hub nav uses ?tab=badges; soft navigation reuses this client instance without remounting.
-  useEffect(() => {
-    setActiveTab(initialTab)
-  }, [initialTab])
-
-  function selectTab(tab: 'heats' | 'cycles' | 'badges') {
-    setActiveTab(tab)
-    if (tab === 'badges') {
-      router.replace(`${pathname}?tab=badges`, { scroll: false })
-    } else {
-      router.replace(pathname, { scroll: false })
-    }
-  }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -568,7 +96,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const [heats, setHeats] = useState<Array<Heat & { starts_on?: string | null; ends_on?: string | null }>>([])
   const [canSetMoneyReward, setCanSetMoneyReward] = useState(false)
   const [heatOptions, setHeatOptions] = useState<HeatOptionsState>({ metrics: [], rewardTypes: ['recognition'], prizeItems: [] })
-  const [cycles, setCycles] = useState<IncentiveCycle[]>([])
   const [badges, setBadges] = useState<IncentiveBadge[]>([])
   const [users, setUsers] = useState<SimpleUser[]>([])
 
@@ -581,17 +108,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const [editingHeat, setEditingHeat] = useState<Heat | null>(null)
   const [heatForm, setHeatForm] = useState<HeatFormState>(defaultHeatForm(timeZone))
   const [heatSaving, setHeatSaving] = useState(false)
-
-  // cycle modal
-  const [showCycleModal, setShowCycleModal] = useState(false)
-  const [cycleForm, setCycleForm] = useState<CycleFormState>(defaultCycleForm(timeZone))
-  const [cycleSaving, setCycleSaving] = useState(false)
-
-  // lock payout modal
-  const [showPayoutModal, setShowPayoutModal] = useState(false)
-  const [payoutCycle, setPayoutCycle] = useState<IncentiveCycle | null>(null)
-  const [payoutAchievements, setPayoutAchievements] = useState<HeatAchievement[]>([])
-  const [payoutLoading, setPayoutLoading] = useState(false)
 
   // badge modal
   const [showBadgeModal, setShowBadgeModal] = useState(false)
@@ -630,7 +146,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
         rewardTypes: Array.isArray(data.heatOptions?.rewardTypes) ? data.heatOptions.rewardTypes : data.heatOptions?.canSetMoneyReward === true ? ['cash', 'gift_card', 'recognition'] : ['recognition'],
         prizeItems: Array.isArray(data.heatOptions?.prizeItems) ? data.heatOptions.prizeItems : [],
       })
-      setCycles(Array.isArray(data.cycles) ? data.cycles : [])
       setBadges(Array.isArray(data.badges) ? data.badges : [])
       setUsers(Array.isArray(data.users) ? data.users : [])
     } catch {
@@ -642,6 +157,13 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   useEffect(() => {
     loadAll()
   }, [loadAll])
+
+  // The tab row above (the Sisu layout) shows how many there are.
+  useEffect(() => {
+    if (loading || error) return
+    showSisuCounts({ heats: heats.length, badges: badges.length })
+    return () => showSisuCounts(null)
+  }, [loading, error, heats.length, badges.length])
 
   // ── Heat actions ─────────────────────────────────────────────────────────
 
@@ -665,8 +187,8 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       eligible_roles: s.eligible_roles ?? [],
       is_public: s.is_public,
       // Calendar days in the company's zone (from the server), never a UTC slice of the stored instant.
-      starts_at: s.starts_on ?? s.starts_at.split('T')[0],
-      ends_at: s.ends_on ?? s.ends_at.split('T')[0],
+      starts_at: s.starts_on ?? heatDay(s.starts_at, timeZone),
+      ends_at: s.ends_on ?? heatDay(s.ends_at, timeZone),
       status: s.status,
     })
     setHeatStep(1)
@@ -676,7 +198,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const validateHeat = (): string | null => {
     if (!heatForm.name.trim()) return 'Name is required'
     if (!heatForm.threshold || isNaN(parseFloat(heatForm.threshold)))
-      return 'Threshold is required'
+      return 'Goal is required'
     if (!rewardHasNoAmount(heatForm.reward_type) && !heatForm.reward_amount)
       return 'Reward amount is required'
     if (heatForm.reward_type === 'prize' && !heatForm.reward_note.trim()) return 'Name the prize'
@@ -760,82 +282,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       loadAll()
     } catch {
       toast.error('Failed to cancel Heat')
-    }
-  }
-
-  // ── Cycle actions ──────────────────────────────────────────────────────────
-
-  const openNewCycle = () => {
-    setCycleForm(defaultCycleForm(timeZone))
-    setShowCycleModal(true)
-  }
-
-  const saveCycle = async () => {
-    if (!cycleForm.label.trim()) {
-      toast.error('Label is required')
-      return
-    }
-    if (!cycleForm.starts_at || !cycleForm.ends_at) {
-      toast.error('Dates are required')
-      return
-    }
-    setCycleSaving(true)
-    try {
-      const res = await fetch('/api/admin/incentives', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resource: 'incentive_cycle', ...cycleForm }),
-      })
-      if (!res.ok) {
-        const d = await res.json()
-        toast.error(d.error || 'Failed to save cycle')
-        setCycleSaving(false)
-        return
-      }
-      setShowCycleModal(false)
-      setCycleForm(defaultCycleForm(timeZone))
-      loadAll()
-    } catch {
-      toast.error('Failed to save cycle')
-    }
-    setCycleSaving(false)
-  }
-
-  const openPayout = async (cycle: IncentiveCycle) => {
-    setPayoutCycle(cycle)
-    setPayoutLoading(true)
-    setShowPayoutModal(true)
-    try {
-      const res = await fetch(
-        `/api/admin/incentives?resource=payout_queue&cycle_id=${cycle.id}`,
-      )
-      if (res.ok) {
-        const d = await res.json()
-        setPayoutAchievements(d.achievements || [])
-      }
-    } catch {
-      // ignore
-    }
-    setPayoutLoading(false)
-  }
-
-  const lockCycle = async (cycle: IncentiveCycle) => {
-    if (!(await confirmDialog({ title: `Lock cycle "${cycle.label}"? This will finalize the payout queue.` }))) return
-    try {
-      const res = await fetch('/api/admin/incentives', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resource: 'incentive_cycle', id: cycle.id, lock: true }),
-      })
-      if (!res.ok) {
-        const d = await res.json()
-        toast.error(d.error || 'Failed to lock cycle')
-        return
-      }
-      loadAll()
-      if (payoutCycle?.id === cycle.id) openPayout({ ...cycle, locked_at: new Date().toISOString() })
-    } catch {
-      toast.error('Failed to lock cycle')
     }
   }
 
@@ -1003,7 +449,6 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
           resource: 'user_badge',
           badge_id: awardBadge.id,
           user_id: awardUserId,
-          awarded_by: currentUserId,
           note: awardNote || null,
         }),
       })
@@ -1041,119 +486,64 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
+      <div role="status" aria-label="Loading Sisu" className="space-y-3">
+        <Skeleton className="h-11 w-72 max-w-full" />
+        <Skeleton className="h-64 w-full" />
       </div>
     )
   }
 
   if (error) {
-    return (
-      <div className="p-4 bg-red-500/10 text-red-300 border border-red-500/30 rounded-lg">
-        {error}
-      </div>
-    )
+    return <div role="alert" className="rounded-card border border-red-300 bg-red-50 p-4 text-ui-base font-medium text-red-900">{error}</div>
   }
 
   return (
-    <>
-      {/* ── Tabs ── */}
-      <div className="flex gap-1 border-b border-slate-800 mb-6">
-        {([
-          ['heats', `Heats (${heats.length})`],
-          ['cycles', `Cycles (${cycles.length})`],
-          ['badges', `Badges (${badges.length})`],
-        ] as const).map(([tab, label]) => (
-          <button
-            key={tab}
-            onClick={() => selectTab(tab)}
-            className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
-              activeTab === tab
-                ? 'border-brand-600 text-brand-700'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
+    <div className={PHONE_FIELDS}>
       {/* ═══════════════════════════ TAB: Heats ═══════════════════════════ */}
-      {activeTab === 'heats' && (
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            {/* filter pills */}
-            <div className="flex gap-2">
-              {(['all', 'active', 'draft', 'completed'] as const).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setHeatFilter(f)}
-                  className={`px-3 py-1.5 rounded-full text-sm font-medium ${
-                    heatFilter === f
-                      ? 'bg-brand-700 text-white'
-                      : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                  }`}
-                >
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={openNewHeat}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
-            >
-              + New Heat
-            </button>
-          </div>
+      {tab === 'heats' && <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented
+            label="Show heats"
+            className="max-sm:w-full max-sm:[&_button]:flex-auto max-sm:[&_button]:px-2"
+            value={heatFilter}
+            onChange={setHeatFilter}
+            items={(['all', 'active', 'draft', 'completed'] as const).map((f) => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
+          />
+          <Button onClick={openNewHeat} className="max-sm:w-full">+ New Heat</Button>
+        </div>
 
-          <div className="bg-slate-900 rounded-xl shadow-sm border border-slate-800 overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-slate-950/60 border-b border-slate-800">
+        {filteredHeats.length === 0 ? (
+          <EmptyState title={`No Heats found${heatFilter !== 'all' ? ` with status "${heatFilter}"` : ''}`} />
+        ) : (
+          <div className={cn(BOX, 'overflow-x-auto')}>
+            <table className={cn('w-full', TABLET_CARDS)}>
+              <thead className="border-b border-surface-line">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Metric</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Threshold</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Reward</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Dates</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Status</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-slate-400 uppercase">Actions</th>
+                  {['Name', 'What counts', 'Goal', 'Reward', 'Dates', 'Status'].map((h) => <th key={h} className={TH}>{h}</th>)}
+                  <th className={cn(TH, 'text-right')}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-surface-line">
                 {filteredHeats.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-800/50">
-                    <td className="px-6 py-4">
-                      <p className="font-medium text-white">{s.name}</p>
+                  <tr key={s.id}>
+                    <td className={HEAT_TD}>
+                      <p className="break-words text-ui-base font-semibold text-ink">{s.name}</p>
                       {s.description && (
-                        <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{s.description}</p>
+                        <p className="mt-0.5 line-clamp-1 text-ui-sm text-ink-muted">{s.description}</p>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-300">
-                      {TRIGGER_METRIC_LABELS[s.trigger_metric]}
+                    <td data-label="What counts" className={HEAT_TD}>{TRIGGER_METRIC_LABELS[s.trigger_metric]}</td>
+                    <td data-label="Goal" className={cn(HEAT_TD, 'tabular-nums')}>{s.threshold}</td>
+                    <td data-label="Reward" className={cn(HEAT_TD, 'tabular-nums')}>{rewardSummary(s)}</td>
+                    <td data-label="Dates" className={HEAT_TD}>
+                      <span>{formatDate(s.starts_on ?? heatDay(s.starts_at, timeZone))} to {formatDate(s.ends_on ?? heatDay(s.ends_at, timeZone))}</span>
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-300">{s.threshold}</td>
-                    <td className="px-6 py-4 text-sm text-slate-300">
-                      {rewardSummary(s)}
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-400">
-                      {s.starts_at.split('T')[0]} → {s.ends_at.split('T')[0]}
-                    </td>
-                    <td className="px-6 py-4">{statusBadge(s.status)}</td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => openEditHeat(s)}
-                          className="text-sm text-brand-700 hover:text-brand-900"
-                        >
-                          Edit
-                        </button>
+                    <td data-label="Status" className={HEAT_TD}>{statusBadge(s.status)}</td>
+                    <td className={cn(HEAT_TD, 'text-right')}>
+                      <div className="flex items-center justify-end gap-2 max-[1100px]:pt-2">
+                        <Button variant="secondary" size="sm" onClick={() => openEditHeat(s)}>Edit</Button>
                         {s.status !== 'cancelled' && s.status !== 'completed' && (
-                          <button
-                            onClick={() => cancelHeat(s.id)}
-                            className="text-sm text-red-500 hover:text-red-300"
-                          >
-                            Cancel
-                          </button>
+                          <Button variant="ghost" size="sm" className="text-red-800" onClick={() => cancelHeat(s.id)}>Cancel</Button>
                         )}
                       </div>
                     </td>
@@ -1161,660 +551,237 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 ))}
               </tbody>
             </table>
-            {filteredHeats.length === 0 && (
-              <div className="text-center py-12 text-slate-400">
-                No Heats found{heatFilter !== 'all' ? ` with status "${heatFilter}"` : ''}
-              </div>
-            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>}
 
-      {/* ═══════════════════════════ TAB: Cycles ════════════════════════════ */}
-      {activeTab === 'cycles' && (
-        <div>
-          <div className="flex justify-end mb-4">
-            <button
-              onClick={openNewCycle}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
-            >
-              + New Cycle
-            </button>
-          </div>
-
-          <div className="bg-slate-900 rounded-xl shadow-sm border border-slate-800 overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-slate-950/60 border-b border-slate-800">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Label</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Cadence</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Start</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">End</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Status</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-slate-400 uppercase">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {cycles.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-800/50">
-                    <td className="px-6 py-4 font-medium text-white">{c.label}</td>
-                    <td className="px-6 py-4 text-sm text-slate-400 capitalize">{c.cadence}</td>
-                    <td className="px-6 py-4 text-sm text-slate-400">{c.starts_at.split('T')[0]}</td>
-                    <td className="px-6 py-4 text-sm text-slate-400">{c.ends_at.split('T')[0]}</td>
-                    <td className="px-6 py-4">
-                      {c.locked_at ? (
-                        <span className="px-2 py-1 text-xs rounded-full font-medium bg-slate-800 text-slate-300">
-                          Locked
-                        </span>
-                      ) : (
-                        <span className="px-2 py-1 text-xs rounded-full font-medium bg-emerald-500/15 text-emerald-300">
-                          Open
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {!c.locked_at && (
-                          <button
-                            onClick={() => lockCycle(c)}
-                            className="text-sm text-amber-400 hover:text-amber-300"
-                          >
-                            Lock Cycle
-                          </button>
-                        )}
-                        <button
-                          onClick={() => openPayout(c)}
-                          className="text-sm text-brand-700 hover:text-brand-900"
-                        >
-                          {c.locked_at ? 'View Payout' : 'Payout Queue'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {cycles.length === 0 && (
-              <div className="text-center py-12 text-slate-400">No cycles created yet</div>
-            )}
-          </div>
-        </div>
-      )}
+      {tab === 'prizes' && <PrizesToHandOut />}
 
       {/* ═══════════════════════════ TAB: Badges ════════════════════════════ */}
-      {activeTab === 'badges' && (
-        <div>
-          <div className="flex justify-end mb-4">
-            <button
-              onClick={openNewBadge}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
-            >
-              + New Badge
-            </button>
-          </div>
+      {tab === 'badges' && <div className="space-y-4">
+        <div className="flex justify-end">
+          <Button onClick={openNewBadge} className="max-sm:w-full">+ New Badge</Button>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {badges.length === 0 ? (
+          <EmptyState
+            title="No badges created yet"
+            action={<Button variant="secondary" disabled={seedBadgesSaving} onClick={seedDefaultBadges}>{seedBadgesSaving ? 'Seeding...' : 'Seed Default Badges'}</Button>}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {badges.map((b) => (
-              <div key={b.id} className={`bg-slate-900 rounded-xl shadow-sm border border-slate-800 p-5 ${!b.is_active ? 'opacity-60' : ''}`}>
-                <div className="flex items-start gap-3 mb-3">
-                  {/* icon / image preview */}
-                  {b.image_url ? (
-                    <div className="w-12 h-12 rounded-full overflow-hidden flex-shrink-0">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={b.image_url}
-                        alt={b.name}
-                        className="h-full w-full object-cover object-center"
-                      />
-                    </div>
-                  ) : (
-                    <div
-                      className="w-12 h-12 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-                      style={{ backgroundColor: b.color_hex }}
-                    >
-                      {b.icon_key.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="flex-1">
-                    <p className="font-semibold text-white">{b.name}</p>
-                    <p className="text-xs text-slate-400 mt-0.5">
+              <div key={b.id} data-tint="none" className={cn(BOX, 'flex flex-col p-4')}>
+                <div className="mb-3 flex items-start gap-3">
+                  <BadgeDot image={b.image_url} name={b.name} color={b.color_hex} iconKey={b.icon_key} />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-ui-base font-semibold text-ink">{b.name}</p>
+                    <p className="mt-0.5 text-ui-sm text-ink-muted">
                       {BADGE_CRITERIA_LABELS[b.criteria_type]}
                       {b.criteria_value != null ? ` (${b.criteria_value})` : ''}
                     </p>
+                    {!b.is_active && <Badge tone="neutral" className="mt-1">Off</Badge>}
                   </div>
                   {/* active toggle */}
                   <button
                     type="button"
                     onClick={() => toggleBadgeActive(b)}
-                    className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      b.is_active ? 'bg-brand-700' : 'bg-slate-800'
-                    }`}
+                    aria-pressed={b.is_active}
+                    className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     title={b.is_active ? 'Deactivate' : 'Activate'}
                   >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-slate-900 shadow transition-transform ${
-                        b.is_active ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
+                    <span className={cn('relative inline-flex h-6 w-11 rounded-full border border-gray-500 transition-colors', b.is_active ? 'bg-accent-soft' : 'bg-gray-200')}>{/* ui-ok: an on/off switch track is round */}
+                      <span className={cn('absolute top-0.5 h-[18px] w-[18px] rounded-full transition-transform', b.is_active ? 'translate-x-[22px] bg-[rgb(var(--p-t-ink,44_44_42))]' : 'translate-x-0.5 bg-[rgb(var(--p-t-gray-600,75_85_99))]')} />
+                    </span>
                   </button>
                 </div>
                 {b.description && (
-                  <p className="text-sm text-slate-400 mb-3 line-clamp-2">{b.description}</p>
+                  <p className="mb-3 line-clamp-2 text-ui-sm text-ink-muted">{b.description}</p>
                 )}
-                <div className="flex gap-2 pt-3 border-t border-slate-800">
-                  <button
-                    onClick={() => openEditBadge(b)}
-                    className="flex-1 py-1.5 text-sm text-brand-700 border border-brand-500/30 rounded-lg hover:bg-brand-500/10"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => openAward(b)}
-                    className="flex-1 py-1.5 text-sm text-slate-300 border border-slate-800 rounded-lg hover:bg-slate-800/50"
-                  >
-                    Award Manually
-                  </button>
+                <div className="mt-auto flex gap-2 border-t border-surface-line pt-3">
+                  <Button variant="secondary" size="sm" className="flex-1" onClick={() => openEditBadge(b)}>Edit</Button>
+                  <Button variant="secondary" size="sm" className="flex-1" onClick={() => openAward(b)}>Award Manually</Button>
                 </div>
               </div>
             ))}
-            {badges.length === 0 && (
-              <div className="col-span-full text-center py-12 bg-slate-900 rounded-xl border border-slate-800 text-slate-400">
-                <p>No badges created yet</p>
-                <button
-                  type="button"
-                  disabled={seedBadgesSaving}
-                  onClick={seedDefaultBadges}
-                  className="mt-4 px-4 py-2 border border-slate-700 text-slate-300 rounded-lg hover:bg-slate-800/50 font-medium text-sm disabled:opacity-50"
-                >
-                  {seedBadgesSaving ? 'Seeding...' : 'Seed Default Badges'}
-                </button>
-              </div>
-            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>}
 
       {/* ══════════════════════ MODAL: Heat wizard ══════════════════════════ */}
-      {showHeatModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 rounded-xl shadow-2xl shadow-black/50 border border-slate-700 max-w-lg w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white">
-                {editingHeat ? 'Edit Heat' : 'New Heat'}
-              </h2>
-              {/* step indicator */}
-              <div className="flex gap-1.5">
-                {[1, 2, 3, 4].map((n) => (
-                  <div
-                    key={n}
-                    className={`w-2 h-2 rounded-full ${
-                      n === heatStep ? 'bg-brand-700' : n < heatStep ? 'bg-brand-500/40' : 'bg-slate-800'
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="p-6">
-              {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} metrics={heatOptions.metrics} />}
-              {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} canSetMoney={canSetMoneyReward} rewardTypes={heatOptions.rewardTypes} prizeItems={heatOptions.prizeItems} />}
-              {heatStep === 3 && <HeatStep3 form={heatForm} setForm={setHeatForm} />}
-              {heatStep === 4 && <HeatStep4 form={heatForm} />}
-            </div>
-            <div className="p-6 border-t border-slate-800 flex items-center justify-between gap-3">
-              <button
-                onClick={() => {
-                  if (heatStep === 1) {
-                    setShowHeatModal(false)
-                  } else {
-                    setHeatStep((n) => n - 1)
-                  }
-                }}
-                className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300"
-              >
-                {heatStep === 1 ? 'Cancel' : '← Back'}
-              </button>
-              <div className="flex gap-3">
-                {heatStep < 4 && (
-                  <button
-                    onClick={() => setHeatStep((n) => n + 1)}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
-                  >
-                    Next →
-                  </button>
-                )}
-                {heatStep === 4 && (
-                  <>
-                    <button
-                      disabled={heatSaving}
-                      onClick={() => saveHeat(false)}
-                      className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300 disabled:opacity-50"
-                    >
-                      {heatSaving
-                        ? 'Saving...'
-                        : editingHeat?.status === 'active'
-                          ? 'Save Changes'
-                          : 'Save as Draft'}
-                    </button>
-                    <button
-                      disabled={
-                        heatSaving ||
-                        editingHeat?.status === 'cancelled' ||
-                        editingHeat?.status === 'completed'
-                      }
-                      onClick={() => saveHeat(true)}
-                      className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      {heatSaving ? 'Publishing...' : 'Publish Now'}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+      <Dialog open={showHeatModal}>
+        <DialogContent {...STAYS_OPEN} title={editingHeat ? 'Edit Heat' : 'New Heat'} className={PHONE_FIELDS}>
+          {/* step indicator */}
+          <div aria-hidden="true" className="flex gap-1.5">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className={cn('h-1.5 flex-1 rounded-full', n <= heatStep ? 'bg-[rgb(var(--p-t-ink,44_44_42))]' : 'bg-gray-300')} />
+            ))}
           </div>
-        </div>
-      )}
-
-      {/* ══════════════════════ MODAL: New Cycle ═════════════════════════════ */}
-      {showCycleModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 rounded-xl shadow-2xl shadow-black/50 border border-slate-700 max-w-md w-full">
-            <div className="p-6 border-b border-slate-800">
-              <h2 className="text-xl font-bold text-white">New Incentive Cycle</h2>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Cadence</label>
-                <select
-                  value={cycleForm.cadence}
-                  onChange={(e) =>
-                    setCycleForm((p) => ({ ...p, cadence: e.target.value as IncentiveCycleCadence }))
-                  }
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                >
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Label</label>
-                <input
-                  type="text"
-                  value={cycleForm.label}
-                  onChange={(e) => setCycleForm((p) => ({ ...p, label: e.target.value }))}
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  placeholder='e.g., "Week of 2026-06-08" or "June 2026"'
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Start date</label>
-                  <input
-                    type="date"
-                    value={cycleForm.starts_at}
-                    onChange={(e) => setCycleForm((p) => ({ ...p, starts_at: e.target.value }))}
-                    className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">End date</label>
-                  <input
-                    type="date"
-                    value={cycleForm.ends_at}
-                    onChange={(e) => setCycleForm((p) => ({ ...p, ends_at: e.target.value }))}
-                    className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  />
-                </div>
-              </div>
-            </div>
-            <div className="p-6 border-t border-slate-800 flex justify-end gap-3">
-              <button
-                onClick={() => setShowCycleModal(false)}
-                className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={cycleSaving}
-                onClick={saveCycle}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
-              >
-                {cycleSaving ? 'Saving...' : 'Create Cycle'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════════ MODAL: Payout Queue ══════════════════════════ */}
-      {showPayoutModal && payoutCycle && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 rounded-xl shadow-2xl shadow-black/50 border border-slate-700 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-white">
-                  Payout Queue — {payoutCycle.label}
-                </h2>
-                <p className="text-sm text-slate-400 mt-1">
-                  {payoutCycle.locked_at
-                    ? `Locked ${new Date(payoutCycle.locked_at).toLocaleDateString()}`
-                    : 'Not yet locked'}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                {!payoutCycle.locked_at && (
-                  <button
-                    onClick={() => lockCycle(payoutCycle)}
-                    className="px-3 py-2 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600"
+          {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} metrics={heatOptions.metrics} />}
+          {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} canSetMoney={canSetMoneyReward} rewardTypes={heatOptions.rewardTypes} prizeItems={heatOptions.prizeItems} />}
+          {heatStep === 3 && <HeatStep3 form={heatForm} setForm={setHeatForm} />}
+          {heatStep === 4 && <HeatStep4 form={heatForm} />}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-surface-line pt-3">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (heatStep === 1) {
+                  setShowHeatModal(false)
+                } else {
+                  setHeatStep((n) => n - 1)
+                }
+              }}
+            >
+              {heatStep === 1 ? 'Cancel' : '← Back'}
+            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              {heatStep < 4 && (
+                <Button onClick={() => setHeatStep((n) => n + 1)}>Next →</Button>
+              )}
+              {heatStep === 4 && (
+                <>
+                  <Button variant="secondary" disabled={heatSaving} onClick={() => saveHeat(false)}>
+                    {heatSaving
+                      ? 'Saving...'
+                      : editingHeat?.status === 'active'
+                        ? 'Save Changes'
+                        : 'Save as Draft'}
+                  </Button>
+                  <Button
+                    disabled={
+                      heatSaving ||
+                      editingHeat?.status === 'cancelled' ||
+                      editingHeat?.status === 'completed'
+                    }
+                    onClick={() => saveHeat(true)}
                   >
-                    Lock Cycle
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="p-6">
-              {payoutLoading ? (
-                <div className="flex justify-center py-8">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
-                </div>
-              ) : payoutAchievements.filter((a) => a.qualified).length === 0 ? (
-                <p className="text-center text-slate-400 py-8">No qualified winners for this cycle yet</p>
-              ) : (
-                <table className="w-full">
-                  <thead className="bg-slate-950/60">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">User</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Heat</th>
-                      <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Value</th>
-                      <th className="px-4 py-3 text-right text-xs font-medium text-slate-400 uppercase">Payout</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {payoutAchievements
-                      .filter((a) => a.qualified)
-                      .map((a) => {
-                        const user = users.find((u) => u.id === a.user_id)
-                        const heat = heats.find((s) => s.id === a.spiff_program_id)
-                        return (
-                          <tr key={a.id}>
-                            <td className="px-4 py-3 text-sm font-medium text-white">
-                              {user?.full_name ?? a.user_id}
-                            </td>
-                            <td className="px-4 py-3 text-sm text-slate-300">
-                              {heat?.name ?? a.spiff_program_id}
-                            </td>
-                            <td className="px-4 py-3 text-sm text-slate-400">{a.current_value}</td>
-                            <td className="px-4 py-3 text-sm text-right font-semibold text-emerald-400">
-                              {heatWinOnPayroll(a, heat) ? ON_PAYROLL_LABEL : a.payout_amount != null ? `$${a.payout_amount} — pay by hand` : '—'}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                  </tbody>
-                </table>
+                    {heatSaving ? 'Publishing...' : 'Publish Now'}
+                  </Button>
+                </>
               )}
             </div>
-            <div className="p-6 border-t border-slate-800 flex justify-end">
-              <button
-                onClick={() => setShowPayoutModal(false)}
-                className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300"
-              >
-                Close
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* ══════════════════════ MODAL: Badge create/edit ═════════════════════ */}
-      {showBadgeModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 rounded-xl shadow-2xl shadow-black/50 border border-slate-700 max-w-md w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-800">
-              <h2 className="text-xl font-bold text-white">
-                {editingBadge ? 'Edit Badge' : 'New Badge'}
-              </h2>
-            </div>
-            <div className="p-6 space-y-4">
-              {/* preview */}
-              <div className="flex items-center gap-3 p-3 bg-slate-950/60 rounded-lg">
-                {badgeImagePreview ? (
-                  <div className="w-12 h-12 rounded-full overflow-hidden flex-shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={badgeImagePreview}
-                      alt="Badge preview"
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </div>
-                ) : (
-                  <div
-                    className="w-12 h-12 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-                    style={{ backgroundColor: badgeForm.color_hex || '#F59E0B' }} // contrast-ok: the badge's own color, white letters on it
-                  >
-                    {badgeForm.icon_key.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <p className="font-semibold text-white">{badgeForm.name || 'Badge name'}</p>
-                  <p className="text-xs text-slate-400">Preview</p>
-                </div>
-              </div>
-
-              {/* image upload — only available when editing an existing badge */}
-              {editingBadge && (
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">
-                    Badge image <span className="font-normal text-slate-500">(optional, replaces color circle)</span>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <label className={`cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-700 text-sm text-slate-300 hover:bg-slate-800/50 transition ${badgeImageUploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                      </svg>
-                      {badgeImageUploading ? 'Uploading…' : 'Upload image'}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        className="sr-only"
-                        disabled={badgeImageUploading}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) void uploadBadgeImage(editingBadge.id, file)
-                          e.target.value = ''
-                        }}
-                      />
-                    </label>
-                    {badgeImagePreview && (
-                      <button
-                        type="button"
-                        onClick={() => void removeBadgeImage(editingBadge.id)}
-                        disabled={badgeImageUploading}
-                        className="text-sm text-red-500 hover:text-red-300 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  {!badgeImagePreview && (
-                    <p className="mt-1 text-xs text-slate-500">JPEG, PNG, WebP or GIF · max 10 MB</p>
-                  )}
-                </div>
-              )}
-              {!editingBadge && (
-                <p className="text-xs text-slate-500 bg-slate-950/60 rounded-lg px-3 py-2">
-                  Save the badge first, then you can upload a custom image.
-                </p>
-              )}
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Name</label>
-                <input
-                  type="text"
-                  value={badgeForm.name}
-                  onChange={(e) => setBadgeForm((p) => ({ ...p, name: e.target.value }))}
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  placeholder="e.g., Inspection All-Star"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">
-                  Description <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <textarea
-                  value={badgeForm.description}
-                  onChange={(e) => setBadgeForm((p) => ({ ...p, description: e.target.value }))}
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  rows={2}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Icon key</label>
-                  <input
-                    type="text"
-                    value={badgeForm.icon_key}
-                    onChange={(e) => setBadgeForm((p) => ({ ...p, icon_key: e.target.value }))}
-                    className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                    placeholder="star"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Color</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="color"
-                      value={badgeForm.color_hex}
-                      onChange={(e) => setBadgeForm((p) => ({ ...p, color_hex: e.target.value }))}
-                      className="h-10 w-12 border border-slate-700 rounded-lg cursor-pointer bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                    />
-                    <input
-                      type="text"
-                      value={badgeForm.color_hex}
-                      onChange={(e) => setBadgeForm((p) => ({ ...p, color_hex: e.target.value }))}
-                      className="flex-1 px-3 py-2 border border-slate-700 rounded-lg text-sm font-mono bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                      placeholder="#F59E0B"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Criteria type</label>
-                <select
-                  value={badgeForm.criteria_type}
-                  onChange={(e) =>
-                    setBadgeForm((p) => ({ ...p, criteria_type: e.target.value as BadgeCriteriaType }))
-                  }
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                >
-                  {(Object.entries(BADGE_CRITERIA_LABELS) as [BadgeCriteriaType, string][]).map(
-                    ([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </div>
-              {CRITERIA_VALUE_REQUIRED.includes(badgeForm.criteria_type) && (
-                <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">
-                    Criteria value
-                  </label>
-                  <input
-                    type="number"
-                    value={badgeForm.criteria_value}
-                    onChange={(e) =>
-                      setBadgeForm((p) => ({ ...p, criteria_value: e.target.value }))
-                    }
-                    className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                    placeholder="e.g., 50"
-                    min="0"
-                  />
-                </div>
-              )}
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={badgeForm.is_active}
-                  onChange={(e) => setBadgeForm((p) => ({ ...p, is_active: e.target.checked }))}
-                  className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
-                />
-                <span className="text-sm text-slate-300">Active</span>
-              </label>
-            </div>
-            <div className="p-6 border-t border-slate-800 flex justify-end gap-3">
-              <button
-                onClick={() => setShowBadgeModal(false)}
-                className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={badgeSaving}
-                onClick={saveBadge}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
-              >
-                {badgeSaving ? 'Saving...' : editingBadge ? 'Update Badge' : 'Create Badge'}
-              </button>
+      <Dialog open={showBadgeModal}>
+        <DialogContent {...STAYS_OPEN} title={editingBadge ? 'Edit Badge' : 'New Badge'} className={PHONE_FIELDS}>
+          {/* preview */}
+          <div className="flex items-center gap-3 rounded-box bg-inset p-3">
+            <BadgeDot image={badgeImagePreview} name="Badge preview" color={badgeForm.color_hex || '#F59E0B'} iconKey={badgeForm.icon_key} />
+            <div className="min-w-0">
+              <p className="break-words text-ui-base font-semibold text-ink">{badgeForm.name || 'Badge name'}</p>
+              <p className="text-ui-sm text-ink-muted">Preview</p>
             </div>
           </div>
-        </div>
-      )}
+
+          {/* image upload — only available when editing an existing badge */}
+          {editingBadge && (
+            <div>
+              <p className="mb-1.5 text-ui-sm font-semibold text-ink">
+                Badge image <span className="font-normal text-ink-muted">(optional, replaces color circle)</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <FileDropZone
+                  compact
+                  multiple={false}
+                  className="min-w-0 flex-1"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  label={badgeImageUploading ? 'Uploading…' : 'Drop the picture here, or tap to upload'}
+                  disabled={badgeImageUploading}
+                  onFiles={(f) => { if (f[0]) void uploadBadgeImage(editingBadge.id, f[0]) }}
+                />
+                {badgeImagePreview && (
+                  <Button variant="ghost" className="text-red-800" onClick={() => void removeBadgeImage(editingBadge.id)} disabled={badgeImageUploading}>
+                    Remove
+                  </Button>
+                )}
+              </div>
+              <p className="mt-1 text-ui-sm text-ink-muted">JPEG, PNG, WebP or GIF · max 10 MB</p>
+            </div>
+          )}
+          {!editingBadge && (
+            <p className="rounded-box bg-inset px-3 py-2 text-ui-sm text-ink">Save the badge first, then you can upload a custom image.</p>
+          )}
+          <Field label="Name">
+            {(f) => <Input {...f} type="text" value={badgeForm.name} onChange={(e) => setBadgeForm((p) => ({ ...p, name: e.target.value }))} placeholder="e.g., Inspection All-Star" />}
+          </Field>
+          <Field label="Description (optional)">
+            {(f) => <Textarea {...f} value={badgeForm.description} onChange={(e) => setBadgeForm((p) => ({ ...p, description: e.target.value }))} rows={2} />}
+          </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Icon name">
+              {(f) => <Input {...f} type="text" value={badgeForm.icon_key} onChange={(e) => setBadgeForm((p) => ({ ...p, icon_key: e.target.value }))} placeholder="star" />}
+            </Field>
+            <Field label="Color">
+              {(f) => (
+                <div className="flex gap-2">
+                  <input
+                    type="color"
+                    aria-label="Pick a color"
+                    value={badgeForm.color_hex}
+                    onChange={(e) => setBadgeForm((p) => ({ ...p, color_hex: e.target.value }))}
+                    className="h-11 w-12 shrink-0 cursor-pointer rounded-ui border border-surface-line bg-surface p-1"
+                  />
+                  <Input {...f} type="text" value={badgeForm.color_hex} onChange={(e) => setBadgeForm((p) => ({ ...p, color_hex: e.target.value }))} className="min-w-0 flex-1 font-mono" placeholder="#F59E0B" />
+                </div>
+              )}
+            </Field>
+          </div>
+          <Field label="Given for">
+            {(f) => (
+              <Select {...f} value={badgeForm.criteria_type} onChange={(e) => setBadgeForm((p) => ({ ...p, criteria_type: e.target.value as BadgeCriteriaType }))}>
+                {(Object.entries(BADGE_CRITERIA_LABELS) as [BadgeCriteriaType, string][]).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {CRITERIA_VALUE_REQUIRED.includes(badgeForm.criteria_type) && (
+            <Field label="Criteria value">
+              {(f) => <Input {...f} type="number" value={badgeForm.criteria_value} onChange={(e) => setBadgeForm((p) => ({ ...p, criteria_value: e.target.value }))} placeholder="e.g., 50" min="0" />}
+            </Field>
+          )}
+          <label className="flex min-h-tap cursor-pointer items-center gap-3">
+            <Checkbox checked={badgeForm.is_active} onChange={(e) => setBadgeForm((p) => ({ ...p, is_active: e.target.checked }))} />
+            <span className="text-ui-base text-ink">Active</span>
+          </label>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setShowBadgeModal(false)}>Cancel</Button>
+            <Button disabled={badgeSaving} onClick={saveBadge}>
+              {badgeSaving ? 'Saving...' : editingBadge ? 'Update Badge' : 'Create Badge'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ══════════════════════ MODAL: Award badge ═══════════════════════════ */}
-      {showAwardModal && awardBadge && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 rounded-xl shadow-2xl shadow-black/50 border border-slate-700 max-w-sm w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-800">
-              <h2 className="text-xl font-bold text-white">Award Badge Manually</h2>
-              <p className="text-sm text-slate-400 mt-1">{awardBadge.name}</p>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Select user</label>
-                <select
-                  value={awardUserId}
-                  onChange={(e) => setAwardUserId(e.target.value)}
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                >
+      <Dialog open={showAwardModal && !!awardBadge}>
+        {awardBadge && (
+          <DialogContent {...STAYS_OPEN} title="Award Badge Manually" description={awardBadge.name} className={cn('sm:max-w-sm', PHONE_FIELDS)}>
+            <Field label="Select user">
+              {(f) => (
+                <Select {...f} value={awardUserId} onChange={(e) => setAwardUserId(e.target.value)}>
                   <option value="">Select a team member...</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.full_name} ({u.role})
+                      {u.full_name} ({getRoleDisplayName(u.role as UserRole)})
                     </option>
                   ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">
-                  Note <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={awardNote}
-                  onChange={(e) => setAwardNote(e.target.value)}
-                  className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
-                  placeholder="Why are you awarding this?"
-                />
-              </div>
-            </div>
-            <div className="p-6 border-t border-slate-800 flex justify-end gap-3">
-              <button
-                onClick={() => setShowAwardModal(false)}
-                className="px-4 py-2 border border-slate-700 rounded-lg hover:bg-slate-800/50 text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={!awardUserId || awardSaving}
-                onClick={awardBadgeToUser}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
-              >
-                {awardSaving ? 'Awarding...' : 'Award Badge'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+                </Select>
+              )}
+            </Field>
+            <Field label="Note (optional)" hint="They will see this.">
+              {(f) => <Input {...f} type="text" value={awardNote} onChange={(e) => setAwardNote(e.target.value)} placeholder="Why are you awarding this?" />}
+            </Field>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setShowAwardModal(false)}>Cancel</Button>
+              <Button disabled={!awardUserId || awardSaving} onClick={awardBadgeToUser}>{awardSaving ? 'Awarding...' : 'Award Badge'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+    </div>
   )
 }

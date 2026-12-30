@@ -324,7 +324,7 @@ function Question({ ask, name, number, cents, due, busy, shell, onAnswer, onBack
       <div className="flex flex-col gap-3 text-ui-base text-ink">
         <p>{near ? `A ${name} ${what} with nearly the same number is already here` : `This ${name} ${what} is already here`}{b.job ? <>, for <strong>{b.job}</strong></> : null}.</p>
         <table data-testid="bill-compare" className="w-full border-collapse text-left tabular-nums">
-          <thead><tr className="text-ui-sm"><th scope="col" className="py-1 pr-2 font-normal"><span className="sr-only">What</span></th><th scope="col" className="py-1 pr-2 font-semibold">Already here</th><th scope="col" className="py-1 font-semibold">You typed</th></tr></thead>
+          <thead><tr className="text-ui-sm"><th scope="col" className="py-1 pr-2 font-normal"><span className="sr-only left-0">What</span></th><th scope="col" className="py-1 pr-2 font-semibold">Already here</th><th scope="col" className="py-1 font-semibold">You typed</th></tr></thead>
           <tbody>{rows.map(([k, was, now]) => <tr key={k} className="border-t border-surface-line align-top"><th scope="row" className="py-2 pr-2 text-ui-sm font-normal">{k}</th><td className={cn('break-words py-2 pr-2', was !== now && 'font-semibold')}>{was}</td><td className={cn('break-words py-2', was !== now && 'font-semibold')}>{now}</td></tr>)}</tbody>
         </table>
         <p>Nothing was added.</p>

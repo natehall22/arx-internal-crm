@@ -28,7 +28,6 @@ function scan(): Record<string, number> {
 
 const KNOWN: Record<string, number> = {
   'app/(canvass-app)/canvass/components/CanvassMap.tsx': 1,
-  'app/admin/sisu/incentives/AdminIncentivesClient.tsx': 2,
   'app/opportunities/[id]/OpportunityView.tsx': 2,
   'components/canvass-territories/CanvassTerritoriesEditor.tsx': 1,
   'components/quotes/QuoteClient.tsx': 2,

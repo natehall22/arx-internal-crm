@@ -17,11 +17,11 @@ export default async function SisuIncentivesPage({ searchParams }: PageProps) {
   await requireOrgFeaturePage(profile.org_id, 'incentives')
 
   const params = await searchParams
-  const initialTab = params.tab === 'badges' ? 'badges' : 'heats'
+  // Cycles are gone (2026-12-30): a saved link to them lands on what replaced their payout queue.
+  if (params.tab === 'cycles') redirect('/admin/sisu/incentives?tab=prizes')
+  const initialTab = params.tab === 'badges' || params.tab === 'prizes' ? params.tab : 'heats'
 
   return (
-    <div className="rounded-xl border border-surface-line bg-gray-50 p-6 shadow-sm">
-      <AdminIncentivesClient currentUserId={authUser.id} initialTab={initialTab} />
-    </div>
+    <AdminIncentivesClient currentUserId={authUser.id} initialTab={initialTab} />
   )
 }
