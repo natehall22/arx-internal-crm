@@ -27,7 +27,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean; /** Pay by person for a year, W-2 and 1099 apart (/admin/payroll/year): the people its own gate lets in. */ payYear?: boolean }
 
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
@@ -186,6 +186,7 @@ function ReportsPageInner() {
   // Money numbers only with reports:financials (an own-scope viewer keeps their own non-revenue money, as before).
   const shownKpis = kpis.filter((k) => have.has(k.spec.dataset) && (!k.allTime || meta?.templates.some((t) => t.key === k.report)) && (meta?.finance || !k.money || (meta?.scope === 'own' && k.spec.dataset !== 'revenue')))
   const keyReports = KEY_REPORTS.flatMap((key) => (meta?.templates ?? []).filter((t) => t.key === key)).map((t) => ({ href: exploreHref(t.key, preset === 'custom' ? 'all' : t.spec.date.preset), title: t.title }))
+  if (meta?.payYear) keyReports.push({ href: '/admin/payroll/year', title: 'Pay by person, W-2 and 1099' })
   if (meta?.labor) keyReports.splice(Math.max(0, keyReports.length - 1), 0, { href: '/reports/labor', title: 'Labor hours by job' })
 
   return (

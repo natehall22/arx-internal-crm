@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildPayrollStatement, redactStatementReasons } from '@/lib/payroll-statement'
+import { buildPayrollStatement, redactStatementReasons, withoutPaidAs } from '@/lib/payroll-statement'
 import { PAYROLL_ADMIN_ROLE_SET } from '@/lib/payroll-admin-access'
 import { readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import {
@@ -69,7 +69,9 @@ export async function GET(request: NextRequest) {
     // The company's own pay-sheet words ride along so the screen says what the PDF and email say (payWord).
     const { data: org } = await supabase.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
     const sheet = readPaySheetSettings(org?.settings)
-    const out = PAYROLL_ADMIN_ROLE_SET.has(String(profile.role || '').toLowerCase()) ? statement : redactStatementReasons(statement, sheet.showMath)
+    const office = PAYROLL_ADMIN_ROLE_SET.has(String(profile.role || '').toLowerCase())
+    const seen = office || target.userId === profile.id ? statement : withoutPaidAs(statement)
+    const out = office ? seen : redactStatementReasons(seen, sheet.showMath)
     return NextResponse.json({ ...out, payLabels: sheet.labels })
   } catch (e) {
     console.error('commissions/statement', e)

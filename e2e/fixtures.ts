@@ -453,6 +453,31 @@ const PAY_WEEK_SAMPLE = {
 const PAY_WEEK_PAID = PAY_WEEK_SAMPLE.people.filter((p) => p.total > 0)
 export const PAY_WEEK = { ...PAY_WEEK_SAMPLE, totals: { amount: Math.round(PAY_WEEK_PAID.reduce((s, p) => s + p.total, 0) * 100) / 100, people: PAY_WEEK_PAID.length } }
 
+/** "Paid as" on the same week (made up): W-2, 1099 and not set, and who the one question is about. */
+export const WEEK_PAID_AS = {
+  ready: true,
+  types: { 'u-jordan': '1099', 'u-riley': '1099', 'u-casey': 'w2', 'u-mia': '1099' },
+  totals: [{ paidAs: 'w2', people: 1, amount: 1104 }, { paidAs: '1099', people: 3, amount: 3404.5 }, { paidAs: null, people: 2, amount: 1130 }],
+  ask: [{ id: 'u-sky', name: 'Sky Arden', roleLabel: 'Field Marketer', salesRep: false }, { id: 'u-taylor', name: 'Taylor Finch with a long last name', roleLabel: 'Closer', salesRep: true }, { id: 'u-avery', name: 'Avery Lin', roleLabel: 'Canvasser', salesRep: false }],
+}
+export const PERSON_PAID_AS = { ready: true, now: '1099', lines: [{ paidAs: '1099', startsOn: '2000-01-01' }], w9: { onFile: false, onCrew: false }, hourly: true, today: '2026-10-25' }
+export const PAY_YEAR = {
+  year: 2026, thisYear: 2026, ready: true, limit: 2000,
+  totals: [{ paidAs: 'w2', people: 2, amount: 48210.5 }, { paidAs: '1099', people: 3, amount: 1230684.25 }, { paidAs: 'owner', people: 1, amount: 9000 }, { paidAs: null, people: 1, amount: 640 }],
+  outside: { unmatchedAmount: 410, byDayPaid: 1, unmatched: [{ id: 'x1', paidOn: '2026-08-28', jobId: 'j1', jobNumber: '26-0141', payee: 'Several people, as typed on the old sheet', amount: 300 }, { id: 'x2', paidOn: '2026-09-04', jobId: 'j2', jobNumber: '26-0144', payee: '', amount: 110 }] },
+  notApproved: [{ payDate: '2026-11-13', weekEnding: '2026-11-08', known: true }, { payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }],
+  outsideHidden: false,
+  newYear: [{ payDate: '2026-01-02', countsIn: 2026, approved: true, checks: [{ name: 'Jordan Vale', amount: 980 }, { name: 'Riley Moss', amount: 420.5 }] }, { payDate: '2027-01-01', countsIn: 2027, approved: false, checks: [] }],
+  liveUnits: { weeks: 3, amount: 85 },
+  rows: [
+    { userId: 'u-jordan', name: 'Jordan Vale', paidAs: '1099', payroll: 1218684.25, outside: 9900, paid: 1228584.25, extras: { count: 2, amount: 150, noValue: 1 }, w9: { onFile: true, onCrew: false }, limit: 'over' },
+    { userId: 'u-riley', name: 'Riley Moss with quite a long last name', paidAs: '1099', payroll: 1950, outside: 0, paid: 1950, extras: { count: 1, amount: 75, noValue: 0 }, w9: { onFile: false, onCrew: false }, limit: 'extras' },
+    { userId: 'u-mia', name: 'Mia Cruz', paidAs: '1099', payroll: 150, outside: 0, paid: 150, extras: { count: 0, amount: 0, noValue: 0 }, w9: { onFile: false, onCrew: false }, limit: 'under' },
+    { userId: 'u-casey', name: 'Casey Park', paidAs: 'w2', payroll: 48210.5, outside: 0, paid: 48210.5, extras: { count: 0, amount: 0, noValue: 0 }, w9: { onFile: false, onCrew: false }, limit: null },
+    { userId: 'u-sky', name: 'Sky Arden', paidAs: null, payroll: 640, outside: 0, paid: 640, extras: { count: 0, amount: 0, noValue: 0 }, w9: { onFile: false, onCrew: false }, limit: null },
+  ],
+}
+
 /** The "Change who gets what" sheet for one job (fictional). */
 export const JOB_SPLIT = {
   periodId: '00000000-0000-4000-8000-000000000001',

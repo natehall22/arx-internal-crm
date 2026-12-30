@@ -11,6 +11,7 @@
  * - "No commission was paid on this job" (`setNoCommission`) is the other answer an owner can record on a settled-outside job: it is
  *   the job's settled-outside reason, which the profit reader takes as $0. Audited the same way and can be taken back.
  * - Void, never delete (a DB trigger refuses deletes and every other edit).
+ * - Two readers: job profit (lib/job-commission-actual.ts) and a person's year for the accountant (`outsidePayOfYear`, lib/pay-year.ts).
  * - NOT CRM payroll: nothing here touches pay weeks, pay lines or PAY_LINE_SOURCES. Profit reads it through
  *   lib/job-commission-actual.ts (kind 'commission' only).
  */
@@ -23,6 +24,7 @@ import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { isSuperAdmin, type SuperAdminProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingTable } from '@/lib/supabase/errors'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgTimeZone } from '@/lib/timezone'
 
 export const EXTERNAL_PAY_KINDS = ['commission', 'bonus', 'other'] as const
@@ -113,6 +115,27 @@ export async function listExternalPayments(admin: SupabaseClient, actor: Externa
     return fail(500, 'Could not load the payments.')
   }
   return { ok: true, value: { records: ((data ?? []) as ExternalPayRecord[]).map((r) => ({ ...r, amount: Number(r.amount) })), ready: true, crmPaidCents, ...decision } }
+}
+
+/**
+ * Every live outside payment of a calendar year, by the day it was paid. For the year by person only (never a pay week, stub, export or My
+ * pay). Owners only, like everything here: null for anyone else. No table yet = none. A failed read throws.
+ */
+export async function outsidePayOfYear(admin: SupabaseClient, orgId: string, viewer: SuperAdminProfile, year: number): Promise<Array<Pick<ExternalPayRecord, 'id' | 'job_id' | 'user_id' | 'payee_name' | 'amount' | 'paid_on'>> | null> {
+  if (!mayManageExternalPay(viewer)) return null
+  try {
+    return await fetchSupabaseAllPages((from, to) => orgDb(admin, orgId).from('external_pay_records').select('id, job_id, user_id, payee_name, amount, paid_on').is('voided_at', null).gte('paid_on', `${year}-01-01`).lte('paid_on', `${year}-12-31`).order('id').range(from, to))
+  } catch (e) {
+    if (isMissingTable(e as { code?: string })) return []
+    throw e
+  }
+}
+
+/** Whether the company has any live outside payment in a year. A yes or no and nothing else, so a viewer who may not see them can be told something is left out. */
+export async function hasOutsidePayInYear(admin: SupabaseClient, orgId: string, year: number): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('external_pay_records').select('id').is('voided_at', null).gte('paid_on', `${year}-01-01`).lte('paid_on', `${year}-12-31`).limit(1)
+  if (error && !isMissingTable(error)) throw error
+  return (data?.length ?? 0) > 0
 }
 
 export type AddExternalPaymentInput = {
