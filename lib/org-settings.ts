@@ -35,7 +35,7 @@ export function mergeSettingsAt(current: unknown, path: string[], set: Record<st
 export async function mergeOrgSettingsIfUnchanged(client: SupabaseClient, orgId: string, read: { settings: unknown; updatedAt: string }, path: string[], set: Record<string, unknown>): Promise<'saved' | 'changed' | { error: string }> {
   const { data, error } = await client
     .from('orgs')
-    .update({ settings: mergeSettingsAt(read.settings, path, set), updated_at: new Date().toISOString() })
+    .update({ settings: mergeSettingsAt(read.settings, path, set) })
     .eq('id', orgId)
     .eq('updated_at', read.updatedAt)
     .select('id')

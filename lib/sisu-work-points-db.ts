@@ -26,6 +26,7 @@ import {
   dayItemKeys,
   dayLedgerRows,
   latestVersion,
+  placeKey,
   MAX_CATCH_UP_DAYS,
   POINTS_WAIT_DAYS,
   priceAt,
@@ -43,6 +44,8 @@ import {
   type WorkedBefore,
 } from '@/lib/sisu-work-points'
 import { orgDb } from '@/lib/supabase/org-db'
+import { mapLimit } from '@/lib/map-limit'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { hourInZone, orgTimeZone, todayYmd, ymdInZone } from '@/lib/timezone'
 
@@ -95,10 +98,13 @@ export type EarnInfo = {
 /** Is this person on a Sisu board (the boards' own `laneForPerson`, custom roles included)? */
 async function onABoard(admin: SupabaseClient, orgId: string, userId: string): Promise<boolean> {
   const db = orgDb(admin, orgId)
-  const { data } = await db.from('users').select('role, custom_role_id').eq('id', userId).maybeSingle()
+  const { data, error } = await db.from('users').select('role, custom_role_id').eq('id', userId).maybeSingle()
+  // Not readable: never tell a rep they earn nothing.
+  if (error) return true
   const person = data as { role: string; custom_role_id?: string | null } | null
   if (!person) return false
-  const { data: custom } = person.custom_role_id ? await db.from('custom_roles').select('name, display_name').eq('id', person.custom_role_id).maybeSingle() : { data: null }
+  const { data: custom, error: customError } = person.custom_role_id ? await db.from('custom_roles').select('name, display_name').eq('id', person.custom_role_id).maybeSingle() : { data: null, error: null }
+  if (customError) return true
   return laneForPerson({ role: person.role, customRoleName: custom?.name, customRoleDisplayName: custom?.display_name }) !== null
 }
 
@@ -345,23 +351,50 @@ async function loadSetDeals(admin: SupabaseClient, orgId: string, sets: PeriodMe
   )
 }
 
-/** The keys already in the ledger, each with the day it was paid for. */
-async function loadPaid(admin: SupabaseClient, orgId: string, keys: string[]): Promise<Map<string, string | null>> {
-  const out = new Map<string, string | null>()
+type PaidRow = { source_key: string; work_day: string | null; user_id: string }
+const PAID_COLS = 'id, source_key, work_day, user_id'
+/** `work:<action>:<thing>:` of a ledger key: the same thing whoever was paid. */
+const thingOf = (key: string) => key.slice(0, key.lastIndexOf(':') + 1)
+
+/** Which of these keys are already in the ledger. */
+async function loadPaid(admin: SupabaseClient, orgId: string, keys: string[]): Promise<Set<string>> {
+  const out = new Set<string>()
   // 60 at a time: a key is about 90 letters, and these travel in the address of the request.
   for (let i = 0; i < keys.length; i += 60) {
-    const rows = await selectIn<{ source_key: string; work_day: string | null }>(keys.slice(i, i + 60), (chunk) => orgDb(admin, orgId).from('sisu_points_ledger').select('source_key, work_day').in('source_key', chunk))
-    for (const r of rows) out.set(r.source_key, r.work_day)
+    const rows = await selectIn<PaidRow>(keys.slice(i, i + 60), (chunk) => orgDb(admin, orgId).from('sisu_points_ledger').select(PAID_COLS).in('source_key', chunk))
+    for (const r of rows) out.add(r.source_key)
   }
   return out
 }
 
-/** The sales anyone was already paid for in these days, as `work:sales:<sale>:`. */
-async function salesPaid(admin: SupabaseClient, orgId: string, from: string, to: string): Promise<Set<string>> {
-  const rows = await fetchSupabaseAllPages<{ source_key: string }>((a, b) =>
-    orgDb(admin, orgId).from('sisu_points_ledger').select('id, source_key').eq('source', 'work').like('source_key', 'work:sales:%').gte('work_day', from).lte('work_day', to).order('id', { ascending: true }).range(a, b)
+/** Everything already paid for these days. */
+const loadPlaces = (admin: SupabaseClient, orgId: string, from: string, to: string): Promise<PaidRow[]> =>
+  fetchSupabaseAllPages<PaidRow>((a, b) => orgDb(admin, orgId).from('sisu_points_ledger').select(PAID_COLS).eq('source', 'work').gte('work_day', from).lte('work_day', to).order('id', { ascending: true }).range(a, b))
+
+/** The visits (as `work:sat:<deal>:`) that paid ANYONE for another day. */
+async function satPaidElsewhere(admin: SupabaseClient, orgId: string, day: string, things: string[]): Promise<Set<string>> {
+  const rows = await mapLimit(things, 5, async (thing) => {
+    const { data, error } = await orgDb(admin, orgId).from('sisu_points_ledger').select(PAID_COLS).like('source_key', `${thing}%`)
+    if (error) throw new Error(`sisu points: paid visits not readable: ${error.message}`)
+    return (data ?? []) as PaidRow[]
+  })
+  return new Set(rows.flat().filter((r) => r.work_day !== day).map((r) => thingOf(r.source_key)))
+}
+
+/**
+ * Sales whose agreement has been in the app for the full wait. A paper agreement is dated the day it was signed, so without this
+ * one uploaded by mistake would pay at the next run, before anyone could void it. A door soft wash is dated its own approval.
+ */
+async function waitedSales(admin: SupabaseClient, orgId: string, sales: PeriodMetricRows['sales'], due: string, zone: string): Promise<PeriodMetricRows['sales']> {
+  const deals = sales.filter((r) => !r.soft_wash).map((r) => r.opportunity_id)
+  if (!deals.length) return sales
+  const rows = await selectIn<{ opportunity_id: string; created_at: string }>(Array.from(new Set(deals)), (chunk, from, to) =>
+    orgDb(admin, orgId).from('order_form_contracts').select('id, opportunity_id, created_at').in('opportunity_id', chunk).eq('status', 'completed').in('agreement_type', [...SALE_AGREEMENT_TYPES]).order('id', { ascending: true }).range(from, to)
   )
-  return new Set(rows.map((r) => r.source_key.slice(0, r.source_key.lastIndexOf(':') + 1)))
+  const waited = new Set(rows.filter((r) => ymdInZone(new Date(r.created_at), zone) <= due).map((r) => r.opportunity_id))
+  const known = new Set(rows.map((r) => r.opportunity_id))
+  // No agreement found under the deal's id (one with no deal is keyed by itself): dated as the board dates it.
+  return sales.filter((r) => r.soft_wash || waited.has(r.opportunity_id) || !known.has(r.opportunity_id))
 }
 
 /** Pay every finished day that is due, oldest first. A day that fails throws (the run ends as failed) and is tried again next hour. */
@@ -388,22 +421,33 @@ export async function settleWorkPoints(admin: SupabaseClient, orgId: string, now
   const rangeOf = (from: string, to: string) => getCustomDateRange(from, to, zone)
 
   /** Pay the days in one window from these rows; what is already in the ledger is left alone. */
-  const pay = async (from: string, to: string, rows: PeriodMetricRows, soldPaid: ReadonlySet<string> = new Set()) => {
+  const pay = async (from: string, to: string, read: PeriodMetricRows, lateSales = false) => {
+    const rows = { ...read, sales: await waitedSales(admin, orgId, read.sales, due, zone) }
     const ranked = await rankReps(admin, { orgId, viewer: { id: '', role: 'admin' }, scope: 'national', period: rangeOf(from, to), timeZone: zone, roster: 'competitors', rows, now })
     const people = [...ranked.setters, ...ranked.closers]
     const setDeals = rows.sets.length ? await loadSetDeals(admin, orgId, rows.sets) : new Map<string, SetDeal>()
     const args = { rows, people, versions, timeZone: zone, contactDispositionIdSet, before, setDeals, words }
     const keys = dayItemKeys({ ...args, day: from })
-    const paid = await loadPaid(admin, orgId, keys)
-    // Somebody was paid for this sale: nobody else is.
-    for (const k of keys) if (!paid.has(k) && soldPaid.has(k.slice(0, k.lastIndexOf(':') + 1))) paid.set(k, null)
+    const [paid, places, satElsewhere] = await Promise.all([
+      loadPaid(admin, orgId, keys),
+      loadPlaces(admin, orgId, from, to),
+      satPaidElsewhere(admin, orgId, from, Array.from(new Set(keys.filter((k) => k.startsWith('work:sat:')).map(thingOf)))),
+    ])
+    const used = new Map<string, number>()
+    for (const p of places) {
+      const place = placeKey(p.user_id, p.source_key.split(':')[1], String(p.work_day))
+      used.set(place, (used.get(place) ?? 0) + 1)
+    }
+    // Paid to somebody else already, so to nobody now: a visit that paid for another day, and (reading sales again) any sale.
+    const closed = new Set([...Array.from(satElsewhere), ...(lateSales ? places.map((p) => thingOf(p.source_key)) : [])])
+    for (const k of keys) if (closed.has(thingOf(k))) paid.add(k)
     const onDay = (day: string): PeriodMetricRows => {
       if (from === to) return rows
       const inDay = <T extends { at: string }>(l: T[]) => l.filter((r) => ymdInZone(new Date(r.at), zone) === day)
       return { doors: inDay(rows.doors), sets: inDay(rows.sets), sits: inDay(rows.sits), sales: inDay(rows.sales), calendar: [] }
     }
     const ledger = []
-    for (let day = from; day <= to; day = addDaysYmd(day, 1)) ledger.push(...dayLedgerRows({ ...args, rows: onDay(day), day, paid }))
+    for (let day = from; day <= to; day = addDaysYmd(day, 1)) ledger.push(...dayLedgerRows({ ...args, rows: onDay(day), day, paid, used }))
     if (!ledger.length) return
     const { error } = await orgDb(admin, orgId).from('sisu_points_ledger').upsert(ledger, { onConflict: 'org_id,source_key', ignoreDuplicates: true })
     if (error) throw new Error(`sisu points: ${from} to ${to} not written: ${error.message}`)
@@ -423,11 +467,11 @@ export async function settleWorkPoints(admin: SupabaseClient, orgId: string, now
       if (day !== due) await done(day)
     }
   }
-  // Once a day: a paper agreement is dated the day it was signed, which may be days before it was uploaded.
+  // Once a day: a paper agreement is dated the day it was signed, which may be days before it was uploaded (and waited).
   // A sale somebody was already paid for pays nobody else here, so moving a deal to another person does not pay it again.
   if (paysOn(versions, rangeOf(oldest, due))) {
-    const [late, paid] = await Promise.all([read(oldest, due, ['sales']), salesPaid(admin, orgId, oldest, due)])
-    if (late.sales.some((r) => !paid.has(`work:sales:${r.key ?? r.opportunity_id}:`))) await pay(oldest, due, late, paid)
+    const late = await read(oldest, due, ['sales'])
+    if (late.sales.length) await pay(oldest, due, late, true)
   }
   await done(due)
   return { days }

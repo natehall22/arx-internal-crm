@@ -52,7 +52,7 @@ function world(extra: Record<string, unknown> = {}, opts: { ready?: boolean } = 
   const db = createFakeDb(
     {
       orgs: [{ id: ORG, timezone: TZ, settings, updated_at: 'v0' }, { id: OTHER, timezone: TZ, settings: {}, updated_at: 'v0' }],
-      scheduled_appointments: [],
+      scheduled_appointments: [], order_form_contracts: [],
       users: [owner, admin, closer, setter, manager, ops].map((p) => person(p)).concat([person({ id: u(90), role: 'sales_rep' }, OTHER)]),
       custom_roles: [], sisu_contests: [], sisu_contest_entrants: [], sisu_store_items: [], sisu_prize_redemptions: [], sisu_points_ledger: [], sisu_audit_log: [], notifications: [],
     },
@@ -69,12 +69,15 @@ function world(extra: Record<string, unknown> = {}, opts: { ready?: boolean } = 
       },
     }
   )
-  if (opts.ready !== false) return db
+  // The database trigger stamps a fresh updated_at on every direct update of the company row too.
+  const plain = db.client as unknown as { from: (t: string) => { update: (p: object) => unknown } }
+  const stamped = { ...(db.client as object), from: (t: string) => { const q = plain.from(t); return t === 'orgs' ? { ...q, update: (p: object) => q.update({ ...p, updated_at: `direct-${++stamp}` }) } : q } } as never
+  if (opts.ready !== false) return { ...db, client: stamped }
   // Migration 202612300100 not applied: reading the new column fails, as PostgREST answers.
-  const inner = db.client as unknown as { from: (t: string) => { select: (c?: string, o?: unknown) => unknown } }
+  const inner = stamped as unknown as { from: (t: string) => { select: (c?: string, o?: unknown) => unknown } }
   const failed: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { code: '42703', message: 'column work_day does not exist' } }) : () => failed) })
   const from = (t: string) => ({ ...inner.from(t), select: (c?: string, o?: unknown) => (c === 'work_day' ? failed : inner.from(t).select(c, o)) })
-  return { ...db, client: { ...(db.client as object), from } as never }
+  return { ...db, client: { ...(stamped as object), from } as never }
 }
 type World = ReturnType<typeof world>
 const setOf = (db: World) => db.tables.orgs[0].settings as { sisu?: { points?: { versions: PointsVersion[] }; pointsSettledThrough?: string } }
@@ -276,6 +279,62 @@ describe('a paper agreement uploaded days after it was signed', () => {
   })
 })
 
+describe('a mistaken or late paper upload', () => {
+  const contract = (opp: string, created_at: string) => ({ id: `c-${opp}`, org_id: ORG, opportunity_id: opp, status: 'completed', agreement_type: 'installation', created_at })
+  it('waits the full 3 days from the upload, on the first pass and the later one; voided in between pays nothing', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.order_form_contracts.push(contract('kept', '2027-01-07T15:00:00.000Z'), contract('oops', '2027-01-07T15:00:00.000Z'))
+    work = { ...NONE, sales: [sale('kept', '2027-01-04T15:00:00.000Z'), sale('oops', '2027-01-04T15:30:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z')) // Jan 4 is due, the upload is a day old
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-10T05:30:00Z'))
+    expect(db.tables.sisu_points_ledger).toHaveLength(0)
+    work = { ...NONE, sales: [sale('kept', '2027-01-04T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-11T05:30:00Z'))
+    expect(ledger(db).map((r) => r[2]).sort()).toEqual([`work:sales:kept:${closer.id}`, `work:sales:kept:${setter.id}`].sort())
+    expect(db.tables.sisu_points_ledger.every((r) => r.work_day === '2027-01-04')).toBe(true)
+  })
+})
+
+describe('what the ledger holds decides', () => {
+  it('a paid sale cancelled later does not free its place in that day\'s limit', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z', { caps: { ...CAPS, sales: 1 } })
+    work = { ...NONE, sales: [sale('a', '2027-01-04T15:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    work = { ...NONE, sales: [sale('b', '2027-01-04T16:00:00.000Z')] } // a cancelled, b uploaded late for the same day
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-09T05:30:00Z'))
+    expect(total(db, closer.id)).toBe(50)
+  })
+  it('two rows for one booking on one day, one with only the lead: one payment, whichever came first', async () => {
+    for (const first of [{ opportunity_id: null }, {}]) {
+      const db = world()
+      await turnOn(db, '2027-01-03T12:00:00Z')
+      db.tables.scheduled_appointments.push(appt('a1', '2027-01-04T15:00:00.000Z', first), appt('a2', '2027-01-04T16:00:00.000Z', first.opportunity_id === null ? {} : { opportunity_id: null }))
+      work = { ...NONE, sets: [setRow('a1', '2027-01-04T15:00:00.000Z'), setRow('a2', '2027-01-04T16:00:00.000Z')] }
+      await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+      expect(total(db, setter.id)).toBe(10)
+    }
+  })
+  it('two deals on one lead are two sets', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    db.tables.scheduled_appointments.push(appt('a1', '2027-01-04T15:00:00.000Z'), appt('a2', '2027-01-04T16:00:00.000Z', { opportunity_id: 'deal2' }))
+    work = { ...NONE, sets: [setRow('a1', '2027-01-04T15:00:00.000Z'), setRow('a2', '2027-01-04T16:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    expect(total(db, setter.id)).toBe(20)
+  })
+  it('a visit that paid for one day pays nobody for another, a new closer included', async () => {
+    const db = world()
+    await turnOn(db, '2027-01-03T12:00:00Z')
+    work = { ...NONE, sits: [sit('o1', '2027-01-04T18:00:00.000Z')] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-08T05:30:00Z'))
+    work = { ...NONE, sits: [sit('o1', '2027-01-06T18:00:00.000Z', manager.id)] }
+    await settleWorkPoints(db.client, ORG, new Date('2027-01-10T05:30:00Z'))
+    expect(ledger(db).map((r) => r[0]).sort()).toEqual(['closer', 'setter'])
+  })
+})
+
 describe('a company whose visits have no saved outcome that counts as sat', () => {
   it.each([['never saved', {}], ['saved empty', { inspection_outcomes: [] }], ['none counts', { inspection_outcomes: [{ id: 'done' }, { id: 'old', counts_as_sit: true, active: false }] }]])('%s: sat is hidden, refused, and the owner is told why', async (_n, over) => {
     const db = world()
@@ -344,6 +403,13 @@ describe('what the owner and people see', () => {
     const db = world()
     const earns = await Promise.all([owner, admin, ops, manager, closer, setter].map(async (p) => (await loadEarnInfo(db.client, ORG, p)).earns))
     expect(earns).toEqual([false, false, false, true, true, true])
+  })
+  it('a failed read never tells a rep they earn nothing', async () => {
+    const db = world()
+    const inner = db.client as unknown as { from: (t: string) => object }
+    const bad: any = new Proxy({}, { get: (_t, k) => (k === 'maybeSingle' ? async () => ({ data: null, error: { message: 'timeout' } }) : () => bad) })
+    const client = { ...(db.client as object), from: (t: string) => (t === 'users' ? { select: () => bad } : inner.from(t)) } as never
+    expect((await loadEarnInfo(client, ORG, closer)).earns).toBe(true)
   })
   it('a hidden action never counts as the one that pays', async () => {
     const db = world({ features: { canvassing: false } })

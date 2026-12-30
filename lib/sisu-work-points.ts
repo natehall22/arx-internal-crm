@@ -193,6 +193,7 @@ type DayArgs = {
 type Item = { ms: number; key: string; keys: string[] }
 const ITEM_METRICS = ['set', 'sat', 'sales'] as const
 type ItemMetric = (typeof ITEM_METRICS)[number]
+export const placeKey = (userId: string, metric: string, day: string) => `${userId}|${metric}|${day}`
 const itemKey = (metric: ItemMetric, id: string, userId: string) => `work:${metric}:${id}:${userId}`
 
 /** One person's appointments and sales of the day that may pay, in time order, each deal once. */
@@ -217,9 +218,11 @@ function dayItems(args: DayArgs, person: { user_id: string; lane: Lane }, metric
     .sort((a, b) => a.ms - b.ms || a.r.id.localeCompare(b.r.id))
     .flatMap(({ r, ms }) => {
       const key = itemKey(metric, r.id, person.user_id)
-      if (seen.has(key)) return []
+      const keys = Array.from(new Set([key, ...r.aliases.map((a) => itemKey(metric, a, person.user_id))]))
+      // Aliases too: one row with only the lead and one with its deal are the same booking.
+      if (keys.some((k) => seen.has(k))) return []
       seen.add(key)
-      return [{ ms, key, keys: Array.from(new Set([key, ...r.aliases.map((a) => itemKey(metric, a, person.user_id))])) }]
+      return [{ ms, key, keys }]
     })
 }
 
@@ -230,13 +233,12 @@ export const dayItemKeys = (args: DayArgs): string[] =>
 /**
  * The ledger rows a finished day earns. Doors and contacts: one row per person per day. Appointments and sales: one row each,
  * keyed by the deal, so an outcome saved again, an appointment moved or an agreement signed again never pays the same person twice.
- * `paid` = the keys already in the ledger with the day they were paid for. One paid for ANOTHER day is dropped before the daily
- * limit is counted; one paid for this day has used its place (so a second run never pays past the limit).
+ * `paid` = keys that are not paid again. `used` = how many the ledger already holds per person, action and day (`placeKey`): those
+ * places of the daily limit are gone, even when the sale behind one was cancelled later.
  */
-export function dayLedgerRows(args: DayArgs & { paid?: ReadonlyMap<string, string | null> }): WorkLedgerRow[] {
+export function dayLedgerRows(args: DayArgs & { paid?: ReadonlySet<string>; used?: ReadonlyMap<string, number> }): WorkLedgerRow[] {
   const words = args.words ?? actionWords()
   const when = shortDay(args.day)
-  const paidKeys = args.paid ?? new Map<string, string | null>()
   const row = (user_id: string, delta: number, what: string, times: number, source_key: string): WorkLedgerRow => ({ user_id, delta, reason: `${what}${times > 1 ? ` (focus ×${times})` : ''}${DAY_MARK}${when}`, source: 'work', source_key, work_day: args.day })
   const out: WorkLedgerRow[] = []
   for (const p of args.people) {
@@ -261,10 +263,9 @@ export function dayLedgerRows(args: DayArgs & { paid?: ReadonlyMap<string, strin
       out.push(row(p.user_id, points, what, times, `work:${metric}:${args.day}:${p.user_id}`))
     }
     for (const metric of ITEM_METRICS) {
-      const items = dayItems(args, p, metric).map((i) => ({ ...i, paidFor: i.keys.filter((k) => paidKeys.has(k)).map((k) => paidKeys.get(k) ?? null) }))
-      let used = items.filter((i) => i.paidFor.includes(args.day)).length
-      for (const i of items) {
-        if (i.paidFor.length) continue
+      let used = args.used?.get(placeKey(p.user_id, metric, args.day)) ?? 0
+      for (const i of dayItems(args, p, metric)) {
+        if (i.keys.some((k) => args.paid?.has(k))) continue
         const price = priceAt(args.versions, metric, i.ms, args.timeZone)
         if (price.points <= 0 || used >= price.cap) continue
         used++
