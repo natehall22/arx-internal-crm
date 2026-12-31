@@ -11,8 +11,11 @@ import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
-import { coachForecast, loadCoachRecords, quotesSentBy } from '@/lib/coaching-forecast'
-import { workOn } from '@/lib/coaching-goal'
+import { seesCoachDollars } from '@/lib/coaching-dollars'
+import { coachForecast, keptCoachRecords, quotesSentBy } from '@/lib/coaching-forecast'
+import { coachCard, NO_GOALS, workOn } from '@/lib/coaching-goal'
+import { loadCoachGoals } from '@/lib/coaching-goals-db'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { matchedCloseRate } from '@/lib/coaching-rate'
 import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
@@ -179,9 +182,18 @@ export async function GET(request: NextRequest) {
     const yearAgo = new Date(now.getTime() - 365 * 86_400_000)
     // Someone who coaches everyone sees the company's own totals: every inspection, also one set by someone who has left.
     const whole = manages && people === null
-    type Member = CoachedMember & { setter: boolean }
+    type Member = CoachedMember & { setter: boolean; sells: boolean }
     // A manager's table says what each person should work on, from the very records and rules their card uses.
-    const records = manages ? await loadCoachRecords(supabase, profile.org_id, memberDetails, [], now, whole) : null
+    const [records, goals, perms] = manages
+      ? await Promise.all([keptCoachRecords(supabase, profile.org_id, memberDetails, whole, now), loadCoachGoals(supabase, profile.org_id, memberDetails.map(m => m.id)), resolveEffectivePermissionNames(supabase, profile.id, profile)])
+      : [null, null, null]
+    /** Their card's own title, from the same answer and the same goals. Never a dollar: only what to work on is sent. */
+    const workOnOf = (member: Member) => {
+      if (!records || !goals || !perms) return {}
+      const g = goals.get(member.id)
+      const answer = coachForecast(records, member, { others: memberDetails, dollars: seesCoachDollars(profile, perms, member.id) })
+      return { workOn: workOn(coachCard(answer, g?.goals ?? NO_GOALS, g?.commissionRate ?? null, member.id === profile.id)) }
+    }
     const ownRead = records ? null : loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
     const [data, matched] = records ? [records.data, records.matched] : await Promise.all([loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), ownRead!.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), ownRead!])
     // A company that sells by quote is counted in quotes.
@@ -189,7 +201,7 @@ export async function GET(request: NextRequest) {
     const series = (people: Member[], group: 'person' | 'team' | 'whole' = 'team') => {
       const counted = coachingSeries(people, data, buckets, group)
       // This month is not over: never drawn or read as a drop from the full ones before it. (Weeks here always end today.)
-      const base = { ...counted, buckets: counted.buckets.map((b, i) => (byMonth && buckets[i].end > now ? { ...b, soFar: true } : b)), close: matchedCloseRate(people, matched, now) }
+      const base = { ...counted, buckets: counted.buckets.map((b, i) => (byMonth && buckets[i].end > now ? { ...b, soFar: true } : b)), close: matchedCloseRate(group === 'whole' ? null : people, matched, now) }
       if (!records || !byQuotes) return base
       const { at, approved } = quotesSentBy(records, group === 'whole' ? null : people)
       const sent = buckets.map(b => at.filter(t => t >= b.start.getTime() && t <= b.end.getTime()).length)
@@ -205,8 +217,7 @@ export async function GET(request: NextRequest) {
         role: member.role,
         setter: member.setter,
         ...series([member], 'person'),
-        // Never a dollar: the table shows none.
-        ...(records ? { workOn: workOn(coachForecast(records, member, { others: memberDetails, dollars: false })) } : {}),
+        ...workOnOf(member),
         team_id: tid ?? null,
         region_id: rid,
         region_name: rid ? regionNames[rid] ?? null : null,

@@ -11,6 +11,7 @@ import { withLanes } from '@/lib/coaching-access'
 import { closeRateHint, matchedCloseRate, type CloseRate } from '@/lib/coaching-rate'
 import { fetchSignedContracts, saleOf, sitOf, sitOutcomesOf } from '@/lib/goals-scorecard'
 import { chunks } from '@/lib/id-chunks'
+import { keepFor } from '@/lib/keep-for'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
 import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -34,10 +35,13 @@ export async function loadSitsAndSales(admin: SupabaseClient, orgId: string, sit
  */
 export async function loadCloseRates(admin: SupabaseClient, orgId: string, now = new Date()): Promise<(people: readonly CoachingPerson[] | null) => CloseRate | null> {
   try {
-    const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
-    if (error) throw error
-    const history = await loadSitsAndSales(admin, orgId, sitOutcomesOf(data?.settings), new Date(now.getTime() - 365 * 86_400_000).toISOString(), now.toISOString())
-    return (people) => matchedCloseRate(people, history, now)
+    // The year's read is kept ten minutes: the Dashboard is opened far more often than a sit or a sale is saved.
+    const read = await keepFor(`close-rates:${orgId}`, 10 * 60_000, async () => {
+      const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+      if (error) throw error
+      return { now, history: await loadSitsAndSales(admin, orgId, sitOutcomesOf(data?.settings), new Date(now.getTime() - 365 * 86_400_000).toISOString(), now.toISOString()) }
+    })
+    return (people) => matchedCloseRate(people, read.history, read.now)
   } catch (e) {
     console.error('Close rates could not be read:', e instanceof Error ? e.message : e)
     return () => null
@@ -45,10 +49,17 @@ export async function loadCloseRates(admin: SupabaseClient, orgId: string, now =
 }
 
 /** The Dashboard's own close rate tile: the company's for an owner or admin, else this person's, as a setter or a closer by the boards' rule. */
-export async function dashboardCloseRate(admin: SupabaseClient, me: { id: string; org_id: string; role: string; custom_role_id?: string | null }, companyWide: boolean, rates: ReturnType<typeof loadCloseRates>): Promise<{ closeRate: number | null; closeRateHint: string }> {
-  const [of, people] = await Promise.all([rates, companyWide ? null : withLanes(admin, me.org_id, [{ id: me.id, role: me.role, custom_role_id: me.custom_role_id }])])
-  const close = of(people)
-  return { closeRate: close?.rate == null ? null : Math.round(close.rate * 100), closeRateHint: closeRateHint(close, '') }
+export async function dashboardCloseRate(admin: SupabaseClient, me: { id: string; org_id: string; role: string; custom_role_id?: string | null }, companyWide: boolean, rates: ReturnType<typeof loadCloseRates>): Promise<{ closeRate: number | null; /** null = no such tile: a setter does not close. */ closeRateHint: string | null }> {
+  try {
+    const [of, people] = await Promise.all([rates, companyWide ? null : withLanes(admin, me.org_id, [{ id: me.id, role: me.role, custom_role_id: me.custom_role_id }])])
+    if (people?.[0].setter) return { closeRate: null, closeRateHint: null }
+    const close = of(people)
+    return { closeRate: close?.rate == null ? null : Math.round(close.rate * 100), closeRateHint: close ? closeRateHint(close, '') : 'Could not be read' }
+  } catch (e) {
+    // One small number never takes the Dashboard down.
+    console.error('Close rate could not be worked out:', e instanceof Error ? e.message : e)
+    return { closeRate: null, closeRateHint: 'Could not be read' }
+  }
 }
 
 /** Everything in the range, past the database's 1,000-row stop, in a fixed order. A read that fails throws: never a 0. `sits` = already read, covering the range. */

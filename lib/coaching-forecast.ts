@@ -8,19 +8,20 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { readIncentiveGoals } from '@/lib/dashboard-role-loaders'
 import { monthGoalsFromWeekly, weeklyInspectionsGoal } from '@/lib/dashboard-roles'
 import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
-import { judge, unsavedOf } from '@/lib/coaching-judge'
-import { quoteReader, sentQuotes } from '@/lib/coaching-quotes'
-import { MIN_EACH, MIN_TEAM, coachStep, creditedHistory, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
-import { coachingSeries, type CoachingCounts } from '@/lib/coaching-trend'
+import { coachIndex, judge, unsavedOf, type CoachIndex } from '@/lib/coaching-judge'
+import { quoteReader, sentQuotes, type CoachQuote } from '@/lib/coaching-quotes'
+import { MIN_EACH, MIN_TEAM, coachStep, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
+import { coachingSeries, type CoachingCounts, type CoachingData } from '@/lib/coaching-trend'
 import { doorRepeatMinutes, loadBoardDoors, type BoardDoor } from '@/lib/door-counts'
 import { averageSale, loadForecastShape, readCompany, yearOfDoors } from '@/lib/forecast-page'
 import type { CloseRate } from '@/lib/coaching-rate'
-import { learnFunnel, learnQuotes, quoteRecords, type ForecastHistory } from '@/lib/goals-forecast'
+import { learnParts, learnQuotes, quoteRecords, type ForecastHistory } from '@/lib/goals-forecast'
 import { SOLD_HISTORY_MS, buildForecastHistory, fetchSignedContracts, sitOutcomesOf, soldRowsOf } from '@/lib/goals-scorecard'
 import { countsAsInspectionSet } from '@/lib/inspection-set-metrics'
 import { readOrgFeatureSettings } from '@/lib/org-features'
 import { inspectionsSetLabel, resolveOrgProfile, sitsLabel, t } from '@/lib/org-profile'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
+import { keepFor } from '@/lib/keep-for'
 import { workdays } from '@/lib/forecast-plan'
 import { addGoalMonths } from '@/lib/goals-period'
 import { SOFT_WASH_SALE_TYPE, saleKeyOf } from '@/lib/reporting/period-metrics'
@@ -34,7 +35,16 @@ const MIN_NO_SIT_SALES = 3
 
 const KEEP_MS = 10 * 60_000
 
-type Person = { id: string; setter: boolean }
+type Person = {
+  id: string
+  setter: boolean
+  /** Their job is selling or setting (the Sisu boards' lanes). false = office, crews: never told to get to 20 sits. */
+  sells?: boolean
+  /** When their login was made: how new someone is who has no records yet. */
+  created_at?: string | null
+}
+/** "New" = their first record is this many days old at most. */
+const NEW_DAYS = 183
 const ids = (people: readonly Person[]) => people.map((p) => p.id)
 
 /**
@@ -68,22 +78,65 @@ export async function loadCoachRecords(admin: SupabaseClient, orgId: string, ask
     // Their own goal in Sisu, by the day it was in effect: the same reading as their Dashboard goal card.
     readIncentiveGoals(admin, orgId, month.start, month.end, ids(ask)),
   ])
-  const without = history ? ask.filter((p) => sellsWithoutSits(p, sales, history, now)) : []
+  const satAt = new Map((history?.sits ?? []).map((x) => [x.opportunityId, Date.parse(x.at)]))
+  const sold = { setter: new Map<string, Contracts>(), closer: new Map<string, Contracts>() }
+  for (const c of sales) for (const [lane, id] of [['setter', c.setter_user_id], ['closer', c.closer_user_id]] as const) if (id) sold[lane].set(id, [...(sold[lane].get(id) ?? []), c])
+  const salesOf = (p: Person): Contracts => sold[p.setter ? 'setter' : 'closer'].get(p.id) ?? []
+  const withoutVisits = history ? coachIndex(history, []) : null
+  const startOfToday = zonedInstant(ymdInZone(now, zone), '00:00', zone).getTime()
+  const without = history && withoutVisits ? ask.filter((p) => sellsWithoutSits(p, salesAndSits(p, salesOf(p), satAt), history, withoutVisits, now, startOfToday)) : []
   const [{ quotes, ownerOf }, doors] = await Promise.all([
     byQuotes || without.length ? quoteReader(admin, orgId) : { quotes: [], ownerOf: () => null } as Awaited<ReturnType<typeof quoteReader>>,
     everyDoor ?? (knocks && without.length ? doorsRead(without.length === 1 ? without[0].id : undefined) : [] as BoardDoor[]),
   ])
-  return { profile, zone, now, shape, knocks, month, data, sales, history, matched, goalRows, quotes, ownerOf, doors, without: new Set(ids(without)) }
+  return { profile, zone, now, shape, knocks, month, data, sales, history, matched, goalRows, quotes, ownerOf, doors, without: new Set(ids(without)), index: history ? coachIndex(history, doors) : null, answers: new Map<string, CoachForecast>(), of: recordsByPerson(data, now.toISOString(), quotes, ownerOf), dayOf: dayReader(now, zone), satAt, salesOf }
 }
 export type CoachRecords = Awaited<ReturnType<typeof loadCoachRecords>>
 
+/** The company's day of a time in the last year: found among the year's midnights, not worked out for every row. */
+function dayReader(now: Date, zone: string): (t: number) => string {
+  const today = ymdInZone(now, zone)
+  const days = Array.from({ length: 370 }, (_, i) => addDaysYmd(today, i - 368))
+  const starts = days.map((d) => zonedInstant(d, '00:00', zone).getTime())
+  return (t) => {
+    if (t < starts[0] || t >= starts[starts.length - 1]) return ymdInZone(new Date(t), zone)
+    let [lo, hi] = [0, starts.length]
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (starts[mid] <= t) lo = mid + 1; else hi = mid }
+    return days[lo - 1]
+  }
+}
+
+/** Each person's own rows, and when everyone's work was booked, sorted out once: 40 people then do not each read the whole company again. */
+function recordsByPerson(data: CoachingData, nowIso: string, quotes: readonly CoachQuote[], ownerOf: (q: CoachQuote) => string | null) {
+  const mine = new Map<string, CoachingData>()
+  const events: Record<'setter' | 'closer' | 'quotes', { id: string; t: number }[]> = { setter: [], closer: [], quotes: [] }
+  const add = <K extends keyof CoachingData>(key: K, row: CoachingData[K][number], people: (string | null)[]) => {
+    for (const id of Array.from(new Set(people))) {
+      if (!id) continue
+      let d = mine.get(id)
+      if (!d) mine.set(id, (d = { appts: [], sits: [], sales: [] }))
+      ;(d[key] as CoachingData[K][number][]).push(row)
+    }
+  }
+  for (const a of data.appts) {
+    add('appts', a, [a.canvasser_user_id, a.closer_user_id])
+    if (!countsAsInspectionSet(a)) continue
+    const t = Date.parse(a.created_at)
+    if (a.canvasser_user_id) events.setter.push({ id: a.canvasser_user_id, t })
+    if (a.closer_user_id) events.closer.push({ id: a.closer_user_id, t })
+  }
+  for (const x of data.sits) add('sits', x, [x.setter_user_id, x.owner_user_id])
+  for (const x of data.sales) add('sales', x, [x.setter_user_id, x.owner_user_id])
+  for (const q of quotes) { const id = ownerOf(q); if (id) for (const x of quoteRecords([q], nowIso)) events.quotes.push({ id, t: Date.parse(x.at) }) }
+  return { data: (id: string): CoachingData => mine.get(id) ?? { appts: [], sits: [], sales: [] }, events }
+}
+
 type Contracts = Awaited<ReturnType<typeof fetchSignedContracts>>
 /** Their sales, each once, and the sit it came from. */
-function salesAndSits(person: Person, sales: Contracts, history: Pick<ForecastHistory, 'sits'> | null) {
-  const satAt = new Map((history?.sits ?? []).map((x) => [x.opportunityId, Date.parse(x.at)]))
+function salesAndSits(person: Person, sales: Contracts, satAt: ReadonlyMap<string, number>) {
   const out: { signed: number; sat: number | undefined; deal: string | null }[] = []
   const seen = new Set<string>()
-  for (const r of history ? sales : []) {
+  for (const r of sales) {
     // A soft wash sold at the door has no inspection to save.
     const key = r.agreement_type === SOFT_WASH_SALE_TYPE ? null : saleKeyOf({ ...r, contract_id: r.id })
     if (!key || seen.has(key) || (person.setter ? r.setter_user_id : r.closer_user_id) !== person.id) continue
@@ -94,15 +147,16 @@ function salesAndSits(person: Person, sales: Contracts, history: Pick<ForecastHi
 }
 /**
  * Someone who sells without inspections (their own self-generated work): no close rate, and most of their recent sales have no sit saved.
- * Read from their records, never a setting. Judged on the last half year, or on the year when that holds too few sales.
+ * Read from their records, never a setting. Judged on the last half year, or on the year when that holds too few sales. Someone whose visits
+ * were booked and never answered is not one: a sale whose deal had a visit booked is a missing result, and so are visits left open.
  */
-function sellsWithoutSits(person: Person, sales: Contracts, history: ForecastHistory, now: Date): boolean {
-  if (person.setter) return false
-  const all = salesAndSits(person, sales, history)
+function sellsWithoutSits(person: Person, all: ReturnType<typeof salesAndSits>, history: ForecastHistory, index: CoachIndex, now: Date, startOfToday: number): boolean {
+  if (person.setter || unsavedOf(index, person.id, startOfToday) >= MIN_NO_SIT_SALES) return false
+  const booked = new Set(history.sets.map((s) => s.opportunityId))
   const lately = all.filter((s) => s.signed >= now.getTime() - 180 * 86_400_000)
   const judged = lately.length >= MIN_NO_SIT_SALES ? lately : all.filter((s) => s.signed >= now.getTime() - YEAR)
-  return judged.length >= MIN_NO_SIT_SALES && judged.filter((s) => s.sat === undefined).length * 2 > judged.length
-    && learnFunnel(creditedHistory(history, new Set([person.id]), 'closer', []), now, []).steps.find((x) => x.key === 'sitToSale')?.rate === null
+  return judged.length >= MIN_NO_SIT_SALES && judged.filter((s) => s.sat === undefined && !(s.deal && booked.has(s.deal))).length * 2 > judged.length
+    && learnParts([index.parts(person.id, 'closer', false)], now).find((x) => x.key === 'sitToSale')?.rate === null
 }
 
 /** The quotes these people sent in the last year at a company that sells by quote (null = the whole company's), and how many of those old enough get approved. */
@@ -117,13 +171,30 @@ export function quotesSentBy(r: CoachRecords, people: readonly Person[] | null):
  * `others` = the rest of the people on this viewer's own page (`shownMembers`; [] = they see only this person, and get no team number at
  * all). `dollars` = may this viewer see this person's sold dollars.
  */
-export async function loadCoachForecast(admin: SupabaseClient, orgId: string, person: Person, view: { others: Person[]; dollars: boolean }, now = new Date()): Promise<CoachForecast> {
-  return coachForecast(await loadCoachRecords(admin, orgId, [person], view.others.filter((o) => o.setter === person.setter), now), person, view)
+export async function loadCoachForecast(admin: SupabaseClient, orgId: string, person: Person, view: { others: Person[]; dollars: boolean; whole?: boolean }, now = new Date()): Promise<CoachForecast> {
+  return coachForecast(await keptCoachRecords(admin, orgId, [person, ...view.others], view.whole, now), person, view)
 }
 
-/** One person's whole answer: their card, and the table's "Work on" (`workOn`). Pure. */
+/**
+ * The year's read, kept ten minutes (never past the company's midnight): the table, every period of it and each person's card on that page are
+ * worked out from the same records. The key is the company and exactly these people, so nobody is given a page they may not see.
+ */
+export function keptCoachRecords(admin: SupabaseClient, orgId: string, people: readonly Person[], whole = false, now = new Date()): Promise<CoachRecords> {
+  const key = Array.from(new Set(people.map((p) => `${p.id}${p.setter ? '+' : ''}`))).sort().join(',')
+  return keepFor(`coach:${orgId}:${whole}:${key}`, (r) => leftMs(r), () => loadCoachRecords(admin, orgId, people, [], now, whole))
+}
+/** How long an answer from these records may still be shown. */
+const leftMs = (r: CoachRecords): number => Math.max(0, Math.min(r.now.getTime() + KEEP_MS, zonedInstant(addDaysYmd(ymdInZone(r.now, r.zone), 1), '00:00', r.zone).getTime()) - Date.now())
+
+/** One person's whole answer, for their card and the table's "Work on" alike; worked out once for these records and this page. */
 export function coachForecast(r: CoachRecords, person: Person, view: { others: readonly Person[]; dollars: boolean }): CoachForecast {
-  const { profile, zone, now, shape, month, data, sales, history, goalRows, quotes, ownerOf: quoteOwner } = r
+  const key = JSON.stringify([person, view.dollars, view.others.filter((o) => o.id !== person.id).map((o) => `${o.id}${o.setter ? '+' : ''}`).sort()])
+  let f = r.answers.get(key)
+  if (!f) r.answers.set(key, (f = workOutForecast(r, person, view)))
+  return { ...f, freshForMs: leftMs(r) }
+}
+function workOutForecast(r: CoachRecords, person: Person, view: { others: readonly Person[]; dollars: boolean }): CoachForecast {
+  const { profile, zone, now, shape, month, history, goalRows, quotes, ownerOf: quoteOwner } = r
   const today = ymdInZone(now, zone)
   const nowIso = now.toISOString()
   const yearAgo = new Date(now.getTime() - YEAR).toISOString()
@@ -131,13 +202,14 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   const withDoors = r.knocks && kind === 'setter'
   const quoteCompany = shape === 'quotes' && kind === 'closer'
   const noSits = r.without.has(person.id)
-  const doors = withDoors || noSits ? r.doors : []
+  const doors = withDoors || noSits ? (r.index?.doors(person.id) ?? []) : []
   // The rest of the team = those who do the same work.
+  const data = r.of.data(person.id)
   const mates = view.others.filter((o) => o.id !== person.id && o.setter === (kind === 'setter'))
   const self = new Set([person.id])
   const at = (day: string) => zonedInstant(day, '00:00', zone)
-  const signedSales = salesAndSits(person, sales, history)
-  const funnel = history ? learnFunnel(creditedHistory(history, self, kind, doors), now, []).steps : []
+  const signedSales = history ? salesAndSits(person, r.salesOf(person), r.satAt) : []
+  const funnel = r.index ? learnParts([r.index.parts(person.id, kind, false)], now) : []
   const closeRate = funnel.find((x) => x.key === 'sitToSale')
 
   // ── The counts, by the page's own rule: this month, and the last 90 days against the time before. ──
@@ -166,7 +238,7 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   const theirs = (x: { setter_user_id: string | null; owner_user_id: string | null }) => (kind === 'setter' ? x.setter_user_id : x.owner_user_id) === person.id
   const firstAt = [
     ...data.appts.filter((a) => a.canvasser_user_id === person.id || a.closer_user_id === person.id).map((a) => a.created_at),
-    ...data.sits.filter(theirs).map((x) => x.at), ...data.sales.filter(theirs).map((x) => x.at), ...myQuotes.map((q) => q.at), ...doors.filter((d) => d.user_id === person.id).map((d) => d.at),
+    ...data.sits.filter(theirs).map((x) => x.at), ...data.sales.filter(theirs).map((x) => x.at), ...myQuotes.map((q) => q.at), ...doors.map((d) => d.at),
   ].flatMap((x) => (x ? [Date.parse(x)] : [])).reduce<number | null>((m, t) => (m === null || t < m ? t : m), null)
   const firstDay = firstAt === null ? null : ymdInZone(new Date(firstAt), zone)
   const recentDays = firstDay && firstDay > recentFrom ? daysBetweenYmd(firstDay, today) + 1 : PACE_DAYS
@@ -176,19 +248,18 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   const own = quoteCompany ? { recent: quotesIn(recentStart.getTime(), now.getTime()), before: quotesIn(0, recentStart.getTime()) }
     : kind === 'setter' ? { recent: series[1].sets, before: series[2].sets } : { recent: series[1].booked, before: series[2].booked }
   const [from, cut] = [firstAt ?? now.getTime(), recentStart.getTime()]
-  const mateEvents = quoteCompany ? teamQuotes.flatMap((q) => quoteRecords([q], nowIso).map((x) => ({ id: quoteOwner(q)!, t: Date.parse(x.at) })))
-    : data.appts.filter(countsAsInspectionSet).map((a) => ({ id: (kind === 'setter' ? a.canvasser_user_id : a.closer_user_id) ?? '', t: Date.parse(a.created_at) }))
+  const mateEvents = r.of.events[quoteCompany ? 'quotes' : kind]
   const fewer = fewerThanTeam({ ...own, recentDays, beforeDays }, mateEvents.filter((e) => team.has(e.id) && e.t >= from), cut)
 
   // ── What a goal is worked back with: how far a month can get on counts, their best month, and sales no sit of this month explains. ──
   const goalDays = (kind === 'setter' ? data.appts.filter((a) => countsAsInspectionSet(a) && a.canvasser_user_id === person.id).map((a) => a.created_at) : data.sales.filter(theirs).map((x) => x.at))
-    .flatMap((x) => (x ? [{ day: ymdInZone(new Date(x), zone), amount: 1, sale: true }] : []))
+    .flatMap((x) => (x ? [{ day: r.dayOf(Date.parse(x)), amount: 1, sale: true }] : []))
   const countOutlook = soldOutlook(goalDays, { start: month.start, end: month.end, today })
   const countEarned = countOutlook.likely !== null && personFinishRefusal(lookBack(goalDays, today, countOutlook.daysLeft + 1)) === null
   const nextMonth = addGoalMonths(month.months[0], 1)
   const past = Array.from({ length: 11 }, (_, i) => addGoalMonths(month.months[0], -1 - i))
   const pastCounts = coachingSeries([person], data, past.map((m) => ({ label: monthName(m).split(' ')[0], start: at(`${m}-01`), end: new Date(at(`${addGoalMonths(m, 1)}-01`).getTime() - 1) }))).buckets
-  const doorsIn = (from: number, to: number) => doors.filter((d) => { const t = Date.parse(d.at); return d.user_id === person.id && t >= from && t < to }).length
+  const doorsIn = (from: number, to: number) => doors.filter((d) => { const t = Date.parse(d.at); return t >= from && t < to }).length
   const best: CoachForecast['best'] = {}
   for (const [i, b] of Array.from(pastCounts.entries())) {
     const quoted = quoteCompany || noSits ? quotesIn(at(`${past[i]}-01`).getTime(), at(`${addGoalMonths(past[i], 1)}-01`).getTime()) : 0
@@ -211,7 +282,7 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   }
 
   // ── Dollars: a closer's own sales only, and only for a viewer who may see them. ──
-  const rows = soldRowsOf(sales.filter((r) => kind === 'closer' && r.closer_user_id === person.id), zone)
+  const rows = soldRowsOf(kind === 'closer' ? r.salesOf(person) : [], zone)
   const outlook = soldOutlook(rows, { start: month.start, end: month.end, today })
   const tested = outlook.likely === null ? null : lookBack(rows, today, outlook.daysLeft + 1)
   const refusal = outlook.likely === null ? outlook.why : personFinishRefusal(tested)
@@ -221,7 +292,7 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   const setsPerWeek = kind === 'setter' ? weeklyInspectionsGoal(goalRows, person.id, today) : null
   // By their own time: someone here for 30 days is not divided by 90.
   const averageSaleNow = dollars && average.days !== null ? average.value : null
-  const judged = history ? judge({ person, others: view.others, history, doors, withDoors, now, recentDays, averageSale: averageSaleNow }) : null
+  const judged = history && r.index ? judge({ person, others: view.others, history, index: r.index, withDoors, now, recentDays, averageSale: averageSaleNow }) : null
   // Quotes are compared with the team's only where everyone sells by quote.
   const teamStep = quoteCompany && team.size >= MIN_TEAM && Array.from(team).filter((id) => teamQuotes.filter((q) => quoteOwner(q) === id).length >= MIN_EACH).length >= MIN_TEAM ? learnQuotes(quotesOf(team), now, []) : null
   const quoteAnswer = byQuote ? coachStep({ kind, steps: [quoteStep!], team: teamStep ? [teamStep] : [], perMonth: { quoteToSale: (quotesIn(cut, now.getTime()) / recentDays) * 30 }, averageSale: averageSaleNow }) : null
@@ -229,24 +300,32 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   const steps = byQuote ? [quoteStep!] : noSits ? [] : judged?.steps ?? []
   const known = [...funnel, ...(quoteStep ? [quoteStep] : [])]
   const doneSoFar = kind === 'setter' ? data.appts.filter((a) => countsAsInspectionSet(a) && a.canvasser_user_id === person.id).length : quoteCompany ? myQuotes.length : data.sits.filter(theirs).length
+  /** Booked for a closer lately, and by whom. */
+  const lately = kind === 'closer' && !quoteCompany ? data.appts.filter((a) => countsAsInspectionSet(a) && a.closer_user_id === person.id && Date.parse(a.created_at) >= cut) : []
+  const fromSetter = (a: { canvasser_user_id: string | null }) => !!a.canvasser_user_id && a.canvasser_user_id !== person.id
   return {
     kind, shape,
     words: { ...(profile.id === 'roofing' ? { sets: 'Sets', sits: 'Sits' } : { sets: inspectionsSetLabel(profile), sits: sitsLabel(profile) }), visits: `${t(profile, 'inspection')}s` },
     month: { label: month.label, daysLeft: outlook.daysLeft, workdays: workdays(addDaysYmd(today, 1), month.end), counts: counts(0), quotes: quotesIn(at(month.start).getTime(), now.getTime()), doors: doorsIn(at(month.start).getTime(), now.getTime() + 1) },
     next: { label: monthName(nextMonth), workdays: workdays(`${nextMonth}-01`, lastDayOf(nextMonth)) },
-    lately: { days: recentDays, counts: counts(1), quotes: quotesIn(recentStart.getTime(), now.getTime()), doors: doors.filter((d) => d.user_id === person.id && Date.parse(d.at) >= cut).length },
+    lately: { days: recentDays, counts: counts(1), quotes: quotesIn(recentStart.getTime(), now.getTime()), doors: doors.filter((d) => Date.parse(d.at) >= cut).length },
     rates: Object.fromEntries(known.map((x) => [x.key, { rate: x.rate, sample: x.sample }])),
     outlook: { likely: countEarned ? countOutlook.likely : null, high: countEarned ? countOutlook.high : null, bestStretch: countOutlook.bestStretch },
     best, oddSales, salesNoSit, salesCounted, noSits,
     sold: !dollars ? null : { soFar: outlook.soFar, likely: refusal ? null : outlook.likely, low: refusal ? null : outlook.low, high: refusal ? null : outlook.high, bestStretch: outlook.bestStretch, why: refusal, tested: refusal || !tested ? null : { months: tested.months, averageMiss: tested.averageMiss } },
     step, ahead, watch, compared, doneSoFar,
     teamRates: { ...judged?.team, ...(teamStep?.rate != null ? { quoteToSale: teamStep.rate } : {}) },
-    unsaved: history && kind === 'closer' ? unsavedOf(history, person.id, at(today).getTime()) : 0,
+    unsaved: r.index && kind === 'closer' ? unsavedOf(r.index, person.id, at(today).getTime()) : 0,
     fewer,
     // Someone who knocks no doors is not short of doors.
     thin: steps.filter((s) => s.rate === null && !(s.key === 'doorToSet' && s.sample === 0) && !(kind === 'closer' && s.key === 'setToSit')).map((s) => ({ key: s.key, sample: s.sample })),
-    freshForMs: Math.min(KEEP_MS, at(addDaysYmd(today, 1)).getTime() - now.getTime()),
+    freshForMs: 0, // said when it is sent
     empty: firstAt === null,
+    sells: person.sells !== false,
+    // How new they are: by their first record, else by their login.
+    newHere: person.sells !== false && now.getTime() - (firstAt ?? (person.created_at ? Date.parse(person.created_at) : now.getTime())) <= NEW_DAYS * 86_400_000,
+    ownBooked: lately.filter((a) => !fromSetter(a)).length,
+    fedBySetters: lately.filter(fromSetter).length * 2 > lately.length,
     sisuGoal: !!(goal.sales || goal.dollars || setsPerWeek),
     setsPerWeek,
     goal: kind === 'setter' ? null : goal.sales || (dollars && goal.dollars) ? { sales: goal.sales, dollars: dollars ? goal.dollars : null } : null,

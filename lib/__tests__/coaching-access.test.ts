@@ -20,6 +20,7 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
 } }))
 
 import { NextRequest } from 'next/server'
+import { __forgetKeptForTests } from '@/lib/keep-for'
 import { GET as trend } from '@/app/api/coaching/trend/route'
 import { GET as goals, PUT as save } from '@/app/api/coaching/goals/route'
 
@@ -41,7 +42,7 @@ const seed = (more: Record<string, Row[]> = {}) => createFakeDb({
 const as = (id: string) => { who = USERS.find((u) => u.id === id)! }
 const url = (path: string) => new NextRequest(`https://crm.example/api/coaching/${path}`)
 const put = (userId: string, more: Row = {}) => save(new NextRequest('https://crm.example/api/coaching/goals', { method: 'PUT', body: JSON.stringify({ userId, annual_income_goal: 5, ...more }) }))
-beforeEach(() => { db = seed(); broken = ''; jest.spyOn(console, 'error').mockImplementation(() => undefined) })
+beforeEach(() => { __forgetKeptForTests(); db = seed(); broken = ''; jest.spyOn(console, 'error').mockImplementation(() => undefined) })
 afterEach(() => jest.restoreAllMocks())
 
 const REPS = ['rep1', 'rep2', 'rep3']
@@ -71,7 +72,7 @@ it.each([
 it('counts every row past the 1,000 stop, each once', async () => {
   const now = new Date(Date.now() - 3600_000).toISOString()
   const many = (n: number, of: (i: number) => Row) => Array.from({ length: n }, (_, i) => ({ org_id: 'o1', ...of(i) }))
-  db = seed({
+  __forgetKeptForTests(); db = seed({
     scheduled_appointments: many(1203, (i) => ({ id: `a${String(i).padStart(5, '0')}`, canvasser_user_id: 'rep1', closer_user_id: 'rep1', created_at: now, appointment_type: 'inspection', status: 'scheduled' })),
     rpt_sales: many(1105, (i) => ({ contract_id: `c${String(i).padStart(5, '0')}`, opportunity_id: `o${i}`, agreement_type: 'installation', signed_at: now, closer_user_id: 'rep1', setter_user_id: null })),
   })

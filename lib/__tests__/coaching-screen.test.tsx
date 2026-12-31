@@ -9,7 +9,7 @@ const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
   kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0, doors: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
-  sold: null, thin: [], empty: false, ahead: null, watch: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
+  sold: null, thin: [], empty: false, ahead: null, watch: null, sells: true, newHere: false, ownBooked: 9, fedBySetters: false, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
 let put: { ok: boolean; body: Record<string, unknown> }
@@ -179,20 +179,23 @@ it('the table and the team tile show the matched close rate, never sales over si
 })
 
 it('closers and setters apart, who needs help first, and what to work on; a setter has no close rate', async () => {
-  const row = (id: string, name: string, sales: number, label: string, rank: number, more = {}) => ({ ...rep(id, name), totals: { ...counts, sets: 9, booked: 7, sales }, workOn: { label, rank }, ...more })
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [row('a', 'Top Seller', 9, 'No clear gap', 3), row('b', 'New Hire', 0, 'First 20 sits: 3 so far', 2), row('c', 'Needs Help', 1, 'Close rate', 0), row('d', 'Sam Setter', 2, 'No clear gap', 3, { setter: true })], team: rep('t', 'Team'), regions: {} }) })) as never
+  const row = (id: string, name: string, sales: number, label: string, rank: number, more = {}) => ({ ...rep(id, name), totals: { ...counts, sets: 9, booked: 7, sales }, workOn: { label, rank, task: rank < 4, note: null }, ...more })
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [row('a', 'Top Seller', 9, 'Going well', 4), row('b', 'New Hire', 0, 'First 20 sits', 2), row('c', 'Needs Help', 1, 'Close rate', 0), row('d', 'Sam Setter', 2, 'Going well', 4, { setter: true })], team: rep('t', 'Team'), regions: {} }) })) as never
   show()
   const names = async (label: string) => within(await screen.findByRole('list', { name: label })).getAllByRole('button').map((x) => x.textContent!)
   const closers = await names('Closers')
   expect(closers.map((x) => x.match(/Top Seller|New Hire|Needs Help/)![0])).toEqual(['Needs Help', 'New Hire', 'Top Seller'])
   expect(closers[0]).toContain('Work on: Close rate')
   expect(closers[0]).toContain('Booked 7')
+  // How it stands is not a task.
+  expect(closers[2]).toContain('Going well')
+  expect(closers[2]).not.toContain('Work on: Going well')
   const [setter] = await names('Setters')
   expect(setter).toContain('Set 9')
   expect(setter).not.toMatch(/Close rate|Booked|Sales/)
 })
 it('a company that sells by quote gets quotes columns, never booked or sits', async () => {
-  const quoted = (id: string, name: string) => ({ ...rep(id, name), quotes: 12, close: { rate: 0.4, sample: 50, days: 180 }, workOn: { label: 'Quotes approved', rank: 0 } })
+  const quoted = (id: string, name: string) => ({ ...rep(id, name), quotes: 12, close: { rate: 0.4, sample: 50, days: 180 }, workOn: { label: 'Quotes approved', rank: 0, task: true, note: null } })
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [quoted('a', 'Ana')], team: quoted('t', 'Team'), regions: {}, shape: 'quotes' }) })) as never
   show()
   const list = await screen.findByRole('list', { name: 'People' })

@@ -52,7 +52,7 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
   return (
     <Card className="p-4 text-ink sm:p-6">
       <div className="rounded-ui border border-surface-line bg-inset p-3 sm:p-4" data-testid="coach-step">
-        <h2 className="m-0 text-ui-base font-semibold">{self ? 'Work on this' : 'Coach this'}{card.title ? `: ${card.title}` : ''}</h2>
+        <h2 className="m-0 text-ui-base font-semibold">{card.task ? `${self ? 'Work on this' : 'Coach this'}: ` : ''}{card.title}</h2>
         <p className="m-0 mt-1 text-ui-section font-semibold" data-testid="coach-say">{card.say}</p>
         {card.work.length ? (
           <details className="mt-1">
@@ -61,9 +61,9 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
           </details>
         ) : null}
       </div>
-      {card.how || card.watch || card.good || card.save ? (
+      {card.ask || card.how || card.watch || card.good || card.save ? (
         <div className="mt-3 text-ui-base" data-testid="coach-more">
-          {[card.how, card.watch, card.good, card.save].map((line) => (line ? <p key={line} className="m-0 mt-1 first:mt-0">{line}</p> : null))}
+          {[card.ask, card.how, card.watch, card.good, card.save].map((line) => (line ? <p key={line} className="m-0 mt-1 first:mt-0">{line}</p> : null))}
         </div>
       ) : null}
       <h3 className="m-0 mt-4 text-ui-base font-semibold">{month.label}</h3>

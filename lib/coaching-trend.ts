@@ -30,19 +30,13 @@ export function coachingSeries(people: CoachingPerson[], data: CoachingData, buc
   const sits = data.sits.filter(credited)
   const sales = data.sales.filter(credited)
 
+  // Each time is read once, however many periods ask.
+  const times = (rows: readonly { at: string | null }[]) => rows.flatMap((r) => { const t = r.at ? Date.parse(r.at) : NaN; return Number.isNaN(t) ? [] : [t] })
+  const at = { sets: times(sets.map((a) => ({ at: a.created_at }))), booked: times(booked.map((a) => ({ at: a.created_at }))), sits: times(sits), sales: times(sales) }
   const series = buckets.map((b) => {
-    const inside = (at: string | null) => {
-      if (!at) return false
-      const d = new Date(at)
-      return d >= b.start && d <= b.end
-    }
-    return {
-      label: b.label,
-      sets: sets.filter((a) => inside(a.created_at)).length,
-      booked: booked.filter((a) => inside(a.created_at)).length,
-      sits: sits.filter((r) => inside(r.at)).length,
-      sales: sales.filter((r) => inside(r.at)).length,
-    }
+    const [from, to] = [b.start.getTime(), b.end.getTime()]
+    const inside = (list: number[]) => list.filter((t) => t >= from && t <= to).length
+    return { label: b.label, sets: inside(at.sets), booked: inside(at.booked), sits: inside(at.sits), sales: inside(at.sales) }
   })
   const totals = series.reduce((t, b) => ({ sets: t.sets + b.sets, booked: t.booked + b.booked, sits: t.sits + b.sits, sales: t.sales + b.sales }), { sets: 0, booked: 0, sits: 0, sales: 0 })
   return { buckets: series, totals }

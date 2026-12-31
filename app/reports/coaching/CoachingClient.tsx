@@ -3,7 +3,7 @@
 import { seriesColor } from '@/lib/color-code'
 import { CLOSE_RATE_NOTE, closeRateHint, closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import { chartRows, type CoachingSeries } from '@/lib/coaching-trend'
-import type { CoachingGoals, WorkOn } from '@/lib/coaching-goal'
+import { NO_GOALS, type CoachingGoals, type WorkOn } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
 import { CrewCoaching } from '@/components/coaching/CrewCoaching'
 import { Segmented } from '@/components/ui/segmented'
@@ -72,8 +72,8 @@ function Dot({ color }: { color: number }) {
   return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(color) }} />
 }
 
-/** Something to work on, not "No clear gap" or a number to watch. */
-const isTask = (m: MemberTrend) => !!m.workOn && m.workOn.rank !== 3
+/** Something to do, not how it stands ("On track"). */
+const isTask = (m: MemberTrend) => !!m.workOn?.task
 
 /** Who needs help first; then most sales (most set, for setters), the better rate, the name. */
 const byNeed = (a: MemberTrend, b: MemberTrend) =>
@@ -115,12 +115,12 @@ function CoachTable({ label, rows, kind, under, onOpen }: {
                 </span>
                 {columns.map((c) => <span key={c.label} className="text-right tabular-nums"><span className="sr-only">{c.label} </span>{c.of(m)}</span>)}
                 {rate ? <span className="text-right font-semibold tabular-nums"><span className="sr-only">{rate} </span>{closeRateText(m.close)}</span> : null}
-                {work ? <span className="min-w-0 break-words pl-3">{isTask(m) ? <span className="sr-only">Work on </span> : null}{m.workOn?.label}</span> : null}
+                {work ? <span className="min-w-0 break-words pl-3">{isTask(m) ? <span className="sr-only">Work on </span> : null}{m.workOn?.label}{m.workOn?.note ? <span className="block text-ui-sm">{m.workOn.note}</span> : null}</span> : null}
               </span>
               <span className="block sm:hidden">
                 <span className="block break-words font-semibold">{m.name}</span>
                 {under?.(m) ? <span className="block text-ui-sm capitalize">{under(m)}</span> : null}
-                {m.workOn ? <span className="block">{isTask(m) ? 'Work on: ' : ''}{m.workOn.label}</span> : null}
+                {m.workOn ? <span className="block">{isTask(m) ? 'Work on: ' : ''}{m.workOn.label}{m.workOn.note ? <span className="block text-ui-sm">{m.workOn.note}</span> : null}</span> : null}
                 <span className="block text-ui-sm tabular-nums">{[...columns.map((c) => `${c.label} ${c.of(m)}`), ...(rate ? [`${rate} ${closeRateText(m.close)}`] : [])].join(' · ')}</span>
               </span>
             </button>
@@ -169,13 +169,6 @@ function regionGroupKey(m: MemberTrend) {
 const groupRow = (series: CoachingSeries & { close?: CloseRate }, id: string, name: string, role: string): MemberTrend => ({ ...series, id, name, role })
 
 const LOAD_FAILED = 'The numbers could not be loaded. Try again.'
-const NO_GOALS: CoachingGoals = {
-  annual_income_goal: null,
-  avg_deal_value: null,
-  close_rate_override: null,
-  stick_rate_override: null,
-  commission_rate_override: null,
-}
 
 export default function CoachingClient({
   currentUserId,
@@ -234,9 +227,10 @@ export default function CoachingClient({
   const goalsAsk = useRef(0)
   const trendAsk = useRef(0)
 
-  const loadTrend = useCallback(async (lb: Lookback) => {
+  /** `quiet` = the same page again after a goal was saved: what is on screen stays until the new answer is here, and if none comes. */
+  const loadTrend = useCallback(async (lb: Lookback, quiet = false) => {
     const ask = ++trendAsk.current
-    setLoading(true)
+    if (!quiet) setLoading(true)
     setTrendError(null)
     try {
       const url = isManager
@@ -254,6 +248,7 @@ export default function CoachingClient({
     } catch (e) {
       if (ask !== trendAsk.current) return
       console.error('[coaching trend]', e)
+      if (quiet) return
       setMembers([])
       setTeam(null)
       setRegions({})
@@ -377,6 +372,8 @@ export default function CoachingClient({
       if (open !== goalsAsk.current) return // someone else's form is open now
       setGoalsSaved(true)
       setTimeout(() => setGoalsSaved(false), 2000)
+      // The table's "Work on" follows the goal too.
+      if (isManager) loadTrend(lookback, true)
     } catch (e) {
       if (open === goalsAsk.current) setSaveNote(`Not saved. ${e instanceof Error ? e.message : 'Try again.'}`)
     } finally {

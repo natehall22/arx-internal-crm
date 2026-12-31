@@ -1,6 +1,7 @@
 /** @jest-environment node */
 /** The Dashboard's close rates are Team Coaching's: each sit matched to its own deal's sale over up to a year, never one period's sales over its sits. */
 import { NextRequest } from 'next/server'
+import { __forgetKeptForTests } from '@/lib/keep-for'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 type Row = Record<string, unknown>
@@ -31,7 +32,7 @@ function seed() {
   })
 }
 const get = async (route: typeof personal, path: string) => (await route(new NextRequest(`https://crm.example/api/${path}`))).json()
-beforeEach(() => { db = seed(); broken = ''; jest.spyOn(console, 'error').mockImplementation(() => undefined) })
+beforeEach(() => { __forgetKeptForTests(); db = seed(); broken = ''; jest.spyOn(console, 'error').mockImplementation(() => undefined) })
 afterEach(() => jest.restoreAllMocks())
 
 it.each([['ana', false], ['boss', true]])('%s: the tile, the scoreboard and Team Coaching show one rate, and what it rests on', async (id, all) => {
@@ -56,4 +57,19 @@ it('a close rate that could not be read is a dash; the rest of the Dashboard sti
   who = person('ana', 'rep')
   broken = 'opportunities'
   expect(await get(personal, 'dashboard/personal-stats?timeframe=today')).toMatchObject({ closeRate: null })
+})
+it('one company rate: the sits of someone who has left count on the Dashboard and in Team Coaching alike', async () => {
+  who = person('boss', 'admin')
+  const left = Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, org_id: 'o1', owner_user_id: 'gone', setter_user_id: null, lead_id: null, status: 'open', created_at: iso(25 + i), updated_at: iso(25 + i), inspection_outcome: 'said_no', inspection_outcome_at: iso(25 + i) }))
+  ;(db.tables.opportunities as Row[]).push(...left)
+  const [tile, page] = [await get(personal, 'dashboard/personal-stats?timeframe=today'), await get(coaching as typeof personal, 'coaching/trend?lookback=3mo')]
+  expect(Math.round(page.team.close.rate * 100)).toBe(tile.closeRate)
+  expect(page.team.close.sample).toBeGreaterThan(page.members.find((m: Row) => m.id === 'ana').close.sample)
+})
+it('a setter has no close rate tile; a failed custom roles read is a dash, never a broken Dashboard', async () => {
+  who = person('sid', 'setter')
+  expect(await get(personal, 'dashboard/personal-stats?timeframe=today')).toMatchObject({ closeRate: null, closeRateHint: null })
+  who = { ...person('ana', 'rep'), custom_role_id: 'cr' }
+  broken = 'custom_roles'
+  expect(await get(personal, 'dashboard/personal-stats?timeframe=today')).toMatchObject({ closeRate: null, closeRateHint: 'Could not be read' })
 })

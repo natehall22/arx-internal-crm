@@ -3,7 +3,7 @@
  * the table's "Work on" column both ask here, so they can never name two different things. Pure.
  */
 import { MIN_EACH, MIN_TEAM, coachStep, creditedHistory, type CoachAnswer } from '@/lib/coaching-step'
-import { learnFunnel, type Credited, type ForecastHistory, type HistorySet, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
+import { funnelParts, learnParts, type Credited, type FunnelParts, type ForecastHistory, type HistorySet, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
 
 const DAY = 86_400_000
 /** A closer answers for the visits they booked themselves; one a setter booked is that setter's. */
@@ -18,51 +18,93 @@ export type Judged = CoachAnswer & {
   team: Partial<Record<LearnedStepKey, number>>
 }
 
+type Kind = 'setter' | 'closer'
+type Door = { user_id: string; at: string }
+/** Everyone's parts, counted once for a set of records and kept with it: a team's rate is then only its people's parts added up. */
+export type CoachIndex = {
+  /** `own` = only the visits a closer booked themselves (what they are coached on). */
+  parts: (id: string, kind: Kind, own: boolean) => FunnelParts
+  /** How many records of a step are theirs. */
+  records: (id: string, kind: Kind, key: LearnedStepKey) => number
+  /** Every visit booked for this closer; every door this person knocked. */
+  booked: (id: string) => readonly HistorySet[]
+  doors: (id: string) => readonly Door[]
+}
+export function coachIndex(history: ForecastHistory, doors: readonly Door[]): CoachIndex {
+  const by = <T>(rows: readonly T[], id: (r: T) => string | null | undefined) => {
+    const out = new Map<string, T[]>()
+    for (const r of rows) { const k = id(r); if (k) { const have = out.get(k); if (have) have.push(r); else out.set(k, [r]) } }
+    return out
+  }
+  const own = history.sets.filter(ownSet)
+  const rows = {
+    setter: { sets: by(history.sets, (s) => s.setterId), sits: by(history.sits, (s) => s.setterId) },
+    closer: { sets: by(history.sets, (s) => s.closerId), sits: by(history.sits, (s) => s.closerId) },
+    own: by(own, (s) => s.closerId), doors: by(doors, (d) => d.user_id),
+  }
+  // What a person's records can match: the sits of their visits' deals and leads, the sales of their sits' deals. Never the whole company again for each.
+  const matching = { deal: by(history.sits, (s) => s.opportunityId), lead: by(history.sits, (s) => s.leadId), sales: by(history.sales, (s) => s.opportunityId) }
+  const found = <T>(ids: (string | null | undefined)[], ...maps: Map<string, T[]>[]) => Array.from(new Set(ids.flatMap((id) => (id ? maps.flatMap((m) => m.get(id) ?? []) : []))))
+  const made = new Map<string, FunnelParts>()
+  return {
+    parts: (id, kind, ownOnly) => {
+      const key = `${kind}:${kind === 'closer' && ownOnly}:${id}`
+      let p = made.get(key)
+      if (!p) {
+        const sets = (kind === 'closer' && ownOnly ? rows.own : rows[kind].sets).get(id) ?? []
+        const sits = rows[kind].sits.get(id) ?? []
+        // What enters a step is theirs; what it is matched with is anyone's (creditedHistory's rule).
+        p = funnelParts({
+          ...creditedHistory({ ...history, sets, sits }, new Set([id]), kind, rows.doors.get(id) ?? []),
+          everySit: found(sets.flatMap((s) => [s.opportunityId, s.leadId]), matching.deal, matching.lead), sales: found(sits.map((s) => s.opportunityId), matching.sales),
+        })
+        made.set(key, p)
+      }
+      return p
+    },
+    records: (id, kind, key) => (key === 'doorToSet' ? rows.doors.get(id) : key === 'setToSit' ? (kind === 'closer' ? rows.own : rows.setter.sets).get(id) : rows[kind].sits.get(id))?.length ?? 0,
+    booked: (id) => rows.closer.sets.get(id) ?? [],
+    doors: (id) => rows.doors.get(id) ?? [],
+  }
+}
+
 export function judge(p: {
   person: { id: string; setter: boolean }
   /** The other people on the viewer's own page. */
   others: readonly { id: string; setter: boolean }[]
   history: ForecastHistory
-  doors: readonly { user_id: string; at: string }[]
+  index: CoachIndex
   withDoors: boolean
   now: Date
   /** Their own recent days: 90, or since their first record. */
   recentDays: number
   averageSale: number | null
 }): Judged {
-  const { person, history, doors, now } = p
-  const kind = person.setter ? 'setter' as const : 'closer' as const
-  const self = new Set([person.id])
-  const of = (setter: boolean) => new Set(p.others.filter((o) => o.id !== person.id && o.setter === setter).map((o) => o.id))
+  const { person, history, now, index } = p
+  const kind: Kind = person.setter ? 'setter' : 'closer'
+  const of = (setter: boolean) => p.others.filter((o) => o.id !== person.id && o.setter === setter).map((o) => o.id)
   const mates = of(person.setter)
-  const funnel = learnFunnel(creditedHistory(history, self, kind, doors), now, []).steps
-  const coachedOn: ForecastHistory = kind === 'closer' ? { ...history, sets: history.sets.filter(ownSet) } : history
+  const learn = (people: readonly string[], as: Kind, own: boolean) => learnParts(people.map((id) => index.parts(id, as, own)), now)
+  const funnel = learn([person.id], kind, false)
   const keys: LearnedStepKey[] = kind === 'setter' ? [...(p.withDoors ? ['doorToSet' as const] : []), 'setToSit'] : ['setToSit', 'sitToSale']
-  const learn = (people: ReadonlySet<string>, as: 'setter' | 'closer', from: ForecastHistory) => learnFunnel(creditedHistory(from, people, as, doors), now, []).steps
-  const steps = learn(self, kind, coachedOn).filter((s) => keys.includes(s.key))
+  const steps = learn([person.id], kind, true).filter((s) => keys.includes(s.key))
   /** "The team" is people with a few records each in that very step, never one person under another name. */
-  const isTeam = (ids: (string | null | undefined)[], team: ReadonlySet<string>) => {
-    const each = new Map<string, number>()
-    for (const id of ids) if (id && team.has(id)) each.set(id, (each.get(id) ?? 0) + 1)
-    return Array.from(each.values()).filter((n) => n >= MIN_EACH).length >= MIN_TEAM
-  }
-  const credit = (c: Credited) => (kind === 'setter' ? c.setterId : c.closerId)
-  const doing: Record<string, (string | null | undefined)[]> = { doorToSet: doors.map((d) => d.user_id), setToSit: coachedOn.sets.map(credit), sitToSale: history.sits.map(credit) }
-  const team = learn(mates, kind, coachedOn).filter((s) => keys.includes(s.key) && isTeam(doing[s.key], mates))
+  const isTeam = (n: (id: string) => number, team: readonly string[]) => team.filter((id) => n(id) >= MIN_EACH).length >= MIN_TEAM
+  const team = learn(mates, kind, true).filter((s) => keys.includes(s.key) && isTeam((id) => index.records(id, kind, s.key), mates))
   const cut = now.getTime() - p.recentDays * DAY
   const lately = (rows: readonly { at: string }[]) => (rows.filter((r) => Date.parse(r.at) >= cut).length / p.recentDays) * 30
-  const mine = (c: Credited) => credit(c) === person.id
-  const answer = coachStep({ kind, steps, team, averageSale: p.averageSale, perMonth: { doorToSet: lately(doors.filter((d) => d.user_id === person.id)), setToSit: lately(coachedOn.sets.filter(mine)), sitToSale: lately(history.sits.filter(mine)) } })
+  const mine = (c: Credited) => (kind === 'setter' ? c.setterId : c.closerId) === person.id
+  const answer = coachStep({ kind, steps, team, averageSale: p.averageSale, perMonth: { doorToSet: lately(index.doors(person.id)), setToSit: lately(history.sets.filter((s) => mine(s) && (kind === 'setter' || ownSet(s)))), sitToSale: lately(history.sits.filter(mine)) } })
   // What the team's closers sign, for working back a setter's income goal: never one closer's rate alone.
   const closers = kind === 'setter' ? of(false) : mates
-  const teamClose = isTeam(history.sits.map((s) => s.closerId), closers) ? learn(closers, 'closer', history).find((s) => s.key === 'sitToSale')?.rate ?? null : null
-  const teamSit = kind === 'closer' ? learn(mates, kind, history).find((s) => s.key === 'setToSit') : team.find((s) => s.key === 'setToSit')
+  const teamClose = isTeam((id) => index.records(id, 'closer', 'sitToSale'), closers) ? learn(closers, 'closer', false).find((s) => s.key === 'sitToSale')?.rate ?? null : null
+  const teamSit = kind === 'closer' ? learn(mates, kind, false).find((s) => s.key === 'setToSit') : team.find((s) => s.key === 'setToSit')
   return {
     ...answer, funnel, steps,
-    team: { ...(teamClose === null ? {} : { sitToSale: teamClose }), ...(teamSit?.rate != null && isTeam(history.sets.map(credit), mates) ? { setToSit: teamSit.rate } : {}) },
+    team: { ...(teamClose === null ? {} : { sitToSale: teamClose }), ...(teamSit?.rate != null && isTeam(kind === 'setter' ? (id) => index.records(id, 'setter', 'setToSit') : (id) => index.booked(id).length, mates) ? { setToSit: teamSit.rate } : {}) },
   }
 }
 
 /** Visits that are over and have no result saved, booked for this closer. `before` = the start of today: today's can still be answered. */
-export const unsavedOf = (history: Pick<ForecastHistory, 'sets'>, closerId: string, before: number): number =>
-  history.sets.filter((s) => s.closerId === closerId && s.noResult && Date.parse(s.at) < before).length
+export const unsavedOf = (index: Pick<CoachIndex, 'booked'>, closerId: string, before: number): number =>
+  index.booked(closerId).filter((s) => s.noResult && Date.parse(s.at) < before).length

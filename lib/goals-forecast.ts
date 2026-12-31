@@ -727,16 +727,21 @@ export type LearnedStep = {
 /** How many entered a step between two instants, and how many got through it. */
 type StepCount = (fromMs: number, toMs: number) => { through: number; entered: number }
 
-const countRecords = (records: StepRecord[]): StepCount => (from, to) => {
-  let through = 0
-  let entered = 0
-  for (const r of records) {
-    const t = ms(r.at)
-    if (!(t >= from && t < to)) continue
-    entered += 1
-    if (r.converted) through += 1
+/** Counts of any span, by looking up its two ends: each time is read once, however many spans and people ask. */
+const countRecords = (records: StepRecord[]): StepCount => {
+  const rows = records.map((r) => ({ t: ms(r.at), converted: r.converted })).filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t)
+  const through = [0]
+  for (const r of rows) through.push(through[through.length - 1] + (r.converted ? 1 : 0))
+  /** How many are before `at`. */
+  const before = (at: number) => {
+    let [lo, hi] = [0, rows.length]
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid].t < at) lo = mid + 1; else hi = mid }
+    return lo
   }
-  return { through, entered }
+  return (from, to) => {
+    const [a, b] = [before(from), Math.max(before(from), before(to))]
+    return { through: through[b] - through[a], entered: b - a }
+  }
 }
 
 /** Is the difference between two rates more than chance makes? At the usual `bar`, about one in five differences this size would show up with nothing really different; smaller ones are "about the same". */
@@ -783,15 +788,31 @@ export type LearnedFunnel = {
   signDays: { now: { days: number; sample: number } | null; before: { days: number; sample: number } | null }
 }
 
-export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonly NamedSpan[]): LearnedFunnel {
+/** One person's (or company's) records, counted once. Records are credited to one person each, so a team's rate is its people's parts added. */
+export type FunnelParts = { doors: StepCount; sets: StepCount; setToSit: StepCount; sitToSale: StepCount; lags: number[] }
+export function funnelParts(history: ForecastHistory): FunnelParts {
   const salesByOpp = groupSalesByOpp(history.sales)
-  const doors = countRecords(history.doors.map((at) => ({ at, converted: false })))
-  const sets = countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false })))
-  const steps = [
+  return {
+    doors: countRecords(history.doors.map((at) => ({ at, converted: false }))),
+    sets: countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false }))),
+    setToSit: countRecords(setToSitRecords(history.sets, history.everySit ?? history.sits)),
+    sitToSale: countRecords(sitToSaleRecords(history.sits, salesByOpp)),
+    lags: sitToSaleLagSamples(history.sits, salesByOpp),
+  }
+}
+/** The learned steps of these parts together: the same answer as `learnFunnel` over all their records. */
+export function learnParts(parts: readonly FunnelParts[], asOf: Date, spans: readonly NamedSpan[] = []): LearnedStep[] {
+  const all = (key: Exclude<keyof FunnelParts, 'lags'>): StepCount => (from, to) => parts.reduce((sum, p) => { const c = p[key](from, to); return { through: sum.through + c.through, entered: sum.entered + c.entered } }, { through: 0, entered: 0 })
+  const [doors, sets] = [all('doors'), all('sets')]
+  return [
     learnStep('doorToSet', (from, to) => ({ through: sets(from, to).entered, entered: doors(from, to).entered }), asOf, 0, MIN_DOOR_SAMPLE, spans),
-    learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.everySit ?? history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
-    learnStep('sitToSale', countRecords(sitToSaleRecords(history.sits, salesByOpp)), asOf, sitMaturityDays(sitToSaleLagSamples(history.sits, salesByOpp)), MIN_RATE_SAMPLE, spans),
+    learnStep('setToSit', all('setToSit'), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
+    learnStep('sitToSale', all('sitToSale'), asOf, sitMaturityDays(parts.flatMap((p) => p.lags)), MIN_RATE_SAMPLE, spans),
   ]
+}
+
+export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonly NamedSpan[]): LearnedFunnel {
+  const steps = learnParts([funnelParts(history)], asOf, spans)
   const half = daysAgo(asOf, 180).getTime()
   const enough = (l: { days: number; sample: number }) => (l.sample >= 5 ? l : null)
   return { steps, signDays: { now: enough(signLag(history, half, asOf.getTime())), before: enough(signLag(history, -Infinity, half)) } }

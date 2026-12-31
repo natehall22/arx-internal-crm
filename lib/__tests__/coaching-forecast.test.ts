@@ -14,12 +14,14 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
 } }))
 
 import { NextRequest } from 'next/server'
+import { __forgetKeptForTests } from '@/lib/keep-for'
 import { GET } from '@/app/api/coaching/forecast/route'
 import { GET as TREND } from '@/app/api/coaching/trend/route'
 import { GET as GOALS, PUT as SAVE } from '@/app/api/coaching/goals/route'
 import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, watchLine, type CoachForecast } from '@/lib/coaching-step'
-import { workOn } from '@/lib/coaching-goal'
-import { learnFunnel, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
+import { coachCard, NO_GOALS, workOn } from '@/lib/coaching-goal'
+import { coachIndex } from '@/lib/coaching-judge'
+import { learnFunnel, learnParts, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
 import { lookBack, personFinishRefusal } from '@/lib/sold-outlook'
 
 const NOW = new Date('2026-12-14T17:00:00Z')
@@ -64,19 +66,19 @@ const TEAM = () => [
   work('ben', 'sue', 100, { from: 2, every: 3, sat: () => true, sold: (i) => i % 5 < 2 }),
   work('dee', 'sam', 100, { from: 2, every: 3, sat: () => true, sold: (i) => i % 5 < 2 }),
 ]
-beforeEach(() => { db = seed(); broken = ''; read = []; jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'queueMicrotask'] }); jest.spyOn(console, 'error').mockImplementation(() => undefined) })
+beforeEach(() => { __forgetKeptForTests(); db = seed(); broken = ''; read = []; jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'queueMicrotask'] }); jest.spyOn(console, 'error').mockImplementation(() => undefined) })
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
 
 describe('who may ask, and who sees dollars', () => {
   it.each([['admin', 'cal', 200], ['mgr', 'ana', 200], ['mgr', 'cal', 403], ['noteam', 'ana', 403], ['ana', 'ana', 200], ['ana', 'ben', 403], ['sid', 'sid', 200], ['sid', 'ana', 403], ['admin', 'other', 404]])('%s asks for %s: %i', async (viewer, target, want) => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     as(viewer)
     const r = await ask(target)
     expect(r.status).toBe(want)
     if (want !== 200) expect(Object.keys(r.body)).toEqual(['error'])
   })
   it('dollars: an admin, a manager with financials, a closer on their own; nobody else', async () => {
-    db = seed(TEAM(), { user_permissions: [...grant('mgr2', 'reports:financials'), ...grant('ana', 'reports:financials'), ...grant('sid', 'reports:financials')] })
+    __forgetKeptForTests(); db = seed(TEAM(), { user_permissions: [...grant('mgr2', 'reports:financials'), ...grant('ana', 'reports:financials'), ...grant('sid', 'reports:financials')] })
     const dollars = async (viewer: string, target: string, more: Row = {}) => { as(viewer, more); return (await ask(target)).body.sold !== null }
     expect(await dollars('admin', 'ana')).toBe(true)
     expect(await dollars('mgr2', 'cal')).toBe(true)
@@ -88,7 +90,7 @@ describe('who may ask, and who sees dollars', () => {
   })
   it('a manager without financials gets no dollar anywhere, the step included', async () => {
     // Enough sales to know her average, so an admin's step does carry dollars.
-    db = seed([work('ana', 'sid', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 === 0 }), work('ben', 'sue', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 < 3 }), work('dee', 'sue', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 < 3 })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 === 0 }), work('ben', 'sue', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 < 3 }), work('dee', 'sue', 100, { from: 2, every: 1, sat: () => true, sold: (i) => i % 5 < 3 })])
     as('mgr')
     const { body } = await ask('ana')
     expect(body.sold).toBeNull()
@@ -97,7 +99,7 @@ describe('who may ask, and who sees dollars', () => {
     expect((await ask('ana')).body.step!.gain.dollars).toBeGreaterThan(0)
   })
   it('a setter\'s sales carry no dollars even for the admin', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     as('admin')
     const { body } = await ask('sid')
     expect([body.kind, body.sold]).toEqual(['setter', null])
@@ -106,7 +108,7 @@ describe('who may ask, and who sees dollars', () => {
 
 describe('whose records', () => {
   it('a closer\'s month is only their own sales; the team rate leaves them out; another company never counts', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     db.tables.user_permissions = grant('mgr', 'reports:financials')
     as('mgr')
     const before = (await ask('ana')).body
@@ -120,16 +122,25 @@ describe('whose records', () => {
     expect((await ask('ana')).body).toEqual(before)
   })
   it('a rep on their own page gets no team number, only their own past', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     as('ana')
     const { body } = await ask('ana')
-    expect(body.step).toBeNull()
-    expect(body.compared).toEqual(['past'])
-    expect(noStepLine(body, true)).toBe('Not clearly behind your own past.')
-    expect(noStepLine(body)).toBe('Not clearly behind their own past.')
+    // The manager's card names the close rate, so hers does too: with her own number, and nothing about anyone else.
+    expect(body.step).toEqual({ key: 'sitToSale', against: 'own', now: expect.objectContaining({ sample: 28 }), then: body.step!.now, gain: { count: 0, of: 'sales', dollars: null } })
+    expect([body.compared, body.teamRates, body.fewer]).toEqual([['own', 'past'], {}, null])
+    const own = coachCard(body, null, null, true)
+    expect([own.title, own.say]).toEqual(['Close rate', '7% of your sits end in a sale. Ask to have someone sit in on your next two.'])
+    expect(JSON.stringify([body, own])).not.toMatch(/"team"|rest of the team/)
+    as('mgr')
+    const full = (await ask('ana')).body
+    expect([coachCard(full, null, null, false).title, full.step!.against]).toEqual(['Close rate', 'team'])
+    // Not one number of the others is in her answer.
+    const theirs = [full.step!.then.value, full.step!.then.sample, ...Object.values(full.teamRates)]
+    const numbers = JSON.stringify(body).match(/-?\d+(\.\d+)?/g)!.map(Number)
+    for (const x of theirs.filter((v) => v % 1 !== 0)) expect(numbers).not.toContain(x)
   })
   it('people outside the manager\'s team are never in the team rate', async () => {
-    db = seed([...TEAM().slice(0, 1), work('cal', 'sue', 100, { from: 2, every: 3, sat: () => true, sold: () => true }), work('kay', 'sue', 100, { from: 2, every: 3, sat: () => true, sold: () => true })], { users: [...USERS, person('kay', 'rep', 't2')] })
+    __forgetKeptForTests(); db = seed([...TEAM().slice(0, 1), work('cal', 'sue', 100, { from: 2, every: 3, sat: () => true, sold: () => true }), work('kay', 'sue', 100, { from: 2, every: 3, sat: () => true, sold: () => true })], { users: [...USERS, person('kay', 'rep', 't2')] })
     as('mgr')
     expect((await ask('ana')).body.step).toBeNull()
     as('admin')
@@ -137,16 +148,16 @@ describe('whose records', () => {
   })
   it('someone who left or is hidden from reports is not the team, and one other person is not a team', async () => {
     for (const more of [{ active: false }, { show_in_reports: false }]) {
-      db = seed(TEAM(), { users: USERS.map((u) => (u.id === 'dee' ? { ...u, ...more } : u)) })
+      __forgetKeptForTests(); db = seed(TEAM(), { users: USERS.map((u) => (u.id === 'dee' ? { ...u, ...more } : u)) })
       as('mgr')
       const { body } = await ask('ana')
       expect([body.step, body.compared]).toEqual([null, ['past']])
     }
     // Two on the team, but only one of them ever sat with anybody, or the second only four times. Five is a team.
-    db = seed(TEAM().slice(0, 2))
+    __forgetKeptForTests(); db = seed(TEAM().slice(0, 2))
     expect((await ask('ana')).body.compared).toEqual(['past'])
     for (const [n, want] of [[4, ['past']], [5, ['team', 'past']]] as const) {
-      db = seed([...TEAM().slice(0, 2), work('dee', 'sam', n, { from: 40, every: 3, sat: () => true, sold: () => true })])
+      __forgetKeptForTests(); db = seed([...TEAM().slice(0, 2), work('dee', 'sam', n, { from: 40, every: 3, sat: () => true, sold: () => true })])
       expect([n, (await ask('ana')).body.compared]).toEqual([n, want])
     }
   })
@@ -154,7 +165,7 @@ describe('whose records', () => {
     // Every visit was booked for Ana and every one happened. Half the deals credit Ben, some from the start, some moved later.
     const [mine] = [work('ana', 'sid', 80, { from: 9, every: 4, sat: () => true, sold: () => false })]
     mine.opportunities.forEach((o, i) => { if (i % 2) { o.owner_user_id = 'ben'; o.setter_user_id = 'sue' } })
-    db = seed([mine, ...['ben', 'dee'].map((c, i) => work(c, ['sue', 'sam'][i], 80, { from: 9, every: 4, sat: () => true, sold: () => false }))])
+    __forgetKeptForTests(); db = seed([mine, ...['ben', 'dee'].map((c, i) => work(c, ['sue', 'sam'][i], 80, { from: 9, every: 4, sat: () => true, sold: () => false }))])
     as('mgr')
     for (const id of ['ana', 'sid']) {
       const { body } = await ask(id)
@@ -168,7 +179,7 @@ describe('whose records', () => {
     }
   })
   it('a setter is judged on sets and how many happen, never on closing', async () => {
-    db = seed([work('ana', 'sid', 90, { from: 9, every: 2, sat: (i) => i % 10 < 3, sold: () => false }), work('ana', 'sue', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: () => false }), work('ben', 'sam', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: () => false })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 90, { from: 9, every: 2, sat: (i) => i % 10 < 3, sold: () => false }), work('ana', 'sue', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: () => false }), work('ben', 'sam', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: () => false })])
     as('mgr')
     const { body } = await ask('sid')
     expect(body.step).toMatchObject({ key: 'setToSit', against: 'team', gain: { of: 'sits', dollars: null } })
@@ -177,8 +188,13 @@ describe('whose records', () => {
 
 describe('what the card and the table work from', () => {
   const table = async () => (await (await TREND(new NextRequest('https://crm.example/api/coaching/trend?lookback=3mo'))).json()) as { shape: string; members: (Row & { workOn?: { label: string; rank: number } })[]; team: Row }
+  /** The title on their card, with the goals their page loads. */
+  const onCard = async (id: string) => {
+    const saved = await (await GOALS(new NextRequest(`https://crm.example/api/coaching/goals?userId=${id}`))).json()
+    return workOn(coachCard((await ask(id)).body, saved.goals ?? NO_GOALS, saved.commissionRate, id === who.id))
+  }
   it('the team\'s own rates are sent only to someone who sees the team', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     as('mgr')
     // Ben and Dee sign 4 in 10.
     expect((await ask('ana')).body.teamRates.sitToSale).toBeCloseTo(0.4, 1)
@@ -186,7 +202,7 @@ describe('what the card and the table work from', () => {
     expect((await ask('ana')).body.teamRates).toEqual({})
   })
   it('a setter\'s goal is worked back with what the team\'s closers sign, not with their own closer\'s rate; phone setters are setters', async () => {
-    db = seed(TEAM(), { custom_roles: [{ id: 'cr', org_id: 'o1', name: 'inside_sales', display_name: 'Inside Sales' }], users: USERS.map((u) => (u.id === 'sid' ? { ...u, role: 'rep', custom_role_id: 'cr' } : u)) })
+    __forgetKeptForTests(); db = seed(TEAM(), { custom_roles: [{ id: 'cr', org_id: 'o1', name: 'inside_sales', display_name: 'Inside Sales' }], users: USERS.map((u) => (u.id === 'sid' ? { ...u, role: 'rep', custom_role_id: 'cr' } : u)) })
     as('mgr')
     const { body } = await ask('sid')
     expect(body.kind).toBe('setter')
@@ -195,7 +211,7 @@ describe('what the card and the table work from', () => {
   })
   it('a setter\'s weekly goal in Sisu is read for the day', async () => {
     const goal = (id: string, n: number, from: string, to: string | null) => ({ id, org_id: 'o1', user_id: 'sid', weekly_inspections_target: n, weekly_sales_target: null, weekly_revenue_target: null, effective_from: from, effective_to: to })
-    db = seed(TEAM(), { user_incentive_goals: [goal('g1', 5, '2026-01-01', '2026-11-30'), goal('g2', 8, '2026-12-01', null)] })
+    __forgetKeptForTests(); db = seed(TEAM(), { user_incentive_goals: [goal('g1', 5, '2026-01-01', '2026-11-30'), goal('g2', 8, '2026-12-01', null)] })
     as('mgr')
     expect((await ask('sid')).body).toMatchObject({ setsPerWeek: 8, sisuGoal: true, goal: null })
     expect((await ask('ana')).body).toMatchObject({ setsPerWeek: null, sisuGoal: false })
@@ -203,9 +219,9 @@ describe('what the card and the table work from', () => {
   it('a closer is not coached on no-shows a setter booked, only on their own', async () => {
     const late = (setter: string) => [work('ana', setter, 90, { from: 9, every: 2, sat: (i) => i % 10 < 3, sold: (i) => i % 10 === 0 }), work('ben', 'ben', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: (i) => i % 10 === 0 }), work('dee', 'dee', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: (i) => i % 10 === 0 })]
     as('mgr')
-    db = seed(late('sid'))
+    __forgetKeptForTests(); db = seed(late('sid'))
     expect((await ask('ana')).body.step).toBeNull()
-    db = seed(late('ana'))
+    __forgetKeptForTests(); db = seed(late('ana'))
     expect((await ask('ana')).body.step).toMatchObject({ key: 'setToSit', against: 'team' })
   })
   it('the first 20 are counted from the first day, the newest included; visits with no result saved are counted once they are over', async () => {
@@ -214,21 +230,23 @@ describe('what the card and the table work from', () => {
     open.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
     const today = work('ana', 'sue', 1, { from: 0.1, every: 1, sat: () => false, sold: () => false })
     today.opportunities[0].inspection_outcome = null
-    db = seed([recent, open, today])
+    __forgetKeptForTests(); db = seed([recent, open, today])
     as('mgr')
     const { body } = await ask('ana')
     expect([body.doneSoFar, body.unsaved]).toEqual([9, 6])
     expect(body.rates.sitToSale!.rate).toBeNull()
   })
   it('the table says for everyone what their own card says, and puts who needs help first', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM(), { coaching_goals: [{ id: 'g', org_id: 'o1', user_id: 'ben', annual_income_goal: 200_000, avg_deal_value: 10_000, close_rate_override: null, stick_rate_override: null, commission_rate_override: 5 }], user_comp_plans: [] })
     for (const viewer of ['mgr', 'admin']) {
       as(viewer)
       const { members, shape } = await table()
       expect(shape).toBe('field')
-      for (const m of members) expect([m.id, m.workOn]).toEqual([m.id, workOn((await ask(m.id as string)).body)])
-      expect(members.find((m) => m.id === 'ana')!.workOn).toEqual({ label: 'Close rate', rank: 0 })
-      expect(members.find((m) => m.id === 'mgr')!.workOn).toEqual({ label: 'First 20 sits: 0 so far', rank: 4 })
+      for (const m of members) expect([m.id, m.workOn]).toEqual([m.id, await onCard(m.id as string)])
+      expect(members.find((m) => m.id === 'ana')!.workOn).toEqual({ label: 'Close rate', task: true, rank: 0, note: null })
+      // The goal is in it: Ben has one, far off.
+      expect(members.find((m) => m.id === 'ben')!.workOn).toMatchObject({ label: 'Own inspections', rank: 3 })
+      expect(members.find((m) => m.id === 'mgr')!.workOn).toMatchObject({ label: 'First 20 sits', rank: 2 })
       expect(JSON.stringify(members)).not.toMatch(/dollars|\$/)
     }
     // Someone who sees only themselves gets their numbers and no table advice made from others.
@@ -237,37 +255,85 @@ describe('what the card and the table work from', () => {
     expect(own.members.map((m) => [m.id, m.workOn])).toEqual([['ana', undefined]])
   })
   it('this month is marked as not over, by month only; a finished quarter is all full', async () => {
-    db = seed(TEAM())
+    __forgetKeptForTests(); db = seed(TEAM())
     as('mgr')
     const marks = async (lookback: string) => (await (await TREND(new NextRequest(`https://crm.example/api/coaching/trend?lookback=${lookback}`))).json()).team.buckets.map((b: Row) => !!b.soFar)
     expect(await marks('3mo')).toEqual([false, false, true])
     expect(await marks('prev_quarter')).toEqual([false, false, false])
     expect(await marks('4w')).toEqual([false, false, false, false])
   })
+  it('the year is read once for the table, every period of it and each card; a new period or a saved goal is not a new read', async () => {
+    __forgetKeptForTests(); db = seed(TEAM())
+    as('mgr')
+    const reads = () => read.filter((t) => t === 'inspection_status_updates').length
+    await table()
+    const once = reads()
+    expect(once).toBeGreaterThan(0)
+    await TREND(new NextRequest('https://crm.example/api/coaching/trend?lookback=12mo'))
+    await ask('ana')
+    expect(reads()).toBe(once)
+    // Who may see it is asked every time, and another page is another read.
+    as('ben')
+    expect((await ask('ana')).status).toBe(403)
+    as('mgr2')
+    await table()
+    expect(reads()).toBeGreaterThan(once)
+    // Ten minutes later it is read again.
+    const more = reads()
+    jest.setSystemTime(NOW.getTime() + 601_000)
+    await table()
+    expect(reads()).toBeGreaterThan(more)
+  })
+  it('a failed read is not kept', async () => {
+    __forgetKeptForTests(); db = seed(TEAM()); as('mgr'); broken = 'scheduled_appointments'
+    expect((await ask('ana')).status).toBe(500)
+    broken = ''
+    expect((await ask('ana')).status).toBe(200)
+  })
+  it('first 20 sits: only for someone new whose job it is', async () => {
+    const user = (id: string, role: string, created: string) => ({ ...person(id, role, 't1'), created_at: created })
+    __forgetKeptForTests(); db = seed([work('old', 'sid', 7, { from: 200, every: 5, sat: () => true, sold: () => false })], { users: [...USERS, user('old', 'rep', '2024-01-01'), user('newer', 'rep', iso(9)), user('since', 'rep', '2024-01-01'), user('office', 'operations', iso(9))] })
+    as('mgr')
+    const label = async (id: string) => (await table()).members.find((m) => m.id === id)!.workOn!.label
+    expect(await label('newer')).toBe('First 20 sits')
+    expect([await label('old'), await label('since'), await label('office')]).toEqual(['Not enough to compare', 'Nothing on record', 'Nothing on record'])
+  })
+  it('someone whose visits were booked and never answered is not "self-gen": the results are the step', async () => {
+    const open = work('cal', 'sid', 14, { from: 3, every: 9, sat: () => false, sold: () => false })
+    open.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
+    const sales = open.opportunities.slice(0, 6).map((o, i): Row => ({ org_id: 'o1', contract_id: `z${i}`, opportunity_id: o.id, agreement_type: 'installation', amount: 1, signed_at: iso(2 + i * 9), closer_user_id: 'cal', setter_user_id: 'sid' }))
+    open.rpt_sales.push(...sales)
+    __forgetKeptForTests(); db = seed([open])
+    as('admin')
+    const { body } = await ask('cal')
+    expect([body.noSits, body.unsaved]).toEqual([false, 14])
+    expect((await table()).members.find((m) => m.id === 'cal')!.workOn).toMatchObject({ label: 'Save 14 results', rank: 1 })
+    expect(coachCard(body, null, null, false).title).toBe('Save 14 results')
+  })
   it('nobody signed in 20 or more sits', async () => {
-    db = seed([work('ana', 'sid', 60, { from: 9, every: 2, sat: (i) => i % 2 === 0, sold: () => false })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 60, { from: 9, every: 2, sat: (i) => i % 2 === 0, sold: () => false })])
     as('mgr')
     const { body } = await ask('ana')
     expect(body.rates.sitToSale!.rate).toBe(0)
-    expect(workOn(body)).toEqual({ label: `None of ${body.rates.sitToSale!.sample} sits signed yet`, rank: 0 })
+    expect(coachCard(body, null, null, false)).toMatchObject({ title: 'Close rate', rank: 0, say: expect.stringContaining(`None of ${body.rates.sitToSale!.sample} sits has signed yet.`) })
   })
   it('a company that sells by quote: the table counts quotes sent and how many get approved, for a person and the company', async () => {
     // Cal sent 30, 12 of them approved; Ana sent 3; someone who has left sent 5.
     const q = (who: string, i: number, yes: boolean) => ({ id: `q-${who}-${i}`, org_id: 'o1', opportunity_id: `d-${who}-${i}`, status: yes ? 'accepted' : 'sent', sent_at: iso(40 + i), accepted_at: yes ? iso(38 + i) : null, created_by: null })
     const proposals = [...Array.from({ length: 30 }, (_, i) => q('cal', i, i < 12)), ...Array.from({ length: 3 }, (_, i) => q('ana', i, false)), ...Array.from({ length: 5 }, (_, i) => q('gone', i, false))]
-    db = seed([], { orgs: [{ id: 'o1', timezone: 'America/New_York', plan_entitlements: null, settings: { profile: { id: 'lawn_landscape', version: 6 } } }], proposals, opportunities: proposals.map((x) => ({ id: x.opportunity_id, org_id: 'o1', owner_user_id: x.id.split('-')[1], created_at: x.sent_at, inspection_outcome: null, inspection_outcome_at: null })) })
+    __forgetKeptForTests(); db = seed([], { orgs: [{ id: 'o1', timezone: 'America/New_York', plan_entitlements: null, settings: { profile: { id: 'lawn_landscape', version: 6 } } }], proposals, opportunities: proposals.map((x) => ({ id: x.opportunity_id, org_id: 'o1', owner_user_id: x.id.split('-')[1], created_at: x.sent_at, inspection_outcome: null, inspection_outcome_at: null })) })
     as('admin')
     const body = await table()
     const cal = body.members.find((m) => m.id === 'cal')!
     expect(body.shape).toBe('quotes')
     expect(cal).toMatchObject({ quotes: 30, close: { rate: 0.4, sample: 30 } })
     expect(body.team).toMatchObject({ quotes: 38, close: { sample: 38 } })
-    expect(cal.workOn).toEqual(workOn((await ask('cal')).body))
+    expect(cal.workOn).toEqual(await onCard('cal'))
   })
 })
 
 it('their own Sisu goal comes first, its dollars only for a viewer who sees dollars; else the income goal', async () => {
-  db = seed(TEAM(), { user_incentive_goals: [{ id: 'g', org_id: 'o1', user_id: 'ana', weekly_sales_target: 1, weekly_revenue_target: 7000, effective_from: '2026-01-01', effective_to: null }, { id: 'h', org_id: 'o1', user_id: 'ben', weekly_sales_target: 9, weekly_revenue_target: 1, effective_from: '2026-01-01', effective_to: null }] })
+  __forgetKeptForTests(); db = seed(TEAM(), { user_incentive_goals: [{ id: 'g', org_id: 'o1', user_id: 'ana', weekly_sales_target: 1, weekly_revenue_target: 7000, effective_from: '2026-01-01', effective_to: null }, { id: 'h', org_id: 'o1', user_id: 'ben', weekly_sales_target: 9, weekly_revenue_target: 1, effective_from: '2026-01-01', effective_to: null }] })
   as('mgr')
   const plain = (await ask('ana')).body
   expect(plain.goal).toEqual({ sales: 5, dollars: null })
@@ -280,7 +346,7 @@ it('what a goal is worked back with: matched rates, the best full month, working
   // Ana sat 60 of 100 (12 signed). This month: one sale from an October inspection, one with no result saved anywhere, one change order.
   const past = work('ana', 'sid', 100, { from: 40, every: 2, sat: (i) => i % 5 < 3, sold: (i) => i % 25 < 3 })
   const old = past.opportunities.find((o) => o.inspection_outcome === 'said_no')!
-  db = seed([past], {})
+  __forgetKeptForTests(); db = seed([past], {})
   const sale = (contract_id: string, opportunity_id: string | null, agreement_type = 'installation') => ({ org_id: 'o1', contract_id, opportunity_id, agreement_type, amount: 9000, signed_at: iso(3), closer_user_id: 'ana', setter_user_id: null })
   db.tables.opportunities.push({ id: 'bare', org_id: 'o1', owner_user_id: 'ana', setter_user_id: null, lead_id: null, status: 'won', created_at: iso(4), updated_at: iso(4), inspection_outcome: null, inspection_outcome_at: null })
   db.tables.rpt_sales.push(sale('x1', old.id as string), sale('x2', 'bare'), sale('x3', 'bare', 'change_order'), sale('x4', null, 'soft_wash'))
@@ -305,7 +371,7 @@ it('one close rate and one meaning of a sit: the table, the tiles and the card a
   // Eight more sat this month and are saved only as updates: the deal itself says nothing yet. Three sales came with no sit at all.
   const month = work('ana', 'sid', 8, { from: 2, every: 1, sat: () => false, sold: () => false })
   month.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
-  db = seed([past, month], { inspection_status_updates: month.opportunities.map((o, i) => ({ id: `u${i}`, org_id: 'o1', opportunity_id: o.id, lead_id: null, outcome: 'said_no', created_at: iso(2 + i) })) })
+  __forgetKeptForTests(); db = seed([past, month], { inspection_status_updates: month.opportunities.map((o, i) => ({ id: `u${i}`, org_id: 'o1', opportunity_id: o.id, lead_id: null, outcome: 'said_no', created_at: iso(2 + i) })) })
   for (let i = 0; i < 3; i++) db.tables.rpt_sales.push({ org_id: 'o1', contract_id: `n${i}`, opportunity_id: `bare${i}`, agreement_type: 'installation', amount: 1, signed_at: iso(3), closer_user_id: 'ana', setter_user_id: null })
   as('admin')
   const card = (await ask('ana')).body
@@ -320,14 +386,14 @@ it('one close rate and one meaning of a sit: the table, the tiles and the card a
   }
 })
 it('a count forecast that has not beaten "nothing more" is not sent as likely', async () => {
-  db = seed([work('ana', 'sid', 12, { from: 3, every: 6, sat: () => true, sold: () => true })])
+  __forgetKeptForTests(); db = seed([work('ana', 'sid', 12, { from: 3, every: 6, sat: () => true, sold: () => true })])
   as('admin')
   const { body } = await ask('ana')
   expect([body.sold!.likely, body.outlook.likely, body.outlook.high]).toEqual([null, null, null])
   expect(body.outlook.bestStretch).toBeGreaterThan(0)
 })
 it('saving a goal leaves the two old work-week columns as they were', async () => {
-  db = seed([], { coaching_goals: [{ id: 'g', org_id: 'o1', user_id: 'ana', annual_income_goal: 1, working_days_per_week: 6, working_weeks_per_year: 44 }], user_comp_plans: [] })
+  __forgetKeptForTests(); db = seed([], { coaching_goals: [{ id: 'g', org_id: 'o1', user_id: 'ana', annual_income_goal: 1, working_days_per_week: 6, working_weeks_per_year: 44 }], user_comp_plans: [] })
   as('ana')
   expect((await SAVE(new NextRequest('https://crm.example/api/coaching/goals', { method: 'PUT', body: JSON.stringify({ userId: 'ana', annual_income_goal: 90000 }) }))).status).toBe(200)
   expect((await (await GOALS(new NextRequest('https://crm.example/api/coaching/goals?userId=ana'))).json()).goals).toMatchObject({ annual_income_goal: 90000, working_days_per_week: 6, working_weeks_per_year: 44 })
@@ -335,7 +401,7 @@ it('saving a goal leaves the two old work-week columns as they were', async () =
 
 describe('small numbers', () => {
   it('two sales: real counts, no finish, no rate, and the reason in words', async () => {
-    db = seed([work('ana', 'sid', 6, { from: 3, every: 12, sat: () => true, sold: (i) => i < 2 })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 6, { from: 3, every: 12, sat: () => true, sold: (i) => i < 2 })])
     as('admin')
     const { body } = await ask('ana')
     expect(body.sold).toMatchObject({ soFar: 10_000, likely: null, low: null, high: null, why: 'few_sales' })
@@ -349,7 +415,7 @@ describe('small numbers', () => {
     const { body } = await ask('cal')
     expect(body).toMatchObject({ empty: true, step: null, month: { label: 'December 2026', daysLeft: 17, counts: { sets: 0, sits: 0, sales: 0 } }, sold: { soFar: 0, likely: null } })
     expect(noStepLine(body)).toMatch(/Nothing recorded/)
-    db = seed([work('ana', 'sid', 30, { from: 1, every: 1, sat: () => true, sold: () => false })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 30, { from: 1, every: 1, sat: () => true, sold: () => false })])
     expect((await ask('ana')).body.step).toBeNull()
   })
   it('a finish is shown only when it beat "nothing more" on four of their own past months', () => {
@@ -365,7 +431,7 @@ describe('small numbers', () => {
     expect([Math.round(back.averageMiss), back.nothingMiss]).toEqual([0, 10_000])
   })
   it('steady sales earn a finish with its own test beside it; at the end of the month it goes quiet', async () => {
-    db = seed([work('ana', 'sid', 110, { from: 0.2, every: 3, sat: () => true, sold: () => true })])
+    __forgetKeptForTests(); db = seed([work('ana', 'sid', 110, { from: 0.2, every: 3, sat: () => true, sold: () => true })])
     as('admin')
     const { body } = await ask('ana')
     expect(body.sold!.likely).toBeGreaterThan(body.sold!.soFar)
@@ -379,7 +445,7 @@ describe('small numbers', () => {
 })
 
 it('a setter with no doors is not told how few', async () => {
-  db = seed([work('ana', 'sid', 8, { from: 20, every: 3, sat: () => true, sold: () => false })])
+  __forgetKeptForTests(); db = seed([work('ana', 'sid', 8, { from: 20, every: 3, sat: () => true, sold: () => false })])
   as('admin')
   const { body } = await ask('sid')
   expect(body.thin).toEqual([{ key: 'setToSit', sample: 8 }])
@@ -399,7 +465,7 @@ describe('days are the company\'s', () => {
     ['2026-11-01T03:30:00Z', '2026-11-05T17:00:00Z', 0], ['2026-11-01T04:30:00Z', '2026-11-05T17:00:00Z', 1],
     ['2026-03-01T04:30:00Z', '2026-03-09T17:00:00Z', 0], ['2026-04-01T04:30:00Z', '2026-04-02T17:00:00Z', 1],
   ])('signed %s, asked %s: %i in the month', async (signed, now, want) => {
-    db = seed([], { rpt_sales: [{ org_id: 'o1', contract_id: 'c', opportunity_id: 'd', agreement_type: 'installation', amount: 500, signed_at: signed, closer_user_id: 'ana', setter_user_id: null }] })
+    __forgetKeptForTests(); db = seed([], { rpt_sales: [{ org_id: 'o1', contract_id: 'c', opportunity_id: 'd', agreement_type: 'installation', amount: 500, signed_at: signed, closer_user_id: 'ana', setter_user_id: null }] })
     jest.setSystemTime(new Date(now))
     as('admin')
     const { body } = await ask('ana')
@@ -411,7 +477,7 @@ it('a company that sells by quote: its own words, quotes and approvals by the de
   const quote = (i: number, owner: string, yes: boolean) => ({ id: `q-${owner}-${i}`, org_id: 'o1', opportunity_id: `d-${owner}-${i}`, status: yes ? 'accepted' : 'sent', sent_at: iso(20 + i), accepted_at: yes ? iso(18 + i) : null, created_by: 'admin' })
   const many = (owner: string, every: number) => Array.from({ length: 60 }, (_, i) => quote(i, owner, i % every === 0))
   const proposals = [...many('ana', 6), ...many('ben', 2), ...many('dee', 2)]
-  db = seed([], { orgs: [{ id: 'o1', timezone: 'America/New_York', plan_entitlements: null, settings: { profile: { id: 'lawn_landscape', version: 6 } } }], proposals, opportunities: proposals.map((q) => ({ id: q.opportunity_id, org_id: 'o1', owner_user_id: q.id.split('-')[1], created_at: q.sent_at, inspection_outcome: null, inspection_outcome_at: null })) })
+  __forgetKeptForTests(); db = seed([], { orgs: [{ id: 'o1', timezone: 'America/New_York', plan_entitlements: null, settings: { profile: { id: 'lawn_landscape', version: 6 } } }], proposals, opportunities: proposals.map((q) => ({ id: q.opportunity_id, org_id: 'o1', owner_user_id: q.id.split('-')[1], created_at: q.sent_at, inspection_outcome: null, inspection_outcome_at: null })) })
   as('mgr')
   const { body } = await ask('ana')
   expect(body.shape).toBe('quotes')
@@ -433,10 +499,10 @@ it('the sales are asked for once by the forecast and once by the counts', async 
 describe('less work than before', () => {
   it('a slow season for everyone is never held against one person; falling more than the team is said, and is not the step', async () => {
     const busy = (c: string, s: string, recent: number) => [work(c, s, recent, { from: 1, every: 80 / recent, sat: () => true, sold: (i) => i % 4 === 0 }), work(c, s, 120, { from: 95, every: 1.5, sat: () => true, sold: (i) => i % 4 === 0 })]
-    db = seed([...busy('ana', 'sid', 10), ...busy('ben', 'sue', 10), ...busy('dee', 'sam', 10)])
+    __forgetKeptForTests(); db = seed([...busy('ana', 'sid', 10), ...busy('ben', 'sue', 10), ...busy('dee', 'sam', 10)])
     as('mgr')
     expect((await ask('ana')).body.fewer).toBeNull()
-    db = seed([...busy('ana', 'sid', 5), ...busy('ben', 'sue', 60), ...busy('dee', 'sam', 60)])
+    __forgetKeptForTests(); db = seed([...busy('ana', 'sid', 5), ...busy('ben', 'sue', 60), ...busy('dee', 'sam', 60)])
     const { body } = await ask('ana')
     expect(body.step).toBeNull()
     expect(fewerLine(body, false)).toMatch(/^Fewer inspections were booked for them: 5 in the last 90 days, 120 in the \d+ days before\. The rest of the team did not drop as much\.$/)
@@ -449,17 +515,17 @@ describe('less work than before', () => {
     const hired = (c: string, s: string, days = 80) => work(c, s, 80, { from: 1, every: days / 80, sat: () => true, sold: (i) => i % 4 === 0 })
     as('mgr')
     // Dee was hired 80 days ago and is busy; Ben is as steady as Ana.
-    db = seed([steady('ana', 'sid'), steady('ben', 'sue'), hired('dee', 'sam')])
+    __forgetKeptForTests(); db = seed([steady('ana', 'sid'), steady('ben', 'sue'), hired('dee', 'sam')])
     for (const id of ['ana', 'sid']) expect([id, (await ask(id)).body.fewer]).toEqual([id, null])
     // Ana really did drop, but only one teammate was here before: no team to hold her against.
     const dropped = [work('ana', 'sid', 4, { from: 1, every: 20, sat: () => true, sold: () => false }), work('ana', 'sid', 100, { from: 95, every: 1.5, sat: () => true, sold: () => false })]
-    db = seed([...dropped, steady('ben', 'sue'), hired('dee', 'sam')])
+    __forgetKeptForTests(); db = seed([...dropped, steady('ben', 'sue'), hired('dee', 'sam')])
     expect((await ask('ana')).body.fewer).toBeNull()
-    db = seed([...dropped, steady('ben', 'sue'), steady('dee', 'sam')])
+    __forgetKeptForTests(); db = seed([...dropped, steady('ben', 'sue'), steady('dee', 'sam')])
     expect((await ask('ana')).body.fewer).toMatchObject({ recent: 4 })
     // Everyone grew, the others more than Ana.
     const grew = (c: string, s: string, n: number) => [steady(c, s), work(c, s, n, { from: 1.5, every: 85 / n, sat: () => true, sold: () => false })]
-    db = seed([...grew('ana', 'sid', 10), ...grew('ben', 'sue', 120), ...grew('dee', 'sam', 120)])
+    __forgetKeptForTests(); db = seed([...grew('ana', 'sid', 10), ...grew('ben', 'sue', 120), ...grew('dee', 'sam', 120)])
     expect((await ask('ana')).body.fewer).toBeNull()
   })
   it('too little, too short a past, or one other person: nothing is said', () => {
@@ -555,6 +621,26 @@ describe('the one step', () => {
   })
 })
 
+it('people\'s parts added up are the same rates as all their records learned together', () => {
+  let x = 3
+  const rnd = () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296 }
+  const history: ForecastHistory = { doors: [], sets: [], sits: [], sales: [], payments: [] }
+  const doors: { user_id: string; at: string }[] = []
+  const ids = ['a', 'b', 'c', 'd']
+  for (let i = 0; i < 900; i++) {
+    const credit = { setterId: ids[Math.floor(rnd() * 4)], closerId: ids[Math.floor(rnd() * 4)] }
+    const at = iso(rnd() * 360)
+    history.sets.push({ at, opportunityId: `o${i}`, leadId: null, fromDoor: rnd() < 0.5, ...credit } as never)
+    if (rnd() < 0.6) history.sits.push({ at, opportunityId: `o${i}`, leadId: null, setterId: credit.setterId, closerId: ids[Math.floor(rnd() * 4)] })
+    if (rnd() < 0.2) history.sales.push({ signedAt: iso(rnd() * 360), projectCost: 1, opportunityId: `o${i}`, ...credit })
+    for (let k = 0; k < 5; k++) doors.push({ user_id: ids[Math.floor(rnd() * 4)], at: iso(rnd() * 360) })
+  }
+  const index = coachIndex(history, doors)
+  for (const kind of ['setter', 'closer'] as const) for (const group of [['a'], ['b', 'c'], ids]) {
+    expect(learnParts(group.map((id) => index.parts(id, kind, false)), NOW)).toEqual(learnFunnel(creditedHistory(history, new Set(group), kind, doors), NOW, []).steps)
+  }
+})
+
 describe('someone who sells without inspections (all self-generated)', () => {
   /** `n` sales with a deal and no visit, one every `every` days. */
   const bare = (closer: string, n: number, every = 15, from = 3) => {
@@ -567,7 +653,7 @@ describe('someone who sells without inspections (all self-generated)', () => {
   }
   const quote = (id: string, deal: string | null, daysAgo: number, more: Row = {}): Row => ({ id, org_id: 'o1', opportunity_id: deal, status: 'sent', sent_at: iso(daysAgo), accepted_at: null, created_by: 'cal', ...more })
   it('no inspections at all: read as how they sell, from their records', async () => {
-    db = seed([...TEAM(), bare('cal', 9)])
+    __forgetKeptForTests(); db = seed([...TEAM(), bare('cal', 9)])
     as('admin')
     const { body } = await ask('cal')
     expect(body).toMatchObject({ noSits: true, salesNoSit: 9, salesCounted: 9, step: null, thin: [] })
@@ -575,22 +661,22 @@ describe('someone who sells without inspections (all self-generated)', () => {
     expect(body.rates.quoteToSale).toEqual({ rate: null, sample: 0 })
   })
   it('the same sales with their inspections saved: as before, too few sits to know', async () => {
-    db = seed([...TEAM(), work('cal', 'sid', 9, { from: 3, every: 15, sat: () => true, sold: () => true })])
+    __forgetKeptForTests(); db = seed([...TEAM(), work('cal', 'sid', 9, { from: 3, every: 15, sat: () => true, sold: () => true })])
     as('admin')
     expect((await ask('cal')).body).toMatchObject({ noSits: false, salesNoSit: 0, salesCounted: 9 })
   })
   it('a mix: most without is how they sell; most with is not', async () => {
     as('admin')
-    db = seed([bare('cal', 6), work('cal', 'sid', 4, { from: 4, every: 20, sat: () => true, sold: () => true })])
+    __forgetKeptForTests(); db = seed([bare('cal', 6), work('cal', 'sid', 4, { from: 4, every: 20, sat: () => true, sold: () => true })])
     expect((await ask('cal')).body.noSits).toBe(true)
-    db = seed([bare('cal', 4), work('cal', 'sid', 6, { from: 4, every: 20, sat: () => true, sold: () => true })])
+    __forgetKeptForTests(); db = seed([bare('cal', 4), work('cal', 'sid', 6, { from: 4, every: 20, sat: () => true, sold: () => true })])
     expect((await ask('cal')).body.noSits).toBe(false)
   })
   it('two sales say nothing yet; 20 judged sits always mean sits', async () => {
     as('admin')
-    db = seed([bare('cal', 2)])
+    __forgetKeptForTests(); db = seed([bare('cal', 2)])
     expect((await ask('cal')).body.noSits).toBe(false)
-    db = seed([bare('cal', 20, 7), work('cal', 'sid', 40, { from: 2, every: 5, sat: () => true, sold: (i) => i % 8 === 0 })])
+    __forgetKeptForTests(); db = seed([bare('cal', 20, 7), work('cal', 'sid', 40, { from: 2, every: 5, sat: () => true, sold: (i) => i % 8 === 0 })])
     const { body } = await ask('cal')
     expect(body.noSits).toBe(false)
     expect(body.salesNoSit * 3).toBeGreaterThan(body.salesCounted)
@@ -603,7 +689,7 @@ describe('someone who sells without inspections (all self-generated)', () => {
       quote('older', 's-cal-2', 200), // the same sold deal: only its newest quote is the approved one
       ...Array.from({ length: 30 }, (_, i) => quote(`draft${i}`, null, 40, { status: 'accepted', sent_at: null, accepted_at: iso(40 + i) })),
     ]
-    db = seed([...TEAM(), deals], { proposals: quotes })
+    __forgetKeptForTests(); db = seed([...TEAM(), deals], { proposals: quotes })
     as('admin')
     const { body } = await ask('cal')
     expect(body.rates.quoteToSale).toEqual({ rate: 6 / 24, sample: 24 })
@@ -611,12 +697,12 @@ describe('someone who sells without inspections (all self-generated)', () => {
   })
   it('their own doors are counted, nobody else’s', async () => {
     const knock = (user_id: string, i: number): Row => ({ id: `k${user_id}${i}`, org_id: 'o1', user_id, lead_id: `h${user_id}${i}`, created_at: iso(5 + i), source: 'canvass', disposition: 'not_home', leads: { lat: 1, lng: 1 } })
-    db = seed([bare('cal', 5)], { canvass_knocks: [...Array.from({ length: 12 }, (_, i) => knock('cal', i)), ...Array.from({ length: 9 }, (_, i) => knock('ben', i))] })
+    __forgetKeptForTests(); db = seed([bare('cal', 5)], { canvass_knocks: [...Array.from({ length: 12 }, (_, i) => knock('cal', i)), ...Array.from({ length: 9 }, (_, i) => knock('ben', i))] })
     as('admin')
     expect((await ask('cal')).body.lately.doors).toBe(12)
   })
   it('a setter is never read this way', async () => {
-    db = seed([bare('sid', 9)].map((x) => ({ ...x, rpt_sales: x.rpt_sales.map((r) => ({ ...r, closer_user_id: 'cal', setter_user_id: 'sid' })) })))
+    __forgetKeptForTests(); db = seed([bare('sid', 9)].map((x) => ({ ...x, rpt_sales: x.rpt_sales.map((r) => ({ ...r, closer_user_id: 'cal', setter_user_id: 'sid' })) })))
     as('admin')
     expect((await ask('sid')).body.noSits).toBe(false)
   })
