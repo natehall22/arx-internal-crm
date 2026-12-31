@@ -67,10 +67,9 @@ describe('another company never gets ARX identity', () => {
   it('the roof report default copy uses the company, and the original text is unchanged for ARX', () => {
     const other = seedReportDoc({}, resolveOrgBrand({ ...OTHER, settings: { brand: { shortName: 'Precision' } } }))
     expect(mentionsArx(JSON.stringify(other))).toBe(false)
-    expect(JSON.stringify(other)).toContain('Precision Maintenance performed a detailed roof inspection')
+    expect(JSON.stringify(other)).toContain('Precision Maintenance performed a roof inspection')
     const arx = JSON.stringify(seedReportDoc({}, resolveOrgBrand({ original_brand: true })))
-    expect(arx).toContain('ARX Roofing & Exteriors performed a detailed roof inspection')
-    expect(arx).toContain('ARX respectfully requests')
+    expect(arx).toContain('ARX Roofing & Exteriors performed a roof inspection')
   })
 
   it('print kit: a roofing company that is not the original gets its own words', () => {

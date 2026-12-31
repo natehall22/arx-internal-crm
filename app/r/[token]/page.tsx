@@ -91,7 +91,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
         {/* Report card */}
         <div className="rounded-b-xl bg-white p-6 shadow-xl">
           <h1 className="text-xl font-bold" style={{ color: '#2c2c2a' }}>
-            {doc.cover.title.replace(/\n/g, ' ') || 'Roof Damage Documentation'}
+            {doc.cover.title.replace(/\n/g, ' ') || 'Roof Inspection Report'}
           </h1>
           {address ? (
             <p className="mt-1 text-sm font-medium" style={{ color: '#55544f' }}>
