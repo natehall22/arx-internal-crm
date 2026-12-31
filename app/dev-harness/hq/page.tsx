@@ -1,4 +1,5 @@
-/** HQ's screens with made-up companies, for the phone tests and pictures. Dev harness only (404 live). ?screen=home|empty|customer|new|people|sign-in|code */
+/** HQ's screens with made-up companies, for the phone tests and pictures. Dev harness only (404 live). ?screen=home|empty|customer|new|past|people|sign-in|code */
+import HarnessLook from '../HarnessLook'
 import CustomerView from '@/components/hq/CustomerView'
 import HomeView from '@/components/hq/HomeView'
 import HqShell from '@/components/hq/HqShell'
@@ -12,15 +13,17 @@ import type { HqAccount, HqCustomer, HqNote, HqRequest } from '@/lib/hq/store'
 
 const TODAY = '2027-02-10'
 const facts = (n: number, name: string, over: Partial<CompanyFacts>): CompanyFacts => ({ orgId: `c${n}`, name, address: `company${n}.crm.example`, url: `https://company${n}.crm.example`, plan: 'Growth', addOns: [], partsOn: ['Online quote approval', 'Online payments', 'Service plans', 'Payroll', 'Time clock'], people: 12, peopleLately: 9, lastUsedAt: '2027-02-10T14:00:00Z', ...over })
-const card = (n: number, name: string, over: Partial<HqAccount>): HqAccount => ({ id: `a${n}`, org_id: `c${n}`, name, start_date: '2027-01-04', price_cents: 39900, contact_name: 'Pat Example', contact_email: 'pat@company.example', contact_phone: '(555) 010-0100', moved_on: '2026-12-18', set_up_on: '2026-12-22', trained_on: '2026-12-29', first_bill_on: '2027-01-04', created_at: '2026-12-15T15:00:00Z', ...over })
+const card = (n: number, name: string, over: Partial<HqAccount>): HqAccount => ({ id: `a${n}`, org_id: `c${n}`, name, start_date: '2027-01-04', price_cents: 39900, contact_name: 'Pat Example', contact_email: 'pat@company.example', contact_phone: '(555) 010-0100', moved_on: '2026-12-18', set_up_on: '2026-12-22', trained_on: '2026-12-29', first_bill_on: '2027-01-04', already_on: null, ended_on: null, created_at: '2026-12-15T15:00:00Z', ...over })
 function customer(f: CompanyFacts | null, a: HqAccount | null, lastCallOn: string | null = null, openAsks = 0): HqCustomer {
-  const state = { card: a ? { startDate: a.start_date, steps: a as SetupDays, madeOn: a.created_at.slice(0, 10), lastCallOn } : null, usage: f ? { people: f.people, lastUsedOn: f.lastUsedAt?.slice(0, 10) ?? null } : null }
-  return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: setupLabel(state), lastCallOn, nextCallOn: a ? nextCallOn(a.start_date, lastCallOn) : null, openAsks, flags: flagsFor(state, TODAY) }
+  const state = { card: a ? { startDate: a.start_date, steps: a as SetupDays, madeOn: a.created_at.slice(0, 10), lastCallOn, alreadyOn: a.already_on, endedOn: a.ended_on } : null, usage: f ? { people: f.people, peopleLately: f.peopleLately, lastUsedOn: f.lastUsedAt?.slice(0, 10) ?? null } : null }
+  return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: setupLabel(state), lastCallOn, nextCallOn: a && !a.ended_on ? nextCallOn(a.start_date, lastCallOn, a.created_at.slice(0, 10)) : null, openAsks, flags: flagsFor(state, TODAY) }
 }
 const CUSTOMERS: HqCustomer[] = [
   customer(facts(1, 'Sample Outdoor Maintenance & Landscapes of the Gulf Coast', { addOns: ['Texting', 'The Gopher'] }), card(1, 'Sample Outdoor', { price_cents: 69800 }), null, 2),
   customer(facts(2, 'Example Exterior Cleaning', { plan: 'Essentials', people: 4, peopleLately: 0, lastUsedAt: '2027-01-28T14:00:00Z' }), card(2, 'Example Exterior', { price_cents: 19900 }), '2027-02-04'),
   customer(null, card(3, 'Placeholder Home Builders', { org_id: null, start_date: null, price_cents: null, moved_on: null, set_up_on: null, trained_on: null, first_bill_on: null, created_at: '2027-01-29T15:00:00Z' })),
+  customer(facts(5, 'Sample Plumbing', { people: 7, peopleLately: 6 }), card(5, 'Sample Plumbing', { already_on: '2027-01-05' }), '2027-02-03'),
+  customer(facts(6, 'Former Example Company', { people: 3, peopleLately: 0 }), card(6, 'Former Example Company', { ended_on: '2027-01-31' })),
   customer(facts(4, 'Test Roofing Company', { plan: 'Everything (no plan set)', people: 21, peopleLately: 18 }), null),
 ]
 const note = (n: number, kind: HqNote['kind'], body: string, on: string): HqNote => ({ id: `n${n}`, account_id: 'a1', kind, body, happened_on: on, created_at: `${on}T15:00:00Z`, created_by: n % 2 ? 'Nathan' : 'Evan', done_at: null, done_by: null })
@@ -36,12 +39,18 @@ const REQUESTS: HqRequest[] = [
 ]
 const NONE = { on: false, until: null, visits: ['2027-01-08T15:00:00Z', '2026-12-22T15:00:00Z'], door: null }
 
-export default function Harness({ searchParams }: { searchParams?: { screen?: string } }) {
+export default function Harness(props: { searchParams?: { screen?: string } }) {
+  return <><HarnessLook preset="pearl_sage" /><Screen {...props} /></>
+}
+
+function Screen({ searchParams }: { searchParams?: { screen?: string } }) {
   switch (searchParams?.screen) {
     case 'customer':
-      return <CustomerView customer={CUSTOMERS[0]} notes={NOTES} support={NONE} ready today={TODAY} crms={[]} />
+      return <CustomerView customer={CUSTOMERS[0]} notes={NOTES} support={NONE} ready today={TODAY} crms={[]} newPeople={2} />
     case 'new':
-      return <CustomerView customer={CUSTOMERS[2]} notes={[]} support={null} ready today={TODAY} crms={[{ orgId: 'c9', name: 'Placeholder Home Builders' }]} />
+      return <CustomerView customer={CUSTOMERS[2]} notes={[]} support={null} ready today={TODAY} crms={[{ orgId: 'c9', name: 'Placeholder Home Builders' }]} newPeople={2} />
+    case 'past':
+      return <CustomerView customer={CUSTOMERS[4]} notes={[]} support={{ on: null, until: null, visits: null, door: null }} ready today={TODAY} crms={[]} newPeople={2} />
     case 'people':
       return <HqShell at="people" newPeople={2}><PageHeader title="New people" className="pb-0" /><PeopleView requests={REQUESTS} ready /></HqShell>
     case 'sign-in':
@@ -49,7 +58,7 @@ export default function Harness({ searchParams }: { searchParams?: { screen?: st
     case 'code':
       return <SignInFrame title="Enter your code"><TwoStep need="challenge" /></SignInFrame>
     case 'empty':
-      return <HomeView customers={[{ ...CUSTOMERS[3], setup: 'Not set up yet' }]} ready={false} newPeople={0} day={TODAY} />
+      return <HomeView customers={[{ ...CUSTOMERS[5], setup: 'Not set up yet' }]} ready={false} newPeople={0} day={TODAY} />
     default:
       return <HomeView customers={CUSTOMERS} ready newPeople={2} day={TODAY} />
   }
