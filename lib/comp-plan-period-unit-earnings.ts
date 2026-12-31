@@ -21,6 +21,7 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { roundMoney } from '@/lib/money'
 import { addEasternDays } from '@/lib/weekly-payroll/cutoff'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { isMissingTable } from '@/lib/supabase/errors'
 
 export type HybridComponentForUnitPay = {
   type: string
@@ -599,6 +600,33 @@ export async function computePeriodUnitEarningsForUser(
     saleCount: saleLines.length,
     lines,
   })
+}
+
+/**
+ * Who could have been on a plan with per-unit pay between two days, from one read of the company's plans (each version of them), assignments
+ * and defaults. It only leaves out people who cannot have any: whoever it names is still worked out by `loadUnits`. A plan not among the
+ * company's own counts as per-unit, and so does everybody once a default plan is.
+ */
+export async function loadPeriodUnitHolders(admin: SupabaseClient, orgId: string): Promise<{ has: (userId: string, start: string, end: string) => boolean; any: (start: string, end: string) => boolean }> {
+  type Body = CompPlanForPeriodUnitPay
+  const bodyCols = 'plan_type, unit_type, unit_rate, hybrid_components'
+  const [plans, versions, assigned, defaults] = await Promise.all([
+    fetchSupabaseAllPages<Body & { id: string }>((a, b) => admin.from('comp_plans').select(`id, ${bodyCols}`).eq('org_id', orgId).order('id').range(a, b)),
+    fetchSupabaseAllPages<Body & { comp_plan_id: string }>((a, b) => admin.from('comp_plan_versions').select(`id, comp_plan_id, ${bodyCols}`).eq('org_id', orgId).order('id').range(a, b)),
+    fetchSupabaseAllPages<{ user_id: string; comp_plan_id: string; effective_from: string; effective_to: string | null }>((a, b) => admin.from('user_comp_plans').select('id, user_id, comp_plan_id, effective_from, effective_to').eq('org_id', orgId).order('id').range(a, b)),
+    admin.from('org_default_comp_plans').select('comp_plan_id').eq('org_id', orgId),
+  ])
+  // Before its database update there are no defaults (the same rule as the plan read itself).
+  if (defaults.error && !isMissingTable(defaults.error)) throw defaults.error
+  const none = new Set(plans.filter((p) => !planHasPeriodUnitPay(p)).map((p) => p.id))
+  for (const v of versions) if (planHasPeriodUnitPay(v)) none.delete(v.comp_plan_id)
+  const everybody = (defaults.data ?? []).some((d) => !none.has(d.comp_plan_id as string))
+  const spans = assigned.filter((a) => !none.has(a.comp_plan_id))
+  const during = (a: (typeof spans)[number], start: string, end: string) => a.effective_from.slice(0, 10) <= end && (!a.effective_to || a.effective_to.slice(0, 10) >= start)
+  return {
+    has: (userId, start, end) => everybody || spans.some((a) => a.user_id === userId && during(a, start, end)),
+    any: (start, end) => everybody || spans.some((a) => during(a, start, end)),
+  }
 }
 
 export type UnitEarnings = Map<string, { total: number; detail: PeriodUnitEarningsResult | null }>
