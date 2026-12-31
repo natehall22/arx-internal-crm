@@ -22,6 +22,8 @@ export type UpdatesViewer = {
   /** A setter at a company that knocks doors: on a phone Today sends them to the canvass app. */
   canvassToday: boolean
   canEditJobs: boolean
+  /** The company has rolls (service plans). */
+  rollsOn: boolean
   customerRecords: boolean
   /** Their home screen offers "New quote". */
   newQuote: boolean
@@ -72,6 +74,24 @@ const SCHEDULE_PICTURE: UpdatePictureSpec = {
 
 /** Newest first; updates of one day show in this order. */
 export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
+  {
+    id: 'roll-late-job',
+    date: '2026-12-31',
+    kind: 'improvement',
+    headline: 'Roll a late job from its own page, and see how many times each job was rolled.',
+    sentence: 'A job whose crew day passed has a Roll button at the top. Tap "Rolled" to see when, why and who.',
+    href: '/ops',
+    linkLabel: 'Open jobs',
+    for: (v) => v.rollsOn && v.canEditJobs && v.pages.has('/ops'),
+    picture: {
+      art: 'list',
+      title: 'Jobs',
+      rows: [
+        { label: 'Job A', note: 'Roll to Fri, Jan 1' },
+        { label: 'Job B', note: 'Crew Mon, Jan 4', tag: 'Rolled 3×' },
+      ],
+    },
+  },
   {
     id: 'reports-layout',
     date: '2026-12-28',

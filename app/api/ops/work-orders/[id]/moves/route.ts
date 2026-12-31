@@ -2,6 +2,7 @@ import { recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadMoveHistory } from '@/lib/work-order-moves-db'
@@ -21,5 +22,5 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const { canJobBoard } = await resolveOpsAccess(admin, ctx.authUser.id, profile)
   if (!canJobBoard) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   if (await recordHiddenFrom(admin, profile, params.id, workOrderInScope)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  return NextResponse.json({ moves: await loadMoveHistory(admin, profile.org_id, params.id) })
+  return NextResponse.json({ moves: await loadMoveHistory(admin, profile.org_id, params.id, 50, { timeZone: await loadOrgTimeZone(admin, profile.org_id) }) })
 }

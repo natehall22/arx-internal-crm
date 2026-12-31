@@ -5,6 +5,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
+import { SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { COUNTED_ROLL_KIND, isRollReason, type MoveHistoryEntry, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -63,26 +65,58 @@ export async function justMoved(admin: SupabaseClient, orgId: string, workOrderI
   return !error && (data ?? []).length > 0
 }
 
-const ROLL_PAGE = 1000
+type CountedMove = { work_order_id: string; reason: string | null; kind: string; from_date: string | null; to_date: string | null; moved_at: string }
+
+/** A roll put straight back (the Schedule's Undo) never happened: it is not counted. Both moves stay in the history. */
+function withoutUndone(rows: CountedMove[]): CountedMove[] {
+  const back = rows.filter((r) => r.kind !== COUNTED_ROLL_KIND)
+  const used = new Set<CountedMove>()
+  return rows.filter((r) => {
+    if (r.kind !== COUNTED_ROLL_KIND) return false
+    const undo = back.find((m) => {
+      const after = Date.parse(m.moved_at) - Date.parse(r.moved_at)
+      return !used.has(m) && m.work_order_id === r.work_order_id && m.from_date === r.to_date && m.to_date === r.from_date && after >= 0 && after <= UNDO_WINDOW_MS
+    })
+    if (undo) used.add(undo)
+    return !undo
+  })
+}
 
 /** Roll moves (kind 'roll') of some work orders: the ONLY thing "Rolled N×" counts. Empty when the table is not there yet. */
-async function loadRollMoves(admin: SupabaseClient, orgId: string, workOrderIds: string[]): Promise<Array<{ work_order_id: string; reason: string | null }>> {
-  const out: Array<{ work_order_id: string; reason: string | null }> = []
+async function loadRollMoves(admin: SupabaseClient, orgId: string, workOrderIds: string[]): Promise<CountedMove[]> {
   const db = orgDb(admin, orgId)
-  for (let i = 0; i < workOrderIds.length; i += CHUNK) {
-    for (let from = 0; ; from += ROLL_PAGE) {
-      const { data, error } = await db
-        .from('work_order_moves')
-        .select('work_order_id, reason')
-        .eq('kind', COUNTED_ROLL_KIND)
-        .in('work_order_id', workOrderIds.slice(i, i + CHUNK))
-        .order('id')
-        .range(from, from + ROLL_PAGE - 1)
-      if (error) return out
-      const rows = (data ?? []) as Array<{ work_order_id: string; reason: string | null }>
-      out.push(...rows)
-      if (rows.length < ROLL_PAGE) break
-    }
+  try {
+    const rows = await selectIn<CountedMove>(workOrderIds, (ids, from, to) =>
+      db.from('work_order_moves').select('work_order_id, reason, kind, from_date, to_date, moved_at').in('kind', [COUNTED_ROLL_KIND, 'move']).in('work_order_id', ids).order('id').range(from, to)
+    )
+    return withoutUndone(rows)
+  } catch {
+    return []
+  }
+}
+
+/** The crew work orders of some jobs (service visits are not a job's crews). Empty on a failed read. */
+export async function loadJobWorkOrders(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Array<{ id: string; job_id: string; trade: string }>> {
+  const db = orgDb(admin, orgId)
+  try {
+    const rows = await selectIn<{ id: string; job_id: string; trade: string; work_order_type: string | null }>(Array.from(new Set(jobIds.filter(Boolean))), (ids, from, to) =>
+      db.from('work_orders').select('id, job_id, trade, work_order_type').in('job_id', ids).not('trade', 'is', null).order('id').range(from, to)
+    )
+    return rows.filter((w) => w.work_order_type !== SERVICE_VISIT_TYPE)
+  } catch (e) {
+    console.error('[work-order-moves] job work orders not readable', e)
+    return []
+  }
+}
+
+/** job id → times rolled, all its crews together (only jobs with a count > 0): the same count as loadWorkOrderRollCounts, added up. */
+export async function loadJobRollCounts(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Map<string, number>> {
+  const orders = await loadJobWorkOrders(admin, orgId, jobIds)
+  const byOrder = await loadWorkOrderRollCounts(admin, orgId, orders.map((w) => w.id))
+  const out = new Map<string, number>()
+  for (const w of orders) {
+    const n = byOrder.get(w.id)
+    if (n) out.set(w.job_id, (out.get(w.job_id) ?? 0) + n)
   }
   return out
 }
@@ -94,17 +128,20 @@ export async function loadWorkOrderRollCounts(admin: SupabaseClient, orgId: stri
   return out
 }
 
-/** One work order's moves, newest first. Staff screens only (names of staff; a crew move shows the crew's name). */
-export async function loadMoveHistory(admin: SupabaseClient, orgId: string, workOrderId: string, limit = 50): Promise<MoveHistoryEntry[]> {
+/**
+ * The moves of one work order (or of a job's work orders), newest first. Staff screens only (names of staff; a crew move shows the
+ * crew's name). `timeZone` = the company's: each row then says which day it was moved. `trades` = work order id → trade label.
+ */
+export async function loadMoveHistory(admin: SupabaseClient, orgId: string, workOrderId: string | string[], limit = 50, opts: { timeZone?: string; trades?: Map<string, string> } = {}): Promise<MoveHistoryEntry[]> {
   const db = orgDb(admin, orgId)
   const { data, error } = await db
     .from('work_order_moves')
-    .select('id, from_date, to_date, reason, kind, moved_by, moved_by_sub_id, moved_at')
-    .eq('work_order_id', workOrderId)
+    .select('id, work_order_id, from_date, to_date, reason, kind, moved_by, moved_by_sub_id, moved_at')
+    .in('work_order_id', Array.isArray(workOrderId) ? workOrderId : [workOrderId]) // id-list-ok: one work order, or one job's crews
     .order('moved_at', { ascending: false })
     .limit(Math.min(Math.max(limit, 1), 200))
   if (error) return []
-  const rows = (data ?? []) as Array<{ id: string; from_date: string | null; to_date: string | null; reason: string | null; kind: string; moved_by: string | null; moved_by_sub_id: string | null; moved_at: string }>
+  const rows = (data ?? []) as Array<{ id: string; work_order_id: string; from_date: string | null; to_date: string | null; reason: string | null; kind: string; moved_by: string | null; moved_by_sub_id: string | null; moved_at: string }>
   const userIds = Array.from(new Set(rows.map((r) => r.moved_by).filter((x): x is string => !!x)))
   const subIds = Array.from(new Set(rows.map((r) => r.moved_by_sub_id).filter((x): x is string => !!x)))
   const [users, subs] = await Promise.all([
@@ -122,6 +159,8 @@ export async function loadMoveHistory(admin: SupabaseClient, orgId: string, work
     kind: r.kind === 'roll' || r.kind === 'shift' || r.kind === 'auto_roll' ? r.kind : 'move',
     by: r.moved_by ? (who.get(r.moved_by) ?? null) : r.moved_by_sub_id ? (who.get(r.moved_by_sub_id) ?? null) : null,
     at: r.moved_at,
+    ...(opts.timeZone ? { day: ymdInZone(new Date(r.moved_at), opts.timeZone) } : {}),
+    ...(opts.trades?.has(r.work_order_id) ? { trade: opts.trades.get(r.work_order_id) } : {}),
   }))
 }
 

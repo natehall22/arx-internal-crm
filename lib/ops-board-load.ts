@@ -16,6 +16,7 @@ import { enrichOpsJobsWithMeasureSoldSquaresFallback, enrichOpsJobsWithSoldSquar
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { loadJobRollCounts } from '@/lib/work-order-moves-db'
 
 /** Requests the whole Jobs page, or one refresh, may have out at a time (every client it reads with shares it: `capReads`). */
 export const BOARD_READS_AT_ONCE = 12
@@ -93,7 +94,8 @@ export async function loadOpsBoardJobs(
 
   // Each step writes its own fields on the jobs and reads only what the jobs read brought, so they run side by side. The exception:
   // the measured-squares fallback reads the sold squares the step before it writes, so those two stay in order.
-  const [catchUp, invoiceFacts, payments, ownerById, tradeList] = await Promise.all([
+  const features = loadOrgFeatures(admin, orgId)
+  const [catchUp, invoiceFacts, payments, ownerById, rollCounts, tradeList] = await Promise.all([
     // Off by default (company setting): when off this is one settings read.
     opts.catchUp ? attachBoardCatchUps(admin, orgId, profile, jobs) : null,
     // Invoice sales tax owed on top of the sale amount, hourly and builder billing (lib/job-invoice-tax.ts): the paid chip.
@@ -107,6 +109,11 @@ export async function loadOpsBoardJobs(
         return new Map<string, string | null | undefined>()
       }
     ),
+    // "Rolled N×" per job, one bulk read for the page, only where rolls are on. A failed read just shows none.
+    features.then((f) => (f.servicePlans ? loadJobRollCounts(admin, orgId, jobIds) : null)).catch((e) => {
+      console.warn('[ops board] could not read roll counts', e)
+      return null
+    }),
     enrichJobsWithTrades(admin, orgId, jobs),
     enrichOpsJobsWithSoldSquares(db, orgId, jobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(db, orgId, jobs)),
     enrichJobsWithCategory(admin, orgId, jobs),
@@ -115,7 +122,7 @@ export async function loadOpsBoardJobs(
     // `needs_materials`, only for companies where it depends on what was sold.
     enrichJobsWithMaterialsNeed(admin, orgId, jobs),
     // Costs only for a company that has job costs: nothing about them reaches the board otherwise.
-    access.canViewJobFinancials ? loadOrgFeatures(admin, orgId).then((f) => (f.jobCosts ? enrichJobsWithCostLedger(admin, orgId, jobs) : null)) : null,
+    access.canViewJobFinancials ? features.then((f) => (f.jobCosts ? enrichJobsWithCostLedger(admin, orgId, jobs) : null)) : null,
   ])
 
   // books stays true: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate it on money:record).
@@ -128,6 +135,7 @@ export async function loadOpsBoardJobs(
         ...job,
         owner_user_id: ownerById.get(job.id),
         ...(payments ? { collected_cents: payments.collected[job.id] || 0, last_payment_at: payments.lastPayment[job.id] ?? null } : {}),
+        ...(rollCounts?.get(job.id) ? { roll_count: rollCounts.get(job.id) } : {}),
         invoice_tax_cents: facts?.taxCents ?? 0,
         job_price: jobRevenueDollars(job.sale_amount, facts),
         tm_invoiced_cents: billed.timeAndMaterialsInvoicedCents,

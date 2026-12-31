@@ -26,7 +26,8 @@ import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
 import { heldCrewToken, notifyScheduleChange } from '@/lib/schedule-notices'
 import { orgDb } from '@/lib/supabase/org-db'
 import { justMoved, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
-import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
+import { personMoveKind, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
+import { loadOrgFeatures } from '@/lib/org-features'
 
 export type AssignInput = {
   workOrderId: string
@@ -203,8 +204,13 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
 
   // An already-scheduled order that lands on another day is a move: log it (only now that the row really changed).
   if (trade.scheduled_date && trade.scheduled_date !== effectiveDate) {
+    // No kind sent = a person changed the day. Where rolls are on, moving unfinished work later once its day has come is a roll.
+    let kind: MoveKind = input.kind ?? 'move'
+    if (!input.kind && personMoveKind(trade.scheduled_date, effectiveDate, await orgTodayYmd(adminClient, orgId, ctx.now ?? new Date())) === 'roll') {
+      if ((await loadOrgFeatures(adminClient, orgId).catch(() => null))?.servicePlans) kind = 'roll'
+    }
     await recordWorkOrderMoves(adminClient, orgId, [
-      { workOrderId: trade.id, from: trade.scheduled_date, to: effectiveDate, reason: input.reason ?? null, kind: input.kind ?? 'move', userId: ctx.by?.userId ?? null, subId: ctx.by?.subId ?? null },
+      { workOrderId: trade.id, from: trade.scheduled_date, to: effectiveDate, reason: input.reason ?? null, kind, userId: ctx.by?.userId ?? null, subId: ctx.by?.subId ?? null },
     ])
   }
 

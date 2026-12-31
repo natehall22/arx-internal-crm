@@ -1288,7 +1288,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const setter = searchParams?.who === 'setter'
       const viewer: UpdatesViewer = {
         pages: new Set(setter ? ['/today', '/canvass', '/team'] : ['/today', '/canvass', '/team', '/ops/schedule', '/customers', '/my-pay', '/reports']),
-        fieldRole: setter, crewOnly: false, canvassToday: false, opensToday: !setter, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
+        fieldRole: setter, crewOnly: false, canvassToday: false, opensToday: !setter, leadsCrew: !setter, canEditJobs: !setter, rollsOn: !setter, customerRecords: !setter, newQuote: !setter,
         reports: new Set(setter ? [] : ['profit-by-builder']), canExport: !setter,
       }
       return (

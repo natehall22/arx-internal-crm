@@ -48,6 +48,7 @@ async function loadBaseViewer(admin: SupabaseClient, userId: string, profile: Pr
     canvassToday,
     leadsCrew: ledCrews > 0,
     canEditJobs: ops.canEditJobs,
+    rollsOn: !!orgProfile.features.servicePlans,
     customerRecords: canAccessCustomerRecordsFromPermissionNames(perms),
     newQuote: !!quickCreate.quote,
     reports: new Set(),

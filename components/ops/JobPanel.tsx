@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { CalendarDays } from 'lucide-react'
 
 import JobHistoryList from '@/components/ops/JobHistoryList'
+import MoveHistory from '@/components/schedule/MoveHistory'
 import JobChecklistTab from '@/components/ops/JobChecklistTab'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import PhoneLink from '@/components/PhoneLink'
@@ -97,6 +98,7 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
         </PanelFact>
         {ownerName !== undefined ? <PanelFact label="Owner" empty={!ownerName}>{ownerName ?? 'No owner'}</PanelFact> : null}
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
+        {job.roll_count ? <PanelFact label="Rolled"><MoveHistory key={job.id} jobId={job.id} rolls={job.roll_count} /></PanelFact> : null}
         {job.sale_amount ? <PanelFact label="Price">{formatMoney(job.sale_amount)}</PanelFact> : null}
       </div>
       <AddressFact address={job.address_text} lat={job.lat} lng={job.lng} />

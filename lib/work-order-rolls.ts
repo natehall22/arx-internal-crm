@@ -8,7 +8,7 @@
  * so a daylight-saving change cannot shift a roll.
  */
 import { addWorkdays, isWorkday, nextWorkdayOnOrAfter } from '@/lib/job-schedule'
-import { calendarDaySpan } from '@/lib/job-trades'
+import { INSTALL_DAY_OPTIONS, calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export const ROLL_REASONS = ['site_not_ready', 'weather', 'builder_asked', 'other'] as const
@@ -84,7 +84,38 @@ export function rolledLabel(count: number | null | undefined): string | null {
   return n > 0 ? `Rolled ${n}×` : null
 }
 
+/**
+ * THE rule for what a person's date change counts as (the Change window, a drag, the Move sheet, the AI: every move that is not a
+ * Roll tap, a rain shift or the nightly run). Moving unfinished work LATER once its day has come is a roll; changing a future day,
+ * or moving it earlier, is a plain move. Only job crews, and only where rolls are on (lib/install-schedule-assign.ts).
+ */
+export function personMoveKind(from: string, to: string, today: string): 'roll' | 'move' {
+  return from <= today && to > from ? 'roll' : 'move'
+}
+
+/** The roll filter of a list (work orders, Projects): one set of buckets. */
+export const ROLLED_FILTER_OPTIONS = [
+  { value: 'none', label: 'Never rolled' },
+  { value: 'few', label: 'Rolled 1–2×' },
+  { value: 'many', label: 'Rolled 3+×' },
+]
+export const rolledBucket = (count: number | null | undefined): 'none' | 'few' | 'many' => ((count ?? 0) >= 3 ? 'many' : (count ?? 0) > 0 ? 'few' : 'none')
+
+/**
+ * Should a company WITHOUT service plans be offered Roll on a crew whose last day has passed? Off (those screens are unchanged).
+ * This is the one switch: the job page's crew list and the roll route both read it.
+ */
+export const LATE_ROLL_FOR_EVERY_COMPANY = false
+
+export function rollOffered(servicePlansOn: boolean, crewIsLate: boolean, everyCompany: boolean = LATE_ROLL_FOR_EVERY_COMPANY): boolean {
+  return servicePlansOn || (everyCompany && crewIsLate)
+}
+
 export type MoveHistoryEntry = {
+  /** The company's day the move was made. */
+  day?: string
+  /** The crew's trade, when the list covers a whole job. */
+  trade?: string
   id: string
   from: string | null
   to: string | null
@@ -94,13 +125,26 @@ export type MoveHistoryEntry = {
   at: string
 }
 
+type CrewDays = { status: string; scheduled_date: string | null; install_days: unknown }
+
 /**
- * May this trade work order be rolled now? Scheduled, with a day, and not a multi-day crew already past its first day
- * (rolling the START of a crew that is on day 2+ would move work already done).
+ * May a person roll this trade work order now? Scheduled, with a day, and not a multi-day crew in the MIDDLE of its days (rolling
+ * its start would move work already done). One whose last day has passed can be rolled, saying how many days are left.
  */
-export function canRollTrade(t: { status: string; scheduled_date: string | null; install_days: unknown }, today: string): boolean {
+export function canRollTrade(t: CrewDays, today: string): boolean {
   if (t.status !== 'scheduled' || !t.scheduled_date) return false
-  return !(calendarDaySpan(t.install_days) > 1 && t.scheduled_date < today)
+  const midway = calendarDaySpan(t.install_days) > 1 && t.scheduled_date < today && !needsDaysLeft(t, today)
+  return !midway
+}
+
+/** A crew of more than one day whose LAST day has passed: rolling its full length again is wrong, so a roll must say the days left. */
+export function needsDaysLeft(t: { scheduled_date: string | null; install_days: unknown }, today: string): boolean {
+  return !!t.scheduled_date && calendarDaySpan(t.install_days) > 1 && tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < today
+}
+
+/** The days-left answers: the scheduler's own lengths, never more than the crew was booked for. */
+export function daysLeftOptions(installDays: unknown): InstallDays[] {
+  return INSTALL_DAY_OPTIONS.filter((d) => d <= installDaysOrDefault(installDays))
 }
 
 /** The last calendar day a trade work order is booked on (a 1½ / 2 day crew spans two consecutive dates; the invite does the same). */

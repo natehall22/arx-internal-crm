@@ -13,7 +13,7 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { formatDate } from '@/lib/format'
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { computeWorkOrderStats, woDoneSoFar, woNewSoFar, workOrderTiles } from '@/lib/work-order-tiles'
-import { rolledLabel } from '@/lib/work-order-rolls'
+import { rolledLabel, ROLLED_FILTER_OPTIONS, rolledBucket } from '@/lib/work-order-rolls'
 
 interface WorkOrder {
   id: string
@@ -109,7 +109,7 @@ function peopleFilters(rows: WorkOrder[], rollsEnabled: boolean): TableFilter<Wo
     { key: 'tech', label: 'Tech', options: opts((w) => (w.assigned_user ? { id: w.assigned_user.id, name: w.assigned_user.full_name } : null)), accessor: (w) => w.assigned_user?.id },
     { key: 'crew', label: 'Crew', options: opts((w) => (w.assigned_sub ? { id: w.assigned_sub.id, name: w.assigned_sub.company_name } : null)), accessor: (w) => w.assigned_sub?.id },
     { key: 'customer', label: 'Customer', options: opts((w) => (w.customers ? { id: w.customers.id, name: w.customers.name } : null)), accessor: (w) => w.customers?.id },
-    ...(rollsEnabled ? [{ key: 'rolled', label: 'Rolled', options: [{ value: 'none', label: 'Never rolled' }, { value: 'few', label: 'Rolled 1–2×' }, { value: 'many', label: 'Rolled 3+×' }], accessor: (w) => ((w.roll_count ?? 0) >= 3 ? 'many' : (w.roll_count ?? 0) > 0 ? 'few' : 'none') } as TableFilter<WorkOrder>] : []),
+    ...(rollsEnabled ? [{ key: 'rolled', label: 'Rolled', options: ROLLED_FILTER_OPTIONS, accessor: (w) => rolledBucket(w.roll_count) } as TableFilter<WorkOrder>] : []),
   ]
 }
 

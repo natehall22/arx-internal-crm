@@ -27,6 +27,7 @@ import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-s
 import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { cn } from '@/lib/cn'
+import { rolledLabel } from '@/lib/work-order-rolls'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { boardJobCollection } from '@/lib/job-status'
 import { COST_STATE_LABEL, jobCostState } from '@/lib/job-cost-state'
@@ -34,6 +35,10 @@ import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type
 
 /** Cards across the page when one stage has it to itself. */
 const CARD_GRID = 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+
+/** The same table with a "Rolled" column, for companies where rolls are on. */
+const TABLE_COLS_ROLLS =
+  'xl:grid xl:grid-cols-[minmax(0,1fr)_7rem_6.25rem_8.5rem_5.25rem_5.5rem_3.25rem_8.5rem] xl:items-center xl:gap-x-3 min-[1700px]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_8.5rem_7rem_11rem_5.5rem_5.5rem_3.25rem_8.5rem]'
 
 /** A column shows this many cards, then this many more per "Show more" (so 200 jobs stay quick). */
 const COLUMN_CAP = 20
@@ -85,6 +90,8 @@ export type WorkListContext = {
   filtering?: boolean
   /** The Developments page opens for this person: development cards link to it. */
   canOpenDevelopments?: boolean
+  /** Rolls are on (service plans): the list has its "Rolled" column. A card says "Rolled N×" whenever the job carries a count. */
+  rolls?: boolean
   /** Open a job in the side panel. Left out = rows go to the job page. */
   onOpen?: (jobId: string) => void
 }
@@ -296,6 +303,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       )}
     </Link>
   )
+  const rolledText = rolledLabel(job.roll_count)
+  const rolled = rolledText ? <span data-testid="rolled" className="inline-flex w-fit whitespace-nowrap rounded-full bg-[#ffedd5] px-2.5 py-0.5 text-ui-sm font-semibold text-[#7c2d12]">{rolledText}</span> : null
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
   // The link names the job's day, so the schedule opens on it.
   const board = ctx.scheduleHref ?? '/ops/schedule'
@@ -334,6 +343,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
             {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center justify-end rounded-ui underline underline-offset-4 [@media(pointer:fine)]:min-h-0 [@media(pointer:fine)]:min-w-0">{date}</Link> : date}</span> : null}
           </div>
         ) : null}
+        {rolled}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
         {costGap ? <p className="text-ui-sm text-ink" data-cost-gap>{costGap}</p> : null}
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
@@ -356,7 +366,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   }
   // Below the table width the same cells wrap: name and price first, then trade, date, status and owner, then the button.
   return (
-    <li {...shared} className={cn('group/job flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-3 text-ui-sm text-ink hover:bg-inset sm:px-4 xl:py-1.5', TABLE_COLS)}>
+    <li {...shared} className={cn('group/job flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-3 text-ui-sm text-ink hover:bg-inset sm:px-4 xl:py-1.5', ctx.rolls ? TABLE_COLS_ROLLS : TABLE_COLS)}>
       {/* The certificate button rides with the customer, so the action column only has to hold one button. */}
       <div className="order-1 flex min-w-0 grow basis-[calc(100%-8rem)] items-center gap-2 xl:order-none">
         <div className="min-w-0 grow">
@@ -377,6 +387,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1 xl:truncate" /> : null}
       </div>
       <div className={cn('order-2 ml-auto text-right xl:order-none xl:ml-0', !price && 'hidden xl:block')}>{price}</div>
+      {ctx.rolls ? <div className={cn('order-3 xl:order-none', !rolled && 'hidden xl:block')}>{rolled}</div> : null}
       <div className={cn('order-4 ml-auto xl:order-none xl:ml-0', !owner && 'hidden xl:block')}>{owner}</div>
       <div className={cn('order-5 flex basis-full justify-end xl:order-none xl:basis-auto', !action && 'hidden xl:flex')}>{action}</div>
       {lot ? <div className="hidden min-w-0 xl:col-span-full xl:block min-[1700px]:hidden">{address}</div> : null}
@@ -462,17 +473,20 @@ export function WorkList({
   stuck?: boolean
 }) {
   // The table's own order (date or price); off = most urgent first, as the board.
-  const [sort, setSort] = useState<{ by: 'date' | 'price'; down: boolean } | null>(null)
+  const [sort, setSort] = useState<{ by: 'date' | 'price' | 'rolled'; down: boolean } | null>(null)
   const sorted = (jobs: OpsBoardJob[]) => {
     if (!sort || view !== 'list') return jobs
-    const key = (j: OpsBoardJob) => (sort.by === 'date' ? (j.scheduled_date ?? '') : Number(j.sale_amount ?? 0))
-    // Jobs with no date or price stay at the end either way.
+    const key = (j: OpsBoardJob) => (sort.by === 'date' ? (j.scheduled_date ?? '') : Number((sort.by === 'price' ? j.sale_amount : j.roll_count) ?? 0))
+    // Jobs with no date, price or roll stay at the end either way.
     return [...jobs].sort((a, b) => Number(!key(a)) - Number(!key(b)) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (sort.down ? -1 : 1))
   }
-  const sortButton = (by: 'date' | 'price', label: string, className?: string) => (
+  const sortButton = (by: 'date' | 'price' | 'rolled', label: string, className?: string) => (
     <button
       type="button"
-      onClick={() => setSort((s) => (s?.by !== by ? { by, down: by === 'price' } : s.down === (by === 'price') ? { by, down: !s.down } : null))}
+      onClick={() => {
+        const first = by !== 'date' // money and rolls: most first
+        setSort((s) => (s?.by !== by ? { by, down: first } : s.down === first ? { by, down: !s.down } : null))
+      }}
       aria-label={`Sort by ${label.toLowerCase()}${sort?.by === by ? `, now ${sort.down ? 'high to low' : 'low to high'}` : ''}`}
       className={cn('inline-flex min-h-9 items-center gap-1 rounded-ui font-semibold hover:underline', className)}
     >
@@ -549,8 +563,8 @@ export function WorkList({
   // ONE table: the heading row stays at the top under the search box while the jobs scroll.
   return (
     <div data-testid="job-table" className="look-card rounded-card border border-surface-line bg-surface shadow-card">
-      <div data-testid="table-head" className={cn('sticky top-[3.75rem] z-10 hidden rounded-t-card bg-surface px-4 py-0.5 text-ui-sm font-semibold text-ink', TABLE_COLS)}>
-        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}<span>Status</span>{sortButton('price', 'Price', 'justify-self-end')}<span>Owner</span><span />
+      <div data-testid="table-head" className={cn('sticky top-[3.75rem] z-10 hidden rounded-t-card bg-surface px-4 py-0.5 text-ui-sm font-semibold text-ink', ctx.rolls ? TABLE_COLS_ROLLS : TABLE_COLS)}>
+        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}<span>Status</span>{sortButton('price', 'Price', 'justify-self-end')}{ctx.rolls ? sortButton('rolled', 'Rolled', 'justify-self-start') : null}<span>Owner</span><span />
       </div>
       {sections}
     </div>
