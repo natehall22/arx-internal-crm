@@ -12,6 +12,7 @@ import { TEAM_TONE } from '@/components/team/TeamList'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/field'
+import { PhotoField } from '@/components/ui/photo-field'
 import { PanelCard, SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
@@ -107,6 +108,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
   // An empty day and an empty week are one short block, not two cards of zeros.
   const quiet = data.schedule?.length === 0 && !!(data.numbers || data.hours) && !(data.hours && parseFloat(data.hours) > 0) && Object.values(data.numbers ?? {}).every((n) => !n)
   const userId = entry.id.split(':')[1]
+  const avatar = (url: string | null) => <EntryAvatar entry={entry} online={data.presence?.online ?? false} idle={data.presence?.tier === 'online'} size="xl" photo={url} />
   const busyRef = useRef(false)
   const [allDeals, setAllDeals] = useState(false)
   const act = async (url: string, method: string, body: unknown, done: string, after: () => void) => {
@@ -134,7 +136,9 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-1 text-center">
-        <EntryAvatar entry={entry} online={data.presence?.online ?? false} idle={data.presence?.tier === 'online'} size="xl" />
+        {data.photo?.canEdit ? (
+          <PhotoField layout="thumb" center heic endpoint={`/api/sisu/people/${userId}/photo`} name={entry.name} imageUrl={data.photo.url} canEdit onChange={reload} picture={avatar} />
+        ) : avatar(data.photo?.url ?? null)}
         <h2 className="break-words pt-1 text-2xl font-semibold text-ink">{entry.name}</h2>
         <p className="text-ui-base text-ink-muted">{heroLine(entry)}</p>
       </div>

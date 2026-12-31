@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
+import { refuseSubLogin } from '@/lib/sisu-route-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,6 +24,8 @@ export async function GET(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const sub = refuseSubLogin(authContext.profile)
+    if (sub) return sub
     const featureOff = await orgFeatureOffResponse(authContext.profile.org_id, 'incentives')
     if (featureOff) return featureOff
 

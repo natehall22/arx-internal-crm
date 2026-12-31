@@ -5,10 +5,24 @@ import * as React from 'react'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { PhotoBanner } from '@/components/ui/photo-banner'
+import { heicToJpeg, isHeicFile } from '@/lib/inspection-report/image-client'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
 const TYPES = ACCEPT.split(',')
+/** Also lets an iPhone HEIC be picked; `readyPhoto` turns it into a JPEG. */
+export const ACCEPT_WITH_HEIC = `${ACCEPT},image/heic,image/heif,.heic,.heif`
+
+/** Shrunk for upload; an iPhone HEIC the browser could not open itself is converted first. */
+export async function readyPhoto(file: File): Promise<File> {
+  const small = await shrinkFileForUpload(file)
+  if (!isHeicFile(small)) return small
+  try {
+    return await shrinkFileForUpload(await heicToJpeg(small))
+  } catch {
+    throw new Error('This iPhone photo could not be opened here. Pick another one, or save it as a JPEG first.')
+  }
+}
 
 export type PhotoChange = { image_url: string | null; updated_at?: string | null }
 
@@ -28,6 +42,9 @@ export function PhotoField({
   onChange,
   hint = 'One photo, shown on this card for customers',
   stackOnPhone = false,
+  heic = false,
+  picture,
+  center = false,
 }: {
   endpoint: string
   name: string
@@ -36,6 +53,12 @@ export function PhotoField({
   layout?: 'thumb' | 'card'
   /** Thumb layout on a phone: the picture itself is the add / change button, with only Remove under it. */
   stackOnPhone?: boolean
+  /** iPhone HEIC photos may be picked too (converted here before sending). */
+  heic?: boolean
+  /** Thumb layout: draw the picture yourself (a person's round photo or initials) instead of the 40px square. */
+  picture?: (url: string | null) => React.ReactNode
+  /** Thumb layout: the buttons sit under the picture, in the middle. */
+  center?: boolean
   /** The row's save version the screen holds (plan templates): sent with the change; a row that moved on answers 409. */
   expectedUpdatedAt?: string | null
   onChange?: (c: PhotoChange) => void
@@ -60,7 +83,7 @@ export function PhotoField({
     setNote(null)
     try {
       // The type is checked AFTER shrinking: a phone photo (HEIC) that the browser can convert becomes a JPEG first.
-      const shrunk = await shrinkFileForUpload(file)
+      const shrunk = await (heic ? readyPhoto(file) : shrinkFileForUpload(file))
       if (!TYPES.includes(shrunk.type)) throw new Error('Use a JPEG, PNG, WebP or GIF picture')
       const form = new FormData()
       form.append('file', shrunk)
@@ -68,8 +91,9 @@ export function PhotoField({
       const res = await fetch(endpoint, { method: 'POST', body: form })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Upload failed')
-      setUrl(data.image_url)
-      onChange?.({ image_url: data.image_url, updated_at: data.updated_at })
+      const next: string | null = data.image_url ?? data.photo_url ?? null
+      setUrl(next)
+      onChange?.({ image_url: next, updated_at: data.updated_at })
       if (files.length > 1) setNote('Only one photo is kept, so the first one was used')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed')
@@ -120,7 +144,7 @@ export function PhotoField({
             <FileDropZone
               multiple={false}
               converts
-              accept={ACCEPT}
+              accept={heic ? ACCEPT_WITH_HEIC : ACCEPT}
               compact={!!url}
               disabled={busy}
               label={url ? 'Change photo — tap or drop a new one here' : 'Drop a photo here or tap to choose'}
@@ -141,7 +165,9 @@ export function PhotoField({
     )
   }
 
-  const thumbnail = (
+  const thumbnail = picture ? (
+    <span className={`relative block rounded-full ${over ? 'ring-4 ring-brand-700' : ''}`}>{picture(url)}{spinner}</span>
+  ) : (
     <div className={`relative flex ${stackOnPhone ? 'max-sm:h-11 max-sm:w-11' : ''} h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border bg-gray-50 ${over ? 'border-brand-700' : 'border-gray-200'}`}>
       {url ? (
         <img src={url} alt={name} className="h-full w-full object-cover" />
@@ -155,10 +181,10 @@ export function PhotoField({
   )
   if (!canEdit) return thumbnail
   return (
-    <div className={`flex items-center gap-2 ${stackOnPhone ? 'max-sm:flex-col max-sm:gap-0' : ''}`}>
+    <div className={`flex items-center ${center ? 'flex-col gap-1' : picture ? 'gap-4' : 'gap-2'} ${stackOnPhone ? 'max-sm:flex-col max-sm:gap-0' : ''}`}>
       <button
         type="button"
-        aria-label={stackOnPhone ? `${url ? 'Change' : 'Add'} photo of ${name}` : undefined}
+        aria-label={stackOnPhone || picture ? `${url ? 'Change' : 'Add'} photo of ${name}` : undefined}
         onClick={() => inputRef.current?.click()}
         disabled={busy}
         className="disabled:cursor-wait"
@@ -179,7 +205,7 @@ export function PhotoField({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT}
+        accept={heic ? ACCEPT_WITH_HEIC : ACCEPT}
         className="hidden"
         onChange={(e) => {
           const f = Array.from(e.target.files ?? [])
@@ -187,9 +213,9 @@ export function PhotoField({
           void upload(f)
         }}
       />
-      <div className="flex flex-col text-sm">
+      <div className={picture ? `flex flex-wrap items-center gap-x-4 text-ui-base font-semibold ${center ? 'justify-center text-center' : ''}` : 'flex flex-col text-sm'}>
         <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className={`min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed ${stackOnPhone ? 'max-sm:hidden' : ''}`}>
-          {busy ? 'Uploading…' : url ? 'Change' : 'Add photo'}
+          {busy ? 'Uploading…' : url ? (picture ? 'Change photo' : 'Change') : 'Add photo'}
         </button>
         {url ? (
           <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap text-left text-red-700 hover:text-red-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">

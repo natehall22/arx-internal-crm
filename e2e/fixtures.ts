@@ -806,6 +806,7 @@ export const HARNESS_INCENTIVES = {
   ],
   earnedBadges: [],
   isSetterLike: false,
+  photo: { url: null },
   approvedBonuses: [{ id: 'b1', bonus_type: 'spiff', amount: 250, source_id: null, status: 'approved', scheduled_pay_date: '2026-10-30' }],
   metricsAsOf: new Date().toISOString(),
 }
@@ -820,6 +821,14 @@ export const HARNESS_MY_BADGES = [
 export const HARNESS_PROFILE_BADGES = [
   { id: 'ub2', badge_id: 'b2', awarded_at: '2026-12-14T18:00:00+00:00', by_hand: false, note: null, incentive_badges: { name: 'Door machine', description: null, icon_key: 'target', color_hex: '#1D4ED8', image_url: null, criteria_type: 'doors_knocked_milestone', criteria_value: 300 } },
 ]
+/** A person's photo (made up): the phone spec answers these addresses with a picture. */
+export const HARNESS_FACE = (id: string) => `/api/sisu/people/${id}/photo?v=1`
+/** `/api/sisu/leaderboard?metric=points`: everyone on one board, a tie, long names, somebody at 0, some with a photo. */
+export const HARNESS_POINTS_BOARD = (() => {
+  const row = (user_id: string, full_name: string, role: string, points: number, rank: number, previous_rank: number, photo = false) => ({ user_id, full_name, role, primary_metric: points, points, doors_knocked: 0, rank, previous_rank, rank_change: previous_rank - rank, badge_count: rank === 1 ? 4 : 0, photo_url: photo ? HARNESS_FACE(user_id) : null })
+  const all = [row('u9', 'Jordan Hernandez', 'setter', 1240, 1, 2, true), row('u1', 'Bartholomew Featherstonehaugh-Smythe', 'sales_rep', 985, 2, 1, true), row('u8', 'Sam Setter', 'setter', 985, 2, 3), row('u7', 'Priya Raman', 'sales_rep', 310, 4, 4, true), row('u6', 'Owen Pratt', 'canvasser', 0, 5, 5)]
+  return { setters: all.filter((r) => r.role !== 'sales_rep'), closers: all.filter((r) => r.role === 'sales_rep'), all, metric: 'points', scope: 'national', movementWindow: 'today', asOf: new Date().toISOString() }
+})()
 export const HARNESS_LEADERBOARD = {
   setters: [
     { user_id: 'u9', full_name: 'Jordan Setter-Longname Hernandez', role: 'setter', primary_metric: 14, doors_knocked: 480, rank: 1, badge_count: 2 },
@@ -1698,9 +1707,9 @@ export const HARNESS_SISU_CONTEST = {
     id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', format: 'blitz', formatLabel: 'Blitz', metric: 'doors', metricLabel: 'Doors',
     startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', timeZone: 'America/New_York',
     rows: [
-      SISU_ROW('u2', 'Bartholomew Featherstonehaugh-Smythe', 1, 41),
+      SISU_ROW('u2', 'Bartholomew Featherstonehaugh-Smythe', 1, 41, { photoUrl: HARNESS_FACE('u2') }),
       SISU_ROW('u1', 'Riley Setter', 2, 38, { isMe: true }),
-      SISU_ROW('u3', 'Jordan Canvasser', 3, 22),
+      SISU_ROW('u3', 'Jordan Canvasser', 3, 22, { photoUrl: HARNESS_FACE('u3') }),
       SISU_ROW('u4', 'Sam Closer', 3, 22),
     ],
     teams: null,

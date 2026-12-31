@@ -18,6 +18,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { placeLines, type PlaceableLine } from '@/lib/crew-incentives-db'
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
+import { loadPersonPhotos } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
@@ -341,7 +342,7 @@ const teamNamesOf = (entrants: EntrantRow[], names: Map<string, string>) =>
 // Live board
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type BoardRow = { userId: string; name: string; rank: number; value: number; place: number | null; isMe: boolean; team: string | null }
+export type BoardRow = { userId: string; name: string; rank: number; value: number; place: number | null; isMe: boolean; team: string | null; /** App address of their photo (needs sign-in), or null. */ photoUrl?: string | null }
 export type ContestBoard = {
   id: string
   name: string
@@ -422,6 +423,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     const { data: p } = await db.from('sisu_contests').select('id, name').eq('id', contest.parent_id).maybeSingle()
     if (p) parent = p as { id: string; name: string }
   }
+  const photos = await loadPersonPhotos(admin, orgId, rows.map((r) => r.userId))
   return {
     id: contest.id,
     name: contest.name,
@@ -432,7 +434,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     startsAt: contest.starts_at,
     endsAt: contest.ends_at,
     phase,
-    rows,
+    rows: rows.map((r) => ({ ...r, photoUrl: photos.get(r.userId) ?? null })),
     teams,
     rewards: rewardLabels(rewards, admins, payrollOff),
     myReward: mine && contest.placed_at && mine.place ? rewardWords({ cashCents: Math.round(Number(mine.cash_amount ?? 0) * 100), points: mine.points_awarded, prize: mine.prize }, { showCash: true, payrollOff }) || null : null,

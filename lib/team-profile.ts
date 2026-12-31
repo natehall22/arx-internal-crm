@@ -11,6 +11,7 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
+import { loadPersonPhoto } from '@/lib/entity-photo'
 import { signPhotoPreviews } from '@/lib/files/photo-preview-db'
 import { isCostFile } from '@/lib/files/cost-files'
 import { signStoredDocument } from '@/lib/files/stored-document'
@@ -20,6 +21,7 @@ import { loadOrgFeatures } from '@/lib/org-features'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { OPEN_DEAL_STATUSES } from '@/lib/pipeline-stage'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { teamAccessOf } from '@/lib/team-access'
@@ -47,6 +49,8 @@ export type TeamProfile = {
   activity: Array<{ label: string; at: string; href: string | null }> | null
   crew: { members: Array<{ name: string; status: TeamStatus | null; hours: string | null }>; photos: string[] | null; thumbs?: Array<string | null> } | null
   admin: { editHref: string | null; resetTwoStep: boolean; deactivate: boolean; payHref: string | null } | null
+  /** Their Sisu photo. null = not a person, Sisu is off, or photos are not set up. `canEdit`: your own, or an owner / admin (the photo route's rule). */
+  photo?: { url: string | null; canEdit: boolean } | null
   /** Your own card. */
   mine: { phone: string } | null
 }
@@ -105,6 +109,11 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
       payHref: !field && isPayrollAdminRole(profile.role) && (await loadOrgFeatures(admin, profile.org_id)).payroll ? '/admin/comp-plans' : null,
     }
     if (links.editHref || links.resetTwoStep || links.deactivate || links.payHref) out.admin = links
+  }
+
+  if (person) {
+    const photo = await soft('photo', async () => ((await loadOrgFeatures(admin, orgId)).incentives ? loadPersonPhoto(admin, orgId, recordId) : null))
+    out.photo = photo ? { url: photo.url, canEdit: !auth.support && (self || isContestAdmin(profile)) } : null
   }
 
   if (!person && !crewCard) return out

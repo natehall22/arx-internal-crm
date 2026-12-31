@@ -8,10 +8,13 @@ import { GoalRing } from '@/components/ui/goal-ring'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
+import { PhotoField } from '@/components/ui/photo-field'
 import { Segmented } from '@/components/ui/segmented'
+import { Avatar } from '@/components/team/TeamList'
 import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import { CASH_ASK_OFFICE, isContestAdmin } from '@/lib/sisu-contest-rules'
+import { POINTS_WAIT_DAYS } from '@/lib/sisu-work-points'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -241,8 +244,11 @@ function EarnedTrophyBadge({ badge, whose }: { badge: BadgeWithEarned; whose: st
 export function RepProfileModal({
   entry,
   onClose,
+  byPoints = false,
 }: {
   entry: LeaderboardEntry
+  /** Opened from the points board: the ranked number is points. */
+  byPoints?: boolean
   onClose: () => void
 }) {
   const [badges, setBadges] = useState<ProfileBadge[]>([])
@@ -282,7 +288,7 @@ export function RepProfileModal({
   const badgeCount = entry.badge_count ?? 0
   const words = useSisuWords()
   const showDoors = useOrgFeatures().canvassing
-  const primaryLabel = isSetterLikeRole(entry.role) ? words.inspectionsTitle : 'Sales'
+  const primaryLabel = byPoints ? 'Points' : isSetterLikeRole(entry.role) ? words.inspectionsTitle : 'Sales'
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -293,6 +299,7 @@ export function RepProfileModal({
           >
             #{entry.rank}
           </div>
+          {entry.photo_url ? <Avatar name={entry.full_name} online={false} size="xl" photo={entry.photo_url} /> : null}
           <div className="min-w-0 flex-1">
             <p className="break-words text-lg font-black text-ink">{entry.full_name}</p>
             <span className="inline-flex mt-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-sm font-semibold capitalize text-ink">
@@ -505,6 +512,8 @@ function cashWonFromHeats(heats: HeatWithProgress[]): number {
     .reduce((sum, h) => sum + (h.payout_amount ?? h.reward_amount ?? 0), 0)
 }
 type LeaderboardRoleTab = 'setters' | 'closers'
+/** The two lanes, or everyone on one board by points earned. */
+type BoardTab = LeaderboardRoleTab | 'points'
 
 type LeaderboardEntry = {
   user_id: string
@@ -517,11 +526,14 @@ type LeaderboardEntry = {
   /** Server-computed movement (lib/reporting/rankings.ts): previous rank − rank; null = nothing to compare. */
   rank_change?: number | null
   previous_rank?: number | null
+  photo_url?: string | null
 }
 
 type LeaderboardResponse = {
   setters: LeaderboardEntry[]
   closers: LeaderboardEntry[]
+  /** The points board (metric=points). */
+  all?: LeaderboardEntry[]
   asOf?: string
   scope?: LeaderboardScope
   /** 'today' while the period runs, 'last_day' for a past period, null when there is no movement. */
@@ -586,8 +598,9 @@ function leaderboardPeriodLabel(filter: LeaderboardFilter) {
 async function fetchLeaderboard(
   filter: LeaderboardFilter,
   signal?: AbortSignal,
+  byPoints = false,
 ): Promise<LeaderboardResponse | null> {
-  const response = await fetch(`/api/sisu/leaderboard?${leaderboardFilterQuery(filter)}`, {
+  const response = await fetch(`/api/sisu/leaderboard?${leaderboardFilterQuery(filter)}${byPoints ? '&metric=points' : ''}`, {
     method: 'POST',
     signal,
   })
@@ -600,6 +613,7 @@ async function fetchLeaderboard(
     ...json,
     setters: json.setters.map(normalizeLeaderboardEntry),
     closers: json.closers.map(normalizeLeaderboardEntry),
+    ...(json.all ? { all: json.all.map(normalizeLeaderboardEntry) } : {}),
   }
 }
 
@@ -642,7 +656,8 @@ function isLeaderboardResponse(value: unknown): value is LeaderboardResponse {
     Array.isArray(row.setters) &&
     Array.isArray(row.closers) &&
     row.setters.every(isLeaderboardEntry) &&
-    row.closers.every(isLeaderboardEntry)
+    row.closers.every(isLeaderboardEntry) &&
+    (row.all === undefined || (Array.isArray(row.all) && row.all.every(isLeaderboardEntry)))
   )
 }
 
@@ -953,7 +968,13 @@ function LeaderboardRow({
   isHustleAward,
   onTap,
   rankKey,
+  showFaces,
+  showDoors,
 }: {
+  /** Not on the points board: its number is points. */
+  showDoors: boolean
+  /** Somebody on this board has a photo: everyone gets a circle (photo or initials), so the names line up. */
+  showFaces: boolean
   /** The row's id for the rank slide (useRankSlide). */
   rankKey: string
   entry: LeaderboardEntry
@@ -967,6 +988,12 @@ function LeaderboardRow({
   const barPct = maxPrimaryMetric > 0 ? (entry.primary_metric / maxPrimaryMetric) * 100 : 0
   const bubbleClass = rankBubbleClass(entry, isCurrentUser)
   const badgeCount = entry.badge_count ?? 0
+  // Beside a face there is no room next to the name on a phone, so it sits under the bar.
+  const gapLine = entry.rank > 1 && gapToNext > 0 && (
+    <p className={`${showFaces ? 'mt-1.5' : 'mt-0.5'} text-sm tabular-nums text-ink`}>
+      <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
+    </p>
+  )
 
   return (
     <button
@@ -985,10 +1012,11 @@ function LeaderboardRow({
         >
           #{entry.rank}
         </div>
+        {showFaces ? <Avatar name={entry.full_name} online={false} size="md" photo={entry.photo_url} /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0">
-              <p className="truncate text-base font-bold text-ink">
+              <p className={`${isCurrentUser ? 'break-words' : 'truncate'} text-base font-bold text-ink`}>
                 {privateDisplayName(entry.full_name)}
               </p>
               {isHustleAward && (
@@ -1000,17 +1028,14 @@ function LeaderboardRow({
             <div className="shrink-0 text-right">
               <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} /></p>
               <p className="text-sm capitalize text-ink">{primaryLabel}</p>
-              {entry.rank > 1 && gapToNext > 0 && (
-                <p className="mt-0.5 text-sm tabular-nums text-ink">
-                  <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
-                </p>
-              )}
+              {!showFaces && gapLine}
             </div>
           </div>
           <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-theme-accent-fill" />
-          <p className="mt-1.5 text-sm tabular-nums text-ink">
+          {showFaces && gapLine}
+          {showDoors && <p className="mt-1.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.doors_knocked} /> doors knocked
-          </p>
+          </p>}
           {badgeCount > 0 && (
             <span className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-ink">
               <Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
@@ -1138,13 +1163,15 @@ export function LeaderboardSection({
   setActiveRoleTab,
   currentUserId,
   leaderboardAsOf,
+  showPoints = true,
 }: {
+  showPoints?: boolean
   /** Default ("this week") leaderboard loaded by the page — reused so the default view costs no extra fetch. */
   leaderboard: LeaderboardResponse | null
   loading: boolean
   error: boolean
-  activeRoleTab: LeaderboardRoleTab
-  setActiveRoleTab: (tab: LeaderboardRoleTab) => void
+  activeRoleTab: BoardTab
+  setActiveRoleTab: (tab: BoardTab) => void
   currentUserId: string
   leaderboardAsOf: Date | null
 }) {
@@ -1155,15 +1182,19 @@ export function LeaderboardSection({
   const [profileEntry, setProfileEntry] = useState<LeaderboardEntry | null>(null)
   const [filter, setFilter] = useState<LeaderboardFilter>(DEFAULT_LEADERBOARD_FILTER)
   const [filtered, setFiltered] = useState<{
+    /** The question this answers: an answer to another one is never drawn. */
+    key: string
     data: LeaderboardResponse | null
     asOf: Date | null
     loading: boolean
     error: boolean
   } | null>(null)
 
+  const byPoints = activeRoleTab === 'points'
   const isDefaultFilter =
-    filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
+    !byPoints && filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
   const filterKey = leaderboardFilterKey(filter)
+  const askKey = byPoints ? `points:${filterKey}` : filterKey
   const periodLabel = leaderboardPeriodLabel(filter)
   // How many choices differ from the first look, so a closed Filter button says it is on.
   const changed = (filter.timeFrame !== 'week' ? 1 : 0) + (filter.scope ? 1 : 0) + (viewTab !== 'rankings' ? 1 : 0)
@@ -1179,16 +1210,18 @@ export function LeaderboardSection({
 
     const controller = new AbortController()
     setFiltered((current) => ({
+      key: askKey,
       data: current?.data ?? null,
       asOf: current?.asOf ?? null,
       loading: true,
       error: false,
     }))
 
-    fetchLeaderboard(filter, controller.signal)
+    fetchLeaderboard(filter, controller.signal, byPoints)
       .then((data) => {
         if (controller.signal.aborted) return
         setFiltered({
+          key: askKey,
           data,
           asOf: data?.asOf ? new Date(data.asOf) : new Date(),
           loading: false,
@@ -1197,16 +1230,16 @@ export function LeaderboardSection({
       })
       .catch(() => {
         if (controller.signal.aborted) return
-        setFiltered({ data: null, asOf: null, loading: false, error: true })
+        setFiltered({ key: askKey, data: null, asOf: null, loading: false, error: true })
       })
 
     return () => controller.abort()
-    // filterKey collapses the three filter fields into one dependency.
+    // askKey collapses the filter fields and the points choice into one dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, isDefaultFilter])
+  }, [askKey, isDefaultFilter])
 
   const activeData = isDefaultFilter ? leaderboard : filtered?.data ?? null
-  const activeLoading = isDefaultFilter ? loading : filtered?.loading ?? true
+  const activeLoading = isDefaultFilter ? loading : filtered?.key === askKey ? filtered.loading : true
   const activeError = isDefaultFilter ? error : filtered?.error ?? false
   const activeAsOf = isDefaultFilter ? leaderboardAsOf : filtered?.asOf ?? null
 
@@ -1218,7 +1251,7 @@ export function LeaderboardSection({
   // every render, re-running the effect, calling setRankDeltas, forcing a re-render,
   // recomputing a new `rows` again — an infinite render loop (confirmed via a real
   // jest run: React's "Maximum update depth exceeded" warning, then a heap OOM crash).
-  const rows = useMemo(() => activeData?.[activeRoleTab] ?? [], [activeData, activeRoleTab])
+  const rows = useMemo(() => (activeRoleTab === 'points' ? activeData?.all : activeData?.[activeRoleTab]) ?? [], [activeData, activeRoleTab])
   const currentUserEntry = rows.find((entry) => entry.user_id === currentUserId)
   const neighborhoodRows =
     currentUserEntry != null && !showFullList
@@ -1231,9 +1264,10 @@ export function LeaderboardSection({
   const boardKey = `${activeRoleTab}:${filterKey}`
   const maxPrimaryMetric = Math.max(0, ...rows.map((entry) => entry.primary_metric))
   const hasActivity = rows.some(
-    (entry) => entry.primary_metric > 0 || entry.doors_knocked > 0,
+    (entry) => entry.primary_metric > 0 || (!byPoints && entry.doors_knocked > 0),
   )
-  const primaryLabel = activeRoleTab === 'setters' ? 'set' : 'sales'
+  const showFaces = rows.some((entry) => !!entry.photo_url)
+  const primaryLabel = byPoints ? 'points' : activeRoleTab === 'setters' ? 'set' : 'sales'
 
   useEffect(() => {
     setShowFullList(false)
@@ -1248,7 +1282,7 @@ export function LeaderboardSection({
 
   // Hustle award: rep with most doors knocked who isn't already #1
   const hustleUserId: string | null = (() => {
-    if (rows.length === 0) return null
+    if (rows.length === 0 || byPoints) return null
     const sorted = [...rows].sort((a, b) => b.doors_knocked - a.doors_knocked)
     const top = sorted[0]
     if (!top || top.rank === 1) return null
@@ -1274,7 +1308,7 @@ export function LeaderboardSection({
     <section ref={listRef} className="max-w-[56rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented label="Leaderboard group" value={activeRoleTab} items={(['setters', 'closers'] as const).map((tab) => ({ value: tab, label: words.lane(tab) }))} onChange={setActiveRoleTab} />
+        <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), ...(showPoints ? [{ value: 'points' as BoardTab, label: 'Points' }] : [])]} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
           <SlidersHorizontal aria-hidden className="h-4 w-4" />{changed > 0 ? `Filter (${changed})` : 'Filter'}
         </Button>
@@ -1286,6 +1320,7 @@ export function LeaderboardSection({
         {viewTab === 'movers' ? ' · Top Movers' : ''}
         {activeAsOf != null && !activeLoading ? ` · Updated ${formatDataRecency(activeAsOf)}` : ''}
       </p>
+      {byPoints && <p className="text-ui-sm text-ink">Points earned in this period. Spending them never moves you down. Points for work are added about {POINTS_WAIT_DAYS} days after the day worked.</p>}
       {filtersOpen && (
         <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Segmented label="Leaderboard scope" value={(activeScope ?? '') as LeaderboardScope} items={LEADERBOARD_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} onChange={(scope) => setFilter({ ...filter, scope })} />
@@ -1313,7 +1348,7 @@ export function LeaderboardSection({
         </div>
       ) : rows.length === 0 || !hasActivity ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
-          {periodEnded ? `No activity for ${periodLabel}.` : `No activity for ${periodLabel} yet. Be the first.`}
+          {byPoints ? `No points earned for ${periodLabel}${periodEnded ? '' : ' yet'}.` : periodEnded ? `No activity for ${periodLabel}.` : `No activity for ${periodLabel} yet. Be the first.`}
         </div>
       ) : viewTab === 'movers' ? (
         <div className="space-y-2">
@@ -1343,6 +1378,8 @@ export function LeaderboardSection({
                 <LeaderboardRow
                   key={entry.user_id}
                   rankKey={entry.user_id}
+                  showFaces={showFaces}
+                  showDoors={!byPoints}
                   entry={entry}
                   maxPrimaryMetric={maxPrimaryMetric}
                   isCurrentUser={entry.user_id === currentUserId}
@@ -1372,6 +1409,7 @@ export function LeaderboardSection({
       {profileEntry != null && (
         <RepProfileModal
           entry={profileEntry}
+          byPoints={byPoints}
           onClose={() => setProfileEntry(null)}
         />
       )}
@@ -1424,6 +1462,10 @@ interface IncentivesClientProps {
   links?: ReactNode
   /** The "How you earn points" box (My Sisu). */
   points?: ReactNode
+  /** Your own photo; null = photos are not set up yet, so there is no control for it. */
+  photo?: { url: string | null } | null
+  /** false = this company does not use points: no Points tab (`pointsInUse`, decided on the server). */
+  showPoints?: boolean
 }
 
 export default function IncentivesClient({
@@ -1436,6 +1478,8 @@ export default function IncentivesClient({
   orgProfile,
   links,
   points,
+  photo,
+  showPoints = true,
 }: IncentivesClientProps) {
   const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
@@ -1448,7 +1492,7 @@ export default function IncentivesClient({
     'manager', 'sales_manager', 'setter_manager', 'regional_manager',
     'regional_setter_manager', 'admin', 'owner', 'operations',
   ].includes(profile.role ?? '')
-  const [leaderboardRoleTab, setLeaderboardRoleTab] = useState<LeaderboardRoleTab>(
+  const [leaderboardRoleTab, setLeaderboardRoleTab] = useState<BoardTab>(
     isSetterLike ? 'setters' : isManager ? 'setters' : 'closers',
   )
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
@@ -1579,6 +1623,12 @@ export default function IncentivesClient({
             canSetGoals={isContestAdmin(profile)}
           />
           <div className="flex min-w-0 flex-col gap-4">
+            {photo ? (
+              <Card className="p-4">
+                <PhotoField layout="thumb" heic endpoint="/api/sisu/people/me/photo" name={profile.full_name || 'me'} imageUrl={photo.url} canEdit picture={(url) => <Avatar name={profile.full_name || 'You'} online={false} size="xl" photo={url} />} />
+                <p className="mt-2 text-ui-sm text-ink">Your photo shows on the leaderboard and in contests. Only people at your company can see it.</p>
+              </Card>
+            ) : null}
             {points}
             <SpiffsSection spiffs={activeSpiffs} syncing={syncingHeats} flashingSpiffIds={flashingSpiffIds} />
             <BadgesSection badges={earnedBadges} metrics={liveMetrics} />
@@ -1592,6 +1642,7 @@ export default function IncentivesClient({
           activeRoleTab={leaderboardRoleTab}
           setActiveRoleTab={setLeaderboardRoleTab}
           currentUserId={profile.id}
+          showPoints={showPoints}
           leaderboardAsOf={leaderboardAsOf}
         />
       )}
