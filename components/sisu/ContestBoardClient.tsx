@@ -121,7 +121,7 @@ function Banner({ board, phase }: { board: ContestBoard; phase: ContestPhase }) 
       {/* The roof runs across the lower left of its picture, so there the words sit at the top. */}
       <div className={`relative -mt-10 flex flex-col items-start gap-2 p-4 lg:mt-0 lg:min-h-[22rem] lg:max-w-[55%] lg:gap-3 lg:p-8 ${art === 'roofline' ? 'lg:justify-start' : 'lg:justify-end'}`}>
         <HeroPill live={phase === 'live'}>{phase === 'live' ? 'LIVE' : phase === 'upcoming' ? 'Starts soon' : phase === 'ended' ? 'Ended' : PHASE_WORDS[phase]}</HeroPill>
-        <h1 className="break-words text-3xl font-black leading-tight lg:text-5xl">{board.name}</h1>
+        <h1 className="break-words text-3xl font-black leading-tight lg:text-5xl">{board.name}</h1> {/* ui-ok: the title sits on the banner art, where PageHeader cannot go */}
         <p className="text-base font-semibold lg:text-xl">{tagline(board)}</p>
         {counting ? (
           <Countdown until={phase === 'live' ? board.endsAt : board.startsAt} seconds={board.format === 'blitz'} label={phase === 'live' ? 'Time left' : 'Starts in'} />
