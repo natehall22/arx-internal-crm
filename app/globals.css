@@ -823,3 +823,23 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .sisu-medallion.sisu-metal-none { background: #d5d9de; }
 .sisu-vs { background: #fff; color: #15181a; }
 .sisu-next { background-image: linear-gradient(color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent), color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent)); }
+/* Leaderboard, person page and badges: the company's dark pulled almost to black with a soft vignette, light sweeps in the
+   accent, warm cream underneath, gold on what is chosen. */
+.sisu-panel.sisu-deep { background: radial-gradient(110% 55% at 50% 22%, color-mix(in srgb, var(--sisu-base) 62%, #000) 0%, transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--sisu-base) 46%, #000), color-mix(in srgb, var(--sisu-base) 30%, #000)); }
+.sisu-sweeps { color: var(--sisu-accent); }
+.sisu-cream { --sisu-base: var(--theme-sisu-dark, #23292c); background: #faf6ee; color: #141a2b; }
+/* Big accent numbers in a light metal; the solid accent is what shows where clipping is not supported. */
+.sisu-gold-num { color: var(--sisu-accent); }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .sisu-gold-num { background-image: linear-gradient(180deg, color-mix(in srgb, var(--sisu-accent) 45%, #fff) 10%, var(--sisu-accent) 55%, color-mix(in srgb, var(--sisu-accent) 82%, #000) 92%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+}
+.sisu-tab-on, .sisu-dot-on { background: linear-gradient(180deg, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 62%, #fff), var(--theme-sisu-accent, #e6c877) 75%); color: #15181a; }
+.sisu-tabs { background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.28); }
+.sisu-picked { background: rgba(255, 255, 255, 0.1); border-radius: 12px; }
+.sisu-zero-one { position: absolute; top: -0.5rem; left: 50%; transform: translateX(-50%); z-index: -1; font-size: 14rem; font-weight: 800; font-style: italic; line-height: 1; letter-spacing: 0.01em; padding-right: 0.06em; white-space: nowrap; color: transparent; -webkit-text-stroke: 3px color-mix(in srgb, var(--sisu-accent) 85%, transparent); user-select: none; pointer-events: none; }
+.sisu-brushed { display: inline-block; padding: 4px; background: conic-gradient(from 210deg, #f7e3a8, #b98a2e, #fbe9ae, #8f6718, #e9c96f, #fff0bd, #a97a22, #f7e3a8); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 26px color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 30%, transparent); }
+.sisu-brushed > .sisu-ring { padding: 0; background: none; }
+.sisu-glow { filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 26px color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 55%, transparent)); }
+.sisu-floor { -webkit-box-reflect: below 2px linear-gradient(transparent 68%, rgba(0, 0, 0, 0.3)); }
+.sisu-shelf { scrollbar-width: none; }
+.sisu-shelf::-webkit-scrollbar { display: none; }

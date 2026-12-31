@@ -21,14 +21,14 @@ const LOOKS: Record<string, CompanyLook> = {
 const row = (user_id: string, full_name: string, primary_metric: number, rank: number, previous_rank: number) => ({
   user_id, full_name, role: 'setter', primary_metric, doors_knocked: 0, rank, previous_rank, rank_change: previous_rank - rank, badge_count: 0, photo_url: HARNESS_FACE(user_id),
 })
-const BOARD = [row('u2', 'Marcus Reed', 1410, 1, 1), row('u3', 'Tyler Brooks', 1240, 2, 3), row('u4', 'Dana Kim', 1105, 3, 2), row('u5', 'Chris Park', 820, 4, 4), row('u1', 'Riley Morgan', 760, 5, 7), row('u6', 'Alex Moreno', 540, 6, 5)]
+const BOARD = [row('u2', 'Marcus Reed', 14, 1, 1), row('u3', 'Dana Kim', 12, 2, 3), row('u4', 'Tyler Brooks', 11, 3, 2), row('u5', 'Luis Moreno', 8, 4, 4), row('u1', 'Riley Morgan', 7, 5, 7), row('u6', 'Kate Hollingsworth-Vandermeer', 5, 6, 5)]
 
 function Leaderboard({ zero, bare }: { zero: boolean; bare: boolean }) {
-  const [tab, setTab] = useState<'setters' | 'closers' | 'points'>('setters')
+  const [tab, setTab] = useState<'setters' | 'closers' | 'points'>('closers')
   const setters = zero ? BOARD.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) : BOARD.map((r) => (bare ? { ...r, photo_url: null } : r))
   return <>
     <h1 className="text-2xl font-black text-ink">Leaderboard</h1>
-    <LeaderboardSection leaderboard={{ setters, closers: [], asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
+    <LeaderboardSection leaderboard={{ setters: [], closers: setters, asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
   </>
 }
 

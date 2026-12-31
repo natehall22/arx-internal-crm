@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
-import { countUserDoors, countUserSales } from '@/lib/reporting/period-metrics'
+import { countUserDoors, countUserInspectionsSet, countUserSales, loadUserSaleSignedAts } from '@/lib/reporting/period-metrics'
+import type { BadgeCounter, BadgeCounts } from '@/lib/sisu-badges'
 
 /**
  * Badge counters (Sisu "doors this week" and "sales this month" milestone badges), in the COMPANY's zone. Same
@@ -23,4 +24,19 @@ export async function countSalesForBadgeAward(admin: SupabaseClient, orgId: stri
     countUserSales(admin, orgId, userId, getDateRangeForTimeFrame('last_month', timeZone)),
   ])
   return Math.max(thisMonth, lastMonth)
+}
+
+/**
+ * How far along someone is toward the badges still to get: the RUNNING week and month (a finished one can no longer reach
+ * a mark), and all time for the firsts. Only the counters asked for are read.
+ */
+export async function loadBadgeProgressCounts(admin: SupabaseClient, orgId: string, userId: string, timeZone: string, wanted: ReadonlySet<BadgeCounter>): Promise<BadgeCounts> {
+  const ever = () => ({ start: new Date(0), end: new Date(Date.now() + 24 * 60 * 60 * 1000) })
+  const read: Record<BadgeCounter, () => Promise<number>> = {
+    doorsWeek: () => countUserDoors(admin, orgId, userId, getDateRangeForTimeFrame('week', timeZone)),
+    salesMonth: () => countUserSales(admin, orgId, userId, getDateRangeForTimeFrame('month', timeZone)),
+    salesEver: async () => (await loadUserSaleSignedAts(admin, orgId, userId)).length,
+    apptsEver: () => countUserInspectionsSet(admin, orgId, userId, ever()),
+  }
+  return Object.fromEntries(await Promise.all(Array.from(wanted).map(async (k) => [k, await read[k]()] as const))) as BadgeCounts
 }

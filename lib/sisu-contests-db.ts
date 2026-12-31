@@ -530,7 +530,7 @@ async function refreshRanks(admin: SupabaseClient, contest: ContestRow, entrants
 // List
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number; leader?: { name: string; value: number; photoUrl?: string | null } | null; prize?: string | null; banner?: BannerKey; prizeImageUrl?: string | null }
+export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number; leader?: { userId?: string; name: string; value: number; photoUrl?: string | null } | null; /** What the leader's number counts. */ metric?: RankMetric; prize?: string | null; banner?: BannerKey; prizeImageUrl?: string | null }
 
 /** Contests running, coming up, or settled in the last 14 days (weeks of a season are shown on the season's page). */
 export async function listContests(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ContestListItem[]> {
@@ -547,7 +547,8 @@ export async function listContests(admin: SupabaseClient, orgId: string, viewerI
     loadOrgProfile(admin, orgId),
   ])
   return contests.map((c) => ({
-    leader: leaders.has(c.id) ? { name: leaders.get(c.id)!.name, value: leaders.get(c.id)!.value, photoUrl: faces.get(leaders.get(c.id)!.userId) ?? null } : null,
+    metric: c.metric,
+    leader: leaders.has(c.id) ? { userId: leaders.get(c.id)!.userId, name: leaders.get(c.id)!.name, value: leaders.get(c.id)!.value, photoUrl: faces.get(leaders.get(c.id)!.userId) ?? null } : null,
     banner: bannerFor(c.format, trade.id, c.starts_at, c.ends_at),
     prizeImageUrl: prizeUrls.get(firstPrize(readRewards(c.rewards))?.trim().toLowerCase() ?? '') ?? null,
     // First place in the board's own words; no dollar amounts on a list everyone sees.

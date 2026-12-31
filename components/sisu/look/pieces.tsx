@@ -6,6 +6,7 @@
  * Display only: ranks, values and words about money arrive from the server.
  */
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 
 import { CountTo } from '@/components/ui/count-to'
 import { initialsOf } from '@/lib/team-status'
@@ -79,7 +80,7 @@ export function Countdown({ until, seconds, label }: { until: string; seconds?: 
 
 export type Ring = 'gold' | 'silver' | 'bronze' | 'none'
 export const ringFor = (rank: number, value: number): Ring => (value > 0 ? rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'none' : 'none')
-const FACE = { sm: 'h-12 w-12 text-base', md: 'h-[4.5rem] w-[4.5rem] text-xl sm:h-24 sm:w-24 sm:text-3xl', lg: 'h-24 w-24 text-3xl sm:h-36 sm:w-36 sm:text-4xl', xl: 'h-28 w-28 text-4xl sm:h-40 sm:w-40 sm:text-5xl' }
+const FACE = { sm: 'h-12 w-12 text-base', md: 'h-[4.5rem] w-[4.5rem] text-xl sm:h-24 sm:w-24 sm:text-3xl', lg: 'h-24 w-24 text-3xl sm:h-36 sm:w-36 sm:text-4xl', xl: 'h-28 w-28 text-4xl sm:h-40 sm:w-40 sm:text-5xl', hero: 'h-36 w-36 text-5xl sm:h-40 sm:w-40' }
 
 /** Photo, or initials on a quiet dark circle, in a thin ring. The initials stay underneath, so a photo that fails still says who it is. */
 export function SisuFace({ name, photo, size = 'sm', ring = 'none' }: { name: string; photo?: string | null; size?: keyof typeof FACE; ring?: Ring }) {
@@ -91,6 +92,11 @@ export function SisuFace({ name, photo, size = 'sm', ring = 'none' }: { name: st
       </span>
     </span>
   )
+}
+
+/** A face that opens its person when there is somewhere to go. */
+function Tappable({ name, onTap, children }: { name: string; onTap?: () => void; children: ReactNode }) {
+  return onTap ? <button type="button" aria-label={`Open ${name}`} onClick={onTap} className="rounded-full">{children}</button> : <>{children}</>
 }
 
 // ─── Top three ─────────────────────────────────────────────────────────────────
@@ -128,14 +134,16 @@ export function TopThree({ people, unit, onTap, label }: { people: Person[]; uni
 }
 
 /** Two sides, equal size (rep vs rep, two teams, two people). A tie wears two gold rings; at 0 nobody has one. */
-export function Versus({ sides, unit }: { sides: Person[]; unit: Unit }) {
+export function Versus({ sides, unit, onTap }: { sides: Person[]; unit: Unit; onTap?: (id: string) => void }) {
   return (
     <ol className="sisu-panel m-3 flex flex-1 items-center justify-center gap-2 rounded-card px-2 py-6 sm:gap-8">
       {sides.map((p, i) => (
         <Fragment key={p.id}>
           {i === 1 ? <li aria-hidden="true" className="sisu-vs mt-9 shrink-0 rounded-full px-2.5 py-1.5 text-base font-black sm:mt-16">VS</li> : null}
           <li className="flex min-w-0 max-w-[14rem] flex-1 flex-col items-center text-center">
-            <SisuFace name={p.name} photo={p.photo} size="xl" ring={p.value > 0 ? (p.rank === 1 ? 'gold' : 'silver') : 'none'} />
+            <Tappable name={p.name} onTap={onTap ? () => onTap(p.id) : undefined}>
+              <SisuFace name={p.name} photo={p.photo} size="xl" ring={p.value > 0 ? (p.rank === 1 ? 'gold' : 'silver') : 'none'} />
+            </Tappable>
             <span className="mt-2 text-4xl font-bold tabular-nums sm:text-5xl"><CountTo value={p.value} /></span>
             <span className="text-base">{unitWord(unit, p.value)}</span>
             <span className="break-words text-lg font-bold leading-tight">{p.isMe ? 'You' : p.name}</span>
@@ -150,7 +158,7 @@ export function Versus({ sides, unit }: { sides: Person[]; unit: Unit }) {
 // ─── Rows ──────────────────────────────────────────────────────────────────────
 
 /** One line of a board: place, face, name, how far they moved if they did, and the number. */
-export function RankRow({ person, detail, up, onTap, showRank = true }: { person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean }) {
+export function RankRow({ person, detail, up, onTap, showRank = true, arrow }: { person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean; /** A chevron, for a row that opens something. */ arrow?: boolean }) {
   const inner = (
     <>
       {showRank ? <span className="w-7 shrink-0 text-center text-base font-semibold tabular-nums text-ink">{person.rank}</span> : null}
@@ -162,6 +170,7 @@ export function RankRow({ person, detail, up, onTap, showRank = true }: { person
       </span>
       {up && up > 0 ? <span aria-label={`Up ${up}`} className="shrink-0 text-base font-semibold text-emerald-800">up {up}</span> : null}
       <span className="shrink-0 text-2xl font-bold tabular-nums text-ink"><CountTo value={person.value} /></span>
+      {arrow ? <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-ink" /> : null}
     </>
   )
   const cls = `flex min-h-[68px] w-full items-center gap-3 rounded-ui px-2 py-2 text-left ${person.isMe ? 'sisu-next' : ''}`
@@ -213,14 +222,18 @@ export function PrizePanel({ image, eyebrow, title, children, action }: { image?
 }
 
 /** The finish: who won, big, with their number, the contest's art softly behind. Also used when nobody scored. */
-export function WinnerPanel({ art, kicker, headline, line, winners }: { art: BannerKey; kicker: string; headline: string; line?: string; winners: Person[] }) {
+export function WinnerPanel({ art, kicker, headline, line, winners, onTap }: { art: BannerKey; kicker: string; headline: string; line?: string; winners: Person[]; onTap?: (id: string) => void }) {
   return (
     <Hero art={art} layout="behind" label="Result">
       <div className="flex flex-col items-center gap-2 px-4 py-6 text-center sm:py-10">
         <p className="text-base font-bold">{kicker}</p>
         {winners.length ? (
           <div className={`flex flex-wrap items-end justify-center gap-4 pt-6`}>
-            {winners.slice(0, 4).map((w) => <SisuFace key={w.id} name={w.name} photo={w.photo} size={winners.length > 2 ? 'lg' : 'xl'} ring="gold" />)}
+            {winners.slice(0, 4).map((w) => (
+              <Tappable key={w.id} name={w.name} onTap={onTap ? () => onTap(w.id) : undefined}>
+                <SisuFace name={w.name} photo={w.photo} size={winners.length > 2 ? 'lg' : 'xl'} ring="gold" />
+              </Tappable>
+            ))}
           </div>
         ) : null}
         <h2 className="break-words text-3xl font-black leading-tight sm:text-4xl">{headline}</h2>

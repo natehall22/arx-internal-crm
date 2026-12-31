@@ -77,11 +77,9 @@ export interface UserIncentiveGoal {
 export interface LiveMetrics {
   inspectionsSet: number
   doorsKnocked: number
-  /** Doors for weekly milestone badge (current week or prior full week, whichever is higher). */
-  doorsKnockedForBadge: number
   /** Closed sales this week (Sun → today ET) — goals, hero, on-pace. */
   closedSales: number
-  /** Closed sales for monthly milestone badge (current month or prior full month, whichever is higher). */
+  /** Closed sales this month, toward a monthly milestone badge. */
   closedSalesMonth: number
 }
 

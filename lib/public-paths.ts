@@ -65,7 +65,7 @@ export const PUBLIC_STATIC_FILES: readonly string[] = [
   '/icon-512.png',
   '/apple-icon.png',
 ]
-export const PUBLIC_STATIC_FOLDERS: readonly string[] = ['/brand/', '/canvass-icons/', '/sisu/banners/']
+export const PUBLIC_STATIC_FOLDERS: readonly string[] = ['/brand/', '/canvass-icons/', '/sisu/banners/', '/sisu/medals/']
 const STATIC_SUFFIX = /\.(json|js|mjs|png|jpe?g|webp|ico|svg|css)$/i
 
 function isPublicStaticFile(pathname: string): boolean {

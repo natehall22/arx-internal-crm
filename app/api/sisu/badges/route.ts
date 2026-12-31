@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isSisuAdminRole } from '@/lib/sisu-admin-access'
+import { loadPersonBadges } from '@/lib/sisu-person'
 import { refuseSubLogin } from '@/lib/sisu-route-auth'
 
 export const dynamic = 'force-dynamic'
@@ -54,26 +54,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
-    // Security invariant: the `.eq('org_id', caller.org_id)` filter below is defence-in-depth.
-    // The primary org gate is the targetProfile check above — do not remove either check.
-    const { data: badgeRows, error: badgesError } = await admin
-      .from('user_badges')
-      .select(
-        'id, badge_id, awarded_at, awarded_by, note, incentive_badges ( name, description, icon_key, color_hex, image_url, criteria_type, criteria_value )',
-      )
-      .eq('user_id', userId)
-      .eq('org_id', caller.org_id)
-      .order('awarded_at', { ascending: false })
-
-    if (badgesError) {
-      console.error('GET /api/sisu/badges — query error', badgesError)
-      return NextResponse.json({ error: 'Failed to load badges' }, { status: 500 })
-    }
-
-    // The note is for the person and the people who run Sisu, not for colleagues. Who awarded it is never sent, only
-    // that a person did (the app's own awards leave awarded_by empty).
-    const seesNote = userId === caller.id || isSisuAdminRole(authContext.profile.role)
-    const badges = (badgeRows ?? []).map(({ awarded_by, note, ...badge }) => ({ ...badge, by_hand: awarded_by != null, note: seesNote ? note : null }))
+    // The primary org gate is the targetProfile check above; the reader is company-scoped as well.
+    const badges = await loadPersonBadges(admin, caller.org_id, userId, { id: caller.id, role: authContext.profile.role })
 
     return NextResponse.json({ badges })
   } catch (error) {

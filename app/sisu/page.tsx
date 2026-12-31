@@ -10,7 +10,6 @@ import Nav from '@/components/Nav'
 import { buttonVariants } from '@/components/ui/button'
 import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
-import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadPersonPhoto } from '@/lib/entity-photo'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
@@ -55,15 +54,12 @@ export default async function IncentivesPage() {
     countUserSales(admin, profile.org_id, profile.id, weekRange),
   ])
 
-  const [closedSalesMonth, doorsKnockedForBadge] = await Promise.all([
-    countSalesForBadgeAward(admin, profile.org_id, profile.id, zone),
-    countDoorsForBadgeAward(admin, profile.org_id, profile.id, zone),
-  ])
+  // The running month: only that can still reach a monthly badge.
+  const closedSalesMonth = await countUserSales(admin, profile.org_id, profile.id, getDateRangeForTimeFrame('month', zone))
 
   const liveMetrics: LiveMetrics = {
     inspectionsSet,
     doorsKnocked,
-    doorsKnockedForBadge,
     closedSales,
     closedSalesMonth,
   }

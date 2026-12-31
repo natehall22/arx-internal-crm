@@ -799,7 +799,7 @@ export const HARNESS_INSIDE_SALES = {
 // Incentives (app/sisu/IncentivesClient.tsx).
 export const HARNESS_INCENTIVES = {
   profile: { id: 'u1', org_id: 'org-1', full_name: 'Bartholomew Featherstonehaugh-Smythe', role: 'sales_rep', email: 'b@example.test' },
-  liveMetrics: { inspectionsSet: 6, doorsKnocked: 212, doorsKnockedForBadge: 212, closedSales: 2, closedSalesMonth: 5 },
+  liveMetrics: { inspectionsSet: 6, doorsKnocked: 212, closedSales: 2, closedSalesMonth: 5 },
   goal: { id: 'g1', weekly_doors_target: 300, weekly_inspections_target: 8, weekly_sales_target: 3, weekly_revenue_target: 50000, effective_from: '2026-10-01', effective_to: null },
   activeSpiffs: [
     { id: 'h1', name: 'Fall Storm Sprint — Most Inspections Set This Week', description: 'Set the most inspections Monday to Friday.', trigger_metric: 'inspections_set', threshold: 10, reward_type: 'cash', reward_amount: 250, reward_note: null, eligible_roles: ['sales_rep'], starts_at: '2026-10-19T04:00:00Z', ends_at: '2026-10-31T04:00:00Z', status: 'active', currentValue: 6, qualified: false },
@@ -817,12 +817,35 @@ export const HARNESS_MY_BADGES = [
   sisuBadge('b3', 'Front porch favorite', { criteria_type: 'top_leaderboard', earned: true, awarded_at: '2026-12-10T15:00:00+00:00', by_hand: true, note: 'Three neighbors called about you.' }),
   sisuBadge('b2', 'Door machine', { criteria_type: 'doors_knocked_milestone', criteria_value: 300, icon_key: 'target' }),
 ]
-/** GET /api/sisu/badges for a colleague: no note. */
-export const HARNESS_PROFILE_BADGES = [
-  { id: 'ub2', badge_id: 'b2', awarded_at: '2026-12-14T18:00:00+00:00', by_hand: false, note: null, incentive_badges: { name: 'Door machine', description: null, icon_key: 'target', color_hex: '#1D4ED8', image_url: null, criteria_type: 'doors_knocked_milestone', criteria_value: 300 } },
-]
 /** A person's photo (made up): the phone spec answers these addresses with a picture. */
 export const HARNESS_FACE = (id: string) => `/api/sisu/people/${id}/photo?v=1`
+/**
+ * GET /api/sisu/people/:id, made up: a person's page with `badges` badges. `me` = your own page (compared with the person
+ * ahead, badges still to get listed). `wins` final contests on the winner badge; `lane: false` = not on any board.
+ */
+export function harnessPerson(opts: { id?: string; name?: string; badges?: number; me?: boolean; photo?: boolean; wins?: number; onBoard?: boolean } = {}) {
+  const { id = 'u2', name = 'Dana Kim', badges = 12, me = false, photo = true, wins = 3, onBoard = true } = opts
+  const KINDS = [['Contest winner', 'trophy', 'spiff_winner', null], ['Star week', 'star', 'top_leaderboard', null], ['Sprint', 'lightning', 'doors_knocked_milestone', 300], ['Closer', 'medal', 'first_closed_sale', null], ['On fire', 'fire', 'streak_weekly_inspections', 4], ['Top gun', 'crown', 'inspections_set_milestone', 10], ['10 sales', 'diamond', 'closed_sales_milestone', 10], ['Rocket', 'rocket', 'streak_weekly_sales', 3]] as const
+  const day = (i: number) => new Date(Date.UTC(2026, 11, 28 - i, 18)).toISOString()
+  const list = Array.from({ length: badges }, (_, i) => {
+    const [label, icon_key, criteria_type, criteria_value] = KINDS[i % KINDS.length]
+    return { id: `ub${i}`, badge_id: `b${i}`, awarded_at: day(i), by_hand: criteria_type === 'top_leaderboard', note: criteria_type === 'top_leaderboard' && me ? 'Three neighbors called about you.' : null, incentive_badges: { name: i < KINDS.length ? label : `${label} ${Math.floor(i / KINDS.length) + 1}`, description: null, icon_key, color_hex: '#B45309', image_url: null, criteria_type, criteria_value } }
+  })
+  const def = (bid: string, label: string, icon_key: string, criteria_type: string, criteria_value: number | null, progress: unknown) => ({ id: bid, name: label, description: null, icon_key, color_hex: '#B45309', image_url: null, criteria_type, criteria_value, progress })
+  const next = def('n1', '15 Sales', 'diamond', 'closed_sales_milestone', 15, { have: 12, need: 15, noun: 'sale', when: 'this month' })
+  const rival = me ? { id: 'u4', name: 'Luis Moreno', value: 8, photo: HARNESS_FACE('u4') } : { id, name, value: 12, photo: photo ? HARNESS_FACE(id) : null }
+  const period = (place: number | null, value: number) => ({ place, value, matchup: onBoard ? { you: 7, them: { ...rival, photo: photo ? rival.photo : null } } : null })
+  return {
+    person: { id, name, photo_url: photo ? HARNESS_FACE(id) : null, isMe: me },
+    viewerPhoto: photo ? HARNESS_FACE('u1') : null,
+    metric: onBoard ? 'sales' : null,
+    periods: onBoard ? { day: period(1, 2), week: period(3, 5), month: period(2, 12) } : null,
+    badges: list,
+    wins: list.length ? Array.from({ length: wins }, (_, i) => ({ name: ['Spring Sign-Up', 'Winter Push', 'Fall Finish'][i % 3], endsAt: day(i * 30) })) : [],
+    next: onBoard ? next : null,
+    locked: me ? [next, def('n2', 'Door machine', 'target', 'doors_knocked_milestone', 300, { have: 212, need: 300, noun: 'door', when: 'this week' }), def('n3', 'Comeback', 'shield', 'close_rate_threshold', 40, null)] : [],
+  }
+}
 /** `/api/sisu/leaderboard?metric=points`: everyone on one board, a tie, long names, somebody at 0, some with a photo. */
 export const HARNESS_POINTS_BOARD = (() => {
   const row = (user_id: string, full_name: string, role: string, points: number, rank: number, previous_rank: number, photo = false) => ({ user_id, full_name, role, primary_metric: points, points, doors_knocked: 0, rank, previous_rank, rank_change: previous_rank - rank, badge_count: rank === 1 ? 4 : 0, photo_url: photo ? HARNESS_FACE(user_id) : null })
@@ -1763,7 +1786,7 @@ export function harnessSisuState(state: string, opts: { banner?: string; prizePh
 export const HARNESS_SISU_CONTESTS = {
   available: true,
   contests: [
-    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { name: 'Bartholomew', value: 41, photoUrl: '/api/sisu/people/u2/photo?v=1' }, prize: '300 points · Yeti cup', banner: 'stopwatch', prizeImageUrl: '/harness-photos/tumbler.jpg' },
+    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metric: 'doors', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { userId: 'u2', name: 'Bartholomew', value: 41, photoUrl: '/api/sisu/people/u2/photo?v=1' }, prize: '300 points · Yeti cup', banner: 'stopwatch', prizeImageUrl: '/harness-photos/tumbler.jpg' },
     { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8, banner: 'roofline' },
   ],
   form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },

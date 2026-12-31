@@ -2,9 +2,12 @@
 // Every badge Sisu shows opens one box: what it takes, and for an earned one whose it is, when, and the manager's note.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-import IncentivesClient, { RepProfileModal, badgeCriteriaHint, sisuWords } from '@/app/sisu/IncentivesClient'
+import IncentivesClient from '@/app/sisu/IncentivesClient'
+import { sisuWords } from '@/components/sisu/words'
+import { badgeCriteriaHint, badgeRule } from '@/lib/sisu-badges'
+import { BADGE_CRITERIA_LABELS } from '@/app/admin/sisu/incentives/labels'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
-import { HARNESS_INCENTIVES, HARNESS_MY_BADGES, HARNESS_PROFILE_BADGES } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, HARNESS_MY_BADGES } from '@/e2e/fixtures'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn(), back: jest.fn() }),
@@ -31,7 +34,7 @@ const open = async (name: string) => {
 const escape = async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); await flush() }
 
 beforeEach(() => {
-  global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('/api/sisu/badges') ? { badges: HARNESS_PROFILE_BADGES } : {}) })) as never
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({}) })) as never
 })
 afterEach(cleanup)
 
@@ -49,7 +52,14 @@ describe('what a badge takes, in words', () => {
     expect(badgeCriteriaHint(b('inspections_set_milestone', 10), sisuWords(lawn))).toBe('Set 10 estimate visits in one week. A manager gives this one.')
     expect(badgeCriteriaHint(b('streak_weekly_sales', 3))).toBe('Hit the weekly sales goal 3 weeks in a row. A manager gives this one.')
     expect(badgeCriteriaHint(b('close_rate_threshold', 40))).toBe('Reach a 40% close rate. A manager gives this one.')
-    for (const t of ['spiff_winner', 'top_leaderboard', 'doors_knocked_milestone']) expect(badgeCriteriaHint(b(t, null))).toBe('Given by a manager')
+    for (const t of ['spiff_winner', 'top_leaderboard', 'doors_knocked_milestone']) expect(badgeCriteriaHint(b(t, null))).toMatch(/\. A manager gives this one\.$/)
+  })
+  it('every badge type has a sentence, with or without a number', () => {
+    const types = Object.keys(BADGE_CRITERIA_LABELS)
+    expect(types).toHaveLength(10)
+    for (const t of [...types, 'something_new']) for (const n of [null, 0, 1, 25]) for (const earned of [true, false]) {
+      expect(badgeRule(b(t, n, { earned })).trim().length).toBeGreaterThan(8)
+    }
   })
   it('the badge\'s own description wins, unless blank', () => {
     expect(badgeCriteriaHint(b('doors_knocked_milestone', 200, { description: 'Door machine.' }))).toBe('Door machine.')
@@ -77,7 +87,9 @@ describe('My Sisu', () => {
     draw(); await flush()
     const trigger = await open('First sale')
     expect(box()).toContain('Closed a first sale')
-    expect(box()).toContain('Earned by you on Nov 30, 2026') // 02:30 UTC on Dec 1 is still Nov 30 in New York
+    expect(box()).toContain('You earned this')
+    expect(box()).toContain('How it was earned')
+    expect(box()).toContain('Nov 30, 2026') // 02:30 UTC on Dec 1 is still Nov 30 in New York
     expect(box()).not.toContain('Note')
     await escape()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -95,24 +107,8 @@ describe('My Sisu', () => {
     draw(); await flush()
     await open('Door machine')
     expect(box()).toContain('Knock 300 doors in one week')
-    expect(box()).toContain('Not earned yet')
-    expect(box()).toContain('You: 212 of 300 doors')
-    expect(box()).not.toContain('Earned by')
-  })
-})
-
-describe('a colleague\'s badges from the leaderboard', () => {
-  const entry = { user_id: 'u9', full_name: 'Jordan Vale', role: 'setter', primary_metric: 4, doors_knocked: 120, rank: 1, badge_count: 2 }
-  it('shows whose and when, never progress, and Escape closes only the badge box', async () => {
-    const onClose = jest.fn()
-    render(<RepProfileModal entry={entry as never} onClose={onClose} />)
-    await flush()
-    await open('Door machine')
-    expect(box()).toContain('Knocked 300 doors in one week')
-    expect(box()).toContain('Earned by Jordan Vale on Dec 14, 2026')
-    expect(box()).not.toContain('You:')
-    await escape()
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
-    expect(onClose).not.toHaveBeenCalled()
+    expect(box()).toContain('88 more doors to go')
+    expect(box()).toContain('212doors this week')
+    expect(box()).not.toContain('earned this')
   })
 })

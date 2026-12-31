@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
 import { Hero, HeroPill, SisuFace, sisuCard } from '@/components/sisu/look/pieces'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
+import { BOARD_UNITS } from '@/lib/sisu-look'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
@@ -40,6 +42,12 @@ const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phas
 
 export default function ContestsClient({ initial }: { initial?: ContestsPayload }) {
   const [data, setData] = useState<ContestsPayload | null>(initial ?? null)
+  const [openPerson, personPage] = usePersonPage()
+  const onPerson = (c: ContestListItem) => {
+    const l = c.leader
+    if (!l?.userId || !c.metric) return
+    openPerson({ id: l.userId, name: l.name, photo: l.photoUrl, from: { period: null, label: `in ${c.name}`, place: 1, value: l.value, unit: BOARD_UNITS[c.metric] } })
+  }
   const [open, setOpen] = useState(false)
   const load = useCallback(async () => {
     const res = await fetch('/api/sisu/contests', { cache: 'no-store' })
@@ -84,7 +92,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
             const big = i === 0 || (i === ordered.length - 1 && i % 2 === 1)
             return (
               <li key={c.id} className={big ? 'md:col-span-2' : ''}>
-                <ContestCard c={c} phase={phase} timeZone={tz} big={big} />
+                <ContestCard c={c} phase={phase} timeZone={tz} big={big} onPerson={onPerson} />
               </li>
             )
           })}
@@ -94,9 +102,11 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
   )
 }
 
-function ContestCard({ c, phase, timeZone, big }: { c: ContestListItem; phase: ContestListItem['phase']; timeZone: string; big: boolean }) {
+function ContestCard({ c, phase, timeZone, big, onPerson }: { c: ContestListItem; phase: ContestListItem['phase']; timeZone: string; big: boolean; onPerson: (c: ContestListItem) => void }) {
   return (
-    <Link href={`/sisu/contests/${c.id}`} className={`${sisuCard} flex h-full flex-col overflow-hidden hover:border-accent ${big ? 'lg:flex-row' : ''}`}>
+    // The whole card opens the contest (a link laid over it); the leader, on top of that link, opens the person.
+    <div className={`${sisuCard} relative flex h-full flex-col overflow-hidden hover:border-accent ${big ? 'lg:flex-row' : ''}`}>
+      <Link href={`/sisu/contests/${c.id}`} aria-label={c.name} className="absolute inset-0 z-[1] rounded-card" />
       <Hero art={c.banner ?? 'trophy'} layout="stack" className={`!rounded-none !shadow-none ${big ? 'lg:w-3/5' : 'sisu-card-art'}`}>
         <div className={`relative flex flex-col items-start gap-2 p-4 ${big ? 'lg:min-h-[18rem] lg:max-w-[60%] lg:justify-end lg:p-6' : ''}`}>
           <HeroPill live={phase === 'live'}>{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</HeroPill>
@@ -109,10 +119,10 @@ function ContestCard({ c, phase, timeZone, big }: { c: ContestListItem; phase: C
         </span>
         <span className="text-base text-ink">{contestWhen(c.startsAt, c.endsAt, timeZone)}</span>
         {c.leader ? (
-          <span className="flex items-center gap-3 pt-1">
+          <button type="button" onClick={() => onPerson(c)} className="relative z-[2] flex min-h-[44px] items-center gap-3 self-start rounded-ui pt-1 text-left">
             <SisuFace name={c.leader.name} photo={c.leader.photoUrl} ring="gold" />
             <span className="min-w-0 break-words text-lg font-bold text-ink">{phase === 'settled' ? 'Winner' : 'Leader'}: {c.leader.name}, {c.leader.value.toLocaleString('en-US')}</span>
-          </span>
+          </button>
         ) : null}
         {c.prize ? (
           <span className="flex items-center gap-3">
@@ -121,7 +131,7 @@ function ContestCard({ c, phase, timeZone, big }: { c: ContestListItem; phase: C
           </span>
         ) : null}
       </div>
-    </Link>
+    </div>
   )
 }
 

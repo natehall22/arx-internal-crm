@@ -21,8 +21,8 @@ beforeEach(() => {
   ;(HTMLElement.prototype as unknown as { animate: unknown }).animate = animate
 })
 
-// The top three stand above the list and do not slide; `board` puts them there, so the rows under test are 4th and below.
-const top = [row('p1', 1), row('p2', 2), row('p3', 3)]
+// First place stands above the list and does not slide; `board` puts them there, so the rows under test are the list's.
+const top = [row('p1', 1)]
 function board(listed: Row[]) {
   const setters = [...top, ...listed]
   return render(

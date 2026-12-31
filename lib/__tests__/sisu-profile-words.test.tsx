@@ -9,7 +9,9 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-import IncentivesClient, { badgeCriteriaHint, sisuWords } from '@/app/sisu/IncentivesClient'
+import IncentivesClient from '@/app/sisu/IncentivesClient'
+import { sisuWords } from '@/components/sisu/words'
+import { badgeCriteriaHint } from '@/lib/sisu-badges'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 import { HARNESS_INCENTIVES } from '@/e2e/fixtures'
 

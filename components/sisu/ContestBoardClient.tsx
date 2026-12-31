@@ -4,12 +4,14 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Countdown, Hero, HeroPill, NextStep, PrizePanel, RankRow, SisuFace, ringFor, TopThree, Versus, WinnerPanel, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { CONTEST_PHASE_WORDS as PHASE_WORDS, contestWhen, phaseNow, type ContestPhase } from '@/lib/sisu-contest-display'
 import type { ContestBoard } from '@/lib/sisu-contests-db'
+import { matchup } from '@/lib/sisu-badges'
 import { BOARD_UNITS, firstName, nextStep, topThree, unitWord, type Ranked, type Unit } from '@/lib/sisu-look'
 
 const POLL_MS = 30_000
@@ -65,6 +67,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   const [data, setData] = useState(initial ?? null)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const [openPerson, personPage] = usePersonPage()
 
   const load = useCallback(async () => {
     try {
@@ -104,17 +107,39 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   if (data && !data.available) return <p className="rounded-ui border border-amber-200 bg-amber-50 p-4 text-base text-amber-950">{data.message}</p>
   if (!board) return <p className="p-4 text-base text-ink-muted">Loading…</p>
 
+  // A name or photo opens that person, with their number and place in this contest.
+  const onPerson = (id: string) => {
+    const r = board.rows.find((x) => x.userId === id)
+    if (!r) return
+    const meId = board.rows.find((x) => x.isMe)?.userId ?? ''
+    openPerson({
+      id,
+      name: r.name,
+      photo: r.photoUrl,
+      from: {
+        period: null,
+        label: `in ${board.name}`,
+        place: r.value > 0 ? r.rank : null,
+        value: r.value,
+        unit: BOARD_UNITS[board.metric],
+        matchup: matchup(board.rows.map((x) => ({ id: x.userId, name: x.name, value: x.value, photo: x.photoUrl })), id, meId),
+      },
+    })
+  }
+
   return (
     <div ref={rootRef} className="space-y-4">
-      <Banner board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} />
-      <Board board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} onCancel={() => void cancel()} />
+      <Banner board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} onPerson={onPerson} />
+      <Board board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} onCancel={() => void cancel()} onPerson={onPerson} />
+      {personPage}
     </div>
   )
 }
 
-function Banner({ board, phase }: { board: ContestBoard; phase: ContestPhase }) {
+function Banner({ board, phase, onPerson }: { board: ContestBoard; phase: ContestPhase; onPerson: (id: string) => void }) {
   const art = board.banner ?? 'trophy'
-  if (phase === 'settled') return <WinnerPanel art={art} kicker={`${board.name} · Finished`} {...result(board)} />
+  // A team's face is not a person.
+  if (phase === 'settled') return <WinnerPanel art={art} kicker={`${board.name} · Finished`} {...result(board)} onTap={board.teams ? undefined : onPerson} />
   const counting = phase === 'live' || phase === 'upcoming'
   return (
     <Hero art={art} layout="stack" label="Contest" className={phase === 'cancelled' ? 'grayscale' : ''}>
@@ -140,7 +165,7 @@ function ContestPrize({ board }: { board: ContestBoard }) {
   return <PrizePanel image={board.prize?.imageUrl} eyebrow="First place" title={top.label} />
 }
 
-function Board({ board, phase, onCancel }: { board: ContestBoard; phase: ContestPhase; onCancel: () => void }) {
+function Board({ board, phase, onCancel, onPerson }: { board: ContestBoard; phase: ContestPhase; onCancel: () => void; onPerson: (id: string) => void }) {
   const unit: Unit = BOARD_UNITS[board.metric]
   const season = board.format === 'season' && !board.parent
   const me = board.rows.find((r) => r.isMe)
@@ -182,11 +207,11 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
     <section className={sisuCard} aria-label="Standings">
       {listTitle}
       <p className="px-4 text-base text-ink">{!scored && phase === 'live' ? 'It just started. Who scores first?' : caption}</p>
-      <Versus unit={unit} sides={board.rows.map((r) => ({ ...toPerson(r), note: null }))} />
+      <Versus unit={unit} sides={board.rows.map((r) => ({ ...toPerson(r), note: null }))} onTap={onPerson} />
     </section>
   ) : podium.length ? (
     <section className="flex flex-col" aria-label="Top three">
-      <TopThree label="Top three" unit={unit} people={podium} />
+      <TopThree label="Top three" unit={unit} people={podium} onTap={onPerson} />
     </section>
   ) : null
 
@@ -196,7 +221,7 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
       <p className="px-4 text-base text-ink">{phase === 'live' && !scored ? 'It just started. Who scores first?' : phase === 'upcoming' ? `${board.rows.length} in` : caption}</p>
       <ol className="px-2 pb-1 pt-1">
         {rest.map((r) => (
-          <RankRow key={r.userId} person={toPerson(r)} showRank={scored && phase !== 'upcoming'} />
+          <RankRow key={r.userId} person={toPerson(r)} showRank={scored && phase !== 'upcoming'} onTap={() => onPerson(r.userId)} />
         ))}
       </ol>
     </section>
