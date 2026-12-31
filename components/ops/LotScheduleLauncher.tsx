@@ -23,6 +23,7 @@ export default function LotScheduleLauncher({ target, onClose, onSaved, from }: 
   const [trade, setTrade] = React.useState<ScheduleTrade | null>(null)
   const [subs, setSubs] = React.useState<SubContractor[]>([])
   const [error, setError] = React.useState<string | null>(null)
+  const [rollToday, setRollToday] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     let live = true
@@ -45,6 +46,7 @@ export default function LotScheduleLauncher({ target, onClose, onSaved, from }: 
       if (!row) return setError('This crew is no longer on the job. Refresh the board.')
       if (row.status === 'completed') return setError('This crew is already done. Open the job to reopen it.')
       setSubs(list ?? [])
+      setRollToday(typeof data?.roll_today === 'string' ? data.roll_today : null)
       setTrade({
         id: row.id,
         trade: row.trade,
@@ -62,7 +64,7 @@ export default function LotScheduleLauncher({ target, onClose, onSaved, from }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.jobId, target.workOrderId])
 
-  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} from={from} />
+  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} from={from} rollToday={rollToday} />
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent title={target.lotName} description={error ? undefined : 'Loading the crew…'}>

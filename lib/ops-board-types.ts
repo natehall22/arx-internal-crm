@@ -6,6 +6,8 @@ export type { JobStatus }
 
 /** Shape used by /ops board + list (subset of production_jobs + joins). */
 export interface OpsBoardJob {
+  /** "Rolled N×", all the job's crews together; only where rolls are on and only when above 0. */
+  roll_count?: number
   id: string
   project_id: string
   job_number: string

@@ -100,7 +100,7 @@ describe('who sees which update', () => {
   it('a crew lead never sees money news, even with a role that is not a field role', () => {
     const viewer: UpdatesViewer = {
       pages: new Set(['/reports', '/my-pay']), fieldRole: false, crewOnly: true, opensToday: false, leadsCrew: true,
-      canvassToday: false, canEditJobs: false, customerRecords: false, newQuote: false, reports: new Set(['profit-by-builder']), canExport: false,
+      canvassToday: false, canEditJobs: false, rollsOn: false, customerRecords: false, newQuote: false, reports: new Set(['profit-by-builder']), canExport: false,
     }
     expect(updatesFor(viewer).map((u) => u.id)).not.toContain('profit-by-builder')
     expect(updatesFor(viewer).map((u) => u.id)).not.toContain('pay-at-a-glance')

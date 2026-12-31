@@ -30,6 +30,7 @@ import { MiniBars } from '@/components/ui/mini-bars'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
+import { ROLLED_FILTER_OPTIONS, rolledBucket } from '@/lib/work-order-rolls'
 import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { EmptyStart } from '@/components/ui/empty-start'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
@@ -162,6 +163,7 @@ export default function OpsClient({
   const [filterType, setFilterType] = useState<string>(() => (startTrade && initialJobs.some((j) => j.trades?.some((t) => t.slug === startTrade)) ? startTrade : 'all'))
   const [filterCategory, setFilterCategory] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [filterRolled, setFilterRolled] = useState('all')
   // Chips (a link from Today can open the board with one on: /ops?filter=stuck).
   const startFilter = searchParams?.get('filter')
   const [mineOnly, setMineOnly] = useState(startFilter === 'mine')
@@ -228,9 +230,10 @@ export default function OpsClient({
         if (job.status === CANCELLED_JOB_STATUS) return false
         if (filterType !== 'all' && !job.trades?.some((t) => t.slug === filterType)) return false
         if (!matchesCategoryFilter(job, filterCategory)) return false
+        if (filterRolled !== 'all' && rolledBucket(job.roll_count) !== filterRolled) return false
         return matchesActiveSearch(job, searchQuery)
       }),
-    [jobs, filterType, filterCategory, searchQuery]
+    [jobs, filterType, filterCategory, filterRolled, searchQuery]
   )
 
   // Chips narrow the list. "Mine" = the job's owner, else the company's default owner. "Stuck" = the one rule in lib/ops-groups.ts.
@@ -365,6 +368,7 @@ export default function OpsClient({
     scheduleHref: orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule',
     words,
     canOpenDevelopments,
+    rolls: orgFeatures.lateRolls,
     onOpen: panel.open,
   }
 
@@ -374,7 +378,7 @@ export default function OpsClient({
     setStage(key)
     setDoneOpen(key === 'done')
   }, [])
-  const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
+  const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all', filterRolled !== 'all'].filter(Boolean).length
 
   const filtering = filterCount > 0 || costFilter !== null || stuckOnly || todayOnly || stage !== null || searchQuery !== ''
   // The tiles count every filter but each other, so tapping one never zeroes the rest.
@@ -443,7 +447,7 @@ export default function OpsClient({
   const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage && !doneOpen ? 0 : g.jobs.length), 0)
   const onlyInDone = searchQuery.trim() !== '' && !stage && groups.every((g) => g.key === 'done' || g.jobs.length === 0) && groups.some((g) => g.key === 'done' && g.jobs.length > 0)
   useEffect(() => { if (onlyInDone) setDoneOpen(true) }, [onlyInDone, searchQuery])
-  const clearFilters = () => { setCostFilter(null); setTodayOnly(false); setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
+  const clearFilters = () => { setCostFilter(null); setTodayOnly(false); setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all'); setFilterRolled('all') }
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
   useEffect(() => {
@@ -630,6 +634,14 @@ export default function OpsClient({
                   <option value="none">Not set</option>
                 </Select>
               )}
+              {orgFeatures.lateRolls ? (
+                <Select id="ops-job-rolled-filter" name="ops-job-rolled-filter" aria-label="Rolled" value={filterRolled} onChange={(e) => setFilterRolled(e.target.value)} className="min-w-0 flex-1 sm:w-auto sm:min-w-36 sm:flex-none">
+                  <option value="all">Rolled or not</option>
+                  {ROLLED_FILTER_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </Select>
+              ) : null}
               {filtering ? (
                 <>
                 <p data-testid="showing-count" role="status" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount}</p>

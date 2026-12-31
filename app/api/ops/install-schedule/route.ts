@@ -17,7 +17,6 @@ import { lotLabel } from '@/lib/properties'
 import { loadAccessNotes } from '@/lib/properties-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
-import { canRollTrade } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { ymdInZone } from '@/lib/service-plans'
@@ -327,8 +326,6 @@ export async function GET(request: Request) {
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         roll_count: rolls.get(t.id) ?? 0,
-        // Day 2+ of a multi-day crew is not rolled (the office moves it).
-        can_roll: !readOnly && rollEnabled && canRollTrade(t, todayYmd),
       },
     ]
   })

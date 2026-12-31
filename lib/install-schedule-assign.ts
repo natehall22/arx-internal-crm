@@ -25,8 +25,8 @@ import { refreshMaterialsOrderedFromSuppliers } from '@/lib/supplier-orders'
 import { deferTradeCalendar } from '@/lib/schedule-calendar-batch'
 import { heldCrewToken, notifyScheduleChange } from '@/lib/schedule-notices'
 import { orgDb } from '@/lib/supabase/org-db'
-import { justMoved, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
-import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
+import { justMoved, moveCountsAsRoll, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
+import { type MoveKind, type RollReason } from '@/lib/work-order-rolls'
 
 export type AssignInput = {
   workOrderId: string
@@ -203,8 +203,10 @@ export async function assignInstallTrade(adminClient: SupabaseClient, ctx: Assig
 
   // An already-scheduled order that lands on another day is a move: log it (only now that the row really changed).
   if (trade.scheduled_date && trade.scheduled_date !== effectiveDate) {
+    // No kind sent = a person changed the day. An Undo is taken off again when the rolls are counted (lib/work-order-moves-db.ts).
+    const kind: MoveKind = input.kind ?? ((await moveCountsAsRoll(adminClient, orgId, trade.scheduled_date, effectiveDate, ctx.now ?? new Date())) ? 'roll' : 'move')
     await recordWorkOrderMoves(adminClient, orgId, [
-      { workOrderId: trade.id, from: trade.scheduled_date, to: effectiveDate, reason: input.reason ?? null, kind: input.kind ?? 'move', userId: ctx.by?.userId ?? null, subId: ctx.by?.subId ?? null },
+      { workOrderId: trade.id, from: trade.scheduled_date, to: effectiveDate, reason: input.reason ?? null, kind, userId: ctx.by?.userId ?? null, subId: ctx.by?.subId ?? null },
     ])
   }
 

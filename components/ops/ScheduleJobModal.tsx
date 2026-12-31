@@ -3,6 +3,8 @@
 import { useSubWords } from '@/hooks/useSubWords'
 import { useState } from 'react'
 
+import { ROLL_REASONS, ROLL_REASON_LABELS, personMoveKind, type RollReason } from '@/lib/work-order-rolls'
+
 import { HALF_DAY_STARTS, INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade, type Trade } from '@/lib/org-trades'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
@@ -50,6 +52,8 @@ interface Props {
   onSave: () => void
   /** Opened from the Developments board: the server then also requires the board's gate (owners, admins, operations). */
   from?: 'development_board'
+  /** The company's today, only where rolls are on: moving a crew later once its day has come then asks why (optional). */
+  rollToday?: string | null
 }
 
 /** Browser-local today as YYYY-MM-DD (input `min` only). */
@@ -63,7 +67,7 @@ function todayIsoLocal(): string {
  * (½, 1, 1½, 2 days — ops-selected), a start time for a ½ day, and the sub.
  * Goes through the single install write path, which syncs that trade's invite.
  */
-export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSave, from }: Props) {
+export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSave, from, rollToday }: Props) {
   const w = useSubWords()
   const [selectedSubId, setSelectedSubId] = useState(trade.assigned_sub_id || '')
   const [scheduledDate, setScheduledDate] = useState(trade.scheduled_date || '')
@@ -74,6 +78,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
   )
   const [halfDayStart, setHalfDayStart] = useState((trade.scheduled_time_start || '08:00').slice(0, 5))
   const [showAllSubs, setShowAllSubs] = useState(false)
+  const [reason, setReason] = useState<RollReason | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -84,6 +89,8 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
   const papersOut = picked && scheduledDate ? papersWarning(picked.company_name, picked.papers, lastWorkDay(scheduledDate, installDays)) : null
   // The owner's setting: work already on the schedule stays as it is; a new crew, day or longer job is refused.
   const refused = !!papersOut?.refused && isNewWork({ crew: trade.assigned_sub_id, day: trade.scheduled_date, days: trade.install_days }, { crew: selectedSubId, day: scheduledDate, days: installDays })
+
+  const isRoll = !!rollToday && !!trade.scheduled_date && !!scheduledDate && personMoveKind(trade.scheduled_date, scheduledDate, rollToday) === 'roll'
 
   const handleSave = async () => {
     if (!scheduledDate) return setError('Pick a date')
@@ -101,6 +108,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
           installDays,
           ...(installDays === 0.5 ? { scheduledTimeStart: halfDayStart } : {}),
           ...(from ? { from } : {}),
+          ...(isRoll && reason ? { reason } : {}),
         }),
       })
       const result = await response.json().catch(() => null)
@@ -166,6 +174,25 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
               <p className="mt-2 text-xs text-[#57574f]">Blocks both days on the crew&apos;s calendar.</p>
             )}
           </div>
+
+          {isRoll && (
+            <div>
+              <span className="block text-sm font-medium text-[#2c2c2a] mb-2">This counts as a roll. Why? (optional)</span>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Why is it rolling?">
+                {ROLL_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={reason === r}
+                    onClick={() => setReason((was) => (was === r ? null : r))}
+                    className={`min-h-[44px] rounded-lg border px-3 text-sm font-medium ${reason === r ? 'border-brand-700 bg-brand-700 text-white' : 'border-gray-300 bg-white text-[#2c2c2a] hover:bg-gray-50'}`}
+                  >
+                    {ROLL_REASON_LABELS[r]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {installDays === 0.5 && (
             <div>

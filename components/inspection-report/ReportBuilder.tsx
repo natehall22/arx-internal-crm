@@ -16,10 +16,16 @@ import { toast as notify } from '@/components/ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 import {
+  goneFromReport,
+  neverInPdf,
   ReportDoc,
   ReportSection,
   reportSlug,
+  stampLeftOut,
 } from '@/lib/inspection-report/types'
+import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
+import { pageViewerId } from '@/lib/canvass-device'
+import { chipsForSection } from '@/lib/inspection-report/captions'
 import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/lib/inspection-report/pdf'
 import PhotoLightbox from '@/components/PhotoLightbox'
 import { processFile, reencodeJpeg } from '@/lib/inspection-report/image-client'
@@ -32,6 +38,8 @@ import {
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Button } from '@/components/ui'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { formatDateLong } from '@/lib/format'
+import { todayYmd } from '@/lib/timezone'
 
 const GOLD = '#B0904E'
 const CHARCOAL = '#2B2A28'
@@ -65,35 +73,6 @@ interface Props {
   useBundledLogo?: boolean
 }
 
-/** One-tap captions per section flavor — typing on a roof is the enemy. */
-function chipsForSection(s: ReportSection): string[] {
-  const t = `${s.dividerTitle} ${s.headerLabel}`.toLowerCase()
-  if (t.includes('hail'))
-    return [
-      'Hail impact — circled and measured',
-      'Impact measured with tape for diameter',
-      'Soft-metal hail bruising',
-      'Multiple impacts on this slope',
-    ]
-  if (t.includes('wind'))
-    return [
-      'Wind crease along shingle course',
-      'Shingle bond broken at crease line',
-      'Lifted / displaced shingle',
-    ]
-  if (t.includes('penetration') || t.includes('pipe') || t.includes('vent') || t.includes('flashing'))
-    return ['Pipe boot — weathered and cracked', 'Hail impact on vent', 'Flashing damage']
-  if (t.includes('count'))
-    return ['Marked impacts on this slope', 'Test square — impacts circled']
-  if (t.includes('overview') || t.includes('gutter') || t.includes('age'))
-    return [
-      'Granule loss consistent with weathering',
-      'Granule accumulation in gutter',
-      'General roof condition',
-    ]
-  return ['Documented condition', 'Close-up of damage']
-}
-
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export default function ReportBuilder(props: Props) {
@@ -106,11 +85,13 @@ export default function ReportBuilder(props: Props) {
     }
     return m
   })
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
+  const [saveState, setSaveState] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<string | null>(null)
   const [pdfInfo, setPdfInfo] = useState<{ generatedAt: string; sizeBytes: number | null } | null>(
     props.pdfGeneratedAt ? { generatedAt: props.pdfGeneratedAt, sizeBytes: props.pdfSizeBytes } : null
   )
+  const pdfAtRef = useRef(pdfInfo?.generatedAt ?? null)
+  pdfAtRef.current = pdfInfo?.generatedAt ?? null
   const [sentTo, setSentTo] = useState<string | null>(props.lastSentTo)
   const [sendOpen, setSendOpen] = useState(false)
   // The public link's token: "Turn off link" replaces it, and Copy link then copies the new one.
@@ -121,18 +102,13 @@ export default function ReportBuilder(props: Props) {
   const [summaryOpen, setSummaryOpen] = useState(false)
 
   // ---- refs for async flows ----
-  const docRef = useRef(doc)
-  docRef.current = doc
+  const docRef = useRef(doc) // moved only by updateDoc, so it is never behind what was typed
   const photosRef = useRef(photos)
   photosRef.current = photos
   const bytesRef = useRef<Map<string, Uint8Array>>(new Map()) // local JPEG bytes (pending + PDF gen cache)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const uploadingRef = useRef(false)
   const lastPdfBytesRef = useRef<Uint8Array | null>(null)
-  const aliveRef = useRef(true) // false after unmount — kills zombie autosave retries
   const deletedRef = useRef<Set<string>>(new Set()) // photos deleted while still in the upload queue
-  const baseUpdatedAtRef = useRef<string | null>(null) // optimistic-concurrency base for PATCH
   const [missingIds, setMissingIds] = useState<string[]>([])
 
   const showToast = useCallback((msg: string) => {
@@ -140,68 +116,64 @@ export default function ReportBuilder(props: Props) {
     setTimeout(() => setToast(null), 3500)
   }, [])
 
-  // ---------------- autosave ----------------
-  const savingNowRef = useRef(false)
-  const savedDocRef = useRef(props.initialDoc) // the doc `baseUpdatedAtRef` is the version of
-  const saveDoc = useCallback(async () => {
-    if (!aliveRef.current) return // component unmounted — never let a zombie retry win later
-    if (savingNowRef.current) return // single-flight; the retry timer re-enters
-    savingNowRef.current = true
-    setSaveState('saving')
-    const sent = docRef.current
-    try {
-      const res = await fetch(`/api/inspection-reports/${props.reportId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doc: sent, base_updated_at: baseUpdatedAtRef.current }),
-      })
-      if (res.status === 409) {
-        // another device changed this report — reload rather than silently overwrite
-        notify('This report was changed on another device. Reloading to pick up the latest version.')
-        window.location.reload()
-        return
-      }
-      if (!res.ok) throw new Error('save failed')
-      const data = await res.json().catch(() => null)
-      if (data?.updated_at) {
-        baseUpdatedAtRef.current = data.updated_at
-        savedDocRef.current = sent
-      }
-      setSaveState('saved')
-    } catch {
-      if (!aliveRef.current) return
-      setSaveState('error')
-      if (retryTimer.current) clearTimeout(retryTimer.current)
-      retryTimer.current = setTimeout(() => { void saveDoc() }, 5000) // retry until signal returns
-    } finally {
-      savingNowRef.current = false
-    }
-  }, [props.reportId])
+  // ---------------- autosave (the rules live in lib/inspection-report/autosave) ----------------
+  // Words kept on the phone are filed by person, report and tab.
+  const [me] = useState(() => pageViewerId() ?? 'anon')
+  const [draftKey] = useState(() => `${draftPrefix(me, props.reportId)}${Math.random().toString(36).slice(2, 10)}`)
+  const [keptWords, setKeptWords] = useState<KeptWords[]>([])
+  const [saver] = useState(() =>
+    createReportSaver(
+      {
+        patch: async (next, base) => {
+          const res = await fetch(`/api/inspection-reports/${props.reportId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ doc: next, base_updated_at: base }),
+          })
+          const data = await res.json().catch(() => null)
+          return { status: res.status, updatedAt: data?.updated_at ?? null }
+        },
+        load: async () => {
+          const res = await fetch(`/api/inspection-reports/${props.reportId}`, { cache: 'no-store' })
+          if (!res.ok) throw new Error('load failed')
+          const { report } = await res.json()
+          return { doc: report.doc, base: report.doc_updated_at ?? report.updated_at }
+        },
+        onState: setSaveState,
+        onConflict: () => {
+          notify('This report was changed on another device. Reloading to pick up the latest version.')
+          leavingRef.current = true
+          window.location.reload()
+        },
+        persist: (draft) => writeDraft(draftKey, draft),
+      },
+      { doc: props.initialDoc, base: props.updatedAt }
+    )
+  )
+  const leavingRef = useRef(false)
 
   const updateDoc = useCallback(
     (fn: (d: ReportDoc) => ReportDoc) => {
-      setDoc((d) => fn(d))
-      setSaveState('saving') // honest from the first keystroke, not from the debounce firing
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(() => { void saveDoc() }, 1200)
+      const next = fn(docRef.current)
+      if (next === docRef.current) return
+      docRef.current = next
+      setDoc(next)
+      saver.change(next)
     },
-    [saveDoc]
+    [saver]
   )
 
-  // lifecycle: initialize concurrency base; kill timers, retries and blob URLs on unmount
+  // lifecycle: kill save timers and blob URLs on unmount
   useEffect(() => {
-    aliveRef.current = true
-    baseUpdatedAtRef.current = props.updatedAt
+    saver.start()
     void import('heic2any').catch(() => {}) // pre-warm the chunk while there's signal
     return () => {
-      aliveRef.current = false
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      if (retryTimer.current) clearTimeout(retryTimer.current)
+      saver.stop()
       for (const p of Object.values(photosRef.current)) {
         if (p.url?.startsWith('blob:')) URL.revokeObjectURL(p.url)
       }
     }
-  }, [props.updatedAt])
+  }, [saver])
 
   // ---------------- photo upload queue ----------------
   const pumpUploads = useCallback(async () => {
@@ -275,6 +247,7 @@ export default function ReportBuilder(props: Props) {
   // ---------------- crash recovery + reconciliation (runs once on mount) ----------------
   useEffect(() => {
     let cancelled = false
+    const drafts = readDrafts(me, props.reportId) // before anything is typed here
     ;(async () => {
       // 1) Restore photos that were captured but never uploaded (tab evicted mid-queue)
       const pending = await listPendingPhotos(props.reportId)
@@ -293,12 +266,27 @@ export default function ReportBuilder(props: Props) {
         }
       }
       if (Object.keys(restored).length) {
+        photosRef.current = { ...restored, ...photosRef.current }
         setPhotos((m) => ({ ...restored, ...m }))
         setTimeout(() => void pumpUploads(), 100)
       }
+      // words and sides that never reached the server (typed offline, then the tab closed or the report changed elsewhere)
+      let next = docRef.current
+      const lost: KeptWords[] = readKept(me, props.reportId)
+      for (const { draft } of drafts) {
+        const back = recoverDraft(next, draft, (id) => !!photosRef.current[id])
+        if (!back) continue
+        next = back.doc
+        lost.push(...back.kept)
+      }
+      // what could not be put back is stored before any draft goes, and stays until the person has seen it
+      writeKept(me, props.reportId, lost)
+      setKeptWords(lost)
+      if (next !== docRef.current) updateDoc(() => next) // writes this tab's draft, holding what the others held
+      for (const { key } of drafts) if (key !== draftKey) writeDraft(key, null)
       // 2) Surface doc references whose photo is gone (lost before upload, or purged) —
       //    hiding them silently would let a rep think the report is complete when it isn't
-      const known = new Set([...Object.keys(photosRef.current), ...Object.keys(restored)])
+      const known = new Set(Object.keys(photosRef.current))
       const d = docRef.current
       const referenced = new Set<string>()
       for (const s of d.sections) for (const pid of s.photoIds) referenced.add(pid)
@@ -308,7 +296,7 @@ export default function ReportBuilder(props: Props) {
       if (missing.length) setMissingIds(missing)
       // 3) Orphan server photos nothing references (deleted-while-queued leftovers) →
       //    make them visible in Unsorted instead of invisible forever
-      const orphans = Object.keys(photosRef.current).filter((pid) => !referenced.has(pid))
+      const orphans = Array.from(known).filter((pid) => !referenced.has(pid))
       if (orphans.length) {
         updateDoc((dd) => ({ ...dd, unsorted: [...dd.unsorted, ...orphans.filter((o) => !dd.unsorted.includes(o))] }))
       }
@@ -326,7 +314,7 @@ export default function ReportBuilder(props: Props) {
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       const uploading = Object.values(photosRef.current).some((p) => !p.uploaded)
-      if (uploading || saveStateRef.current !== 'saved') {
+      if (!leavingRef.current && (uploading || saveStateRef.current !== 'saved')) {
         e.preventDefault()
         e.returnValue = ''
       }
@@ -371,10 +359,9 @@ export default function ReportBuilder(props: Props) {
           bytesRef.current.set(id, r.bytes)
           void stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
           const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
-          setPhotos((m) => ({
-            ...m,
-            [id]: { id, url, width: r.width, height: r.height, uploaded: false, failed: false },
-          }))
+          const added: PhotoState = { id, url, width: r.width, height: r.height, uploaded: false, failed: false }
+          photosRef.current = { ...photosRef.current, [id]: added }
+          setPhotos((m) => ({ ...m, [id]: added }))
           updateDoc((d) => {
             const sections = d.sections.map((s) =>
               s.id === sectionId ? { ...s, photoIds: [...s.photoIds, id] } : s
@@ -383,10 +370,13 @@ export default function ReportBuilder(props: Props) {
               ...d,
               sections,
               captions: { ...d.captions, [id]: d.captions[id] || '' },
+              takenAt: r.takenAt ? { ...d.takenAt, [id]: r.takenAt } : d.takenAt,
+              addedAfterPdf: pdfAtRef.current ? { ...d.addedAfterPdf, [id]: pdfAtRef.current } : d.addedAfterPdf,
               cover: d.cover.heroPhotoId ? d.cover : { ...d.cover, heroPhotoId: id },
             }
           })
           done++
+          void pumpUploads() // send as they are ready, not after the last one
           setBusy(`Processing photo ${done} of ${files.length}…`)
         } catch (e) {
           console.error('photo process failed', e)
@@ -431,8 +421,14 @@ export default function ReportBuilder(props: Props) {
         delete captions[pid]
         const rotations = { ...d.rotations }
         delete rotations[pid]
+        const takenAt = { ...d.takenAt }
+        delete takenAt[pid]
+        const addedAfterPdf = { ...d.addedAfterPdf }
+        delete addedAfterPdf[pid]
         return {
           ...d,
+          takenAt,
+          addedAfterPdf,
           sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => x !== pid) })),
           unsorted: d.unsorted.filter((x) => x !== pid),
           captions,
@@ -488,14 +484,11 @@ export default function ReportBuilder(props: Props) {
         ...d,
         sections: d.sections.map((s) => {
           if (s.id !== sectionId) return s
-          // reorder within the photos that actually render — swapping with a dead
-          // reference (lost/purged photo) would make the arrows appear broken
-          const arr = s.photoIds.filter((x) => photosRef.current[x])
-          const i = arr.indexOf(pid)
-          const j = i + dir
-          if (i < 0 || j < 0 || j >= arr.length) return s
-          ;[arr[i], arr[j]] = [arr[j], arr[i]]
-          return { ...s, photoIds: arr }
+          // step past only photos that render; the others (lost or cleaned up) keep their places and stay listed
+          const live = s.photoIds.filter((x) => photosRef.current[x])
+          const other = live[live.indexOf(pid) + dir]
+          if (live.indexOf(pid) < 0 || !other) return s
+          return { ...s, photoIds: s.photoIds.map((x) => (x === pid ? other : x === other ? pid : x)) }
         }),
       }))
     },
@@ -548,11 +541,19 @@ export default function ReportBuilder(props: Props) {
     const d = docRef.current
     const allIds = Object.keys(photosRef.current)
     // Source photos are purged ~30 days after the PDF is built (the PDF is the record).
-    // Rebuilding then would silently replace a full PDF with an empty one — stop that.
-    const docReferencesPhotos = d.sections.some((s) => s.photoIds.length > 0)
-    if (!allIds.length && docReferencesPhotos && pdfInfo) {
+    // Rebuilding then would drop them from the saved PDF and the link already sent.
+    const gone = goneFromReport(d, (id) => !!photosRef.current[id])
+    if (pdfInfo && gone.length) {
+      setMissingIds(gone) // the banner offers to clear the ones that were never in the saved PDF
+      const fresh = neverInPdf(d, gone, pdfInfo.generatedAt).length
+      const stored = gone.length - fresh
+      const s = (n: number) => (n > 1 ? 's' : '')
       notify(
-        'The source photos for this report have been archived — the saved PDF is the permanent record. Rebuilding now would produce a PDF without photos, so it is disabled. Use View / Share / Email instead.'
+        [
+          stored ? `${stored} photo${s(stored)} in this report can no longer be opened, so rebuilding would leave ${stored > 1 ? 'them' : 'it'} out.` : '',
+          fresh ? `${fresh} photo${s(fresh)} that ${fresh > 1 ? 'are' : 'is'} not in the saved PDF ${fresh > 1 ? 'have' : 'has'} not uploaded. Clear ${fresh > 1 ? 'them' : 'it'} at the top of the page to rebuild.` : '',
+          'Your saved PDF and its link have not changed. Use View, Share or Email.',
+        ].filter(Boolean).join(' ')
       )
       return
     }
@@ -565,8 +566,8 @@ export default function ReportBuilder(props: Props) {
     try {
       setBusy('Preparing photos…')
       // The PDF is stamped with the saved version it shows; not saved right now (no signal) = no stamp, and its photos are never cleaned up.
-      if (savedDocRef.current !== d) await saveDoc()
-      const docVersion = savedDocRef.current === d ? baseUpdatedAtRef.current : null
+      await saver.flush()
+      const docVersion = saver.savedVersion(d)
       let logoPng: Uint8Array | null = null
       try {
         if (!props.useBundledLogo) throw new Error('no bundled logo')
@@ -590,6 +591,7 @@ export default function ReportBuilder(props: Props) {
           hasPhoto: (id) => !!photosRef.current[id],
           logoPng,
           companyShortName: props.companyShortName,
+          reportDate: formatDateLong(todayYmd(timeZone)),
           quality: t.q,
           maxSide: t.s,
           getPhotoJpeg: async (pid, quality, maxSide) => {
@@ -612,6 +614,10 @@ export default function ReportBuilder(props: Props) {
       embeddedCount = orderedPhotoIds(d, (id) => !!photosRef.current[id] && !failedPhotoIds.has(id)).length
       if (failedPhotoIds.size > 0) {
         setBusy(null)
+        if (pdfInfo) {
+          notify(`${failedPhotoIds.size} photo${failedPhotoIds.size > 1 ? 's' : ''} couldn't be loaded, so the PDF was not rebuilt. Your saved PDF and its link have not changed. Check your signal and try again.`)
+          return
+        }
         const proceed = (await confirmDialog({ title: `${failedPhotoIds.size} photo${failedPhotoIds.size > 1 ? 's' : ''} couldn't be loaded and would be MISSING from this PDF.\n\nBuild it anyway? (Cancel keeps the previously saved PDF.)`, destructive: true }))
         if (!proceed) return
         setBusy('Saving PDF to the CRM…')
@@ -659,8 +665,17 @@ export default function ReportBuilder(props: Props) {
           contentType: 'application/pdf',
         })
       if (upErr) throw new Error(upErr.message)
-      await postStage({ stage: 'finalize', path, photo_count: embeddedCount })
-      setPdfInfo({ generatedAt: new Date().toISOString(), sizeBytes: bytes.length })
+      const loaded = (id: string) => !!photosRef.current[id] && !failedPhotoIds.has(id)
+      const inPdf = new Set(orderedPhotoIds(d, loaded))
+      if (d.cover.heroPhotoId && loaded(d.cover.heroPhotoId)) inPdf.add(d.cover.heroPhotoId)
+      const leftOut = goneFromReport(docRef.current, (id) => inPdf.has(id))
+      const done = await (await postStage({ stage: 'finalize', path, photo_count: embeddedCount, left_out: leftOut })).json().catch(() => null)
+      const generatedAt: string = done?.generated_at ?? new Date().toISOString()
+      if (leftOut.length) {
+        docRef.current = saver.absorb((doc) => stampLeftOut(doc, leftOut, generatedAt))
+        setDoc(docRef.current)
+      }
+      setPdfInfo({ generatedAt, sizeBytes: bytes.length })
       setBusy(null)
 
       const mb = bytes.length / 1048576
@@ -676,7 +691,7 @@ export default function ReportBuilder(props: Props) {
       console.error(e)
       notify('PDF generation failed: ' + (e instanceof Error ? e.message : 'unknown error'))
     }
-  }, [getOriginalBytes, props.reportId, pumpUploads, saveDoc, showToast])
+  }, [getOriginalBytes, props.reportId, pumpUploads, saver, showToast, pdfInfo])
 
   // Synchronous window.open inside the tap's call stack — iOS Safari blocks popups opened
   // after an await, so the redirect happens server-side (?redirect=1 → 302 to signed URL).
@@ -744,6 +759,8 @@ export default function ReportBuilder(props: Props) {
     return bytes / 1048576
   }, [photos])
 
+  // With a saved PDF only photos that were never in it can be cleared; before one, any missing entry.
+  const clearable = pdfInfo ? neverInPdf(doc, missingIds, pdfInfo.generatedAt) : missingIds
   const input16 = { fontSize: 16 } as const // iOS: prevents zoom-on-focus
 
   // ---------------- render ----------------
@@ -793,27 +810,57 @@ export default function ReportBuilder(props: Props) {
             style={{ background: '#fdf3e3', border: '1px solid #e6a85a', color: '#7a4a12' }}
           >
             {missingIds.length} photo{missingIds.length > 1 ? 's' : ''} in this report{' '}
-            {missingIds.length > 1 ? 'are' : 'is'} no longer available (not uploaded before the app
-            closed, or archived after the PDF was saved).
-            {pdfInfo ? ' The saved PDF still has every photo it was built with.' : ''}
-            <button
+            {missingIds.length > 1 ? 'are' : 'is'} not available here (not uploaded yet, or archived after the PDF was saved).
+            {clearable.length ? (
+              <>
+                {' '}
+                {pdfInfo
+                  ? `${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} not in the saved PDF and never uploaded.`
+                  : ''}{' '}
+                If the phone that took {clearable.length > 1 ? 'them' : 'it'} still has {clearable.length > 1 ? 'them' : 'it'}, open the report there first.
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2 block"
+                  onClick={() => {
+                    const dead = new Set(clearable)
+                    updateDoc((d) => ({
+                      ...d,
+                      sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => !dead.has(x)) })),
+                      unsorted: d.unsorted.filter((x) => !dead.has(x)),
+                      cover: d.cover.heroPhotoId && dead.has(d.cover.heroPhotoId) ? { ...d.cover, heroPhotoId: null } : d.cover,
+                    }))
+                    setMissingIds((ids) => ids.filter((x) => !dead.has(x)))
+                  }}
+                >
+                  Clear {clearable.length} missing {clearable.length > 1 ? 'entries' : 'entry'}
+                </Button>
+              </>
+            ) : null}
+            {pdfInfo && clearable.length < missingIds.length ? ' The saved PDF still has every photo it was built with.' : null}
+          </div>
+        ) : null}
+
+        {keptWords.length ? (
+          <div role="alert" className="rounded-xl border border-amber-500 bg-amber-50 p-3 text-sm font-medium text-ink">
+            Someone else changed this report while your changes were waiting. Theirs is kept where you both changed the same words. Yours, to copy:
+            {keptWords.map((k, i) => (
+              <label key={i} className="mt-2 block">
+                <span className="block text-sm font-semibold text-ink">{k.label}</span>
+                <textarea readOnly rows={2} value={k.words} className="w-full rounded-md border border-gray-400 bg-white p-2 text-base text-ink" />
+              </label>
+            ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-2"
               onClick={() => {
-                const dead = new Set(missingIds)
-                updateDoc((d) => ({
-                  ...d,
-                  sections: d.sections.map((s) => ({
-                    ...s,
-                    photoIds: s.photoIds.filter((x) => !dead.has(x)),
-                  })),
-                  unsorted: d.unsorted.filter((x) => !dead.has(x)),
-                }))
-                setMissingIds([])
+                writeKept(me, props.reportId, [])
+                setKeptWords([])
               }}
-              className="ml-2 rounded-md px-2.5 py-1 text-xs font-bold"
-              style={{ border: '1px solid #e6a85a', color: '#7a4a12' }}
             >
-              Clear missing entries
-            </button>
+              Done with these
+            </Button>
           </div>
         ) : null}
 
@@ -825,7 +872,7 @@ export default function ReportBuilder(props: Props) {
                 <strong>PDF ready</strong>
                 {pdfInfo.sizeBytes ? ` — ${(pdfInfo.sizeBytes / 1048576).toFixed(1)} MB` : ''}
                 {sentTo ? (
-                  <span className="block text-xs" style={{ color: '#8a8576' }}>
+                  <span className="block text-xs" style={{ color: '#55544f' }}>
                     Last sent to {sentTo}
                   </span>
                 ) : null}
@@ -1139,10 +1186,11 @@ export default function ReportBuilder(props: Props) {
                     }
                     className="w-full rounded-md border p-2"
                     style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
+                    placeholder="Your words (blank = not printed)"
                   />
                 </div>
               ))}
-              <div className="text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+              <div className="text-xs font-bold uppercase" style={{ color: '#55544f' }}>
                 Request box
               </div>
               <Field label="Request box title">
@@ -1191,6 +1239,7 @@ export default function ReportBuilder(props: Props) {
                     }
                     className="w-full rounded-md border p-2"
                     style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
+                    placeholder="Your words (blank = not printed)"
                   />
                 </div>
               ))}
@@ -1214,7 +1263,7 @@ export default function ReportBuilder(props: Props) {
               Include
             </label>
           </div>
-          <div className="px-4 pb-3 text-xs" style={{ color: '#8a8576' }}>
+          <div className="px-4 pb-3 text-xs" style={{ color: '#55544f' }}>
             Two educational pages at the end of the PDF: questions to ask any roofer, shingle types
             &amp; impact ratings, red flags, and NC homeowner rights. Turn off for carrier-facing
             reinspection packets.
@@ -1335,7 +1384,7 @@ export default function ReportBuilder(props: Props) {
                           return { ...d, captions: { ...d.captions, [entry.id]: prev ? `${prev}; ${c}` : c } }
                         })
                       }
-                      className="rounded-full px-2.5 py-1 text-xs"
+                      className="min-h-[44px] rounded-full px-3 py-2 text-sm"
                       style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
                     >
                       {c}
@@ -1354,7 +1403,7 @@ export default function ReportBuilder(props: Props) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-bold uppercase tracking-wide" style={{ color: '#8a8576' }}>
+      <span className="mb-1 block text-xs font-bold uppercase tracking-wide" style={{ color: '#55544f' }}>
         {label}
       </span>
       {children}
@@ -1445,7 +1494,7 @@ function SectionCard(props: {
           <div className="truncate text-sm font-bold" style={{ color: DARKTEXT }}>
             {s.dividerTitle || '(untitled section)'}
           </div>
-          <div className="truncate text-xs" style={{ color: '#8a8576' }}>
+          <div className="truncate text-xs" style={{ color: '#55544f' }}>
             {livePhotoIds.length} photo{livePhotoIds.length !== 1 ? 's' : ''}
             {s.dividerSubtitle ? ` · ${s.dividerSubtitle}` : ''}
           </div>
@@ -1540,7 +1589,7 @@ function SectionCard(props: {
         {/* desktop only — dragging does not exist on the phones reps use in the field */}
         <p
           className="hidden text-center text-xs sm:block"
-          style={{ color: dragOver ? GOLD : '#8a8576' }}
+          style={{ color: dragOver ? GOLD : '#55544f' }}
         >
           {dragOver ? 'Drop to add photos' : 'or drag photos here'}
         </p>
@@ -1651,7 +1700,7 @@ function PhotoCard(props: {
               <button
                 key={c}
                 onClick={() => props.onCaption(caption ? `${caption}; ${c}` : c)}
-                className="rounded-full px-2.5 py-1 text-xs"
+                className="min-h-[44px] rounded-full px-3 py-2 text-sm"
                 style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
               >
                 {c}
@@ -1746,7 +1795,7 @@ function SendModal(props: {
         <div className="mb-3 text-base font-bold" style={{ color: DARKTEXT }}>
           Email the report
         </div>
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
           To
         </label>
         <input
@@ -1757,7 +1806,7 @@ function SendModal(props: {
           className="mb-3 w-full rounded-md border p-2.5"
           style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
         />
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
           Note (optional)
         </label>
         <textarea

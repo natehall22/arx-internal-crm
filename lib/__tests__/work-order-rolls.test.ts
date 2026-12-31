@@ -4,10 +4,14 @@ import { fakeServicePlanRpc } from '@/lib/test-helpers/fake-service-plan-rpc'
 import { applyVisitAction, bulkShiftVisits, createServicePlan, loadVisits } from '@/lib/service-plans-db'
 import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
 import { rollWorkOrder } from '@/lib/work-order-roll'
+import { FEDERAL_HOLIDAY_KEYS } from '@/lib/company-holidays'
 import { canRollTrade, parseRollReason, rolledLabel, rollTargetDay } from '@/lib/work-order-rolls'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
+
+// Weekends only: every holiday turned off (the holiday cases are in roll-late.test.ts).
+const NO_HOLIDAYS = { off: FEDERAL_HOLIDAY_KEYS.map((h) => h.key), extra: [] }
 
 describe('rollTargetDay (date-only: daylight saving cannot shift it)', () => {
   it.each([
@@ -25,7 +29,7 @@ describe('rollTargetDay (date-only: daylight saving cannot shift it)', () => {
     ['November: Saturday → Monday across the change', '2026-10-31', '2026-10-31', '2026-11-02'],
     ['November: Sunday of the change → Monday', '2026-11-01', '2026-11-01', '2026-11-02'],
   ])('%s', (_n, scheduled, today, want) => {
-    expect(rollTargetDay(scheduled, today)).toBe(want)
+    expect(rollTargetDay(scheduled, today, NO_HOLIDAYS)).toBe(want)
   })
 })
 
