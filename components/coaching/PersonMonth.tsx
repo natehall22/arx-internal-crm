@@ -51,7 +51,8 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
   const odd = salesWithoutSitLine(data)
   // The goal names what to work on; without one (or on track for it), the comparison with the past does, as before.
   const compare = !plan || plan.useStep || plan.state !== 'short'
-  const rows: [string, CoachRow][] = [...(sold ? [['Likely finish', finishRow(sold, month.daysLeft)] as [string, CoachRow]] : []), ...(plan ? [['Goal', plan.row] as [string, CoachRow]] : [])]
+  const finish = sold && finishRow(sold)
+  const rows: [string, CoachRow][] = [...(finish ? [['Likely finish', finish] as [string, CoachRow]] : []), ...(plan ? [['Goal', plan.row] as [string, CoachRow]] : [])]
   const fewer = fewerLine(data, self)
   return (
     <Card className="p-4 text-ink sm:p-6">
@@ -79,7 +80,7 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
         {compare && !step && plan?.state !== 'no_rate' ? <p className="m-0 mt-1 text-ui-base">{noStepLine(data, self)}</p> : null}
         {plan?.useStep ? <p className="m-0 mt-1 text-ui-base">{plan.lines[0]}</p> : null}
         {fewer ? <p className="m-0 mt-2 text-ui-base">{fewer}</p> : null}
-        {goals && !plan ? <p className="m-0 mt-2 text-ui-base">Add an income goal, deal value and commission rate below to see what the goal takes.</p> : null}
+        {goals && !plan && !data.sisuGoal ? <p className="m-0 mt-2 text-ui-base">Add an income goal, deal value and commission rate below to see what the goal takes.</p> : null}
       </div>
     </Card>
   )

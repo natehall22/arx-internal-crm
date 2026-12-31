@@ -11,16 +11,11 @@ export type CoachingAppt = { id: string; canvasser_user_id: string | null; close
 export type CoachingCredit = { setter_user_id: string | null; owner_user_id: string | null; at: string | null }
 export type CoachingData = { appts: CoachingAppt[]; sits: CoachingCredit[]; sales: CoachingCredit[] }
 
-/** `sets` = what they set; `booked` = the sit rate's denominator (a setter's sets; for someone who closes, inspections booked for them). */
+/** `sets` = what they set; `booked` = what a person's sits come from (a setter's sets; for someone who closes, inspections booked for them). */
 export type CoachingCounts = { sets: number; booked: number; sits: number; sales: number }
-export type CoachingSeries = { trend: 'up' | 'down' | 'flat'; buckets: Array<CoachingCounts & { label: string }>; totals: CoachingCounts }
+export type CoachingSeries = { buckets: Array<CoachingCounts & { label: string }>; totals: CoachingCounts }
 
 export const isSetterLike = (role: string) => role === 'canvasser' || role === 'setter'
-
-/** Never over 100% (a sit can come from an inspection booked before the period); null = nothing to divide by. */
-export function sitRate(sits: number, booked: number): number | null {
-  return booked > 0 ? Math.min(100, Math.round((sits / booked) * 100)) : null
-}
 
 /** The counts for a group of people (one person = their own row). */
 export function coachingSeries(people: CoachingPerson[], data: CoachingData, buckets: CoachingBucket[]): CoachingSeries {
@@ -50,9 +45,5 @@ export function coachingSeries(people: CoachingPerson[], data: CoachingData, buc
     }
   })
   const totals = series.reduce((t, b) => ({ sets: t.sets + b.sets, booked: t.booked + b.booked, sits: t.sits + b.sits, sales: t.sales + b.sales }), { sets: 0, booked: 0, sits: 0, sales: 0 })
-  // Trend: the last period's sits against the average of the ones before.
-  const prior = series.slice(0, -1)
-  const avg = prior.length ? prior.reduce((s, b) => s + b.sits, 0) / prior.length : null
-  const last = series[series.length - 1]?.sits ?? 0
-  return { trend: avg === null || last === avg ? 'flat' : last > avg ? 'up' : 'down', buckets: series, totals }
+  return { buckets: series, totals }
 }

@@ -250,7 +250,7 @@ describe('small numbers', () => {
     expect(body.step).toBeNull()
     expect(noStepLine(body)).toMatch(/^Too early to tell\. Only \d sits in the last year are old enough to judge; a rate takes 20\.$/)
     expect(monthLine(body)).toBe('Sold $10,000 so far this month, with 17 days left.')
-    expect(finishRow(body.sold!, 17)).toEqual({ value: 'No guess', note: 'It takes at least 5 signed sales to go by' })
+    expect(finishRow(body.sold!)).toBeNull()
   })
   it('nothing at all: the card still answers, and a new person has no "before" to fall behind', async () => {
     as('admin')
@@ -277,12 +277,12 @@ describe('small numbers', () => {
     as('admin')
     const { body } = await ask('ana')
     expect(body.sold!.likely).toBeGreaterThan(body.sold!.soFar)
-    expect(finishRow(body.sold!, body.month.daysLeft)).toEqual({ value: expect.stringMatching(/^\$/), note: expect.stringMatching(/Off by about \$[\d,]+ on the last \d+ full months/) })
+    expect(finishRow(body.sold!)).toEqual({ value: expect.stringMatching(/^\$/), note: expect.stringMatching(/Off by about \$[\d,]+ on the last \d+ full months/) })
     jest.setSystemTime(new Date('2026-12-31T20:00:00Z'))
     const last = (await ask('ana')).body
     expect(last.month.daysLeft).toBe(0)
     expect(last.sold!.likely).toBeNull()
-    expect(finishRow(last.sold!, 0)).toEqual({ value: 'Too close to month end to guess', note: '' })
+    expect(finishRow(last.sold!)).toBeNull()
   })
 })
 

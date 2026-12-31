@@ -114,12 +114,12 @@ describe('one person’s month', () => {
     expect(step).toContain('20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days).')
     expect(step).not.toContain('$')
   })
-  it('a finish that was not earned is a reason, not a number', async () => {
+  it('a finish that was not earned has no row at all', async () => {
     month = { ...MONTH, sold: { soFar: 12500, likely: null, low: null, high: null, why: 'no_better', tested: null }, step: null }
     show()
     await open(/Ana/)
     expect((await screen.findByTestId('coach-month')).textContent).toBe('Sold $12,500 so far this month, with 11 days left.')
-    expect(screen.getByText('With this many days left, a guess has been no better than what is already sold')).toBeTruthy()
+    expect(screen.queryByText('Likely finish')).toBeNull()
   })
   it('opening the same person again does not ask again', async () => {
     show()

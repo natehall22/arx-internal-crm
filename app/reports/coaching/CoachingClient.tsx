@@ -2,7 +2,7 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { CLOSE_RATE_NOTE, closeRateText, type CloseRate } from '@/lib/coaching-rate'
-import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
+import type { CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
-import { coachingPersonSheet, coachingTeamSheet, TREND_WORD } from '@/lib/reporting/screen-sheets'
+import { coachingPersonSheet, coachingTeamSheet } from '@/lib/reporting/screen-sheets'
 import type { ExportSheet } from '@/lib/xlsx-export'
 import {
   LineChart,
@@ -50,26 +50,20 @@ const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
   { value: 'prev_quarter', label: 'Last quarter' },
 ]
 
-/** The trend in a word: an arrow on a card means "go", never "no change". */
-function Trend({ trend }: { trend: 'up' | 'down' | 'flat' }) {
-  return <span className="text-ui-sm font-semibold text-ink">{TREND_WORD[trend]}</span>
-}
-
 /** One color per measure, the chart's own, as a dot: the words and numbers stay black. */
 const MEASURE = { Sales: 2, Sits: 1, Sets: 0 } as const
 function Dot({ of }: { of: keyof typeof MEASURE }) {
   return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(MEASURE[of]) }} />
 }
 
-const sitPct = (t: CoachingSeries['totals']) => { const r = sitRate(t.sits, t.booked); return r === null ? '—' : `${r}%` }
 /** Most sales first; a tie goes to the better close rate, then the name. */
 const byRank = (a: MemberTrend, b: MemberTrend) =>
   b.totals.sales - a.totals.sales || (b.close?.rate ?? -1) - (a.close?.rate ?? -1) || a.name.localeCompare(b.name)
 
-const COLUMNS = 'sm:grid-cols-[2rem_minmax(0,1fr)_repeat(3,4.5rem)_repeat(2,6rem)_4.5rem]'
+const COLUMNS = 'sm:grid-cols-[2rem_minmax(0,1fr)_repeat(3,4.5rem)_6rem]'
 /**
  * The ONE ranked table (reps, and regions for an admin): every row opens that record. One line per row from 640px; on a phone
- * the name over its counts, with close rate and trend on the right.
+ * the name over its counts, with the close rate on the right.
  */
 function RankTable({ label, first, rows, under, onOpen }: {
   label: string
@@ -85,9 +79,7 @@ function RankTable({ label, first, rows, under, onOpen }: {
         <span />
         <span>{first}</span>
         {(['Sets', 'Sits', 'Sales'] as const).map((of) => <span key={of} className="whitespace-nowrap text-right"><Dot of={of} />{of}</span>)}
-        <span className="text-right">Sit rate</span>
         <span className="text-right">Close rate<span className="block font-normal">sits that sign</span></span>
-        <span className="text-right">Trend</span>
       </div>
       <ol aria-label={label} className="m-0 list-none p-0">
         {ranked.map((m, i) => (
@@ -106,12 +98,9 @@ function RankTable({ label, first, rows, under, onOpen }: {
               <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sets </span>{m.totals.sets}</span>
               <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sits </span>{m.totals.sits}</span>
               <span className="hidden text-right font-bold tabular-nums sm:block"><span className="sr-only">Sales </span>{m.totals.sales}</span>
-              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sit rate </span>{sitPct(m.totals)}</span>
               <span className="text-right tabular-nums">
                 <span className="block whitespace-nowrap font-semibold">{closeRateText(m.close)}<span className="font-normal sm:sr-only"> close</span></span>
-                <span className="block text-ui-sm sm:hidden">{TREND_WORD[m.trend]}</span>
               </span>
-              <span className="hidden text-right sm:block"><Trend trend={m.trend} /></span>
             </button>
           </li>
         ))}
@@ -384,10 +373,10 @@ export default function CoachingClient({
   const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
     const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
     const one = selectedMember ?? (isManager ? null : members[0])
-    if (one) return coachingPersonSheet(one, head, sitRate)
+    if (one) return coachingPersonSheet(one, head)
     const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byRank)
     const all = selectedRegionId ? regionDrillCombined : teamCombined
-    return coachingTeamSheet(reps, all, { ...head, title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching' }, sitRate)
+    return coachingTeamSheet(reps, all, { ...head, title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching' })
   }
 
   return (

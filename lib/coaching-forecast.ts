@@ -231,6 +231,7 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
     thin: steps.filter((s) => s.rate === null && !(s.key === 'doorToSet' && s.sample === 0)).map((s) => ({ key: s.key, sample: s.sample })),
     freshForMs: Math.min(KEEP_MS, at(addDaysYmd(today, 1)).getTime() - now.getTime()),
     empty: firstAt === null,
+    sisuGoal: !!(goal.sales || goal.dollars),
     goal: goal.sales || (dollars && goal.dollars) ? { sales: goal.sales, dollars: dollars ? goal.dollars : null } : null,
   }
 }

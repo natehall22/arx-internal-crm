@@ -175,8 +175,7 @@ export function goalPlan(f: CoachForecast, g: CoachingGoals, commissionRate: num
     // workBack's last link alone: sets back to doors.
     const knock = f.rates.doorToSet?.rate ? stage(need, { sitToSale: 1, setToSit: 1, doorToSet: f.rates.doorToSet.rate }, days, 'doors') : null
     gap = knock === null ? now : `That means about ${n(knock < 1000 ? knock : Math.round(knock / 100) * 100)} doors, about ${n(Math.round(weekly(knock)))} a week. Lately: ${one(recent(lately))} ${low(w.sets)} and ${n(Math.round(recent(f.lately.doors)))} doors a week.`
-  } else if (byQuote) gap = `${now} ${uses} The gap is mostly quotes sent.`
-  else gap = `${now} ${uses} The gap is mostly bookings: ${your} own doors, setters and referrals.` // roofing-ok: only for a company that knocks doors (shape 'field')
+  } else gap = `${now} ${uses}`
   return plan('short', [...(lead ? [lead] : []), `${takes} ${gap}`, ...basis('quotes')], setter ? w.sets : byQuote ? 'Quotes sent' : `Booked ${low(w.visits)}`)
 }
 

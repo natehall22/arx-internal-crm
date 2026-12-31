@@ -156,6 +156,8 @@ export type CoachForecast = {
   empty: boolean
   /** Their own goal for the month from Sisu. null = none set (the page then uses the one from their income goal). */
   goal: { sales: number | null; dollars: number | null } | null
+  /** They have a goal in Sisu, also when this viewer may not see it (a goal in dollars). */
+  sisuGoal: boolean
 }
 
 const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
@@ -220,16 +222,7 @@ export function monthLine(f: Pick<CoachForecast, 'sold' | 'month' | 'kind'>): st
   return `${f.sold ? `Sold ${usd(f.sold.soFar)}` : plural(counts.sales, 'sale')} so far this month, ${daysLeft === 0 ? 'on the last day' : `with ${plural(daysLeft, 'day')} left`}.`
 }
 
-/** The likely finish when it is earned, else why there is none. */
-export function finishRow(sold: NonNullable<CoachForecast['sold']>, daysLeft: number): CoachRow {
-  if (sold.likely !== null) return { value: about(sold.likely), note: `${about(Math.max(sold.soFar, sold.low ?? sold.soFar))} to ${about(sold.high ?? sold.likely)}${sold.tested ? `. Off by about ${about(sold.tested.averageMiss)} on the last ${sold.tested.months} full months` : ''}` }
-  if (sold.why === 'no_better' && daysLeft < 7) return { value: 'Too close to month end to guess', note: '' }
-  const why = {
-    few_sales: 'It takes at least 5 signed sales to go by',
-    short_history: 'It takes about two months of sales to go by',
-    too_far: 'The sales history is too short for the days left',
-    untested: 'Too few past months to test it on',
-    no_better: 'With this many days left, a guess has been no better than what is already sold',
-  }
-  return { value: 'No guess', note: sold.why ? why[sold.why] : '' }
+/** The likely finish. Only when it was earned: no row says there is no guess. */
+export function finishRow(sold: NonNullable<CoachForecast['sold']>): CoachRow | null {
+  return sold.likely === null ? null : { value: about(sold.likely), note: `${about(Math.max(sold.soFar, sold.low ?? sold.soFar))} to ${about(sold.high ?? sold.likely)}${sold.tested ? `. Off by about ${about(sold.tested.averageMiss)} on the last ${sold.tested.months} full months` : ''}` }
 }
