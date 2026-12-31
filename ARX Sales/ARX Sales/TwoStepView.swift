@@ -101,28 +101,39 @@ struct TwoStepButton: View {
     var secondary = false
     let action: () -> Void
     @ObservedObject private var theme = AppTheme.shared
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var inactive: Bool { busy || !isEnabled }
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 if busy {
-                    ProgressView().tint(busy ? AppTheme.disabledButtonText : (secondary ? AppSettings.darkText : theme.onButton))
+                    ProgressView().tint(AppTheme.disabledButtonText)
                 } else {
                     Text(title)
                         .font(.headline)
                         .multilineTextAlignment(.center)
-                        .foregroundColor(busy ? AppTheme.disabledButtonText : (secondary ? AppSettings.darkText : theme.onButton))
+                        .foregroundColor(inactive ? AppTheme.disabledButtonText : (secondary ? AppSettings.darkText : theme.onAccent))
                 }
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(busy ? AppTheme.disabledButtonFill : (secondary ? Color.white : theme.buttonFill))
+            .background {
+                if inactive {
+                    AppTheme.disabledButtonFill
+                } else if secondary {
+                    Color.white
+                } else {
+                    theme.accentGradient
+                }
+            }
             .cornerRadius(12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(secondary ? TwoStepStyle.border : .clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SolidButtonStyle())
         .disabled(busy)
     }
 }

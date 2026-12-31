@@ -294,7 +294,7 @@ struct ScheduleInspectionSheet: View {
                                                         .stroke(Color(hex: "#E7E5E4"), lineWidth: 1)
                                                 )
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(SolidButtonStyle())
                                             .disabled(!slot.available)
                                         }
                                     }

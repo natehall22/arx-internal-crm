@@ -155,7 +155,7 @@ struct LeadListView: View {
                 } label: {
                     LeadListRow(lead: lead)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SolidButtonStyle())
                 .disabled(!lead.hasCoordinate)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     if let phone = lead.phone, !phone.isEmpty {

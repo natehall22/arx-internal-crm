@@ -107,7 +107,7 @@ struct SoftWashSignHereView: View {
         VStack(spacing: 16) {
             if let loadError {
                 Text(loadError).font(.body).foregroundColor(Color(hex: "#B91C1C")).multilineTextAlignment(.center)
-                bigButton("Try again", fill: buttonFill) { Task { await loadView() } }
+                bigButton("Try again") { Task { await loadView() } }
             } else {
                 ProgressView()
                 Text("Opening the agreement…").foregroundColor(ink)
@@ -144,7 +144,7 @@ struct SoftWashSignHereView: View {
                 .padding(14)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(ink, lineWidth: 2))
                 if let error { errorText(error) }
-                bigButton(isBusy ? "Checking…" : "Hand the phone to the homeowner", fill: buttonFill, busy: isBusy) { Task { await check() } }
+                bigButton(isBusy ? "Checking…" : "Hand the phone to the homeowner", busy: isBusy) { Task { await check() } }
             }
             .padding(20)
         }
@@ -166,7 +166,7 @@ struct SoftWashSignHereView: View {
                 photoCard
                 CheckRow(isOn: $agreed, text: view?.agreeLabel ?? "I agree to this agreement and I’m signing it now.", tint: buttonFill)
                 if let error { errorText(error) }
-                bigButton(isBusy ? "Signing…" : "Sign", fill: buttonFill, busy: isBusy) { Task { await sign() } }
+                bigButton(isBusy ? "Signing…" : "Sign", busy: isBusy) { Task { await sign() } }
                 Button {
                     error = nil
                     step = .contact
@@ -286,7 +286,7 @@ struct SoftWashSignHereView: View {
             Text("We’ll email a 6-digit code to the address on file. Type it here to sign.")
                 .font(.subheadline).foregroundColor(ink).fixedSize(horizontal: false, vertical: true)
             if let codeSentTo { Text("Code sent to \(codeSentTo). It works for 10 minutes.").font(.subheadline.weight(.semibold)).foregroundColor(ink) }
-            bigButton(isSendingCode ? "Sending…" : (codeSentTo == nil ? "Email me a code" : "Send a new code"), fill: buttonFill, busy: isSendingCode) { Task { await sendCode() } }
+            bigButton(isSendingCode ? "Sending…" : (codeSentTo == nil ? "Email me a code" : "Send a new code"), busy: isSendingCode) { Task { await sendCode() } }
             labeledField("6-digit code") {
                 TextField("", text: $code)
                     .keyboardType(.numberPad)
@@ -368,7 +368,7 @@ struct SoftWashSignHereView: View {
                 Spacer()
                 signedWords
                 Spacer()
-                bigButton("Done", fill: buttonFill) { onFinished(true) }
+                bigButton("Done") { onFinished(true) }
             }
             .padding(24)
         }
@@ -505,18 +505,21 @@ struct SoftWashSignHereView: View {
         }
     }
 
-    private func bigButton(_ title: String, fill: Color, busy: Bool = false, action: @escaping () -> Void) -> some View {
+    private func bigButton(_ title: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 Spacer()
                 if busy { ProgressView().progressViewStyle(CircularProgressViewStyle(tint: AppTheme.disabledButtonText)) }
-                Text(title).font(.headline).foregroundColor(busy ? AppTheme.disabledButtonText : theme.onButton)
+                Text(title).font(.headline).foregroundColor(busy ? AppTheme.disabledButtonText : theme.onAccent)
                 Spacer()
             }
             .frame(minHeight: 56)
-            .background(busy ? AppTheme.disabledButtonFill : fill)
+            .background {
+                if busy { AppTheme.disabledButtonFill } else { theme.accentGradient }
+            }
             .cornerRadius(14)
         }
+        .buttonStyle(SolidButtonStyle())
         .disabled(busy)
     }
 

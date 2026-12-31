@@ -476,7 +476,7 @@ struct SisuContestsSection: View {
                 }
                 .cornerRadius(10)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SolidButtonStyle())
         .disabled(!enough || busy || model.isOffline)
     }
 

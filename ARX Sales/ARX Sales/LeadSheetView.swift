@@ -448,7 +448,9 @@ struct LeadSheetView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(SolidButtonStyle())
                         .disabled(!canOpenScheduleInspection)
                         .foregroundColor(canOpenScheduleInspection ? theme.onAccent : AppTheme.disabledButtonText)
                         .listRowBackground(Group {

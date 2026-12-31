@@ -29,7 +29,7 @@ struct PartnerTouchButtons: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.4)))
                         .cornerRadius(10)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SolidButtonStyle())
                     .disabled(busy != nil)
                 }
             }

@@ -151,6 +151,14 @@ struct AccentPrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Custom-drawn buttons: press scale only. `.plain` fades a disabled label.
+struct SolidButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
 // MARK: - Card style
 
 /// The Sisu panel look: system secondary background in Plain; the company's card color when themed.

@@ -131,7 +131,9 @@ struct SoftWashSellSheet: View {
                                 Spacer()
                             }
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(SolidButtonStyle())
                         .disabled(isSelling)
                         .foregroundColor(isSelling ? AppTheme.disabledButtonText : theme.onAccent)
                         .listRowBackground(Group {

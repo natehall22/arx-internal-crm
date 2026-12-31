@@ -51,9 +51,12 @@ struct SisuView: View {
                                 .font(.system(size: 40))
                                 .foregroundColor(AppTheme.mutedText)
                             Text(error).foregroundColor(AppTheme.mutedText)
-                            Button("Retry") { Task { await loadData() } }
-                                .buttonStyle(.borderedProminent)
-                                .tint(theme.isThemed ? theme.buttonFill : nil)
+                            Button { Task { await loadData() } } label: {
+                                Text("Retry")
+                                    .padding(.horizontal, 20)
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(AccentPrimaryButtonStyle())
                         }
                         .padding(.top, 60)
                         SisuContestsSection(model: contestsModel, currentUserId: currentUserId)

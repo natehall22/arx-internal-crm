@@ -127,7 +127,7 @@ struct NextAppointmentCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SolidButtonStyle())
             .disabled(!isPrimary || upcoming.count <= 1)
 
             if apt.displayAddress != nil || apt.phone != nil {

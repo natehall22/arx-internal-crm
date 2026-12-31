@@ -101,7 +101,7 @@ struct SaveCardStep: View {
             }
             .cornerRadius(14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SolidButtonStyle())
         .disabled(busy)
     }
 
