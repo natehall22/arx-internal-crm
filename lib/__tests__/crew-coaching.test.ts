@@ -127,7 +127,7 @@ describe('fair by size', () => {
     const c = card(merge(other, month('a', '2026-06', 5, big(5000), usual), month('a', '2026-08', 3, big(12000), usual)))
     expect(c.pace.word).toBe('On pace')
     expect(c.why).toMatch(/^August: 3 lawns a day, June: 5\. The August lawns were \d+% bigger\. For their size this crew was right on pace\.$/)
-    expect(c.box.title).toBe('Keep doing this')
+    expect(c.box!.title).toBe('Keep doing this')
   })
   it('same size jobs, slower on site: behind', () => {
     const c = card(merge(other, month('a', '2026-06', 5, () => 6000, usual), month('a', '2026-08', 3, () => 6000, (s) => usual(s) * 1.5)))
@@ -135,16 +135,16 @@ describe('fair by size', () => {
     expect(c.pace.time).toBe('51 minutes a lawn. About 34 expected for this size.')
     expect(c.arrow).toBe('slower')
     expect(c.why).toBe('August: 3 lawns a day, June: 5. Same size lawns, but each lawn took 17 minutes longer for its size.')
-    expect(c.box.title).toBe('Work on this')
+    expect(c.box!.title).toBe('Work on this')
     // One message.
-    expect(c.box.lines).toEqual([expect.stringMatching(/^Each lawn is taking about 17 minutes longer than expected\./)])
+    expect(c.box!.lines).toEqual([expect.stringMatching(/^Each lawn is taking about 17 minutes longer than expected\..*Ride along on one and see where the time goes\.$/)])
   })
   it('same size jobs, more time between stops: says so', () => {
     const c = card(merge(other, month('a', '2026-06', 5, () => 6000, usual, 10), month('a', '2026-08', 4, () => 3000, usual, 70)))
     expect(c.pace.word).toBe('On pace')
     expect(c.why).toContain('more a day between stops')
-    expect(c.box.lines).toHaveLength(1)
-    expect(c.box.lines[0]).toMatch(/about what its size calls for, or less\. One more lawn a day needs about .*a day between stops; .* less gets you there\./)
+    expect(c.box!.lines).toHaveLength(1)
+    expect(c.box!.lines[0]).toMatch(/about what its size calls for, or less\. One more lawn a day needs about .*a day between stops\. Cutting about .* of that could make room for one more\./)
   })
   it('one crew only: compared with its own earlier months, and says so', () => {
     const c = card(merge(month('a', '2026-06', 5, sizes, usual), month('a', '2026-07', 5, sizes, usual), month('a', '2026-08', 4, sizes, (s) => usual(s) * 1.4)))
@@ -154,7 +154,7 @@ describe('fair by size', () => {
   it('the schedule is the limit when they finish everything on it', () => {
     const a = month('a', '2026-08', 4, sizes, usual)
     for (const d of a.days) d.planned = 4
-    expect(card(merge(other, a)).box.lines.join(' ')).toContain('The crew isn’t the limit, the schedule is')
+    expect(card(merge(other, a)).box!.lines.join(' ')).toContain('The crew isn’t the limit, the schedule is')
   })
   it('no sizes: no words, and says what to add where', () => {
     const c = card(month('a', '2026-08', 2, () => null, () => 30, 10, 7))
@@ -163,7 +163,22 @@ describe('fair by size', () => {
     expect(c.needsSize!.places).toHaveLength(14)
     const without = crewCard({ crew: { id: 'a', name: 'A' }, ...month('a', '2026-08', 2, () => null, () => 30, 10, 7), returns: new Map(), months: MONTHS, self: true })
     expect(without.needsSize).toEqual({ text: c.needsSize!.text, places: [] })
-    expect(c.box.title).toBe('Work on this')
+    expect(c.box!.title).toBe('Work on this')
+  })
+  it('sizes but no history (month one): says what is being waited for, never asks for sizes', () => {
+    const c = card(month('a', '2026-08', 4, sizes, usual))
+    expect(c.pace).toMatchObject({ standing: null, word: 'Not enough to say yet', note: 'Sizes are in. It takes 20 finished lawns from earlier months to know this crew’s usual time.' })
+    expect(c.needsSize).toBeNull()
+    expect(c.box).toBeNull()
+  })
+  it('one or two crews: says each is compared with its own past', () => {
+    const data = month('a', '2026-08', 4, sizes, usual)
+    const of = (crewCount: number) => crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map(), months: MONTHS, self: false, crewCount }).ownPast
+    expect([of(1), of(2), of(3)]).toEqual(['This crew is compared with its own past.', 'Each crew is compared with its own past, not with the other.', null])
+  })
+  it('the size is written under a bar only where it changes', () => {
+    const data = merge(month('a', '2026-06', 4, () => 5000, usual), month('a', '2026-07', 4, () => 5000, usual), month('a', '2026-08', 4, () => 9000, usual))
+    expect(card(data).chart.slice(3).map((m) => m.size)).toEqual(['Average size 5,000 sq ft', null, 'Average size 9,000 sq ft'])
   })
   it(`says nothing under ${MIN_JOBS_TO_JUDGE} jobs with time and size`, () => {
     const c = card(merge(other, month('a', '2026-08', 1, sizes, usual, 10, 9)))
@@ -182,9 +197,9 @@ describe('fair by size', () => {
     expect(fast.pace.word).toBe('Ahead of pace')
     const redo = crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map([['2026-08', 6]]), months: MONTHS, self: false })
     expect(redo.pace.word).toBe('On pace')
-    expect(redo.box.title).toBe('Work on this')
-    expect(redo.box.lines[0]).toContain('Return visits went up')
-    expect(redo.box.lines).toHaveLength(1)
+    expect(redo.box!.title).toBe('Work on this')
+    expect(redo.box!.lines[0]).toContain('Return visits went up')
+    expect(redo.box!.lines).toHaveLength(1)
     const one = crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map([['2026-08', 1]]), months: MONTHS, self: false })
     expect(one.pace.word).toBe('Ahead of pace')
   })
@@ -194,7 +209,7 @@ describe('fair by size', () => {
     const words = JSON.stringify([c.pace, c.why, c.box, c.basis])
     expect(words).not.toMatch(/skip|longer hours|work later|start earlier|shorter break|lunch|overtime/i)
     expect(JSON.stringify(c.pace)).not.toMatch(/%|\bgrade\b|\bscore\b|"[ABCD]"/)
-    expect(card(merge(other, month('a', '2026-08', 6, sizes, usual, 30)), 'a', true).box.lines.join(' ')).toContain('You spend 2 hr 30 a day between stops')
+    expect(card(merge(other, month('a', '2026-08', 6, sizes, usual, 30)), 'a', true).box!.lines.join(' ')).toContain('You spend 2 hr 30 a day between stops')
   })
 })
 

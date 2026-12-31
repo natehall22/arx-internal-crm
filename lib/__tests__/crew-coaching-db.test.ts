@@ -115,12 +115,10 @@ describe('crews read from the clock', () => {
     expect(plain.crews[0].basis).toBeNull()
     expect(JSON.stringify(plain.crews)).not.toMatch(/price book/)
   })
-  it('a house size never measures a mowing visit, and a house plus a driveway on one plan is missing', async () => {
+  it('a house and a driveway on one plan is missing', async () => {
     const seed = emptySeed()
     addCrew(seed, 'one', 'Mowing crew 1')
     for (const day of weekdays('2026-08', 8)) addDay(seed, { crew: 'one', day, utcOffset: 4, stops: lawns([3000, 6000]) })
-    for (const p of seed.service_plans) p.pricing = { fields: [{ key: 'size', label: 'House size (sq ft)' }] }
-    expect((await load(seed)).crews[0].needsSize!.text).toBe('Can’t judge the size yet: add the lawn size to these 16 properties.')
     for (const p of seed.service_plans) {
       Object.assign(p, { name: 'House and driveway wash', trade: 'soft_wash', pricing: { fields: [{ key: 'size', label: 'House size (sq ft)' }, { key: 'drive', label: 'Driveway size (sq ft)' }] }, pricing_inputs: { size: 2000, drive: 600 } })
     }
@@ -128,6 +126,48 @@ describe('crews read from the clock', () => {
     const c = (await load(seed, { addresses: false })).crews[0]
     expect(c.needsSize).toMatchObject({ places: [] })
     expect(c.chart[5].size).toBe('Size not added')
+  })
+  it('a plan with one size answered uses it, whatever the word; the stop is not renamed by it', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Mulch crew')
+    for (const m of ['2026-06', '2026-07', '2026-08']) monthOf(seed, 'one', m, lawns(MIX))
+    for (const p of seed.service_plans) Object.assign(p, { name: 'Mulch install', trade: 'mulch', template_id: 'mulch', pricing: { fields: [{ key: 'size', label: 'Bed size (sq ft)' }] } })
+    for (const w of seed.work_orders) w.trade = 'mulch'
+    const c = (await load(seed)).crews[0]
+    expect(c.needsSize).toBeNull()
+    expect(c.pace.word).toBe('On pace')
+    expect(c.noun).toBe('job')
+  })
+  it('two sold items with the same quantity are one area; different quantities with no field are missing', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Roof crew')
+    seed.users.push({ id: 'u', org_id: ORG, full_name: 'Pat' })
+    weekdays('2026-08', 12).forEach((day, i) => {
+      seed.production_jobs.push({ id: `job${i}`, org_id: ORG, status: 'complete', completed_at: `${day}T20:00:00Z`, job_type: 'roofing', estimated_hours: 8, property_id: null, address_text: `${i} Elm` })
+      for (const item of ['shingles', 'felt']) seed.lot_work_lines.push({ id: `${item}${i}`, org_id: ORG, job_id: `job${i}`, item_id: item, qty: 25, unit: 'square', removed_at: null, auto_kind: null })
+      seed.time_entries.push({ id: `te${i}`, org_id: ORG, user_id: 'u', sub_id: 'one', work_order_id: null, production_job_id: `job${i}`, kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T21:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
+    })
+    expect((await load(seed)).crews[0].chart[5].size).toBe('Average size 25 squares')
+    for (const l of seed.lot_work_lines) if (l.item_id === 'felt') l.qty = 12
+    expect((await load(seed)).crews[0].chart[5].size).not.toContain('squares')
+  })
+  it.each([
+    ['an undated order for another crew', { assigned_sub_id: 'two' }],
+    ['an unassigned order', { assigned_sub_id: null }],
+    ['an outside sub’s order', { assigned_sub_id: 'outside' }],
+  ])('%s makes a job shared until it is complete', async (_name, over) => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'A')
+    addCrew(seed, 'two', 'B')
+    seed.users.push({ id: 'u', org_id: ORG, full_name: 'Pat' })
+    const day = '2026-08-03'
+    seed.production_jobs.push({ id: 'j', org_id: ORG, status: 'in_progress', completed_at: null, job_type: 'sod', estimated_hours: 8, property_id: null, address_text: 'Lot' })
+    seed.work_orders.push(
+      { id: 'w1', org_id: ORG, job_id: 'j', trade: 'sod', status: 'completed', work_order_type: 'install', assigned_sub_id: 'one', scheduled_date: day, completed_at: `${day}T20:00:00Z`, created_at: `${day}T10:00:00Z` },
+      { id: 'w2', org_id: ORG, job_id: 'j', trade: 'irrigation', status: 'pending', work_order_type: 'install', scheduled_date: null, completed_at: null, created_at: `${day}T10:00:00Z`, ...over }
+    )
+    seed.time_entries.push({ id: 'te', org_id: ORG, user_id: 'u', sub_id: 'one', work_order_id: 'w1', production_job_id: 'j', kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T17:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
+    expect((await load(seed)).crews.find((c) => c.id === 'one')!.month.jobs).toBe(0)
   })
   it('a job two crews share is judged only once it is complete', async () => {
     const seed = emptySeed()

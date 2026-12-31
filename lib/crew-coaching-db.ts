@@ -72,24 +72,27 @@ const badClock = (e: TimeEntry) => e.needsReview || e.source === 'auto_closed' |
 const iv = (e: TimeEntry): Interval => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })
 const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]) }
 /**
- * The size of a job's sold lines: the first unit they are sold in (pallets and area first), of ONE item. Two different items in
- * that unit (a house and a driveway) are unlike areas and are never added: 'many' = the size is missing.
+ * The size of a job's sold lines: the first unit they are sold in (pallets and area first). Two different items in that unit
+ * may be unlike areas (a house and a driveway), which are never added: `several`, with `same` when every item has one quantity
+ * (shingles and felt, both 25 squares: that is the size).
  */
 const SIZE_ORDER: SizeUnit[] = ['pallet', 'sqft', 'square', 'yard', 'lf']
-function sizeOfLines(lines: ReadonlyArray<{ item: string | null; unit: string | null; qty: number }>): Size | 'many' | null {
-  const totals = new Map<SizeUnit, { value: number; items: Set<string> }>()
+function sizeOfLines(lines: ReadonlyArray<{ item: string | null; unit: string | null; qty: number }>): Size | { several: true; same: Size | null } | null {
+  const totals = new Map<SizeUnit, Map<string, number>>()
   lines.forEach((l, i) => {
     const u = (l.unit ?? '').trim().toLowerCase()
     const unit: SizeUnit | null = u === 'sqft' || u === 'per_sqft' || u === 'acre' ? 'sqft' : u === 'pallet' || u === 'lf' || u === 'square' || u === 'yard' ? u : null
     if (!unit || !(l.qty > 0)) return
-    const t = totals.get(unit) ?? { value: 0, items: new Set<string>() }
-    t.value += l.qty * (u === 'acre' ? 43_560 : 1)
-    t.items.add(l.item ?? `line ${i}`)
-    totals.set(unit, t)
+    const items = totals.get(unit) ?? new Map<string, number>()
+    const key = l.item ?? `line ${i}`
+    items.set(key, (items.get(key) ?? 0) + l.qty * (u === 'acre' ? 43_560 : 1))
+    totals.set(unit, items)
   })
   const unit = SIZE_ORDER.find((x) => totals.has(x))
   if (!unit) return null
-  return totals.get(unit)!.items.size > 1 ? 'many' : { unit, value: totals.get(unit)!.value }
+  const [first, ...rest] = Array.from(totals.get(unit)!.values())
+  if (!rest.length) return { unit, value: first }
+  return { several: true, same: rest.every((q) => Math.abs(q - first) < 1e-6) ? { unit, value: first } : null }
 }
 
 type FieldDef = { id: string; entity: string; label: string; unit: SizeUnit; times: number }
@@ -165,6 +168,8 @@ export async function loadCrewCoaching(
   for (const w of await selectIn<Wo>(missing, (c) => db.from('work_orders').select(WO_COLS).in('id', c))) wos.set(w.id, w)
 
   const jobIds = Array.from(new Set([...work.flatMap((e) => entryStops(e).map((s) => s.jobId)), ...Array.from(wos.values()).map((w) => w.job_id)].filter((x): x is string => !!x)))
+  // Every order of those jobs (undated, unassigned, another sub's): whether a job is shared is decided on all of them.
+  for (const w of await selectIn<Wo>(jobIds, (c, from, to) => db.from('work_orders').select(WO_COLS).in('job_id', c).order('id').range(from, to))) wos.set(w.id, w)
   let jobCols = `${JOB_COLS}, custom_fields`
   const jobRows: Job[] = []
   for (const c of chunks(jobIds)) {
@@ -314,7 +319,7 @@ export async function loadCrewCoaching(
     const fromLines = sizeOfLines(lot) ?? sizeOfLines(quote.map((l) => ({ item: l.pricebook_item_id, unit: l.unit, qty: Number(l.quantity) })))
     const size: Size | null = used && used > 0
       ? { unit: 'pallet', value: used }
-      : fromLines === 'many' ? null : fromLines ?? (fitted ? { unit: fitted.unit, value: fitted.value } : null)
+      : fromLines && !('several' in fromLines) ? fromLines : fitted ? { unit: fitted.unit, value: fitted.value } : fromLines?.same ?? null
     const sold = lotLines.get(job.id)?.length
       ? lotLines.get(job.id)!
       : quote.map((l) => ({ qty: Number(l.quantity), hoursPerUnit: l.pricebook_item_id ? hoursPerUnit.get(l.pricebook_item_id) ?? null : null }))
@@ -346,8 +351,9 @@ export async function loadCrewCoaching(
     const plan = w.service_plan_id ? plans.get(w.service_plan_id) : undefined
     const trade = w.trade ?? plan?.trade ?? null
     const prop = w.property_id ? props.get(w.property_id) : undefined
-    // The size: what was answered for this home on its plan, else the property's field, else the measured yard. Only one that
-    // belongs to this service. Two answers on the plan (house and driveway) count only if the service names exactly one.
+    // The size: what was answered for this home on its plan, else the property's field, else the measured yard. A plan with
+    // one answer was priced on it, whatever it is called. Several (house and driveway) count only if the service names exactly
+    // one; a property field or yard only if it belongs to this service.
     const answers = (plan?.pricing_inputs ?? {}) as Record<string, unknown>
     const answered: Candidate[] = ((plan?.pricing as { fields?: Array<{ key?: string; label?: string }> } | null)?.fields ?? []).flatMap((f) => {
       const label = `${f.label ?? ''}`
@@ -359,9 +365,10 @@ export async function loadCrewCoaching(
     const several = new Set(answered.map((c) => c.noun)).size > 1
     const onPlan = fitSize(answered, service)
     const named = !!onPlan?.noun && new RegExp(`\\b${onPlan.noun}`, 'i').test(service)
-    const fitted = several ? (named ? onPlan : null) : onPlan ?? fitSize([...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(w.property_id)], service)
+    const fitted = answered.length === 1 ? answered[0] : several ? (named ? onPlan : null) : onPlan ?? fitSize([...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(w.property_id)], service)
     const size: Size | null = fitted ? { unit: fitted.unit, value: fitted.value } : null
-    const words = wordsFor(fitted, service, true)
+    // A stop is called by the size's word only when the service is about that ("Mulch install" sized by beds stays a job).
+    const words = wordsFor(fitted && fitSize([{ noun: fitted.noun, own: false }], service) ? fitted : null, service, true)
     // A visit's "Estimated hours" is clock time on site (as crew incentives read it), never man-hours.
     const onSiteHours = num(w.estimated_hours)
     const total = s.crewSeconds
@@ -493,5 +500,5 @@ export async function loadCrewCoaching(
   }
 
   const shown = access.only ? access.crews.filter((c) => access.only!.includes(c.id)) : access.crews
-  return { crews: rankCrews(shown.map((crew) => crewCard({ crew, units, days, returns: returns.get(crew.id) ?? new Map(), months, self: access.leads.includes(crew.id), addresses: access.addresses }))) }
+  return { crews: rankCrews(shown.map((crew) => crewCard({ crew, units, days, returns: returns.get(crew.id) ?? new Map(), months, self: access.leads.includes(crew.id), addresses: access.addresses, crewCount: access.crews.length }))) }
 }

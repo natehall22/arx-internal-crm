@@ -9,8 +9,8 @@ export const CREW_COACHING = {
     "label": "August",
     "jobs": 84,
     "jobsPerDay": 7,
-    "minutesPerJob": 29.286,
-    "timeOnJobs": 0.724
+    "minutesPerJob": 29.357,
+    "timeOnJobs": 0.725
    },
    "pace": {
     "standing": "on",
@@ -23,7 +23,7 @@ export const CREW_COACHING = {
    "box": {
     "title": "Keep doing this",
     "lines": [
-     "Each lawn is taking about what its size calls for, or less. One more lawn a day needs about 42 minutes. This crew spends 1 hr 18 a day between stops; 45 minutes less gets you there."
+     "Each lawn is taking about what its size calls for, or less. One more lawn a day needs about 42 minutes. This crew spends 1 hr 18 a day between stops. Cutting about 45 minutes of that could make room for one more."
     ]
    },
    "chart": [
@@ -32,7 +32,7 @@ export const CREW_COACHING = {
      "label": "Mar",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": null
+     "size": "Average size 6,100 sq ft"
     },
     {
      "key": "2026-04",
@@ -71,6 +71,7 @@ export const CREW_COACHING = {
     }
    ],
    "basis": "Expected time: set-up time plus time per sq ft, learned from 420 of this crew’s own earlier jobs (fewer than two other crews have enough).",
+   "ownPast": "Each crew is compared with its own past, not with the other.",
    "returns": null,
    "leftOut": null,
    "needsSize": null
@@ -83,8 +84,8 @@ export const CREW_COACHING = {
     "label": "August",
     "jobs": 72,
     "jobsPerDay": 6,
-    "minutesPerJob": 35.889,
-    "timeOnJobs": 0.624
+    "minutesPerJob": 35.861,
+    "timeOnJobs": 0.623
    },
    "pace": {
     "standing": "behind",
@@ -97,7 +98,7 @@ export const CREW_COACHING = {
    "box": {
     "title": "Work on this",
     "lines": [
-     "Each lawn is taking about 8 minutes longer than expected."
+     "Each lawn is taking about 8 minutes longer than expected. Ride along on one and see where the time goes."
     ]
    },
    "chart": [
@@ -113,28 +114,28 @@ export const CREW_COACHING = {
      "label": "Apr",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": "Average size 6,100 sq ft"
+     "size": null
     },
     {
      "key": "2026-05",
      "label": "May",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": "Average size 6,100 sq ft"
+     "size": null
     },
     {
      "key": "2026-06",
      "label": "Jun",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": "Average size 6,100 sq ft"
+     "size": null
     },
     {
      "key": "2026-07",
      "label": "Jul",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": "Average size 6,100 sq ft"
+     "size": null
     },
     {
      "key": "2026-08",
@@ -145,6 +146,7 @@ export const CREW_COACHING = {
     }
    ],
    "basis": "Expected time: set-up time plus time per sq ft, learned from 420 of this crew’s own earlier jobs (fewer than two other crews have enough).",
+   "ownPast": "Each crew is compared with its own past, not with the other.",
    "returns": null,
    "leftOut": null,
    "needsSize": null
@@ -159,17 +161,17 @@ export const CREW_COACHING = {
     "label": "August",
     "jobs": 36,
     "jobsPerDay": 3,
-    "minutesPerJob": 99.222,
-    "timeOnJobs": 0.882
+    "minutesPerJob": 99,
+    "timeOnJobs": 0.881
    },
    "pace": {
     "standing": "on",
     "word": "On pace",
-    "time": "1 hr 39 a house. About 1 hr 39 expected for this size.",
+    "time": "1 hr 39 a house. About 1 hr 40 expected for this size.",
     "note": null
    },
    "arrow": "same",
-   "why": "August: 3 houses a day, May to July: 5. The August houses were 55% bigger. For their size this crew was right on pace.",
+   "why": "August: 3 houses a day, May to July: 5. The August houses were 56% bigger. For their size this crew was right on pace.",
    "box": {
     "title": "Keep doing this",
     "lines": [
@@ -196,21 +198,21 @@ export const CREW_COACHING = {
      "label": "May",
      "jobs": 60,
      "jobsPerDay": 5,
-     "size": "Average size 2,000 sq ft"
+     "size": null
     },
     {
      "key": "2026-06",
      "label": "Jun",
      "jobs": 60,
      "jobsPerDay": 5,
-     "size": "Average size 2,000 sq ft"
+     "size": null
     },
     {
      "key": "2026-07",
      "label": "Jul",
      "jobs": 60,
      "jobsPerDay": 5,
-     "size": "Average size 2,000 sq ft"
+     "size": null
     },
     {
      "key": "2026-08",
@@ -221,6 +223,7 @@ export const CREW_COACHING = {
     }
    ],
    "basis": "Expected time: set-up time plus time per sq ft, learned from 240 of this crew’s own earlier jobs (fewer than two other crews have enough).",
+   "ownPast": "This crew is compared with its own past.",
    "returns": null,
    "leftOut": null,
    "needsSize": null
@@ -235,7 +238,7 @@ export const CREW_COACHING = {
     "label": "August",
     "jobs": 36,
     "jobsPerDay": 3,
-    "minutesPerJob": 99.056,
+    "minutesPerJob": 98.944,
     "timeOnJobs": 0.881
    },
    "pace": {
@@ -249,7 +252,7 @@ export const CREW_COACHING = {
    "box": {
     "title": "Work on this",
     "lines": [
-     "Each house is taking about 35 minutes longer than expected."
+     "Each house is taking about 35 minutes longer than expected. Ride along on one and see where the time goes."
     ]
    },
    "chart": [
@@ -265,7 +268,7 @@ export const CREW_COACHING = {
      "label": "Apr",
      "jobs": 60,
      "jobsPerDay": 5,
-     "size": null
+     "size": "Average size 2,000 sq ft"
     },
     {
      "key": "2026-05",
@@ -297,6 +300,7 @@ export const CREW_COACHING = {
     }
    ],
    "basis": "Expected time: set-up time plus time per sq ft, learned from 240 of this crew’s own earlier jobs (fewer than two other crews have enough).",
+   "ownPast": "This crew is compared with its own past.",
    "returns": null,
    "leftOut": null,
    "needsSize": null
@@ -325,7 +329,7 @@ export const CREW_COACHING = {
    "box": {
     "title": "Keep doing this",
     "lines": [
-     "Each lawn is taking about what its size calls for, or less. One more lawn a day needs about 42 minutes. This crew spends 1 hr 18 a day between stops; 45 minutes less gets you there."
+     "Each lawn is taking about what its size calls for, or less. One more lawn a day needs about 42 minutes. This crew spends 1 hr 18 a day between stops. Cutting about 45 minutes of that could make room for one more."
     ]
    },
    "chart": [
@@ -334,7 +338,7 @@ export const CREW_COACHING = {
      "label": "Mar",
      "jobs": 84,
      "jobsPerDay": 7,
-     "size": null
+     "size": "About 1 hr of crew time each"
     },
     {
      "key": "2026-04",
@@ -373,6 +377,7 @@ export const CREW_COACHING = {
     }
    ],
    "basis": "Expected time: set-up time plus time per sq ft, learned from 140 of this crew’s own earlier jobs (fewer than two other crews have enough).",
+   "ownPast": "Each crew is compared with its own past, not with the other.",
    "returns": null,
    "leftOut": null,
    "needsSize": {
@@ -396,6 +401,78 @@ export const CREW_COACHING = {
      }
     ]
    }
+  }
+ ],
+ "monthOne": [
+  {
+   "id": "w",
+   "name": "Soft wash crew",
+   "noun": "house",
+   "month": {
+    "label": "August",
+    "jobs": 36,
+    "jobsPerDay": 3,
+    "minutesPerJob": 99.056,
+    "timeOnJobs": 0.881
+   },
+   "pace": {
+    "standing": null,
+    "word": "Not enough to say yet",
+    "time": null,
+    "note": "Sizes are in. It takes 20 finished houses from earlier months to know this crew’s usual time."
+   },
+   "arrow": null,
+   "why": null,
+   "box": null,
+   "chart": [
+    {
+     "key": "2026-03",
+     "label": "Mar",
+     "jobs": 0,
+     "jobsPerDay": null,
+     "size": "Nothing clocked"
+    },
+    {
+     "key": "2026-04",
+     "label": "Apr",
+     "jobs": 0,
+     "jobsPerDay": null,
+     "size": "Nothing clocked"
+    },
+    {
+     "key": "2026-05",
+     "label": "May",
+     "jobs": 0,
+     "jobsPerDay": null,
+     "size": "Nothing clocked"
+    },
+    {
+     "key": "2026-06",
+     "label": "Jun",
+     "jobs": 0,
+     "jobsPerDay": null,
+     "size": "Nothing clocked"
+    },
+    {
+     "key": "2026-07",
+     "label": "Jul",
+     "jobs": 0,
+     "jobsPerDay": null,
+     "size": "Nothing clocked"
+    },
+    {
+     "key": "2026-08",
+     "label": "Aug",
+     "jobs": 36,
+     "jobsPerDay": 3,
+     "size": "Average size 2,000 sq ft"
+    }
+   ],
+   "basis": null,
+   "ownPast": "This crew is compared with its own past.",
+   "returns": null,
+   "leftOut": null,
+   "needsSize": null
   }
  ]
 }

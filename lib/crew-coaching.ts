@@ -382,12 +382,12 @@ export function roomLine(m: MonthStats, noun: string, self: boolean): string | n
   const need = m.minutesPerJob * 60 + m.perGap
   if (need > 4 * 3600) return null
   const needs = `One more ${noun} a day needs about ${durationWords(need)}.`
-  const less = `${durationWords(Math.ceil(need / 300) * 300)} less gets you there.`
+  const less = `Cutting about ${durationWords(Math.ceil(need / 300) * 300)} of that could make room for one more.`
   const spend = self ? 'You spend' : 'This crew spends'
   // A part of the day can give up to about 60% of itself.
-  if (m.between * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.between)} a day between stops; ${less}`
-  if (m.other * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.other)} a day on the clock before the first stop or after the last; ${less}`
-  if ((m.between + m.other) * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.between + m.other)} a day between stops and before or after them; ${less}`
+  if (m.between * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.between)} a day between stops. ${less}`
+  if (m.other * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.other)} a day on the clock before the first stop or after the last. ${less}`
+  if ((m.between + m.other) * 0.6 >= need) return `${needs} ${spend} ${durationWords(m.between + m.other)} a day between stops and before or after them. ${less}`
   return null
 }
 
@@ -421,10 +421,13 @@ export type CrewCard = {
   pace: { standing: Standing | null; word: string; time: string | null; note: string | null }
   arrow: Arrow | null
   why: string | null
-  box: { title: 'Work on this' | 'Keep doing this'; lines: string[] }
+  /** null = nothing for the crew to do yet (the note says what is being waited for). */
+  box: { title: 'Work on this' | 'Keep doing this'; lines: string[] } | null
   /** `size` = the line under the bar; null when it is the same every month. */
   chart: Array<{ key: string; label: string; jobs: number; jobsPerDay: number | null; size: string | null }>
   basis: string | null
+  /** With one or two own crews: they are compared with their own past. */
+  ownPast: string | null
   returns: string | null
   leftOut: string | null
   /** Jobs that cannot be judged: which size to add, and where (`places` empty for a viewer without the labor report). */
@@ -452,19 +455,25 @@ function basisLine(judged: readonly Judged[]): string | null {
 
 const PROBLEM_WORDS = { no_time: 'no clock time', flagged: 'clock entry needs a look', running: 'clock still running' } as const
 
-/** The six bars. The size under each is dropped when it says the same thing every month. */
+/** The six bars. The size is written under a bar only where it changes from the month with work before it. */
 function chartOf(months: readonly MonthStats[]): CrewCard['chart'] {
   const NONE = 'Size not added'
   const under = (m: MonthStats) =>
     m.jobsPerDay === null ? 'Nothing clocked' : m.size ? `Average size ${sizeText(m.size)}` : m.expected ? `About ${about(m.expected)} ${m.bySite ? 'on site' : 'of crew time'} each` : NONE
-  const sizesSeen = new Set(months.filter((m) => m.jobsPerDay !== null).map(under))
-  const same = sizesSeen.size === 1 && !sizesSeen.has(NONE)
-  return months.map((m) => ({
+  let last: string | null = null
+  const lines = months.map((m) => {
+    const line = under(m)
+    if (m.jobsPerDay === null) return line
+    const changed = line !== last
+    last = line
+    return changed ? line : null
+  })
+  return months.map((m, i) => ({
     key: m.key,
     label: monthName(m.key).slice(0, 3),
     jobs: m.jobs,
     jobsPerDay: m.jobsPerDay === null ? null : Math.round(m.jobsPerDay * 10) / 10,
-    size: same && m.jobsPerDay !== null ? null : under(m),
+    size: lines[i],
   }))
 }
 
@@ -481,6 +490,8 @@ export function crewCard(p: {
   self: boolean
   /** The viewer may open the labor report: they get the list of addresses, others the count. */
   addresses?: boolean
+  /** How many own crews the company has. */
+  crewCount?: number
 }): CrewCard {
   const mine = p.units.filter((u) => u.crewId === p.crew.id)
   const days = p.days.filter((d) => d.crewId === p.crew.id)
@@ -509,11 +520,14 @@ export function crewCard(p: {
 
   const inJudged = mine.filter((u) => u.day.startsWith(judgedKey))
   const judgedList: Judged[] = []
+  // Two different reasons a job is not judged: it has no size, or it has one and there is no history to hold it against.
   const unsized: CrewUnit[] = []
+  let waiting = 0
   for (const u of inJudged) {
     if (u.problem || !(u.manSeconds > 0)) continue
     const e = s.expect(u)
     if (e) judgedList.push({ u, e })
+    else if (u.size) waiting++
     else unsized.push(u)
   }
 
@@ -527,6 +541,8 @@ export function crewCard(p: {
   if (moreReturns && standing === 'ahead') standing = 'on'
   const jobsWithSize = judged.pace?.jobs ?? 0
   const from = judgedKey === current ? '' : `From ${judged.label}: ${now.label} has ${now.pace?.jobs ?? 0} of the ${MIN_JOBS_TO_JUDGE} finished jobs it takes. `
+  const noHistory = !standing && jobsWithSize < MIN_JOBS_TO_JUDGE && waiting > 0 && waiting >= unsized.length
+  const history = `${unsized.length ? '' : 'Sizes are in. '}It takes ${MIN_JOBS_TO_LEARN} finished ${noun}s from earlier months to know this crew’s usual time.`
   let pace: CrewCard['pace']
   // Minutes on site a job, and what its size calls for: the two numbers of the time line and of the box.
   const actual = judged.pace ? Math.round(judged.pace.onSite / 60) : 0
@@ -541,7 +557,7 @@ export function crewCard(p: {
       standing: null,
       word: 'Not enough to say yet',
       time: null,
-      note: unsized.length > jobsWithSize ? 'Can’t judge the size of most of these jobs yet.' : `It takes ${MIN_JOBS_TO_JUDGE} finished jobs with clock time and a size; ${judged.label} has ${jobsWithSize}.`,
+      note: noHistory ? history : unsized.length > jobsWithSize ? 'Can’t judge the size of most of these jobs yet.' : `It takes ${MIN_JOBS_TO_JUDGE} finished jobs with clock time and a size; ${judged.label} has ${jobsWithSize}.`,
     }
   }
 
@@ -559,8 +575,9 @@ export function crewCard(p: {
 
   // ONE message.
   const slow = standing === 'behind'
-  let line: string
+  let line: string | null
   if (moreReturns) line = `Return visits went up: ${judged.returns} in ${judged.label}. Get the work right first, then speed.`
+  else if (noHistory) line = null
   else if (!standing) line = unsized.length > jobsWithSize ? `Add the sizes listed below, so each ${noun} can be judged fairly.` : 'Clock in and out at every stop, so each job has its time.'
   else if (slow) {
     const need = (judged.minutesPerJob ?? 0) * 60 + judged.perGap
@@ -568,6 +585,7 @@ export function crewCard(p: {
     const booked = !!judged.plannedPerDay && (judged.jobsPerDay ?? 0) >= 0.95 * judged.plannedPerDay
     line = `Each ${noun} is taking about ${durationWords(Math.max(1, actual - expected) * 60)} longer than expected.`
     if (need > 0 && free >= need && !booked) line += ` Cutting about ${about(need)} of that could make room for one more.`
+    line += ' Ride along on one and see where the time goes.'
   } else {
     line = [`Each ${noun} is taking about what its size calls for, or less.`, roomLine(judged, noun, p.self)].filter(Boolean).join(' ')
   }
@@ -590,9 +608,10 @@ export function crewCard(p: {
     pace,
     arrow,
     why,
-    box: { title: standing && !slow && !moreReturns ? 'Keep doing this' : 'Work on this', lines: [line] },
+    box: line === null ? null : { title: standing && !slow && !moreReturns ? 'Keep doing this' : 'Work on this', lines: [line] },
     chart: chartOf(s.months),
     basis: basisLine(judgedList),
+    ownPast: (p.crewCount ?? 3) > 2 ? null : p.crewCount === 2 ? 'Each crew is compared with its own past, not with the other.' : 'This crew is compared with its own past.',
     returns: judged.returns ? `Return visits in ${judged.label}: ${judged.returns} (go-back, warranty and punch-list work orders, and visits marked callback or redo).` : null,
     leftOut: leftCount
       ? `${leftCount} ${plural('job', leftCount)} left out in ${judged.label}: ${Array.from(left.entries()).map(([k, n]) => `${n} ${PROBLEM_WORDS[k]}`).join(', ')}.`

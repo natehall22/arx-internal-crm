@@ -85,7 +85,7 @@ export function CrewMonth({ card }: { card: CrewCard }) {
           </div>
         </dl>
         <p className="m-0 mt-3 border-t border-surface-line pt-3 text-ui-base font-semibold" data-testid="crew-month">
-          {month.jobs} {unit(card, month.jobs)} finished this month, not counting today.
+          {month.jobs} {unit(card, month.jobs)} finished through yesterday.
         </p>
         <StatTiles
           className="mt-3"
@@ -95,10 +95,12 @@ export function CrewMonth({ card }: { card: CrewCard }) {
           ]}
         />
         {card.why ? <p className="m-0 mt-3 text-ui-base" data-testid="crew-why">{card.why}</p> : null}
-        <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="crew-step">
-          <h3 className="m-0 text-ui-base font-semibold">{card.box.title}</h3>
-          {card.box.lines.map((line) => <p key={line} className="m-0 mt-1 text-ui-base">{line}</p>)}
-        </div>
+        {card.box ? (
+          <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="crew-step">
+            <h3 className="m-0 text-ui-base font-semibold">{card.box.title}</h3>
+            {card.box.lines.map((line) => <p key={line} className="m-0 mt-1 text-ui-base">{line}</p>)}
+          </div>
+        ) : null}
         {card.needsSize ? (
           <div className="mt-3" data-testid="crew-needs-size">
             <p className="m-0 text-ui-base font-semibold">{card.needsSize.text}</p>
@@ -125,10 +127,11 @@ export function CrewMonth({ card }: { card: CrewCard }) {
             </li>
           ))}
         </ul>
-        {card.basis ? (
+        {card.basis || card.ownPast ? (
           <details className="mt-2">
             <summary className="min-h-tap cursor-pointer py-3 text-ui-base font-semibold underline">How this is worked out</summary>
-            <p className="m-0 text-ui-sm">{card.basis}</p>
+            {card.basis ? <p className="m-0 text-ui-sm">{card.basis}</p> : null}
+            {card.ownPast ? <p className="m-0 mt-1 text-ui-sm">{card.ownPast}</p> : null}
           </details>
         ) : null}
         {card.returns ? <p className="m-0 mt-1 text-ui-sm">{card.returns}</p> : null}
