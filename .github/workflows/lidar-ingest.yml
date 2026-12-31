@@ -48,5 +48,5 @@ jobs:
           fi
           npx tsx scripts/lidar-ingest.ts run \
             --remote "${LIDAR_INGEST_URL}" \
-            --concurrency 4 \
+            --concurrency 2 \
             --minutes "${{ github.event.inputs.minutes || '50' }}"

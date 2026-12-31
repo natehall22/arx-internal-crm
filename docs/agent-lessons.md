@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-31 · Widening what a queue wants can bury the urgent work under a backlog and multiply cost. Count the backlog first, rank across all groups before any cap, raise items already queued, and test one urgent item against more than a capful of others.
 - 2026-12-31 · A background job that only looks at recently touched rows drops whatever failed for good, and a green run hid it for nine days. Select by what is still missing, end red when wanted work was not done, and test a failure then an old record.
 - 2026-12-31 · A helper that turns a failed read into "no" is right at a door and wrong on a screen: HQ said "Off" and "never been in" during a blip. Where an answer is shown, tell "could not be read" apart, and test each read failing.
 - 2026-12-31 · A tracker switched on for something already running invents old debt (a check-in 121 days late, setup "stuck"). Count from the day the record was made, give one tap for "already done", and test a record that is years old on its first day.

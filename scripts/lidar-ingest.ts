@@ -27,6 +27,8 @@ import {
   DEFAULT_MAX_NEW_TILES,
   failTile,
   MAX_TILE_ATTEMPTS,
+  USGS_MAX_HOLD_MS,
+  usgsHeldMs,
   planLidarTiles,
   type LidarTileRow,
 } from '../lib/lidar/ingest-queue'
@@ -133,7 +135,7 @@ async function processTile(queue: Queue, tile: LidarTileRow, signedUrl: string) 
 
 async function run() {
   const limit = Number(flag('limit') || Infinity)
-  const concurrency = Number(flag('concurrency') || 3)
+  const concurrency = Number(flag('concurrency') || 2)
   const remote = flag('remote')
   // Stop taking new tiles after this long so a CI job ends cleanly inside its time limit.
   const deadline = Date.now() + Number(flag('minutes') || Infinity) * 60_000
@@ -157,6 +159,10 @@ async function run() {
   let done = 0
   await Promise.all(Array.from({ length: concurrency }, async () => {
     while (done < limit && Date.now() < deadline) {
+      // USGS said wait: sit it out before claiming, or every waiting tile burns a try.
+      const held = usgsHeldMs()
+      if (held > USGS_MAX_HOLD_MS || Date.now() + held >= deadline) return
+      if (held) await new Promise((res) => setTimeout(res, held))
       const claimed = await queue.claim()
       if (!claimed) return
       done++

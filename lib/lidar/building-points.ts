@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { decodeTilePoints, type TilePoints } from './tile-store'
 import { US_SURVEY_FOOT_M, wgs84ToNcFt } from './nc-state-plane'
 import { LIDAR_BUILDINGS_BUCKET, NC_LIDAR_DATASETS } from './sources'
+import { GONE_TILE_ATTEMPTS, storageIndexCache, tileContains } from './ingest-queue'
 import type { LocalPoint } from './roof-planes'
 
 export type BuildingPointsResult =
@@ -43,7 +44,7 @@ async function tilesNear(admin: SupabaseClient, lat: number, lng: number, radius
   const dLng = dLat / Math.cos((lat * Math.PI) / 180)
   const { data, error } = await admin
     .from('lidar_tiles')
-    .select('id, status, storage_path, collected_end')
+    .select('id, status, storage_path, collected_end, attempts')
     .lte('min_lat', lat + dLat)
     .gte('max_lat', lat - dLat)
     .lte('min_lng', lng + dLng)
@@ -52,11 +53,21 @@ async function tilesNear(admin: SupabaseClient, lat: number, lng: number, radius
   return data ?? []
 }
 
-/** True when this address is in a county we measure from laser data but its tiles are not loaded yet. */
+/**
+ * True when a laser tile for this address exists and is not loaded yet: its row says so, or with no row
+ * a saved county index lists one. Outside the tiles (SC, other counties) it stays false.
+ */
 export async function laserTilesWaiting(admin: SupabaseClient, lat: number, lng: number): Promise<boolean> {
-  if (!NC_LIDAR_DATASETS.some((d) => d.bbox[0] <= lng && lng <= d.bbox[2] && d.bbox[1] <= lat && lat <= d.bbox[3])) return false
+  const datasets = NC_LIDAR_DATASETS.filter((d) => tileContains(d.bbox, { lat, lng }))
+  if (!datasets.length) return false
   const tiles = await tilesNear(admin, lat, lng, 35)
-  return tiles.length === 0 || tiles.some((t) => t.status !== 'ready')
+  if (tiles.length) return tiles.some((t) => t.status !== 'ready' && t.attempts < GONE_TILE_ATTEMPTS)
+  const cache = storageIndexCache(admin)
+  for (const ds of datasets) {
+    const index = await cache.read(ds).catch(() => null)
+    if (index?.tiles.some((t) => tileContains(t.bbox, { lat, lng }))) return true
+  }
+  return false
 }
 
 export async function loadBuildingPointsNear(
