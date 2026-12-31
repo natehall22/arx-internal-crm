@@ -6,8 +6,6 @@
  * every number and filter comes from the page (app/ops/OpsClient.tsx), so there is one set of rules.
  */
 import { useState, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
-
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { BoxSymbol } from '@/components/ui/box-symbol'
@@ -45,7 +43,7 @@ function Box({ box }: { box: PhoneBox }) {
       data-tint={tint}
       data-box={box.key}
       aria-pressed={box.selected}
-      aria-label={`${box.label}: ${box.value === null ? 'could not load' : money ? money.full : box.value}`}
+      aria-label={`${box.label}: ${box.value === null ? 'could not load, tap to try again' : money ? money.full : box.value}`}
       onClick={box.onPick}
       // Name and number on one line; on the narrowest phones a long pair takes a second line rather than being cut.
       className={cn('flex min-h-12 min-w-0 flex-wrap content-center items-center gap-x-1 rounded-[14px] border text-left text-sm font-medium leading-5 text-ink min-[400px]:text-[15px] shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', money ? 'px-1 min-[400px]:px-1.5' : 'px-2', box.selected && 'ring-2 ring-ink ring-offset-1')}
@@ -95,7 +93,6 @@ export function ProjectsPhoneTop({
               </button>
             </span>
           ))}
-          <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5 shrink-0" strokeWidth={1.75} />
         </p>
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>

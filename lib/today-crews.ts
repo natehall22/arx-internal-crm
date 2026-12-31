@@ -136,6 +136,12 @@ export async function loadTodaysJobIds(admin: SupabaseClient, orgId: string, tim
   return Array.from(new Set([...bookings.map((b) => b.jobId), ...jobs.map((j) => j.id)]))
 }
 
+/** Only the ids of jobs this person's board lists (already cut to their own by `filterJobsForPerson`): an id is a fact too. */
+export function onBoard(ids: string[], jobs: ReadonlyArray<{ id: string }>): string[] {
+  const listed = new Set(jobs.map((j) => j.id))
+  return ids.filter((id) => listed.has(id))
+}
+
 /** One day's rows (time, where, trade · crew, pill) and its status counts: Today's crews and the pulse's Today view. Pure. */
 export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayCrewRow[]; total: number; counts: PulseCounts } {
   const rows: TodayCrewRow[] = []

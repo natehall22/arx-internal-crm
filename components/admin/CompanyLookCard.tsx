@@ -34,13 +34,16 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
 
   async function save() {
     setSaving(true)
-    // Sent only when it changed, so saving a look alone never writes the switch.
-    const body = { type: 'look', ...shown, ...(softColors !== (saved.softColors === true) ? { softColors } : {}) }
+    // The switch is sent only when the person changed the box, so saving a look alone never writes it (picking Plain keeps it for later).
+    const ticked = draft.softColors === true
+    const look: CompanyLook = { ...shown }
+    delete look.softColors
+    const body = { type: 'look', ...look, ...(ticked !== (saved.softColors === true) ? { softColors: ticked } : {}) }
     const res = await fetch('/api/admin/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     setSaving(false)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return toast.error(data.error || 'Could not save')
-    setSaved({ ...saved, ...shown, softColors })
+    setSaved({ ...saved, ...shown, softColors: ticked })
     toast.success('Saved. Reload a page to see it.')
   }
 

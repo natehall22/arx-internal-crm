@@ -27,7 +27,7 @@ const SYMBOLS: Record<Meaning, LucideIcon | null> = {
 export function BoxSymbol({ meaning, calm = false }: { meaning: Meaning; calm?: boolean }) {
   const Icon = SYMBOLS[meaning]
   if (!Icon) return null
-  return <Icon aria-hidden="true" data-symbol={meaning} className={cn('h-5 w-5 shrink-0', meaning === 'late' && !calm ? 'text-red-800' : 'text-ink')} strokeWidth={1.9} />
+  return <Icon aria-hidden="true" data-symbol={meaning} className={cn('h-5 w-5 shrink-0 print:hidden', meaning === 'late' && !calm ? 'text-red-800' : 'text-ink')} strokeWidth={1.9} />
 }
 
 /** A box's name with its symbol in front. No meaning, or switched off = the name exactly as given. */

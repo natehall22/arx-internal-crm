@@ -21,7 +21,7 @@ import { toast } from '@/components/ui/toast'
 import { PageShell } from '@/components/ui/page-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
-import { MoreMenu, usePhone } from '@/components/ui/more-menu'
+import { MoreMenu, usePhoneKnown } from '@/components/ui/more-menu'
 import { useBoxColors } from '@/components/ui/box-symbol'
 import { ProjectsPhoneTop, type PhoneBox } from '@/components/ops/ProjectsPhoneTop'
 import { Chip, FilterBar } from '@/components/ui/filter-bar'
@@ -41,6 +41,11 @@ import { orderedCategories, type Category } from '@/lib/categories'
 function matchesCategoryFilter(job: OpsBoardJob, filter: string): boolean {
   if (filter === 'all') return true
   return filter === 'none' ? !job.effective_category : job.effective_category === filter
+}
+
+/** Category colors on, before the screen width is known: a phone waits (nothing is shown there), a computer draws as usual. */
+function HiddenUntilWidthKnown({ when, children }: { when: boolean; children: React.ReactNode }) {
+  return when ? <div className="contents max-sm:invisible" data-testid="width-unknown">{children}</div> : <>{children}</>
 }
 
 interface OpsClientProps {
@@ -138,7 +143,9 @@ export default function OpsClient({
   const orgFeatures = useOrgFeatures()
   // Category colors with symbols (one company switch): adds the phone layout below. Off = this page as it was.
   const softColors = useBoxColors()
-  const phone = usePhone()
+  // null until the browser says: the list is not shown on a phone before then, so it never swaps long cards for short ones.
+  const phoneKnown = usePhoneKnown()
+  const phone = phoneKnown === true
   const [todayIds, setTodayIds] = useState<string[] | null>(initialTodayJobIds)
   const [todayOnly, setTodayOnly] = useState(false)
   const catchUpOn = catchUp?.enabled === true
@@ -271,7 +278,7 @@ export default function OpsClient({
 
   const gapIds = costFilter ? new Set(profitJobs.filter((j) => j.state === costFilter).map((j) => j.id)) : null
   const inGap = <T extends { id: string }>(list: T[]) => (gapIds ? list.filter((j) => gapIds.has(j.id)) : list)
-  const inToday = <T extends { id: string }>(list: T[]) => (todayOnly ? list.filter((j) => todayIds?.includes(j.id)) : list)
+  const inToday = <T extends { id: string }>(list: T[]) => (todayOnly && todayIds ? list.filter((j) => todayIds.includes(j.id)) : list)
   const listed = inToday(inGap(chipped))
   // The tiles count what the list can show, the cost filter included; the header's own figures and its two counts do not move.
   const tileGroups = gapIds ? groupWorkJobs(inGap(filtered), materialsOn) : headerGroups
@@ -448,13 +455,16 @@ export default function OpsClient({
   const phoneOnlyWrap = 'max-sm:hidden sm:contents'
   const todayCount = todayIds === null ? null : tileGroups.reduce((n, g) => n + g.jobs.filter((j) => todayIds.includes(j.id)).length, 0)
   const stageBox = (key: WorkGroupKey, label: string, meaning: PhoneBox['meaning']): PhoneBox => ({ key, label, meaning, value: inStage(key).length, selected: stage === key, onPick: pickStage(key) })
-  const collectUnknown = paymentsFailed
+  // Without company totals the box is the count, as the computer's tile is.
+  const collectUnknown = paymentsFailed && canViewCompanyTotals
   const phoneBoxes: PhoneBox[] = !softColors || loadFailed || jobs.length === 0 ? [] : [
     { key: 'stuck', label: 'Stuck', meaning: 'late', value: stuckCount, selected: stuckOnly, onPick: () => { jump(null); setTodayOnly(false); setStuckOnly((v) => !v) } },
     stageBox('to_schedule', 'To schedule', 'waiting'),
     {
       key: 'today', label: `Today's ${words.jobs}`, meaning: 'today', value: todayCount, selected: todayOnly,
       onPick: () => {
+        // Today's read failed: filtering on it would hide everything, so the tap reads again.
+        if (todayIds === null) return void loadData().catch(() => false)
         const on = !todayOnly
         setStuckOnly(false)
         jump(null)
@@ -465,10 +475,8 @@ export default function OpsClient({
     },
     stageBox('in_progress', 'In progress', 'progress'),
     stageBox('scheduled', 'Scheduled', 'booked'),
-    // What is owed is company money: left out without it.
-    ...(canViewCompanyTotals
-      ? [{ ...stageBox('to_collect', 'To collect', 'owed'), ...(collectUnknown ? { value: null } : dueCents > 0 ? { value: dueCents, money: true } : {}) }]
-      : []),
+    // What is owed is company money: without it `dueCents` is 0 and the box counts the jobs.
+    { ...stageBox('to_collect', 'To collect', 'owed'), ...(collectUnknown ? { value: null } : dueCents > 0 ? { value: dueCents, money: true } : {}) },
   ]
   const jobsWord = (n: number) => (n === 1 ? words.job : words.jobs)
   const pickGap = (gap: 'no_costs' | 'no_price') => () => { setStuckOnly(false); setTodayOnly(false); jump(null); setCostFilter((v) => (v === gap ? null : gap)) }
@@ -647,7 +655,7 @@ export default function OpsClient({
             <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
           </p>
         ) : null}
-        {jobs.length > 0 ? <WorkList stuck={stuckTop} view={softColors && phone ? 'board' : view} only={stage} groups={groups} onClearFilters={filterCount > 0 || costFilter || searching || stuckOnly || todayOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
+        {jobs.length > 0 ? <HiddenUntilWidthKnown when={softColors && phoneKnown === null}><WorkList stuck={stuckTop} view={softColors && phone ? 'board' : view} only={stage} groups={groups} onClearFilters={filterCount > 0 || costFilter || searching || stuckOnly || todayOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /></HiddenUntilWidthKnown> : null}
 
         {cancelledJobs.length > 0 && (
           <details>

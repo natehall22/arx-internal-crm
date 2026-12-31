@@ -122,3 +122,16 @@ describe('text and symbols stay readable', () => {
     expect(Object.keys(tintVars(INK)).some((k) => /apricot|lavender|-big/.test(k))).toBe(false)
   })
 })
+
+describe('labels as the code writes them', () => {
+  it.each([
+    ['Owes (office)', 'apricot'], ['Owe money', 'apricot'], ['Balance', 'apricot'],
+    ['Drafts overdue', 'rose'], ['Finished, unpaid', 'apricot'], ['Signed, late', 'rose'], ['Approved, not paid', 'apricot'],
+  ])('%s', (label, tint) => expect(tintFor(label, true)).toBe(tint))
+
+  it('"Owes" changes nothing with the switch off', () => expect(tintFor('Owes (office)')).toBeNull())
+
+  it('the symbol stays off paper', () => {
+    expect(render(true, createElement(PanelFact, { label: 'Balance', children: '$2' }))).toMatch(/<svg[^>]*print:hidden/)
+  })
+})

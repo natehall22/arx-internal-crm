@@ -668,6 +668,9 @@ export const MEANING_TINT: Record<Meaning, { classic: TintName | null; soft: Tin
 function softMeaning(label: string): Meaning | null {
   // Hours someone was paid for are not money in.
   if (/\bpaid (hours|time)\b/i.test(label)) return 'other'
+  if (/\bowes\b/i.test(label)) return 'owed'
+  // Owed or late outranks "done" and "drafts": the ordinary rules decide those.
+  if (/\b(unpaid|overdue|late|stuck|past due)\b/i.test(label)) return null
   if (/\b(needs (scheduling|booking|feedback|a look|a date)|no crew|unassigned|not (yet )?(contacted|scheduled|signed|in payroll)|drafts?|awaiting|due soon)\b/i.test(label)) return 'waiting'
   if (/\bneeds attention\b/i.test(label)) return 'late'
   if (/\boutstanding\b/i.test(label)) return 'owed'
