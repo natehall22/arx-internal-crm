@@ -73,6 +73,8 @@ Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover rep
   start rotates hourly), and handed to the route, which checks them (`saveIndex`: known county, boxes inside it, links
   under its own USGS folder, never empty or far smaller than the saved copy) and keeps them in the bucket under
   `_index/` (30 days; points with no tile are remembered there). The planner reads those copies only.
+  A tile with a bad box is skipped (over 20% of them refuses the list). A genuinely smaller index is refused by the 80%
+  rule: delete the saved `_index/<workunit>.json.gz` to clear it.
   The run ends red when an address could not be planned (county names only: logs are public). A failed tile waits
   30 minutes, after 3 tries gets one a day, and a 404 is never asked again. Tile downloads: 4 ranges x 2 tiles.
   The measure badge says "laser data not loaded yet" only when a tile exists for the address and is not loaded.

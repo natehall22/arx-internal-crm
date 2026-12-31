@@ -506,7 +506,7 @@ describe('indexes come from the worker, never from the route', () => {
     const cache = memoryCache()
     const bad = (t: Partial<VpcTile>) => saveIndex(cache, cab.workunit, [{ ...good('A'), ...t }])
     for (const href of ['https://evil.example/A.laz', `${cab.baseUrl}.evil.example/A.laz`, `${cab.baseUrl}/../other/A.laz`, `${cab.baseUrl}/%2e%2e/A.laz`]) {
-      expect(await bad({ href })).toMatch(/bad name, box or address/)
+      expect(await bad({ href })).toMatch(/bad name or address/)
     }
     expect(await saveIndex(cache, 'NC_Phase4_Wake_2016', [good('A')])).toBe('unknown county')
     expect(await saveIndex(cache, cab.workunit, [])).toBe('empty tile list')
@@ -515,6 +515,36 @@ describe('indexes come from the worker, never from the route', () => {
     expect(await bad({ bbox: [-80.8, 35.2, -80.3, 35.5] })).toMatch(/box/)
     expect(await bad({ name: '../x' })).toMatch(/name/)
     expect(await cache.read(cab)).toBeNull()
+  })
+
+  it('skips a tile with a bad box and keeps the rest; refuses the list when a quarter are bad', async () => {
+    const many = Array.from({ length: 1200 }, (_, i) => good(`T${i}`, i * 0.0001))
+    const outside: VpcTile = { ...good('out'), bbox: [-70, 40, -69.99, 40.01] }
+    const cache = memoryCache()
+    let skipped = 0
+    expect(await saveIndex(cache, cab.workunit, [...many, outside], (n) => (skipped = n))).toBeNull()
+    expect((await cache.read(cab))!.tiles).toHaveLength(1200)
+    expect(skipped).toBe(1)
+    const quarter = [good('a'), good('b'), good('c'), outside]
+    const empty = memoryCache()
+    expect(await saveIndex(empty, cab.workunit, quarter)).toBe('1 of 4 tiles have a bad box')
+    expect(await empty.read(cab)).toBeNull()
+    expect(await saveIndex(empty, cab.workunit, [...many, { ...outside, href: 'https://evil.example/x.laz' }])).toMatch(/address/)
+  })
+
+  it('sends a save that failed on the way twice more, and says how many tiles were skipped', async () => {
+    let sent = 0
+    const res = await planStep(
+      {
+        wantedIndexes: async () => [cab.workunit],
+        saveIndex: async () => { if (++sent < 3) throw Object.assign(new Error('index HTTP 502'), { retry: true }); return 2 },
+        plan: async () => ({ queued: 1, deferred: 0, errors: [] }),
+      },
+      { fetchTiles: async () => [good('A')], sleep: noSleep },
+    )
+    expect(sent).toBe(3)
+    expect(res.errors).toEqual([])
+    expect(res.warnings).toEqual(['Cabarrus index: 2 tiles with a bad box skipped'])
   })
 
   it('never replaces a good copy with a much smaller one', async () => {
@@ -531,7 +561,7 @@ describe('indexes come from the worker, never from the route', () => {
     const res = await planStep(
       {
         wantedIndexes: async () => [cab.workunit],
-        saveIndex: async () => { throw new Error('index HTTP 422: far fewer tiles') },
+        saveIndex: async () => { throw Object.assign(new Error('index HTTP 422: far fewer tiles'), { retry: false }) },
         plan: async () => ({ queued: 0, deferred: 0, errors: ['Cabarrus: no saved tile index yet'] }),
       },
       { fetchTiles: async () => { asked++; return [good('A')] }, sleep: noSleep },

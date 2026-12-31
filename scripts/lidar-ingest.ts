@@ -82,8 +82,10 @@ function local(opts: PlanOptions) {
   return {
     wantedIndexes: async () => (await planLidarTiles(serviceDb(), { ...opts, indexListOnly: true })).wantedIndexes,
     async saveIndex(ds: { workunit: string }, tiles: unknown) {
-      const refused = await saveIndex(storageIndexCache(serviceDb()), ds.workunit, tiles)
-      if (refused) throw new Error(refused)
+      let skipped = 0
+      const refused = await saveIndex(storageIndexCache(serviceDb()), ds.workunit, tiles, (n) => (skipped = n))
+      if (refused) throw Object.assign(new Error(refused), { retry: false })
+      return skipped
     },
     plan: () => planLidarTiles(serviceDb(), opts),
   }
@@ -118,7 +120,7 @@ function remoteQueue(endpoint: string): Queue {
       body: JSON.stringify(body),
     })
     const json = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(`${body.action} HTTP ${r.status}: ${json?.error ?? ''}`)
+    if (!r.ok) throw Object.assign(new Error(`${body.action} HTTP ${r.status}: ${json?.error ?? ''}`), { retry: r.status >= 500 })
     return json
   }
   return {
@@ -126,7 +128,7 @@ function remoteQueue(endpoint: string): Queue {
       return (await call({ action: 'indexes' })).wanted
     },
     async saveIndex(ds, tiles) {
-      await call({ action: 'index', workunit: ds.workunit, gz: packIndex(tiles) })
+      return (await call({ action: 'index', workunit: ds.workunit, gz: packIndex(tiles) })).skipped
     },
     async plan() {
       return call({ action: 'plan' })

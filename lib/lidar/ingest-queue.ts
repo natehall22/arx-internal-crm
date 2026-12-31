@@ -261,6 +261,10 @@ const INDEX_BOX_PAD_DEG = 0.1
 const INDEX_MAX_TILE_DEG = 0.2
 /** A new copy with fewer than this share of the saved one's tiles is a broken download, not a change. */
 const INDEX_MIN_SHARE = 0.8
+/** More than this share of tiles with a bad box and the whole list is wrong. */
+const INDEX_MAX_BAD_SHARE = 0.2
+/** A save that failed on the way (5xx, network) is sent this many times in all. */
+const INDEX_SAVE_TRIES = 3
 /** Vercel refuses a request body over 4.5 MB; a county's list gzips to far less. */
 const INDEX_MAX_BODY_CHARS = 4_000_000
 
@@ -279,32 +283,36 @@ export function unpackIndex(gz: unknown): unknown {
   }
 }
 
-/** One tile of a handed-in index, or null. Only what we need is kept. */
-function checkedTile(ds: LidarDataset, t: any): VpcTile | null {
+/** One tile of a handed-in index. 'unsafe' (name, link) condemns the list; 'bad box' only drops the tile. */
+function checkedTile(ds: LidarDataset, t: any): VpcTile | 'unsafe' | 'bad box' {
   const { name, bbox, href } = t ?? {}
   // The name becomes part of a storage path.
-  if (typeof name !== 'string' || !/^[^/\\\s?#%]{1,200}$/.test(name) || name.includes('..')) return null
-  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every((n) => typeof n === 'number' && Number.isFinite(n))) return null
+  if (typeof name !== 'string' || !/^[^/\\\s?#%]{1,200}$/.test(name) || name.includes('..')) return 'unsafe'
+  // Compared after URL normalising, so `..` cannot walk out of the county's folder.
+  if (typeof href !== 'string' || !URL.canParse(href) || !new URL(href).href.startsWith(`${ds.baseUrl}/`)) return 'unsafe'
+  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every((n) => typeof n === 'number' && Number.isFinite(n))) return 'bad box'
   const [w, s, e, n] = bbox
   const [minLng, minLat, maxLng, maxLat] = ds.bbox
-  if (!(w < e && s < n && e - w <= INDEX_MAX_TILE_DEG && n - s <= INDEX_MAX_TILE_DEG)) return null
-  if (w < minLng - INDEX_BOX_PAD_DEG || s < minLat - INDEX_BOX_PAD_DEG || e > maxLng + INDEX_BOX_PAD_DEG || n > maxLat + INDEX_BOX_PAD_DEG) return null
-  // Compared after URL normalising, so `..` cannot walk out of the county's folder.
-  if (typeof href !== 'string' || !URL.canParse(href) || !new URL(href).href.startsWith(`${ds.baseUrl}/`)) return null
+  if (!(w < e && s < n && e - w <= INDEX_MAX_TILE_DEG && n - s <= INDEX_MAX_TILE_DEG)) return 'bad box'
+  if (w < minLng - INDEX_BOX_PAD_DEG || s < minLat - INDEX_BOX_PAD_DEG || e > maxLng + INDEX_BOX_PAD_DEG || n > maxLat + INDEX_BOX_PAD_DEG) return 'bad box'
   return { name, bbox: [w, s, e, n], href: new URL(href).href }
 }
 
-/** The ONE way a county index is saved. Returns why it was refused, or null. */
-export async function saveIndex(cache: IndexCache, workunit: unknown, tiles: unknown): Promise<string | null> {
+/** The ONE way a county index is saved. Returns why it was refused, or null; `onSkipped` hears of dropped tiles. */
+export async function saveIndex(cache: IndexCache, workunit: unknown, tiles: unknown, onSkipped?: (count: number) => void): Promise<string | null> {
   const ds = NC_LIDAR_DATASETS.find((d) => d.workunit === workunit)
   if (!ds) return 'unknown county'
   if (!Array.isArray(tiles) || !tiles.length) return 'empty tile list'
   if (tiles.length > INDEX_MAX_TILES) return 'too many tiles'
   const checked = tiles.map((t) => checkedTile(ds, t))
-  if (checked.some((t) => !t)) return 'a tile has a bad name, box or address'
+  if (checked.includes('unsafe')) return 'a tile has a bad name or address'
+  const good = checked.filter((t): t is VpcTile => typeof t !== 'string')
+  const skipped = checked.length - good.length
+  if (skipped > checked.length * INDEX_MAX_BAD_SHARE) return `${skipped} of ${checked.length} tiles have a bad box`
   const saved = await cache.read(ds).catch(() => null)
-  if (saved?.tiles && checked.length < saved.tiles.length * INDEX_MIN_SHARE) return 'far fewer tiles than the saved copy'
-  await cache.write(ds, checked as VpcTile[])
+  if (saved?.tiles && good.length < saved.tiles.length * INDEX_MIN_SHARE) return 'far fewer tiles than the saved copy'
+  await cache.write(ds, good)
+  if (skipped) onSkipped?.(skipped)
   return null
 }
 
@@ -315,7 +323,9 @@ export async function saveIndex(cache: IndexCache, workunit: unknown, tiles: unk
 export async function downloadIndexes(
   workunits: string[],
   opts: {
-    save: (ds: LidarDataset, tiles: VpcTile[]) => Promise<void>
+    /** Resolves to the number of tiles dropped, if any. An error with `retry: false` is a refusal. */
+    save: (ds: LidarDataset, tiles: VpcTile[]) => Promise<number | void>
+    note?: (text: string) => void
     fetchTiles?: (ds: LidarDataset, timeoutMs: number) => Promise<VpcTile[]>
     sleep?: (ms: number) => Promise<void>
     now?: () => number
@@ -351,11 +361,20 @@ export async function downloadIndexes(
         if (e?.retry !== false) again.push(ds)
         continue
       }
-      try {
-        await save(ds, tiles)
-        failed.delete(ds.county)
-      } catch (e: any) {
-        failed.set(ds.county, `index not saved: ${e?.message ?? e}`)
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const skipped = await save(ds, tiles)
+          if (skipped) opts.note?.(`${ds.county} index: ${skipped} tiles with a bad box skipped`)
+          failed.delete(ds.county)
+          break
+        } catch (e: any) {
+          if (e?.retry !== false && attempt < INDEX_SAVE_TRIES) {
+            await sleep(INDEX_SPACING_MS * attempt)
+            continue
+          }
+          failed.set(ds.county, `index not saved: ${e?.message ?? e}`)
+          break
+        }
       }
     }
     queue = again
@@ -367,15 +386,16 @@ export async function downloadIndexes(
 export async function planStep(
   queue: {
     wantedIndexes(): Promise<string[]>
-    saveIndex(ds: LidarDataset, tiles: VpcTile[]): Promise<void>
+    saveIndex(ds: LidarDataset, tiles: VpcTile[]): Promise<number | void>
     plan(): Promise<{ queued: number; deferred: number; errors: string[]; warnings?: string[] }>
   },
-  download: Omit<Parameters<typeof downloadIndexes>[1], 'save'> = {}
+  download: Omit<Parameters<typeof downloadIndexes>[1], 'save' | 'note'> = {}
 ) {
   let failed = new Map<string, string>()
   const unlisted: string[] = []
+  const notes: string[] = []
   try {
-    failed = await downloadIndexes(await queue.wantedIndexes(), { ...download, save: (ds, tiles) => queue.saveIndex(ds, tiles) })
+    failed = await downloadIndexes(await queue.wantedIndexes(), { ...download, save: (ds, tiles) => queue.saveIndex(ds, tiles), note: (text) => notes.push(text) })
   } catch (e: any) {
     unlisted.push(`index list: ${e?.message ?? e}`)
   }
@@ -390,7 +410,7 @@ export async function planStep(
     return `${county}: ${why}`
   })
   const rest = Array.from(failed).filter(([county]) => !named.has(county)).map(([county, why]) => `${county} index: ${why}`)
-  return { ...planned, errors: [...unlisted, ...errors], warnings: [...(planned.warnings ?? []), ...rest] }
+  return { ...planned, errors: [...unlisted, ...errors], warnings: [...(planned.warnings ?? []), ...notes, ...rest] }
 }
 
 export function tileContains(bbox: [number, number, number, number], p: PlanPoint): boolean {

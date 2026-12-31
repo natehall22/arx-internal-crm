@@ -52,9 +52,10 @@ export async function POST(request: Request) {
   }
 
   if (body.action === 'index') {
-    const refused = await saveIndex(storageIndexCache(db), body.workunit, unpackIndex(body.gz))
+    let skipped = 0
+    const refused = await saveIndex(storageIndexCache(db), body.workunit, unpackIndex(body.gz), (n) => (skipped = n))
     if (refused) return NextResponse.json({ error: refused }, { status: 422 })
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, skipped })
   }
 
   if (body.action === 'plan') {
