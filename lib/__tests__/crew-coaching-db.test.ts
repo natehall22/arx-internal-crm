@@ -169,6 +169,69 @@ describe('crews read from the clock', () => {
     seed.time_entries.push({ id: 'te', org_id: ORG, user_id: 'u', sub_id: 'one', work_order_id: 'w1', production_job_id: 'j', kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T17:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
     expect((await load(seed)).crews.find((c) => c.id === 'one')!.month.jobs).toBe(0)
   })
+  /** Sod jobs of 4 hours each, two a day-month; `other` adds a second order on the jobs of the months it says. */
+  function sodJobs(other?: { over: Record<string, unknown>; months?: string[]; clocks?: boolean }) {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Sod crew')
+    seed.users.push({ id: 'u', org_id: ORG, full_name: 'Pat' }, { id: 's', org_id: ORG, full_name: 'Sam' })
+    for (const m of ['2026-07', '2026-08']) {
+      weekdays(m, 12).forEach((day, i) => {
+        const id = `${m}-${i}`
+        seed.production_jobs.push({ id: `job${id}`, org_id: ORG, status: 'complete', completed_at: `${day}T20:00:00Z`, job_type: 'sod', estimated_hours: 4, property_id: null, address_text: `Lot ${id}` })
+        seed.work_orders.push({ id: `wo${id}`, org_id: ORG, job_id: `job${id}`, trade: 'sod', status: 'completed', work_order_type: 'install', assigned_sub_id: 'one', scheduled_date: day, completed_at: `${day}T20:00:00Z`, created_at: `${day}T10:00:00Z` })
+        const clock = (te: string, user: string, sub: string, wo: string) =>
+          seed.time_entries.push({ id: te, org_id: ORG, user_id: user, sub_id: sub, work_order_id: wo, production_job_id: `job${id}`, kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T17:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
+        clock(`te${id}`, 'u', 'one', `wo${id}`)
+        if (other && (other.months ?? ['2026-07', '2026-08']).includes(m)) {
+          seed.work_orders.push({ id: `x${id}`, org_id: ORG, job_id: `job${id}`, trade: 'sod', status: 'completed', work_order_type: 'install', assigned_sub_id: 'sub', scheduled_date: day, completed_at: `${day}T20:00:00Z`, created_at: `${day}T10:00:00Z`, ...other.over })
+          if (other.clocks) clock(`ts${id}`, 's', 'sub', `x${id}`)
+        }
+      })
+    }
+    return seed
+  }
+  const sod = async (seed: Seed) => (await load(seed)).crews[0]
+  const NOT_CLOCKED = 'another crew’s time isn’t clocked'
+  it('a sub on August only, with no clock: those jobs are not judged, still counted in jobs a day', async () => {
+    const c = await sod(sodJobs({ over: {}, months: ['2026-08'] }))
+    expect(c.leftOut).toBe(`12 jobs left out in August: ${NOT_CLOCKED}.`)
+    // August has nothing to judge, so the month with something is read.
+    expect(c.pace.note).toContain('From July')
+    expect(c.month).toMatchObject({ jobs: 12, jobsPerDay: 1 })
+    expect(c.needsSize).toBeNull()
+  })
+  it.each([
+    ['an outside sub', {}],
+    ['a completed order with nobody assigned', { assigned_sub_id: null }],
+  ])('%s on every job: nothing is judged or learned, and nothing about sizes is said', async (_n, over) => {
+    const c = await sod(sodJobs({ over }))
+    expect(c.pace.standing).toBeNull()
+    expect(c.basis).toBeNull()
+    expect(c.needsSize).toBeNull()
+    expect(c.pace.note).not.toContain('Sizes are in')
+    expect(c.leftOut).toBe(`12 jobs left out in August: ${NOT_CLOCKED}.`)
+    expect(c.month.jobs).toBe(12)
+  })
+  it.each([
+    ['a sub who did clock', { over: {}, clocks: true }],
+    ['a cancelled sub order', { over: { status: 'cancelled' } }],
+    ['an inspection order', { over: { work_order_type: 'inspection' } }],
+    ['a second order for the same crew', { over: { assigned_sub_id: 'one' } }],
+  ])('%s: the jobs are judged', async (_n, other) => {
+    const c = await sod(sodJobs(other))
+    expect(c.leftOut).toBeNull()
+    expect(c.pace.standing).not.toBeNull()
+  })
+  it('a house size asked on a mowing plan gives way to the measured yard, else is used', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Mowing crew 1')
+    for (const m of ['2026-06', '2026-07', '2026-08']) monthOf(seed, 'one', m, lawns(MIX))
+    for (const p of seed.service_plans) p.pricing = { fields: [{ key: 'size', label: 'House size (sq ft)' }] }
+    expect((await load(seed)).crews[0].chart[5].size).toBeNull()
+    expect((await load(seed)).crews[0].chart[3].size).toBe('Average size 5,500 sq ft')
+    for (const p of seed.properties) seed.area_measurements.push({ id: `m${p.id}`, org_id: ORG, property_id: p.id, lawn_sqft: 8000, created_at: '2026-05-01T00:00:00Z' })
+    expect((await load(seed)).crews[0].chart[3].size).toBe('Average size 8,000 sq ft')
+  })
   it('a job two crews share is judged only once it is complete', async () => {
     const seed = emptySeed()
     addCrew(seed, 'one', 'A')

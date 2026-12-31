@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   crewCard,
   fitSize,
+  otherWork,
   rankCrews,
   serviceNoun,
   sizeUnitOf,
@@ -326,8 +327,18 @@ export async function loadCrewCoaching(
     // Without reports:financials the price book's hours are never read, so only the job's own estimate is left.
     const est = laborEstimate(num(job.estimated_hours), access.withMoney ? sold : [])
     const words = wordsFor(fitted, service, false)
+    // Another crew or sub with a live order here and no clock time: what part of the job this crew did is unknown.
+    const clocked = new Set(s.cells.filter((c) => c.seconds > 0).map((c) => c.subId))
+    const otherUnclocked = (stopsOf.get(job.id) ?? []).some(
+      (w) =>
+        w.work_order_type !== 'inspection' &&
+        (w.assigned_sub_id
+          ? w.assigned_sub_id !== p.crewId && !clocked.has(w.assigned_sub_id)
+          : w.status === 'completed' && !p.entries.some((e) => entryStops(e).some((st) => st.workOrderId === w.id)))
+    )
     units.push({
       id: `${p.crewId}|job|${job.id}`,
+      otherUnclocked,
       crewId: p.crewId,
       day: p.day,
       typeKey: `${trade ?? ''}|job`,
@@ -365,7 +376,10 @@ export async function loadCrewCoaching(
     const several = new Set(answered.map((c) => c.noun)).size > 1
     const onPlan = fitSize(answered, service)
     const named = !!onPlan?.noun && new RegExp(`\\b${onPlan.noun}`, 'i').test(service)
-    const fitted = answered.length === 1 ? answered[0] : several ? (named ? onPlan : null) : onPlan ?? fitSize([...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(w.property_id)], service)
+    const offPlan = () => fitSize([...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(w.property_id)], service)
+    // One answer is the plan's size, unless its word is another kind of work's and the property has one that is this kind's.
+    const only = answered.length === 1 ? (otherWork(answered[0].noun, service) ? offPlan() ?? answered[0] : answered[0]) : null
+    const fitted = only ?? (several ? (named ? onPlan : null) : onPlan ?? offPlan())
     const size: Size | null = fitted ? { unit: fitted.unit, value: fitted.value } : null
     // A stop is called by the size's word only when the service is about that ("Mulch install" sized by beds stays a job).
     const words = wordsFor(fitted && fitSize([{ noun: fitted.noun, own: false }], service) ? fitted : null, service, true)

@@ -176,6 +176,14 @@ describe('fair by size', () => {
     const of = (crewCount: number) => crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map(), months: MONTHS, self: false, crewCount }).ownPast
     expect([of(1), of(2), of(3)]).toEqual(['This crew is compared with its own past.', 'Each crew is compared with its own past, not with the other.', null])
   })
+  it('month one: nothing is written under the months before the first', () => {
+    expect(card(month('a', '2026-08', 4, sizes, usual)).chart.map((m) => m.size).slice(0, 5)).toEqual([null, null, null, null, null])
+  })
+  it('one stop a day is one stop', () => {
+    const a = month('a', '2026-08', 1, sizes, usual, 10, 12)
+    for (const d of a.days) d.planned = 1
+    expect(card(merge(other, a)).box!.lines[0]).toContain('about 1 stop a day was on it')
+  })
   it('the size is written under a bar only where it changes', () => {
     const data = merge(month('a', '2026-06', 4, () => 5000, usual), month('a', '2026-07', 4, () => 5000, usual), month('a', '2026-08', 4, () => 9000, usual))
     expect(card(data).chart.slice(3).map((m) => m.size)).toEqual(['Average size 5,000 sq ft', null, 'Average size 9,000 sq ft'])

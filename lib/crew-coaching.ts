@@ -26,6 +26,8 @@ export type CrewUnit = {
   /** The crew's part of the job's hours (1 = the whole job). */
   share: number
   problem: null | 'no_time' | 'flagged' | 'running'
+  /** Another crew or sub worked the job and did not clock: this crew's share is unknown. Counts in jobs a day, never judged. */
+  otherUnclocked?: boolean
   size: { unit: SizeUnit; value: number } | null
   /** Expected man-hours of the WHOLE job from an estimate (used when nothing is learned). */
   /** `site` = the hours are clock time on site for this crew (a visit), not man-hours. */
@@ -108,7 +110,7 @@ export function expectedFor(all: readonly CrewUnit[], crewId: string, judgedStar
   // Whole jobs only teach (a job two crews split says nothing about either's full time).
   const pool = new Map<string, CrewUnit[]>()
   for (const u of all) {
-    if (!u.size || u.problem || !(u.manSeconds > 0) || u.share < 0.95) continue
+    if (!u.size || u.problem || u.otherUnclocked || !(u.manSeconds > 0) || u.share < 0.95) continue
     const k = yardKey(u)
     const list = pool.get(k)
     if (list) list.push(u)
@@ -131,6 +133,7 @@ export function expectedFor(all: readonly CrewUnit[], crewId: string, judgedStar
     return v
   }
   return (u) => {
+    if (u.otherUnclocked) return null
     const key = yardKey(u)
     const l = key ? learned(key) : null
     if (l) return { seconds: (l.fit.setup + l.fit.perUnit * u.size!.value) * 3600 * u.share, basis: l.basis, fit: l.fit, key }
@@ -377,7 +380,8 @@ export function whyLine(now: MonthStats, base: MonthStats, noun = 'job', card: {
 export function roomLine(m: MonthStats, noun: string, self: boolean): string | null {
   if (!enough(m) || !m.minutesPerJob) return null
   if (m.plannedPerDay && m.jobsPerDay! >= 0.95 * m.plannedPerDay) {
-    return `The crew isn’t the limit, the schedule is: about ${oneDecimal(m.plannedPerDay)} stops a day were on it and they finished ${oneDecimal(m.jobsPerDay!)}.`
+    const on = oneDecimal(m.plannedPerDay)
+    return `The crew isn’t the limit, the schedule is: about ${on} ${plural('stop', on)} a day ${on === '1' ? 'was' : 'were'} on it and they finished ${oneDecimal(m.jobsPerDay!)}.`
   }
   const need = m.minutesPerJob * 60 + m.perGap
   if (need > 4 * 3600) return null
@@ -455,7 +459,10 @@ function basisLine(judged: readonly Judged[]): string | null {
 
 const PROBLEM_WORDS = { no_time: 'no clock time', flagged: 'clock entry needs a look', running: 'clock still running' } as const
 
-/** The six bars. The size is written under a bar only where it changes from the month with work before it. */
+/**
+ * The six bars. The size is written under a bar only where it changes from the month with work before it, and nothing is
+ * written under the months before the crew's first one.
+ */
 function chartOf(months: readonly MonthStats[]): CrewCard['chart'] {
   const NONE = 'Size not added'
   const under = (m: MonthStats) =>
@@ -463,7 +470,7 @@ function chartOf(months: readonly MonthStats[]): CrewCard['chart'] {
   let last: string | null = null
   const lines = months.map((m) => {
     const line = under(m)
-    if (m.jobsPerDay === null) return line
+    if (m.jobsPerDay === null) return last === null ? null : line
     const changed = line !== last
     last = line
     return changed ? line : null
@@ -475,6 +482,23 @@ function chartOf(months: readonly MonthStats[]): CrewCard['chart'] {
     jobsPerDay: m.jobsPerDay === null ? null : Math.round(m.jobsPerDay * 10) / 10,
     size: lines[i],
   }))
+}
+
+/** "3 jobs left out in August: another crew’s time isn’t clocked." null = none. */
+function leftOutLine(units: readonly CrewUnit[], month: string): string | null {
+  const left = new Map<keyof typeof PROBLEM_WORDS, number>()
+  let unshared = 0
+  for (const u of units) {
+    if (!u.day.startsWith(month)) continue
+    if (u.problem) left.set(u.problem, (left.get(u.problem) ?? 0) + 1)
+    else if (u.otherUnclocked && u.manSeconds > 0) unshared++
+  }
+  const count = sum(Array.from(left.values()), (x) => x) + unshared
+  if (!count) return null
+  const reasons = Array.from(left.entries()).map(([k, n]) => `${n} ${PROBLEM_WORDS[k]}`)
+  const OTHER_CREW = 'another crew’s time isn’t clocked'
+  if (unshared) reasons.push(reasons.length ? `${unshared} where ${OTHER_CREW}` : OTHER_CREW)
+  return `${count} ${plural('job', count)} left out in ${monthName(month)}: ${reasons.join(', ')}.`
 }
 
 export function crewCard(p: {
@@ -524,7 +548,7 @@ export function crewCard(p: {
   const unsized: CrewUnit[] = []
   let waiting = 0
   for (const u of inJudged) {
-    if (u.problem || !(u.manSeconds > 0)) continue
+    if (u.problem || u.otherUnclocked || !(u.manSeconds > 0)) continue
     const e = s.expect(u)
     if (e) judgedList.push({ u, e })
     else if (u.size) waiting++
@@ -590,9 +614,11 @@ export function crewCard(p: {
     line = [`Each ${noun} is taking about what its size calls for, or less.`, roomLine(judged, noun, p.self)].filter(Boolean).join(' ')
   }
 
-  const left = new Map<keyof typeof PROBLEM_WORDS, number>()
-  for (const u of inJudged) if (u.problem) left.set(u.problem, (left.get(u.problem) ?? 0) + 1)
-  const leftCount = sum(Array.from(left.values()), (x) => x)
+  // What was left out of the month judged, and of this month too when an earlier one is being read (that is often why).
+  const leftOut = Array.from(new Set([judgedKey, current]))
+    .map((k) => leftOutLine(mine, k))
+    .filter(Boolean)
+    .join(' ')
 
   const places = new Map<string, string>()
   for (const u of unsized) places.set(u.placeId ?? u.id, u.place ?? 'No address')
@@ -613,9 +639,7 @@ export function crewCard(p: {
     basis: basisLine(judgedList),
     ownPast: (p.crewCount ?? 3) > 2 ? null : p.crewCount === 2 ? 'Each crew is compared with its own past, not with the other.' : 'This crew is compared with its own past.',
     returns: judged.returns ? `Return visits in ${judged.label}: ${judged.returns} (go-back, warranty and punch-list work orders, and visits marked callback or redo).` : null,
-    leftOut: leftCount
-      ? `${leftCount} ${plural('job', leftCount)} left out in ${judged.label}: ${Array.from(left.entries()).map(([k, n]) => `${n} ${PROBLEM_WORDS[k]}`).join(', ')}.`
-      : null,
+    leftOut: leftOut || null,
     needsSize: unsized.length
       ? { text: `Can’t judge the size yet: add the ${sizeName} to ${where}.`, places: p.addresses ? Array.from(places.entries()).slice(0, 25).map(([id, label]) => ({ id, label })) : [] }
       : null,
@@ -663,6 +687,9 @@ const SIZE_FAMILIES: Array<{ word: string; noun: RegExp; service: RegExp }> = [
   { word: 'roof', noun: /roof/, service: /roof|shingle/ },
   { word: 'driveway', noun: /driveway|concrete|sidewalk/, service: /driveway|concrete|flatwork|sidewalk/ },
 ]
+/** The size's word is a known one for some other kind of work (a house size asked on a mowing plan). */
+export const otherWork = (noun: string | null, service: string): boolean =>
+  !!noun && SIZE_FAMILIES.some((f) => f.noun.test(noun)) && !fitSize([{ noun, own: false }], service)
 /** "lawn" for a mowing service: what to ask for when no size fits. */
 export const serviceNoun = (service: string): string | null => SIZE_FAMILIES.find((f) => f.service.test(service.toLowerCase()))?.word ?? null
 

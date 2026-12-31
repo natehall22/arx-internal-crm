@@ -184,7 +184,7 @@ export const CREW_COACHING = {
      "label": "Mar",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-04",
@@ -261,7 +261,7 @@ export const CREW_COACHING = {
      "label": "Mar",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-04",
@@ -430,35 +430,35 @@ export const CREW_COACHING = {
      "label": "Mar",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-04",
      "label": "Apr",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-05",
      "label": "May",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-06",
      "label": "Jun",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-07",
      "label": "Jul",
      "jobs": 0,
      "jobsPerDay": null,
-     "size": "Nothing clocked"
+     "size": null
     },
     {
      "key": "2026-08",
