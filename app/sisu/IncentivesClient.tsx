@@ -1214,8 +1214,7 @@ export function LeaderboardSection({
     <section ref={listRef} className="max-w-[60rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
       <Hero art="podium">
-        <div className="flex min-h-[9rem] flex-col justify-end gap-3 p-4 sm:min-h-[12rem] sm:p-6">
-          <p className="text-2xl font-black leading-tight first-letter:uppercase sm:text-4xl">{periodLabel}</p>
+        <div className="flex flex-col justify-end gap-3 p-4 pt-1 sm:min-h-[10rem] sm:p-6">
           <div role="group" aria-label="Quick period" className="flex flex-wrap gap-2">
             {(['today', 'week', 'month'] as const).map((tf) => (
               <button key={tf} type="button" aria-pressed={filter.timeFrame === tf} onClick={() => setFilter({ ...filter, timeFrame: tf })} className={`min-h-[44px] rounded-ui px-4 text-base font-bold ${filter.timeFrame === tf ? 'bg-theme-accent-fill text-theme-on-accent' : 'sisu-glass'}`}>
@@ -1289,9 +1288,9 @@ export function LeaderboardSection({
         </div>
       ) : (
         <>
-          <div className={`grid grid-cols-1 items-start gap-4 ${podium.length && listRows.length ? 'lg:grid-cols-2' : ''}`}>
+          <div className={`grid grid-cols-1 items-stretch gap-4 ${podium.length && listRows.length ? 'lg:grid-cols-2' : ''}`}>
             {podium.length ? (
-              <div className={`${sisuCard} overflow-hidden`}>
+              <div className={`${sisuCard} flex flex-col justify-end overflow-hidden`}>
                 <TopThree label="Top three" unit={unit} people={podium} onTap={open} />
               </div>
             ) : null}
@@ -1310,9 +1309,9 @@ export function LeaderboardSection({
                       share={maxPrimaryMetric > 0 ? clamp100((entry.primary_metric / maxPrimaryMetric) * 100) / 100 : 0}
                       up={entry.rank_change}
                       onTap={() => setProfileEntry(entry)}
-                      detail={gap > 0 || !byPoints || badgeCount > 0 || hustle ? <>
+                      detail={gap > 0 || (!byPoints && entry.doors_knocked > 0) || badgeCount > 0 || hustle ? <>
                         {gap > 0 && <span className="tabular-nums"><CountTo value={gap} instant /> behind #{entry.rank - 1}</span>}
-                        {!byPoints && <span className="tabular-nums"><CountTo value={entry.doors_knocked} /> doors knocked</span>}
+                        {!byPoints && entry.doors_knocked > 0 && <span className="tabular-nums"><CountTo value={entry.doors_knocked} /> doors knocked</span>}
                         {badgeCount > 0 && <span className="inline-flex items-center gap-1 font-semibold"><Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}</span>}
                         {hustle && <span className="inline-flex items-center gap-1 font-semibold"><Flame aria-hidden className="h-4 w-4" />Hustle</span>}
                       </> : undefined}

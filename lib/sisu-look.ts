@@ -39,11 +39,12 @@ export function shortName(fullName: string): string {
 }
 export const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] || 'Unknown'
 
-export type Unit = { one: string; many: string }
+/** `more`: the words for the next-step line when the short board word reads badly in a sentence. */
+export type Unit = { one: string; many: string; more?: { one: string; many: string } }
 export const BOARD_UNITS = {
   doors: { one: 'door', many: 'doors' },
   contacts: { one: 'contact', many: 'contacts' },
-  set: { one: 'set', many: 'set' },
+  set: { one: 'set', many: 'set', more: { one: 'appointment set', many: 'appointments set' } },
   sat: { one: 'sat', many: 'sat' },
   sales: { one: 'sale', many: 'sales' },
   points: { one: 'point', many: 'points' },
@@ -65,19 +66,22 @@ export function nextStep(rows: readonly Ranked[], meId: string, unit: Unit): { l
   const me = rows.find((r) => r.id === meId)
   if (!me || !rows.some((r) => r.value > 0)) return null
   const others = rows.filter((r) => r.id !== me.id)
-  const more = (n: number) => `${n.toLocaleString('en-US')} more ${unitWord(unit, n)}`
+  const words = unit.more ?? unit
+  const word = (n: number) => (n === 1 ? words.one : words.many)
+  const more = (n: number) => `${n.toLocaleString('en-US')} more ${word(n)}`
   const place = me.value > 0 && others.some((r) => r.value < me.value) ? `You’re ${ordinal(me.rank)}.` : ''
   const above = others.filter((r) => r.value > me.value).sort((a, b) => a.value - b.value)[0]
   if (above) {
     const gap = above.value - me.value
-    return { lead: place, rest: `${more(gap)} ${gap === 1 ? 'ties' : 'tie'} ${firstName(above.name)} for ${ordinal(above.rank)}.` }
+    const tie = unit.more ? 'to tie' : gap === 1 ? 'ties' : 'tie'
+    return { lead: place, rest: `${more(gap)} ${tie} ${firstName(above.name)} for ${ordinal(above.rank)}.` }
   }
   const level = others.filter((r) => r.value === me.value)
   if (level.length) return { lead: `You’re tied for ${ordinal(me.rank)} with ${firstName(level[0].name)}${level.length > 1 ? ` and ${level.length - 1} more` : ''}.`, rest: `${more(1)} puts you ahead.` }
   const second = [...others].sort((a, b) => b.value - a.value)[0]
   if (!second) return null
   const lead = me.value - second.value
-  return { lead: 'You’re 1st.', rest: `${lead.toLocaleString('en-US')} ${unitWord(unit, lead)} ahead of ${firstName(second.name)}.` }
+  return { lead: 'You’re 1st.', rest: `${lead.toLocaleString('en-US')} ${word(lead)} ahead of ${firstName(second.name)}.` }
 }
 
 /** Time left as boxes: days/hrs/min, or hrs/min/sec inside the last day of a short window. */

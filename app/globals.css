@@ -807,8 +807,12 @@ html[data-theme="dark"] :is(.sisu-vars, .sisu-art, .sisu-face, .sisu-plinth, .si
   .sisu-card-art .sisu-picture::after { background: linear-gradient(0deg, #090807 0%, rgba(9, 8, 7, 0.6) 18%, transparent 45%); }
 }
 @media (max-width: 639px) {
-  /* A narrow banner has words over the art: dim the art so they stay easy to read. */
-  .sisu-side .sisu-picture img { opacity: 0.55; }
+  /* A narrow banner has no room for words beside the art: the art gets its own band above them, whole. */
+  .sisu-side .sisu-picture { position: relative; width: 100%; aspect-ratio: 2 / 1; }
+  .sisu-side .sisu-picture img { object-fit: contain; object-position: right center; }
+  .sisu-side .sisu-picture::after { background: linear-gradient(90deg, #090807 25%, transparent 50%), linear-gradient(0deg, #090807 0%, transparent 25%); }
+  /* The winner's face and name are the picture here: the art is only a trace behind them. */
+  .sisu-behind .sisu-picture img { opacity: 0.2 !important; }
 }
 .sisu-behind .sisu-picture { left: 0; aspect-ratio: auto; }
 .sisu-behind .sisu-picture img { object-position: right center; opacity: 0.55; }

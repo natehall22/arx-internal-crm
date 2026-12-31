@@ -23,7 +23,10 @@ const BOARD = [row('u2', 'Marcus Reed', 1410, 1, 1), row('u3', 'Tyler Brooks', 1
 function Leaderboard({ zero }: { zero: boolean }) {
   const [tab, setTab] = useState<'setters' | 'closers' | 'points'>('setters')
   const setters = zero ? BOARD.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) : BOARD
-  return <LeaderboardSection leaderboard={{ setters, closers: [], asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
+  return <>
+    <h1 className="text-2xl font-black text-ink">Leaderboard</h1>
+    <LeaderboardSection leaderboard={{ setters, closers: [], asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
+  </>
 }
 
 export default function SisuLook({ page = 'contest', state = 'live', colors }: { page?: string; state?: string; colors?: string }) {

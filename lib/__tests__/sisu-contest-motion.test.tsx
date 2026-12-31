@@ -27,7 +27,9 @@ type StoreInitial = React.ComponentProps<typeof StoreClient>['initial']
 describe('Sisu contest board motion (KR-99)', () => {
   it('the stand-in is gone; the shared pieces are imported directly', () => {
     expect(fs.existsSync(path.join(root, 'components/sisu/contest-motion.tsx'))).toBe(false)
-    for (const f of ['components/sisu/ContestBoardClient.tsx', 'components/sisu/StoreClient.tsx']) {
+    // The contest board's numbers are drawn by the shared Sisu pieces.
+    expect(read('components/sisu/ContestBoardClient.tsx')).not.toContain('contest-motion')
+    for (const f of ['components/sisu/look/pieces.tsx', 'components/sisu/StoreClient.tsx']) {
       expect(read(f)).toContain("from '@/components/ui/count-to'")
       expect(read(f)).not.toContain('contest-motion')
     }

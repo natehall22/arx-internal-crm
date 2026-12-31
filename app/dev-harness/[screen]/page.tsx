@@ -919,7 +919,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         </div></>
       )
     case 'incentives':
-      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
+      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} showPoints />
+    case 'incentives-no-points':
+      // A company that does not use points: no Points tab.
+      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} showPoints={false} />
     case 'sisu-badges': // My Sisu with a trophy case: earned, hand-given and still to get
       return <IncentivesClient {...({ ...HARNESS_INCENTIVES, activeSpiffs: [], earnedBadges: HARNESS_MY_BADGES } as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'sisu-my-points': // My Sisu for an owner with no goal and no heat: the points box, the goal link, what a heat is

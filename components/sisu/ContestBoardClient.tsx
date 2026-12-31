@@ -206,20 +206,20 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
   return (
     <>
       {phase === 'ended' ? (
-        <div role="status" className="sisu-next rounded-card border border-theme-accent bg-white px-4 py-3 text-base text-ink">
+        <div role="status" className="sisu-next rounded-card border border-theme-accent bg-white px-4 py-3 text-base text-ink"> {/* ui-ok: the same accent-tinted notice as the next-step line */}
           <span className="font-bold">Results being checked.</span> The winner shows here when they are in.
         </div>
       ) : null}
       {phase === 'cancelled' ? <p className={`${sisuCard} p-4 text-base text-ink`}>This contest was cancelled. Nobody wins: no places, points, prizes or cash.</p> : null}
       {board.myReward ? <p className="rounded-card border border-emerald-600 bg-emerald-50 px-4 py-3 text-base font-bold text-emerald-950">You won: {board.myReward}</p> : null}
       {phase !== 'cancelled' && (step || board.rewards.some((r) => r.place === 1)) ? (
-        <div className={`grid grid-cols-1 items-stretch gap-4 ${step && board.rewards.some((r) => r.place === 1) ? 'lg:grid-cols-2' : ''}`}>
+        <div className="grid grid-cols-1 gap-4">
           {step ? <NextStep {...step} /> : null}
           <ContestPrize board={board} />
         </div>
       ) : null}
       {standings ? (
-        <div className={`grid grid-cols-1 items-start gap-4 ${head && list ? 'lg:grid-cols-2' : ''}`}>
+        <div className={`grid grid-cols-1 items-stretch gap-4 ${head && list ? 'lg:grid-cols-2' : ''}`}>
           {head}
           {list}
         </div>
@@ -266,7 +266,7 @@ function Weeks({ board }: { board: ContestBoard }) {
 /** How to win, what each place gets, and where this contest sits. */
 function About({ board, onCancel }: { board: ContestBoard; onCancel: () => void }) {
   return (
-    <div className={`grid grid-cols-1 items-start gap-4 ${board.rewards.length ? 'lg:grid-cols-2' : ''}`}>
+    <div className={`grid grid-cols-1 items-stretch gap-4 ${board.rewards.length ? 'lg:grid-cols-2' : ''}`}>
       <section className={`${sisuCard} p-4`} aria-label="How to win">
         <div className="flex items-start justify-between gap-2">
           <h2 className="text-lg font-bold text-ink">How to win</h2>

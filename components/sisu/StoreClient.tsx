@@ -118,7 +118,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
       <Hero art="trophy">
         <div className="flex min-h-[11rem] flex-col justify-between gap-4 p-4 sm:min-h-[14rem] sm:p-8">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-2xl font-black sm:text-4xl">Prize store</h1>
+            <h1 className="text-2xl font-black sm:text-4xl">Prize store</h1> {/* ui-ok: the title sits on the banner art, where PageHeader cannot go */}
             {data.canEditItems ? (
               <Link href="/sisu/store/manage" className="sisu-glass inline-flex min-h-[44px] items-center gap-2 rounded-ui px-3 text-base font-semibold" aria-label={data.waiting ? `Manage store, ${data.waiting} waiting` : 'Manage store'}>
                 Manage
@@ -143,7 +143,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
             <PrizePanel image={canGet.image_url} eyebrow="You can get" title={canGet.name} action={<button type="button" disabled={sending !== null} onClick={() => request(canGet)} className={`${primaryBtn} shrink-0`}>{sending === canGet.id ? 'Sending…' : 'Request'}</button>} />
           )}
           {next && (
-            <PrizePanel image={next.image_url} eyebrow="Next up" title={`Next: ${next.name}`}>
+            <PrizePanel image={next.image_url} eyebrow="Next up" title={next.name}>
               <p className="text-xl font-bold tabular-nums text-ink">{pts(next.need)} to go</p>
               <FillBar share={next.pct / 100} className="mt-1 h-2" barClassName="bg-theme-accent-fill" />
             </PrizePanel>

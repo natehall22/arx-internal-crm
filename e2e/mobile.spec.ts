@@ -925,8 +925,12 @@ const SCREENS: Screen[] = [
     await p.route('**/api/opportunities/inside-sales', (route) => route.fulfill(json({ ...HARNESS_INSIDE_SALES, canSelfAssign: false }))) },
     states: [{ name: 'more', run: async (p) => { await p.locator('.look-card').getByRole('button', { name: 'More', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Schedule back') } }] },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
-    states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } },
-      { name: 'points-board', run: async (p) => { await p.getByRole('tab', { name: 'Points', exact: true }).or(p.getByRole('button', { name: 'Points', exact: true })).first().click(); await p.waitForSelector('text=1,240 >> visible=true'); await p.waitForSelector('text=Spending them never moves you down >> visible=true') } }] },
+    states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.getByRole('list', { name: 'Top three' }).waitFor() } },
+      { name: 'points-board', run: async (p) => { await p.getByRole('button', { name: 'Leaderboard', exact: true }).click(); await p.getByRole('tab', { name: 'Points', exact: true }).or(p.getByRole('button', { name: 'Points', exact: true })).first().click(); await p.waitForSelector('text=1,240 >> visible=true'); await p.waitForSelector('text=Spending them never moves you down >> visible=true') } }] },
+  // A company that does not use points: the leaderboard has no Points tab.
+  { name: 'incentives-no-points', path: '/dev-harness/incentives-no-points', ready: 'text=Doors Knocked',
+    states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.getByRole('list', { name: 'Top three' }).waitFor()
+      if (await p.getByRole('tab', { name: 'Points', exact: true }).or(p.getByRole('button', { name: 'Points', exact: true })).count()) throw new Error('no Points tab for a company without points') } }] },
   // Sisu Phase 2: the live contest board (names, ranks, counts; no dollars), the contests list + create form, the prize store.
   { name: 'sisu-contest', path: '/dev-harness/sisu-contest', ready: 'text=Standings', mock: async (p) => { await p.route('**/api/sisu/contests/c1', (route) => route.fulfill(json(HARNESS_SISU_CONTEST))) },
     states: [{ name: 'no-dollars', run: async (p) => { const t = await p.locator('main, body').first().innerText(); if (/\$\d/.test(t)) throw new Error('a rep board must never show dollars') } }] },
