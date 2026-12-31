@@ -3,9 +3,13 @@ import {
   comparePriority,
   getQueuePriority,
   getQueueStory,
+  retiredLine,
   shouldAutoRetire,
+  unansweredTries,
   suggestedNextAttemptDays,
 } from '@/lib/inside-sales-priority'
+import { isOnUnresolvedInsideSalesQueueStage, stageToPutBack } from '@/lib/inside-sales-follow-up'
+import { shouldSkipStormRouting } from '@/lib/storm-opportunity-alerts'
 
 const NOW = new Date('2026-07-10T15:00:00Z').getTime()
 const DAY = 24 * 60 * 60 * 1000
@@ -208,13 +212,17 @@ describe('shouldAutoRetire', () => {
     ).toBe(false)
   })
 
-  it('does not retire when an overdue follow-up callback is still scheduled', () => {
-    expect(
-      shouldAutoRetire(
-        { attemptCount: 8, lastAttemptAt: iso(-30 * DAY), followUpAt: iso(-2 * DAY) },
-        NOW
-      )
-    ).toBe(false)
+  it.each([
+    ['none', null, true],
+    ['in 2 days', iso(2 * DAY), false],
+    ['today', iso(0), false],
+    ['2 days ago', iso(-2 * DAY), false],
+    ['exactly 7 days ago: the caller still has the day', iso(-7 * DAY), false],
+    ['7 days and a minute ago', iso(-7 * DAY - 60_000), true],
+    ['months ago', iso(-94 * DAY), true],
+    ['one that cannot be read', 'soon', false],
+  ])('a follow-up date holds the lead until it is more than 7 days past: %s', (_what, followUpAt, retires) => {
+    expect(shouldAutoRetire({ attemptCount: 8, lastAttemptAt: iso(-95 * DAY), followUpAt }, NOW)).toBe(retires)
   })
 
   it('does not retire while attempts are recent', () => {
@@ -224,5 +232,46 @@ describe('shouldAutoRetire', () => {
         NOW
       )
     ).toBe(false)
+  })
+})
+
+describe('unansweredTries', () => {
+  const call = (days: number, more: object = {}) => ({ type: 'call', created_at: iso(-days * DAY), contact_outcome: null, body: 'Inside sales call: No Answer', spoke_with: null, ...more })
+  it('counts calls and texts nobody answered', () => {
+    expect(unansweredTries([call(9), call(20), call(30, { type: 'text' })])).toEqual({ count: 3, lastAt: iso(-9 * DAY), calls: 2, texts: 1 })
+    expect(unansweredTries([])).toEqual({ count: 0, lastAt: null, calls: 0, texts: 0 })
+  })
+  it.each([
+    ['the inside sales screen', { body: 'Inside sales call: Spoke with them — call in spring', spoke_with: null }],
+    ['a name was saved', { spoke_with: 'Homeowner' }],
+    ['they wrote back', { type: 'text', body: 'Inside sales text: Customer replied' }],
+    ['the contact log', { contact_outcome: 'reached', body: 'x' }],
+    ['a reply', { contact_outcome: 'replied', body: 'x' }],
+  ])('starts again after we got through (%s)', (_what, talk) => {
+    const before = Array.from({ length: 9 }, (_, i) => call(40 + i))
+    expect(unansweredTries([call(10), call(12), call(30, talk), ...before]).count).toBe(2)
+  })
+  it('after a storm put the lead back, only the tries since then count', () => {
+    const rows = [call(10), ...Array.from({ length: 11 }, (_, i) => call(60 + i))]
+    expect(unansweredTries(rows).count).toBe(12)
+    expect(unansweredTries(rows, iso(-20 * DAY)).count).toBe(1)
+    expect(unansweredTries(rows, iso(-90 * DAY)).count).toBe(12)
+  })
+  it('the history line says why, in plain words', () => {
+    expect(retiredLine({ count: 8, lastAt: iso(-94 * DAY), calls: 7, texts: 1 }, iso(-92 * DAY), NOW)).toBe('Taken off the inside sales list: no answer to 7 calls and 1 text. The last try was 94 days ago and the follow-up date passed 92 days ago. If they get in touch, open this deal and tap "Put back on the list".')
+    expect(retiredLine({ count: 6, lastAt: iso(-8 * DAY), calls: 6, texts: 0 }, null, NOW, true)).toBe('Taken off the inside sales list: no answer to 6 calls since the storm. The last try was 8 days ago. If they get in touch, open this deal and tap "Put back on the list".')
+  })
+})
+
+describe('a deal taken off the list', () => {
+  it('can go back to its own queue, and only then', () => {
+    for (const prefix of ['inside_sales_didnt_sit', 'inside_sales_insurance_follow_up', 'inside_sales_knockback', 'inside_sales_storm_follow_up']) {
+      expect(stageToPutBack(`${prefix}_unresponsive`)).toBe(prefix)
+      expect(isOnUnresolvedInsideSalesQueueStage(prefix)).toBe(true)
+      // A new storm wakes it.
+      expect(shouldSkipStormRouting(`${prefix}_unresponsive`, [], new Date(NOW))).toBe(false)
+      for (const other of [prefix, `${prefix}_lost`, `${prefix}_rescheduled`]) expect(stageToPutBack(other)).toBeNull()
+    }
+    expect([stageToPutBack(null), stageToPutBack('x_unresponsive')]).toEqual([null, null])
   })
 })

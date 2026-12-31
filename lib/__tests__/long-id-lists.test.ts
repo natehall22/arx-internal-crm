@@ -123,6 +123,23 @@ describe('promote-insurance-follow-ups', () => {
     expect(await tally()).toEqual([1, 1])
     expect(deal('d0000').pipeline_stage).toBeNull()
   })
+  it('an old follow-up date no longer holds a deal; a fresh one does; one stage change, one line, nothing sent', async () => {
+    small(() => {})
+    for (const [id, days] of [['d0002', 8]] as const) deal(id).follow_up_at = ago(days)
+    db.tables.opportunities = (db.tables.opportunities as Row[]).filter((o) => o.id === 'd0002')
+    ;(db.tables.opportunities as Row[]).push({ ...deal('d0002'), id: 'd0006', follow_up_at: ago(6) })
+    ;(db.tables.activities as Row[]).push(...(db.tables.activities as Row[]).map((a) => ({ ...a, id: `x${a.id}`, opportunity_id: 'd0006' })))
+    expect(await tally()).toEqual([0, 1])
+    expect([deal('d0002').pipeline_stage, deal('d0002').status, deal('d0006').pipeline_stage]).toEqual(['inside_sales_insurance_follow_up_unresponsive', 'open', HANDOFF_INSIDE_SALES_PIPELINE_PREFIX])
+    expect(db.writes.map((w) => [w.table, w.op])).toEqual([['opportunities', 'update'], ['activities', 'insert']])
+    expect(db.writes[1].rows[0].body).toMatch(/^Taken off the inside sales list: no answer to 7 calls\. The last try was 30 days ago and the follow-up date passed 8 days ago\./)
+  })
+  it.each([['before the storm', 25, 0], ['after the storm', 45, 1]])('a storm lead whose tries were %s', async (_what, stormDaysAgo, retired) => {
+    small(() => {})
+    db.tables.opportunities = [{ ...deal('d0002'), pipeline_stage: 'inside_sales_storm_follow_up' }]
+    db.tables.storm_opportunity_alerts = [{ id: 'z', org_id: ORG, opportunity_id: 'd0002', routed: true, created_at: ago(stormDaysAgo as number) }, { id: 'n', org_id: ORG, opportunity_id: 'd0002', routed: false, created_at: ago(1) }]
+    expect(await tally()).toEqual([0, retired])
+  })
   it('stops between two deals at its time limit, and the next run goes on', async () => {
     seed()
     const real = Date.now
@@ -143,8 +160,10 @@ describe('promote-insurance-follow-ups', () => {
     ['one part of the saved results by lead', { table: 'inspection_status_updates', column: 'lead_id', after: 3 }],
     ['the booked visits', { table: 'scheduled_appointments' }],
     ['the calls made', { table: 'activities' }],
+    ['the storms', { table: 'storm_opportunity_alerts' }],
   ])('a failed read of %s changes nothing and fails the run', async (_what, which) => {
     seed()
+    if (which.table === 'storm_opportunity_alerts') for (const o of db.tables.opportunities as Row[]) if (o.pipeline_stage) o.pipeline_stage = 'inside_sales_storm_follow_up'
     broken = which
     const said = jest.spyOn(console, 'error').mockImplementation(() => {})
     const res = await run()

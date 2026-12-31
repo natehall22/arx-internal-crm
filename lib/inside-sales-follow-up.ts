@@ -160,6 +160,13 @@ export function isActiveInsideSalesQueueStage(stage: string | null | undefined):
   )
 }
 
+/** A deal the queue let go of (by hand or by the hourly job): the queue stage it goes back to, else null. */
+export function stageToPutBack(stage: string | null | undefined): string | null {
+  const pipelineStage = normalize(stage)
+  if (!pipelineStage.endsWith('_unresponsive') || !isResolvedInsideSalesPipelineStage(pipelineStage)) return null
+  return pipelineStage.slice(0, -'_unresponsive'.length)
+}
+
 /** Active, unresolved inside-sales queue stage (for storm mid-deal bypass). */
 export function isOnUnresolvedInsideSalesQueueStage(stage: string | null | undefined): boolean {
   const pipelineStage = normalize(stage)

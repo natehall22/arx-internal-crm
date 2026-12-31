@@ -12,11 +12,7 @@ import {
   KNOCKBACK_PIPELINE_PREFIX,
   STORM_PIPELINE_PREFIX,
 } from '@/lib/inside-sales-follow-up'
-import {
-  RETIRE_MIN_ATTEMPTS,
-  RETIRE_QUIET_DAYS,
-  shouldAutoRetire,
-} from '@/lib/inside-sales-priority'
+import { retiredLine, shouldAutoRetire, unansweredTries, type AttemptRow } from '@/lib/inside-sales-priority'
 import {
   getInspectionOutcomeConfig,
   mergeOrgInspectionOutcomesWithDefaults,
@@ -161,20 +157,31 @@ async function promoteForOrg(
   const promotedIds = new Set<string>()
   const overdueIds: string[] = overdueOpportunities.map((o) => o.id)
   const retireIds: string[] = retireCandidates.map((o) => o.id)
-  const [visitBooked, attemptRows, staff] = await Promise.all([
+  const stormIds: string[] = retireCandidates.filter((o) => o.followUpKind === 'storm').map((o) => o.id)
+  const [visitBooked, attemptRows, storms, staff] = await Promise.all([
     waitingForVisit(overdueOpportunities),
-    selectIn<{ opportunity_id: string | null; created_at: string }>(retireIds, (chunk, from, to) =>
+    selectIn<AttemptRow & { opportunity_id: string }>(retireIds, (chunk, from, to) =>
       admin
         .from('activities')
-        .select('opportunity_id, type, created_at')
+        .select('opportunity_id, type, created_at, contact_outcome, body, spoke_with')
         .eq('org_id', orgId)
         .in('opportunity_id', chunk)
         .in('type', ['call', 'text'])
-        // Deleted rows aren't attempts, and a logged contact where we got through (lib/customer-contact.ts) means the
-        // customer is not unresponsive. Needs activities.contact_outcome (migration 202611100030).
+        // Deleted rows aren't attempts. Which rows count is `unansweredTries` (lib/inside-sales-priority.ts).
         .is('deleted_at', null)
-        .or('contact_outcome.is.null,contact_outcome.not.in.(reached,replied)')
         .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ),
+    // The storms that put a deal back in the queue: its tries from before that do not count against it.
+    selectIn<{ opportunity_id: string; created_at: string }>(stormIds, (chunk, from, to) =>
+      admin
+        .from('storm_opportunity_alerts')
+        .select('opportunity_id, created_at')
+        .eq('org_id', orgId)
+        .eq('routed', true)
+        .in('opportunity_id', chunk)
+        .order('created_at')
         .order('id')
         .range(from, to)
     ),
@@ -252,19 +259,12 @@ async function promoteForOrg(
     }
   }
 
-  // Auto-retire: 6+ logged attempts, quiet for 7+ days, no future follow-up → unresponsive.
-  // Never touches never-attempted leads.
+  // Auto-retire (`shouldAutoRetire`): 6+ unanswered tries, 7+ quiet days, no follow-up date that still counts. Nothing is sent to anyone:
+  // one stage change and one history line. The deal stays open and its page has "Put back on the list".
   if (retireCandidates.length > 0) {
-    const attemptsByOpportunityId = new Map<string, { count: number; lastAt: string | null }>()
-    for (const row of attemptRows) {
-      if (!row.opportunity_id) continue
-      const current = attemptsByOpportunityId.get(row.opportunity_id)
-      if (current) {
-        current.count += 1
-      } else {
-        attemptsByOpportunityId.set(row.opportunity_id, { count: 1, lastAt: row.created_at })
-      }
-    }
+    const triesByDeal = new Map<string, AttemptRow[]>()
+    for (const row of attemptRows) triesByDeal.set(row.opportunity_id, [...(triesByDeal.get(row.opportunity_id) ?? []), row])
+    const stormAt = new Map(storms.map((s) => [s.opportunity_id, s.created_at])) // the newest: read oldest first
 
     const RETIRED_STAGE_BY_KIND: Record<string, string> = {
       didnt_sit: `${DIDNT_SIT_PIPELINE_PREFIX}_unresponsive`,
@@ -276,17 +276,9 @@ async function promoteForOrg(
     for (const opportunity of retireCandidates) {
       if (promotedIds.has(opportunity.id)) continue
 
-      const attempts = attemptsByOpportunityId.get(opportunity.id)
-      if (
-        !attempts ||
-        !shouldAutoRetire({
-          attemptCount: attempts.count,
-          lastAttemptAt: attempts.lastAt,
-          followUpAt: opportunity.follow_up_at ?? null,
-        })
-      ) {
-        continue
-      }
+      const since = stormAt.get(opportunity.id) ?? null
+      const tries = unansweredTries(triesByDeal.get(opportunity.id) ?? [], since)
+      if (!shouldAutoRetire({ attemptCount: tries.count, lastAttemptAt: tries.lastAt, followUpAt: opportunity.follow_up_at ?? null })) continue
 
       const retiredStage = RETIRED_STAGE_BY_KIND[opportunity.followUpKind]
       if (!retiredStage) continue
@@ -301,7 +293,7 @@ async function promoteForOrg(
         lead_id: opportunity.lead_id,
         user_id: null,
         type: 'status_change',
-        body: `Auto-marked unresponsive: ${attempts.count} contact attempts with no response, none in the last ${RETIRE_QUIET_DAYS} days (threshold ${RETIRE_MIN_ATTEMPTS}).`,
+        body: retiredLine(tries, opportunity.follow_up_at ?? null, Date.now(), since !== null),
       })
     }
   }

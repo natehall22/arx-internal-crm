@@ -19,6 +19,7 @@ import {
   KNOCKBACK_PIPELINE_PREFIX,
   STORM_PIPELINE_PREFIX,
   pipelineStageForInsideSalesClaim,
+  stageToPutBack,
 } from '@/lib/inside-sales-follow-up'
 import {
   ADJUSTER_MEETING_APPOINTMENT_TYPE,
@@ -160,6 +161,7 @@ type ActionType =
   | 'schedule_adjuster_meeting'
   | 'retry_adjuster_meeting_sync'
   | 'mark_knockback'
+  | 'put_back'
 
 function resolvedPipelineStage(
   kind: 'didnt_sit' | 'handoff' | 'knockback' | 'storm' | null,
@@ -509,6 +511,23 @@ export async function POST(
       if (status === 'won' || status === 'lost') {
         return NextResponse.json({ error: 'Cannot mark knockback on a won or lost opportunity' }, { status: 400 })
       }
+    } else if (action === 'put_back') {
+      const status = String(opportunity.status || '').toLowerCase()
+      const stage = status === 'won' || status === 'lost' ? null : stageToPutBack(opportunity.pipeline_stage)
+      if (!stage) return NextResponse.json({ error: 'This deal is already on the list, or is won or lost.' }, { status: 400 })
+      // Due now, and nobody's yet. Today's date also gives the caller a week before the hourly job may take it off again.
+      const { data: back, error: backError } = await admin
+        .from('opportunities')
+        .update({ pipeline_stage: stage, follow_up_at: new Date().toISOString(), assigned_user_id: null })
+        .eq('id', opportunityId)
+        .eq('org_id', profile.org_id)
+        .eq('pipeline_stage', opportunity.pipeline_stage)
+        .select('id, status, pipeline_stage, follow_up_at, assigned_user_id')
+        .maybeSingle()
+      if (backError) return NextResponse.json({ error: 'Could not put it back. Try again.' }, { status: 500 })
+      if (!back) return NextResponse.json({ error: 'Someone just changed this deal. Refresh to see it.' }, { status: 409 })
+      await admin.from('activities').insert({ org_id: profile.org_id, opportunity_id: opportunityId, lead_id: opportunity.lead_id, user_id: profile.id, type: 'status_change', body: 'Put back on the inside sales list.' })
+      return NextResponse.json({ opportunity: back })
     } else if (!hasActiveInsideSalesFollowUp(opportunityEffective, inspectionOutcomeSettings)) {
       return NextResponse.json({ error: 'No active inside sales follow-up for this opportunity' }, { status: 400 })
     }

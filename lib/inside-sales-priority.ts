@@ -258,6 +258,23 @@ export function suggestedNextAttemptDays(result: string): number | null {
 export const RETIRE_MIN_ATTEMPTS = 6
 export const RETIRE_QUIET_DAYS = 7
 
+/** One logged call or text on a deal, as the nightly read gives it. */
+export type AttemptRow = { type?: string | null; created_at: string; contact_outcome?: string | null; body?: string | null; spoke_with?: string | null }
+
+/** We got through. The inside sales screen saves its result in the text ("Inside sales call: Spoke with them") with no contact_outcome. */
+export function gotThrough(row: AttemptRow): boolean {
+  if (row.contact_outcome === 'reached' || row.contact_outcome === 'replied') return true
+  return !!row.spoke_with?.trim() || /^Inside sales (call: Spoke with|text: Customer replied)/i.test(row.body ?? '')
+}
+
+/** The unanswered tries that count toward giving up: only those after the last time we got through, and after `since` (a storm that put the lead back in the queue). */
+export function unansweredTries(rows: readonly AttemptRow[], since: string | null = null): { count: number; lastAt: string | null; calls: number; texts: number } {
+  const from = Math.max(ms(since) ?? -Infinity, ...rows.filter(gotThrough).map((r) => ms(r.created_at) ?? -Infinity))
+  const tries = rows.filter((r) => !gotThrough(r) && (ms(r.created_at) ?? -Infinity) > from)
+  const lastAt = tries.reduce<string | null>((last, r) => (last === null || ms(r.created_at)! > ms(last)! ? r.created_at : last), null)
+  return { count: tries.length, lastAt, calls: tries.filter((r) => r.type !== 'text').length, texts: tries.filter((r) => r.type === 'text').length }
+}
+
 export type RetirementInput = {
   attemptCount: number
   lastAttemptAt: string | null
@@ -266,14 +283,22 @@ export type RetirementInput = {
 
 /**
  * A lead retires (auto-unresponsive) only after real effort: 6+ logged attempts,
- * nothing in the last 7 days, and no scheduled follow-up callback (past or future).
+ * nothing in the last 7 days, and no follow-up date that still counts. A date counts until it is more than 7 days past: the caller
+ * gets a fair week to make that call, and a date nobody kept does not hold the lead open for good (Nathan, 2026-12-31).
  * Never retires never-attempted leads — those are a backlog problem, not a dead lead.
  */
 export function shouldAutoRetire(input: RetirementInput, nowMs = Date.now()): boolean {
   if (input.attemptCount < RETIRE_MIN_ATTEMPTS) return false
   const lastMs = ms(input.lastAttemptAt)
   if (lastMs === null || nowMs - lastMs < RETIRE_QUIET_DAYS * DAY_MS) return false
-  // Any follow_up_at (rep-booked call, rescheduled callback, etc.) keeps the lead callable.
-  if (input.followUpAt) return false
+  const followUpMs = ms(input.followUpAt)
+  if (input.followUpAt && (followUpMs === null || nowMs - followUpMs <= RETIRE_QUIET_DAYS * DAY_MS)) return false
   return true
+}
+
+/** The deal's history line when the queue lets it go. */
+export function retiredLine(tries: { count: number; lastAt: string | null; calls: number; texts: number }, followUpAt: string | null, nowMs = Date.now(), afterStorm = false): string {
+  const ago = (iso: string | null) => Math.floor((nowMs - (ms(iso) ?? nowMs)) / DAY_MS)
+  const said = [tries.calls ? `${tries.calls} call${tries.calls === 1 ? '' : 's'}` : null, tries.texts ? `${tries.texts} text${tries.texts === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ')
+  return `Taken off the inside sales list: no answer to ${said}${afterStorm ? ' since the storm' : ''}. The last try was ${ago(tries.lastAt)} days ago${followUpAt ? ` and the follow-up date passed ${ago(followUpAt)} days ago` : ''}. If they get in touch, open this deal and tap "Put back on the list".` // roofing-ok: the storm words only for a lead a storm alert put back (stormAlerts)
 }
