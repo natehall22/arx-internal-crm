@@ -29,7 +29,7 @@ function query(f: Filters, format?: 'csv' | 'xlsx'): string {
 }
 
 /** Labor hours report: per job (who, crew hours, est vs actual, hours per pallet) and the averages across jobs, per crew. */
-export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultFrom: string; defaultTo: string }) {
+export default function LaborReportClient({ defaultFrom, defaultTo, crewsHref }: { defaultFrom: string; defaultTo: string; crewsHref?: string }) {
   const [f, setF] = React.useState<Filters>({ from: defaultFrom, to: defaultTo, crew: '', lead: '', development: '', builder: '', workType: '', unit: 'pallet', actualOnly: false })
   /** What the figures on screen were asked with: the chips and the CSV follow it. */
   const [applied, setApplied] = React.useState(f)
@@ -86,6 +86,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
         title="Labor hours"
         back={{ href: '/reports', label: 'Reports' }}
         line="Crew hours by job, and hours per pallet or item."
+        aside={crewsHref ? <Link href={crewsHref} className="inline-flex min-h-[44px] items-center text-ui-base font-semibold underline">Coach the crews</Link> : undefined}
         wideDates
         dates={
           <div className="flex flex-wrap items-end gap-2">

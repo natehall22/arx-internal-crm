@@ -4,6 +4,7 @@ import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, WEEK_PAID_AS, PERSON_PAID_AS, PAY_YEAR, PAY_YEAR_WEEKS, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 import { PHONE_API } from './phone-fixtures'
+import { CREW_COACHING } from './crew-coaching-fixtures'
 
 /** The phone Customer File shows the newest two notes; "Earlier notes" opens the rest and the composer. A computer has both already. */
 async function openPhoneNotes(p: Page) {
@@ -3835,6 +3836,41 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
   await page.route('**/api/reports/forecast', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
   await page.goto('/dev-harness/reports-home?tab=forecast')
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
+})
+
+/** Team Coaching → Crews with made-up crews; light and dark, nothing off the side, 44px to tap. */
+async function openCrews(page: Page, crews: unknown) {
+  await mockApi(page)
+  await page.route('**/api/coaching/crews', (route) => route.fulfill(json({ crews })))
+  await page.goto('/dev-harness/reports-coaching-crews')
+}
+async function crewScreenFits(page: Page) {
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+    const small = await page.locator('main button:visible, main a:visible, main summary:visible').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.right > window.innerWidth + 0.5 }).map((e) => e.textContent))
+    expect(small, theme).toEqual([])
+    await expectNoSidewaysScroll(page)
+  }
+}
+test('team coaching / crews: the list, then one crew card in words, never a letter', async ({ page }) => {
+  await openCrews(page, CREW_COACHING.mowing)
+  await expect(page.getByText('Behind pace').first()).toBeVisible()
+  await crewScreenFits(page)
+  await page.getByRole('button', { name: /Mowing crew 2/ }).click()
+  await expect(page.getByTestId('crew-pace')).toContainText('About 28 expected for this size.')
+  await expect(page.getByTestId('crew-why')).toContainText('Same size lawns')
+  await expect(page.getByTestId('crew-step')).toContainText('Work on this')
+  await crewScreenFits(page)
+})
+test('team coaching / crews: one soft wash crew opens on its card; a missing size says what to add', async ({ page }) => {
+  await openCrews(page, CREW_COACHING.washBigger)
+  await expect(page.getByTestId('crew-why')).toContainText('For their size this crew was right on pace.')
+  await expect(page.getByTestId('crew-step')).toContainText('Keep doing this')
+  await crewScreenFits(page)
+  await openCrews(page, CREW_COACHING.noSize)
+  await expect(page.getByTestId('crew-needs-size')).toContainText('add the lawn size to these')
+  await page.getByText('Show which').click()
+  await crewScreenFits(page)
 })
 
 const COACH_COUNTS = { sets: 0, booked: 6, sits: 4, sales: 1 }
