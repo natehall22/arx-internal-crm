@@ -192,6 +192,12 @@ export const ORG_FEATURE_DEFS = {
     defaultOn: false,
     requires: 'servicePlans',
   },
+  lateRolls: {
+    label: 'Roll late jobs and count rolls',
+    description: 'A Roll button on a job whose crew day passed (asks how many days are left), moving unfinished work later counts as a roll, “Rolled 3×” with its history and a filter on Jobs, and rolls skip company holidays. Needs service plans.',
+    defaultOn: false,
+    requires: 'servicePlans',
+  },
   // The three below were part of the app for everyone until the plans (2026-12-28): `hadBefore` keeps them for a saved plan with no answer.
   payroll: {
     label: 'Payroll & commissions',

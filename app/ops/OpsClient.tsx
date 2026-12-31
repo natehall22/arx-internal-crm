@@ -347,7 +347,7 @@ export default function OpsClient({
     scheduleHref: orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule',
     words,
     canOpenDevelopments,
-    rolls: orgFeatures.servicePlans,
+    rolls: orgFeatures.lateRolls,
     onOpen: panel.open,
   }
 
@@ -559,7 +559,7 @@ export default function OpsClient({
                   <option value="none">Not set</option>
                 </Select>
               )}
-              {orgFeatures.servicePlans ? (
+              {orgFeatures.lateRolls ? (
                 <Select id="ops-job-rolled-filter" name="ops-job-rolled-filter" aria-label="Rolled" value={filterRolled} onChange={(e) => setFilterRolled(e.target.value)} className="min-w-0 flex-1 sm:w-auto sm:min-w-36 sm:flex-none">
                   <option value="all">Rolled or not</option>
                   {ROLLED_FILTER_OPTIONS.map((o) => (

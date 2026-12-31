@@ -792,6 +792,8 @@ export default function JobDetailClient({
   const [tradesFailed, setTradesFailed] = useState(false)
   /** "Rolled N×" for the whole job (0 = none, or the company has no rolls). */
   const [jobRolls, setJobRolls] = useState(0)
+  /** Where the header's "Rolled N×" opens its history: below the address, the full width. */
+  const [rollPanel, setRollPanel] = useState<HTMLDivElement | null>(null)
   /** Bumped after the header rolled a crew: the crews card reads again, and the page follows it. */
   const [reloadTradesAsk, setReloadTradesAsk] = useState(0)
   const [materialsState, setMaterialsState] = useState<MaterialsState>(() =>
@@ -1872,7 +1874,7 @@ export default function JobDetailClient({
 
   const statusChips = (
     <>
-                {jobRolls > 0 ? <MoveHistory key={jobRolls} jobId={job.id} rolls={jobRolls} /> : null}
+                {jobRolls > 0 ? <MoveHistory key={jobRolls} jobId={job.id} rolls={jobRolls} panel={rollPanel} /> : null}
                 {materialsWaiting && materialsState.key === 'not_ordered' ? <Badge tone="warning">Materials not ordered</Badge> : null}
                 {job.priority && job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
@@ -1993,6 +1995,7 @@ export default function JobDetailClient({
               <>
                 {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
                 {job.customer ? null : <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={null} inCustomerFile />}
+                {orgFeatures.lateRolls ? <div ref={setRollPanel} className="empty:hidden" /> : null}
                 {cancelledBox}
                 {lotStages ? <JobProgressNext status={job.status} materialsStep={materialsStep} stages={lotStages} next={null} shortLabels /> : null}
                 {lotLines}
@@ -2056,6 +2059,7 @@ export default function JobDetailClient({
                 <p className="text-ui-base text-ink">No address</p>
               )}
               </>}
+              {orgFeatures.lateRolls ? <div ref={setRollPanel} className="empty:hidden" /> : null}
             </div>
             {compact ? null : (
               <div className="flex flex-wrap items-center gap-2 max-md:hidden lg:justify-end">

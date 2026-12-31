@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import JobDetailClient from '@/app/ops/jobs/[id]/JobDetailClient'
 import { WorkRow, type WorkListContext } from '@/components/ops/WorkList'
+import MoveHistory from '@/components/schedule/MoveHistory'
 import RollButton from '@/components/schedule/RollButton'
 import { HARNESS_JOB_0037, HARNESS_OPS_JOBS } from '@/e2e/fixtures'
 import { resetOrgFeaturesCacheForTests } from '@/hooks/useOrgFeatures'
@@ -50,7 +51,7 @@ beforeEach(() => {
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 const open = async (job: Record<string, unknown> = {}) => {
-  render(<JobDetailClient initialJob={{ ...HARNESS_JOB_0037, status: 'in_progress', ...job } as never} orgProfile={clientOrgProfile(roofing)} orgFeatures={{ ...roofing.features, servicePlans: true }} paymentMethod="cash" userRole="admin" canViewProfitability canViewReportFinancials canDeleteProductionJob={false} canViewJobBilling canEditPayrollAttribution={false} canEditFinancialSource={false} financialSourceProposalOptions={[]} changeOrdersSection={null} />)
+  render(<JobDetailClient initialJob={{ ...HARNESS_JOB_0037, status: 'in_progress', ...job } as never} orgProfile={clientOrgProfile(roofing)} orgFeatures={{ ...roofing.features, servicePlans: true, lateRolls: true }} paymentMethod="cash" userRole="admin" canViewProfitability canViewReportFinancials canDeleteProductionJob={false} canViewJobBilling canEditPayrollAttribution={false} canEditFinancialSource={false} financialSourceProposalOptions={[]} changeOrdersSection={null} />)
   await settle()
 }
 const header = () => screen.getByTestId('job-next')
@@ -104,6 +105,31 @@ it('"Rolled 4×" in the header', async () => {
   jobRolls = 4
   await open()
   expect(screen.getByRole('button', { name: 'Rolled 4×' })).toBeTruthy()
+})
+
+it('the history lists the counted rolls first, then the rest; a failed read says so', async () => {
+  const row = (id: string, counted: boolean) => ({ id, counted, from: '2026-12-28', to: '2026-12-29', reason: null, kind: counted ? 'roll' : 'move', by: null, at: '2026-12-28T12:00:00Z' })
+  let ok = false
+  global.fetch = jest.fn(async (url: string) => (String(url).includes('effective-permissions') ? { ok: true, status: 200, json: async () => ({ flags: { features: { ...roofing.features, servicePlans: true, lateRolls: true } } }) } : { ok, json: async () => ({ moves: [row('a', false), row('b', true)], cut: false }) })) as never
+  render(<MoveHistory jobId="j1" rolls={1} />)
+  await settle()
+  const pill = screen.getByRole('button', { name: 'Rolled 1×' })
+  await act(async () => { fireEvent.click(pill) })
+  expect(screen.getByTestId('move-history').textContent).toContain('Couldn’t load')
+  expect(screen.queryByText('No moves recorded.')).toBeNull()
+  ok = true
+  fireEvent.click(pill)
+  await act(async () => { fireEvent.click(pill) })
+  const lists = screen.getByTestId('move-history').querySelectorAll('ul')
+  expect(lists).toHaveLength(2)
+  expect(screen.getByText('Other date changes (not counted)')).toBeTruthy()
+})
+
+it('switch off: the pill and list are the ones from before it', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ moves: [{ id: 'a', from: '2026-12-28', to: '2026-12-29', reason: 'weather', kind: 'roll', by: 'Pat', at: '2026-12-28T12:00:00Z' }] }) })) as never
+  const { container } = render(<MoveHistory workOrderId="w1" rolls={2} className="mt-1 block" />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Rolled 2×' })) })
+  expect(container.innerHTML).toBe('<span class="mt-1 block"><button type="button" aria-expanded="true" class="inline-flex min-h-[44px] items-center rounded-full bg-[#ffedd5] px-3 text-sm font-semibold text-[#7c2d12]">Rolled 2×</button><ul class="mt-1 space-y-1 text-sm text-[#2c2c2a]"><li>Dec 28, 2026 → Dec 29, 2026 · Weather · Pat</li></ul></span>')
 })
 
 it('a multi-day crew is asked how many days are left, 1 already picked', async () => {

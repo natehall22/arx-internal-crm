@@ -22,7 +22,7 @@ export type UpdatesViewer = {
   /** A setter at a company that knocks doors: on a phone Today sends them to the canvass app. */
   canvassToday: boolean
   canEditJobs: boolean
-  /** The company has rolls (service plans). */
+  /** The company has the late-job roll and roll counts (`lateRolls`). */
   rollsOn: boolean
   customerRecords: boolean
   /** Their home screen offers "New quote". */

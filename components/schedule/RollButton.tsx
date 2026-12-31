@@ -88,7 +88,7 @@ export default function RollButton({
         {rolled ? <span className="text-sm font-semibold text-[#9a3412]">{rolled}</span> : null}
       </div>
       {open ? (
-        <div className="mt-2 space-y-2">
+        <div className={days ? 'mt-2 space-y-2' : 'mt-2'}>
           {days ? (
             <>
               <p className="text-sm font-semibold text-[#2c2c2a]">How many days are left?</p>

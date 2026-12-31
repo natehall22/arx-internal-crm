@@ -36,10 +36,6 @@ import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type
 /** Cards across the page when one stage has it to itself. */
 const CARD_GRID = 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 
-/** The same table with a "Rolled" column, for companies where rolls are on. */
-const TABLE_COLS_ROLLS =
-  'xl:grid xl:grid-cols-[minmax(0,1fr)_7rem_6.25rem_8.5rem_5.25rem_5.5rem_3.25rem_8.5rem] xl:items-center xl:gap-x-3 min-[1700px]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_8.5rem_7rem_11rem_5.5rem_5.5rem_3.25rem_8.5rem]'
-
 /** A column shows this many cards, then this many more per "Show more" (so 200 jobs stay quick). */
 const COLUMN_CAP = 20
 
@@ -366,7 +362,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   }
   // Below the table width the same cells wrap: name and price first, then trade, date, status and owner, then the button.
   return (
-    <li {...shared} className={cn('group/job flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-3 text-ui-sm text-ink hover:bg-inset sm:px-4 xl:py-1.5', ctx.rolls ? TABLE_COLS_ROLLS : TABLE_COLS)}>
+    <li {...shared} className={cn('group/job flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-3 text-ui-sm text-ink hover:bg-inset sm:px-4 xl:py-1.5', TABLE_COLS)}>
       {/* The certificate button rides with the customer, so the action column only has to hold one button. */}
       <div className="order-1 flex min-w-0 grow basis-[calc(100%-8rem)] items-center gap-2 xl:order-none">
         <div className="min-w-0 grow">
@@ -384,10 +380,10 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       </div>
       <div className={cn('order-3 min-w-0 empty:hidden xl:order-none xl:empty:block', job.catch_up && 'basis-full xl:basis-auto')}>
         {status ? <div className="flex min-w-0">{status}</div> : null}
+        {rolled ? <div className="mt-1 flex">{rolled}</div> : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1 xl:truncate" /> : null}
       </div>
       <div className={cn('order-2 ml-auto text-right xl:order-none xl:ml-0', !price && 'hidden xl:block')}>{price}</div>
-      {ctx.rolls ? <div className={cn('order-3 xl:order-none', !rolled && 'hidden xl:block')}>{rolled}</div> : null}
       <div className={cn('order-4 ml-auto xl:order-none xl:ml-0', !owner && 'hidden xl:block')}>{owner}</div>
       <div className={cn('order-5 flex basis-full justify-end xl:order-none xl:basis-auto', !action && 'hidden xl:flex')}>{action}</div>
       {lot ? <div className="hidden min-w-0 xl:col-span-full xl:block min-[1700px]:hidden">{address}</div> : null}
@@ -563,8 +559,8 @@ export function WorkList({
   // ONE table: the heading row stays at the top under the search box while the jobs scroll.
   return (
     <div data-testid="job-table" className="look-card rounded-card border border-surface-line bg-surface shadow-card">
-      <div data-testid="table-head" className={cn('sticky top-[3.75rem] z-10 hidden rounded-t-card bg-surface px-4 py-0.5 text-ui-sm font-semibold text-ink', ctx.rolls ? TABLE_COLS_ROLLS : TABLE_COLS)}>
-        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}<span>Status</span>{sortButton('price', 'Price', 'justify-self-end')}{ctx.rolls ? sortButton('rolled', 'Rolled', 'justify-self-start') : null}<span>Owner</span><span />
+      <div data-testid="table-head" className={cn('sticky top-[3.75rem] z-10 hidden rounded-t-card bg-surface px-4 py-0.5 text-ui-sm font-semibold text-ink', TABLE_COLS)}>
+        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}{ctx.rolls ? <span className="flex flex-wrap items-center gap-x-2">Status{sortButton('rolled', 'Rolled')}</span> : <span>Status</span>}{sortButton('price', 'Price', 'justify-self-end')}<span>Owner</span><span />
       </div>
       {sections}
     </div>

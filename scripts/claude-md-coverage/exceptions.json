@@ -303,5 +303,7 @@
   {
     "old": "Roll is hidden on day 2+ of a multi-day trade (`canRollTrade`).",
     "reason": "Nathan 2026-12-31: hidden only in the middle of the days; after the last day it can be rolled with the days left."
-  }
+  },
+  {"old": "no holiday list or per-crew work week exists yet", "reason": "2026-12-31: a roll and the auto-roll now skip company holidays (lib/company-holidays.ts); docs/rules/scheduling.md says so."},
+  {"old": "picks the crew's next Mon–Fri working day", "reason": "2026-12-31: the day also skips company holidays where `lateRolls` is on; docs/rules/scheduling.md says so."}
 ]

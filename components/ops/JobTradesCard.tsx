@@ -222,7 +222,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   async function roll(t: JobTradeView, reason: RollReason | null, daysLeft?: InstallDays): Promise<RollOutcome> {
     const out = await postRoll(t, reason, daysLeft)
     if (out.ok) {
-      toast.success(`${t.label} rolled to ${formatDateWeekday(out.to)}`)
+      // `rollToday` is sent only with the company's `lateRolls` switch.
+      if (rollToday) toast.success(`${t.label} rolled to ${formatDateWeekday(out.to)}`)
       await load(true)
     }
     return out

@@ -14,9 +14,11 @@ import { installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { applyVisitAction } from '@/lib/service-plans-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { papersStop } from '@/lib/trade-papers-stop'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
-import { autoRollTargetDay, autoRollTradeTargetDay, canAutoRollTrade, canRollTrade, jobAllowsAutoRoll, needsDaysLeft, rollTargetDay, tradeLastDay, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { autoRollTargetDay, autoRollTradeTargetDay, canAutoRollTrade, canRollTrade, jobAllowsAutoRoll, needsDaysLeft, rollTargetDay, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
 
 export type RollResult = { ok: true; from: string; to: string; rolls: number } | { ok: false; status: 400 | 404 | 409 | 500; error: string }
 
@@ -35,8 +37,6 @@ export async function rollWorkOrder(
     now?: Date
     /** How many days of a multi-day crew are left, once its last day has passed (the office only). */
     daysLeft?: InstallDays | null
-    /** This company is only offered Roll on a crew whose last day has passed (LATE_ROLL_FOR_EVERY_COMPANY). */
-    lateOnly?: boolean
     /** The nightly carry-over (lib/schedule-nightly-db.ts): lands on today / the next working day and is logged as 'auto_roll' — never counted as a "Not ready" roll. */
     auto?: boolean
   }
@@ -59,8 +59,8 @@ export async function rollWorkOrder(
   if (!isVisit && !isTrade) return { ok: false, status: 400, error: 'This kind of work can’t be rolled here' }
   // A two-day crew already on its second day can't have its START rolled: the office moves it.
   if (isTrade && o.auto && !canAutoRollTrade(wo, today)) return { ok: false, status: 409, error: 'This crew is not finished with its days yet' }
-  if (isTrade && !o.auto && !canRollTrade(wo, today)) return { ok: false, status: 409, error: 'This crew already started — ask the office to move it' }
-  if (o.lateOnly && !(isTrade && tradeLastDay({ scheduled_date: from, install_days: wo.install_days }) < today)) return { ok: false, status: 409, error: 'Only a crew whose day has passed can be rolled' }
+  const late = !!(await loadOrgFeatures(admin, orgId).catch(() => null))?.lateRolls
+  if (isTrade && !o.auto && (!canRollTrade(wo, today) || (!late && needsDaysLeft(wo, today)))) return { ok: false, status: 409, error: 'This crew already started — ask the office to move it' }
   let daysLeft: InstallDays | null = null
   if (isTrade && !o.auto && needsDaysLeft(wo, today)) {
     if (o.by.subId) return { ok: false, status: 409, error: 'This crew already started — ask the office to move it' }
@@ -71,7 +71,8 @@ export async function rollWorkOrder(
     daysLeft = o.daysLeft
   }
   const length = daysLeft ? { installDays: daysLeft } : {}
-  const to = o.auto ? (isTrade ? autoRollTradeTargetDay(today) : autoRollTargetDay(today)) : rollTargetDay(from, today)
+  const holidays = late ? (await loadCrewDaySettings(admin, orgId)).holidays : null
+  const to = o.auto ? (isTrade ? autoRollTradeTargetDay(today, holidays) : autoRollTargetDay(today, holidays)) : rollTargetDay(from, today, holidays)
   const moveKind: MoveKind = o.auto ? 'auto_roll' : 'roll'
 
   if (isVisit) {

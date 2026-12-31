@@ -39,7 +39,7 @@ export const TRADE_FEATURES: Readonly<Partial<Record<OrgFeature, readonly Indust
   areaMeasure: ['lawn_landscape', 'exterior_cleaning'],
 }
 /** Decided per company, whatever the plan: a preset never touches them. */
-export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'masterInvoices', 'insurance', 'aiTasks']
+export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'masterInvoices', 'insurance', 'aiTasks', 'lateRolls']
 
 export function isPlanId(v: unknown): v is PlanId {
   return v === 'essentials' || v === 'growth'

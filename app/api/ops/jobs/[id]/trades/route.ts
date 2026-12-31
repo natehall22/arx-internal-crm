@@ -16,7 +16,8 @@ import { activeTrades, isAddableTrade, loadOrgTrades, sortTrades, tradeLabel, tr
 import { loadBeforeYou } from '@/lib/before-you-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadJobRollCounts, loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
-import { LATE_ROLL_FOR_EVERY_COMPANY, canRollTrade, daysLeftOptions, jobAllowsAutoRoll, needsDaysLeft, rollOffered, rollTargetDay, tradeLastDay } from '@/lib/work-order-rolls'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { canRollTrade, daysLeftOptions, jobAllowsAutoRoll, needsDaysLeft, rollTargetDay, tradeLastDay } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ymdInZone } from '@/lib/service-plans'
 import { recordJobChanges } from '@/lib/job-changes'
@@ -120,29 +121,32 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     : null
   // "Not ready — roll" and the "Rolled N×" count are for companies that run service plans; others see this card unchanged.
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
-  const todayYmd = rollEnabled || LATE_ROLL_FOR_EVERY_COMPANY ? ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)) : ''
+  const todayYmd = rollEnabled ? ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)) : ''
   const rolls = rollEnabled ? await loadWorkOrderRollCounts(admin, orgId, tradeIds) : new Map<string, number>()
   // "Rolled N×" for the whole job: every crew it has had, a removed one included.
-  const jobRolls = rollEnabled ? ((await loadJobRollCounts(admin, orgId, [job.id])).get(job.id) ?? 0) : 0
-  /** What the screens need to offer Roll on one crew. `late` = its last day passed, it is not done, and the job is open. */
+  const late = await isOrgFeatureOn(orgId, 'lateRolls')
+  const jobRolls = late ? ((await loadJobRollCounts(admin, orgId, [job.id])).get(job.id) ?? 0) : 0
+  /** What the screens need to offer Roll on one crew. `passed` = its last day passed, it is not done, and the job is open. */
+  const holidays = late ? (await loadCrewDaySettings(admin, orgId)).holidays : null
   const rollFacts = (t: JobTradeRow) => {
-    const late = !!todayYmd && !!t.scheduled_date && t.status !== 'completed' && jobAllowsAutoRoll(job) && tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < todayYmd
-    const offered = rollOffered(rollEnabled, late)
-    const long = !!todayYmd && needsDaysLeft(t, todayYmd)
-    const can = canEditJobs && offered && canRollTrade(t, todayYmd) && (!long || late)
+    // Without the company's `lateRolls` switch: exactly the one flag, and no late crew of more than one day.
+    if (!late) return { can_roll: rollEnabled && canRollTrade(t, todayYmd) && !needsDaysLeft(t, todayYmd) }
+    const passed = !!t.scheduled_date && t.status !== 'completed' && jobAllowsAutoRoll(job) && tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < todayYmd
+    const long = needsDaysLeft(t, todayYmd)
+    // A crew with nobody on it has nothing to roll: the office books one first.
+    const can = canEditJobs && !!t.assigned_sub_id && canRollTrade(t, todayYmd) && (!long || passed)
     return {
       can_roll: can,
-      roll_late: offered && late,
-      ...(can ? { roll_to: rollTargetDay(t.scheduled_date as string, todayYmd), roll_days: long ? daysLeftOptions(t.install_days) : null } : {}),
+      roll_late: passed,
+      ...(can ? { roll_to: rollTargetDay(t.scheduled_date as string, todayYmd, holidays), roll_days: long ? daysLeftOptions(t.install_days) : null } : {}),
     }
   }
   const needsPhotos = await loadJobPhotoRule(admin, orgId, [job.id])
   return NextResponse.json({
     canEdit: canEditJobs,
     rollEnabled,
-    job_rolls: jobRolls,
-    /** The company's today, only where rolls are on: the Change window uses it to ask why a late crew is moving. */
-    roll_today: rollEnabled ? todayYmd : null,
+    /** Only with `lateRolls`: the job's count, and the company's today (the Change window asks why a late crew is moving). */
+    ...(late ? { job_rolls: jobRolls, roll_today: todayYmd } : {}),
     /** The company's trades (labels for every row; active ones are what "+ Add trade" offers). */
     orgTrades: tradeOptions(orgTrades),
     trades: trades.map((t) => {

@@ -110,7 +110,7 @@ export async function loadOpsBoardJobs(
       }
     ),
     // "Rolled N×" per job, one bulk read for the page, only where rolls are on. A failed read just shows none.
-    features.then((f) => (f.servicePlans ? loadJobRollCounts(admin, orgId, jobIds) : null)).catch((e) => {
+    features.then((f) => (f.lateRolls ? loadJobRollCounts(admin, orgId, jobIds) : null)).catch((e) => {
       console.warn('[ops board] could not read roll counts', e)
       return null
     }),
