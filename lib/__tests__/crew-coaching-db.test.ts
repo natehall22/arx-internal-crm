@@ -211,6 +211,14 @@ describe('crews read from the clock', () => {
     expect(c.pace.note).not.toContain('Sizes are in')
     expect(c.leftOut).toBe(`12 jobs left out in August: ${NOT_CLOCKED}.`)
     expect(c.month.jobs).toBe(12)
+    expect(c.box!.lines).toEqual(['Have the other crew clock in too, so this crew’s part can be judged.'])
+  })
+  it('an unassigned finished order that a different crew of ours clocked counts as clocked', async () => {
+    const seed = sodJobs({ over: { assigned_sub_id: null }, clocks: true })
+    addCrew(seed, 'sub', 'Second crew')
+    const c = (await load(seed)).crews.find((x) => x.id === 'one')!
+    expect(c.leftOut).toBeNull()
+    expect(c.pace.standing).not.toBeNull()
   })
   it.each([
     ['a sub who did clock', { over: {}, clocks: true }],

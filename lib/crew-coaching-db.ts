@@ -334,7 +334,7 @@ export async function loadCrewCoaching(
         w.work_order_type !== 'inspection' &&
         (w.assigned_sub_id
           ? w.assigned_sub_id !== p.crewId && !clocked.has(w.assigned_sub_id)
-          : w.status === 'completed' && !p.entries.some((e) => entryStops(e).some((st) => st.workOrderId === w.id)))
+          : w.status === 'completed' && !(byJob.get(job.id) ?? []).some((e) => entryStops(e).some((st) => st.workOrderId === w.id)))
     )
     units.push({
       id: `${p.crewId}|job|${job.id}`,

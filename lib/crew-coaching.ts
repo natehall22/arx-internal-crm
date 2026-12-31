@@ -602,6 +602,7 @@ export function crewCard(p: {
   let line: string | null
   if (moreReturns) line = `Return visits went up: ${judged.returns} in ${judged.label}. Get the work right first, then speed.`
   else if (noHistory) line = null
+  else if (!standing && inJudged.length && inJudged.every((u) => u.otherUnclocked && !u.problem)) line = 'Have the other crew clock in too, so this crew’s part can be judged.'
   else if (!standing) line = unsized.length > jobsWithSize ? `Add the sizes listed below, so each ${noun} can be judged fairly.` : 'Clock in and out at every stop, so each job has its time.'
   else if (slow) {
     const need = (judged.minutesPerJob ?? 0) * 60 + judged.perGap
