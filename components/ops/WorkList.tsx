@@ -88,6 +88,8 @@ export type WorkListContext = {
   canOpenDevelopments?: boolean
   /** Open a job in the side panel. Left out = rows go to the job page. */
   onOpen?: (jobId: string) => void
+  /** A phone with category colors on: the shorter card. */
+  phoneCards?: boolean
 }
 
 const GAP_SHORT: Record<string, string> = { 'No crew assigned': 'No crew' }
@@ -313,6 +315,45 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </span>
   ) : null
   const shared = { 'data-job-id': job.id, 'data-stuck': stuck ? 'true' : undefined, onClick: openJob }
+
+  // Phone, category colors on: name and number on one line, type, address, then the status with ONE button, and the rest in one row.
+  if (layout === 'card' && ctx.phoneCards) {
+    const scheduleButton = action && needsSchedule(job, group) && job.status !== 'on_hold'
+    return (
+      <li {...shared} data-phone-card className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface px-3 py-2.5 text-[15px] leading-5 text-ink shadow-card">
+        <div className="flex min-w-0 items-start gap-2">
+          <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={`${name} ${job.job_number}`} className="-my-3 block min-h-tap min-w-0 flex-1 break-words py-3 text-[1.0625rem] font-bold">
+            {lot ? <LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} underClass="font-normal" stacked /> : name}
+          </Link>
+          <span className="shrink-0 whitespace-nowrap tabular-nums">{job.job_number}</span>
+        </div>
+        {first ? (
+          <p className="flex min-w-0 items-start gap-1.5" title={job.trades!.map((t) => t.label).join(', ')} data-job-trade>
+            <span className="flex h-[1lh] shrink-0 items-center"><TradeDot slug={first.slug} list={ctx.tradeList} /></span>
+            <span className="min-w-0 break-words">{first.label}{rest.length ? <span className="font-semibold"> <span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}</span>
+          </p>
+        ) : null}
+        {address}
+        {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} /> : null}
+        {costGap ? <p className="text-ui-sm" data-cost-gap>{costGap}</p> : null}
+        {status || date || action ? (
+          <div className="flex min-h-tap min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm" data-phone-status>
+            {status ? <div className="flex min-w-0">{status}</div> : null}
+            {date ? <span className="shrink-0">{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center rounded-ui underline underline-offset-4">{date}</Link> : date}</span> : null}
+            {/* Schedule is the next step on a job with no date or crew, so it is the solid button. */}
+            {action ? <div className="ml-auto flex shrink-0 [&>*]:!px-4">{scheduleButton ? <button type="button" onClick={() => ctx.onSchedule(job)} className={MONEY_BUTTON}>Schedule</button> : action}</div> : null}
+          </div>
+        ) : null}
+        {price || owner || contact ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            {price}
+            {owner}
+            {contact}
+          </div>
+        ) : null}
+      </li>
+    )
+  }
 
   if (layout === 'card') {
     return (

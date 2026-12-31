@@ -16,6 +16,8 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { resolveProductionJobFinancials } from '@/lib/resolve-production-job-sale-from-project'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadTodaysJobIds } from '@/lib/today-crews'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 
 function roundMoney(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100
@@ -306,7 +308,9 @@ export async function GET(request: Request) {
       only: { id, status: status === 'all' ? null : status, crewId: crew_id, dateFrom: date_from, dateTo: date_to },
     })
     if (board.loadFailed) return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
-    return NextResponse.json({ jobs: board.jobs, ...(board.catchUp?.failed ? { catch_up_failed: true } : {}), ...(board.paymentsFailed ? { payments_failed: true } : {}) })
+    // `?today=1`: the board's refresh with category colors on also re-counts "Today's jobs". A failed read leaves the field out.
+    const todayIds = searchParams.get('today') === '1' ? await loadOrgTimeZone(adminClient, profile.org_id).then((zone) => loadTodaysJobIds(adminClient, profile.org_id, zone)).catch(() => null) : null
+    return NextResponse.json({ jobs: board.jobs, ...(todayIds ? { today_job_ids: todayIds } : {}), ...(board.catchUp?.failed ? { catch_up_failed: true } : {}), ...(board.paymentsFailed ? { payments_failed: true } : {}) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs:', error)

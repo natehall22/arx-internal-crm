@@ -22,6 +22,8 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { jobChecklistsReady } from '@/lib/job-checklist-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { loadRequestSoftColors } from '@/lib/company-look-server'
+import { loadTodaysJobIds } from '@/lib/today-crews'
 
 export default async function OpsPage() {
   const { authUser, profile } = await requireAuth()
@@ -61,6 +63,8 @@ export default async function OpsPage() {
   const jobs = board.paymentsFailed ? board.jobs.map((j) => ({ ...j, collected_cents: 0, last_payment_at: null })) : board.jobs
   const categories = await categoriesPromise
   const [workBoard, ownerPeople, timeZone, crewDay] = await boardSettingsPromise
+  // "Today's jobs" (the phone boxes) is drawn only with category colors on: nothing more is read otherwise. null = not readable.
+  const todayJobIds = (await loadRequestSoftColors()) ? await loadTodaysJobIds(admin, profile.org_id, timeZone).catch(() => null) : null
 
   // Owners who are not in the picker list (a person who left): load their names so the row says who, not a blank.
   const pickable = new Set(ownerPeople.map((p) => p.id))
@@ -72,6 +76,7 @@ export default async function OpsPage() {
   return (
     <OpsClient 
       initialJobs={jobs}
+      initialTodayJobIds={todayJobIds}
       orgId={profile.org_id}
       canViewProfitability={ops.canViewJobFinancials}
       canViewCompanyTotals={hasFinancials(ops.permissions)}

@@ -229,6 +229,6 @@ describe('8. Small tap targets', () => {
   it('Directions, Unpin and the Job board date are 44px wide', () => {
     expect(src('components/customer-file/FileHeader.tsx')).toMatch(/size="sm" className="min-w-tap">\s*<a href=\{`https:\/\/maps/)
     expect(src('components/customer-file/ThreadPanel.tsx')).toMatch(/min-h-tap min-w-tap [^"]*underline">Unpin</)
-    expect(src('components/ops/WorkList.tsx').match(/inline-flex min-h-tap min-w-tap items-center[^"]*">\{date\}/g)).toHaveLength(2)
+    expect(src('components/ops/WorkList.tsx').match(/inline-flex min-h-tap min-w-tap items-center[^"]*">\{date\}/g)).toHaveLength(3) // the list row, the card and the shorter phone card
   })
 })
