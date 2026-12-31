@@ -22,6 +22,8 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { jobChecklistsReady } from '@/lib/job-checklist-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { loadRequestSoftColors } from '@/lib/company-look-server'
+import { loadTodaysJobIds, onBoard } from '@/lib/today-crews'
 
 export default async function OpsPage() {
   const { authUser, profile } = await requireAuth()
@@ -52,6 +54,10 @@ export default async function OpsPage() {
   // Settle the early reads even if the jobs read below throws first (no unobserved rejection); they are awaited for real further down.
   for (const p of [categoriesPromise, boardSettingsPromise, orgProfilePromise] as Promise<unknown>[]) p.catch(() => undefined)
 
+  // "Today's jobs" (the phone boxes) is drawn only with category colors on: nothing more is read otherwise. Read beside the board.
+  // null = off or not readable.
+  const todayRead: Promise<string[] | null> = loadRequestSoftColors().then(async (on) => (on ? loadTodaysJobIds(admin, profile.org_id, (await boardSettingsPromise)[2]) : null)).catch(() => null)
+
   const [board, moneyGates] = await Promise.all([
     loadOpsBoardJobs(admin, profile, ops, { db: supabase, catchUp: true, order: 'scheduled' }),
     // The job page's own billing gate, for the panel's Money tab.
@@ -61,6 +67,9 @@ export default async function OpsPage() {
   const jobs = board.paymentsFailed ? board.jobs.map((j) => ({ ...j, collected_cents: 0, last_payment_at: null })) : board.jobs
   const categories = await categoriesPromise
   const [workBoard, ownerPeople, timeZone, crewDay] = await boardSettingsPromise
+  // Never an id the board does not list (a closer sees only their own).
+  const allToday = await todayRead
+  const todayJobIds = allToday ? onBoard(allToday, jobs) : null
 
   // Owners who are not in the picker list (a person who left): load their names so the row says who, not a blank.
   const pickable = new Set(ownerPeople.map((p) => p.id))
@@ -72,6 +81,7 @@ export default async function OpsPage() {
   return (
     <OpsClient 
       initialJobs={jobs}
+      initialTodayJobIds={todayJobIds}
       orgId={profile.org_id}
       canViewProfitability={ops.canViewJobFinancials}
       canViewCompanyTotals={hasFinancials(ops.permissions)}

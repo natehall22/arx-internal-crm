@@ -1,7 +1,10 @@
+'use client'
+
 import Link from 'next/link'
 
 import { Card } from '@/components/ui/card'
 import { statusClass } from '@/lib/color-code'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
 import { cn } from '@/lib/cn'
 import { CREW_PILL_LABEL, type CrewPill, type TodayCrewRow } from '@/lib/today-crews-view'
 
@@ -50,11 +53,12 @@ export function NextWorkLink({ next }: { next?: { day: string; line: string } })
  * sees their appointments. Every row opens its record.
  */
 export function TodaysCrews({ rows, total, link, next, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; next?: { day: string; line: string }; empty?: string }) {
+  const soft = useBoxColors()
   return (
     <section aria-label="Today's schedule">
-      <Card data-tint="blue" className="p-4 sm:p-5">
+      <Card data-tint="blue" data-tint-big={soft ? '' : undefined} className="p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <h2 className="py-2 text-ui-lg font-semibold text-ink">Today’s schedule</h2>
+        <h2 className="py-2 text-ui-lg font-semibold text-ink"><Named meaning="today">Today’s schedule</Named></h2>
         {link ? <Link href={link.href} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{link.label}</Link> : null}
       </div>
       <CrewRows rows={rows} total={total} empty={empty} />

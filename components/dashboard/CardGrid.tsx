@@ -1,3 +1,5 @@
+'use client'
+
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
@@ -6,7 +8,8 @@ import { FinancialPerformance } from '@/components/today/FinancialPerformance'
 import { AGING_COLORS } from '@/lib/color-code'
 import GoalBar from '@/components/dashboard/GoalBar'
 import GoalCard from '@/components/dashboard/GoalCard'
-import { boxTint } from '@/lib/company-look'
+import { boxMeaning, boxTint } from '@/lib/company-look'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
 import { LateWords } from '@/components/ui/late-words'
 import MyDayList from '@/components/dashboard/MyDayList'
 import TeamScoreboardCard from '@/components/dashboard/TeamScoreboardCard'
@@ -95,10 +98,11 @@ function Tile({ t }: { t: TileData }) {
   const max = Math.max(0, ...(t.parts ?? []).map((p) => p.value ?? 0))
   // Nothing yet: say so instead of "$0", an empty dial and empty bars.
   const empty = t.filtered ? undefined : emptyFor(t.key, t.value, t.previous)
+  const soft = useBoxColors()
   return (
-    <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key} data-tint={boxTint(t.label, t.value) ?? undefined}>
+    <div className={`look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 flex flex-col${t.parts ? ' sm:col-span-2' : ''}`} data-card={t.key} data-tint={boxTint(t.label, t.value, undefined, soft) ?? undefined} data-tint-big={soft && (t.parts || t.history) ? '' : undefined}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium text-ink">{t.label}</p>
+        <p className="text-sm font-medium text-ink"><Named meaning={boxMeaning(t.label, t.value, undefined, true)}>{t.label}</Named></p>
         {t.ownersOnly ? <Badge className="shrink-0">Owners only</Badge> : null}
       </div>
       <FilterNote note={t.filterNote} />
@@ -138,12 +142,15 @@ function Tile({ t }: { t: TileData }) {
 }
 
 function ListCard({ list }: { list: ListData }) {
+  const soft = useBoxColors()
   if (list.key === 'my-day') return <MyDayList list={list} />
   return (
-    <section className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card overflow-hidden sm:col-span-2" data-card={list.key} data-tint={boxTint(list.label, list.count) ?? undefined}>
+    <section className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card overflow-hidden sm:col-span-2" data-card={list.key} data-tint={boxTint(list.label, list.count, undefined, soft) ?? undefined} data-tint-big={soft ? '' : undefined}>
       <h2 className="px-4 pt-4 pb-1 text-ui-lg font-semibold text-ink">
-        {list.label}
-        {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-ink">(<CountTo value={list.count} />)</span> : null}
+        <Named meaning={boxMeaning(list.label, list.count, undefined, true)} calm={list.count === 0}>
+          {list.label}
+          {list.count > 0 ? <span className="ml-2 text-sm font-semibold text-ink">(<CountTo value={list.count} />)</span> : null}
+        </Named>
       </h2>
       {list.sub ? <p className="px-4 pb-2 text-sm text-ink">{list.sub}</p> : null}
       <FilterNote note={list.filterNote} className="px-4 pb-2" />
@@ -181,11 +188,12 @@ function ListCard({ list }: { list: ListData }) {
 
 /** A one-number table drawn as filling bars (jobs by stage, deals by stage): label, bar, number. */
 function BarList({ lb }: { lb: LeaderboardData }) {
+  const soft = useBoxColors()
   const format = lb.columns[0]?.format === 'money' ? 'money' : 'count'
   const max = Math.max(0, ...lb.rows.map((r) => r.values[0] ?? 0))
   return (
-    <Card className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={boxTint(lb.label, lb.failed ? null : lb.rows.length) ?? undefined}>
-      <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
+    <Card className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={boxTint(lb.label, lb.failed ? null : lb.rows.length, undefined, soft) ?? undefined} data-tint-big={soft ? '' : undefined}>
+      <h2 className="text-ui-lg font-semibold text-ink"><Named meaning={boxMeaning(lb.label, lb.failed ? null : lb.rows.length, undefined, true)}>{lb.label}</Named></h2>
       <FilterNote note={lb.filterNote} />
       {lb.failed ? (
         <p className="mt-1 text-sm text-ink">Couldn’t load this card.</p>
@@ -214,13 +222,14 @@ const AGE_COLORS: Record<string, string> = AGING_COLORS
 
 /** "Unpaid by age" as one stacked bar with every bucket ($0 included) and a legend row each. */
 function StackedAging({ lb }: { lb: LeaderboardData }) {
+  const soft = useBoxColors()
   const amount = lb.columns.findIndex((c) => c.format === 'money')
   const count = lb.columns.findIndex((c) => c.format === 'count')
   const total = lb.rows.reduce((t, r) => t + (r.values[amount] ?? 0), 0)
   return (
-    <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={boxTint(lb.label, total) ?? undefined}>
+    <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key} data-tint={boxTint(lb.label, total, undefined, soft) ?? undefined} data-tint-big={soft ? '' : undefined}>
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink"><Named meaning={boxMeaning(lb.label, total, undefined, true)}>{lb.label}</Named></h2>
         <p className="text-lg font-semibold tabular-nums text-ink"><Num value={total} format="money" /></p>
       </div>
       <FilterNote note={lb.filterNote} />
