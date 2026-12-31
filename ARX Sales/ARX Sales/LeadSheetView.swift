@@ -43,6 +43,7 @@ struct LeadSheetView: View {
     var repGeoCapture: (() async -> CLLocation?)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
 
     @State private var firstName   = ""
     @State private var lastName    = ""
@@ -239,7 +240,7 @@ struct LeadSheetView: View {
                         if !firstName.isEmpty || !lastName.isEmpty || !phone.isEmpty {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "person.fill")
-                                    .foregroundColor(.white.opacity(0.7))
+                                    .foregroundColor(.white)
                                 VStack(alignment: .leading, spacing: 2) {
                                     let fullName = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
                                     if !fullName.isEmpty {
@@ -250,7 +251,7 @@ struct LeadSheetView: View {
                                     if !phone.isEmpty {
                                         Text(phone)
                                             .font(.subheadline)
-                                            .foregroundColor(.white.opacity(0.8))
+                                            .foregroundColor(.white)
                                     }
                                 }
                                 if !phone.isEmpty {
@@ -279,14 +280,14 @@ struct LeadSheetView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("LAST KNOCK")
                                         .font(.caption2.weight(.semibold))
-                                        .foregroundColor(.white.opacity(0.6))
+                                        .foregroundColor(.white)
                                     Text(knocked)
                                         .font(.subheadline)
                                         .foregroundColor(.white)
                                     if let by = lastKnockedBy {
                                         Text(by)
                                             .font(.caption)
-                                            .foregroundColor(.white.opacity(0.7))
+                                            .foregroundColor(.white)
                                     }
                                 }
                             }
@@ -397,7 +398,7 @@ struct LeadSheetView: View {
                     TextField(
                         "Address",
                         text: $address,
-                        prompt: Text("Street address").foregroundColor(.secondary)
+                        prompt: Text("Street address").foregroundColor(AppTheme.mutedText)
                     )
                         .font(.subheadline)
                         .textContentType(.fullStreetAddress)
@@ -416,7 +417,7 @@ struct LeadSheetView: View {
                     Section {
                         HStack(spacing: 8) {
                             Image(systemName: "icloud.and.arrow.up")
-                                .foregroundColor(AppSettings.brandBlue)
+                                .foregroundColor(theme.tint)
                             Text("Saved — will sync when back online")
                                 .foregroundColor(.primary)
                                 .font(.subheadline)
@@ -424,7 +425,7 @@ struct LeadSheetView: View {
                     }
                 } else if let error {
                     Section {
-                        Text(error).foregroundColor(.red).font(.footnote)
+                        Text(error).foregroundColor(AppTheme.errorText).font(.footnote)
                     }
                 }
 
@@ -443,20 +444,21 @@ struct LeadSheetView: View {
                                 if canOpenScheduleInspection {
                                     Text("Team round-robin · pick an open slot")
                                         .font(.caption)
-                                        .opacity(0.9)
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
                         }
                         .disabled(!canOpenScheduleInspection)
-                        .foregroundColor(canOpenScheduleInspection ? .white : Color(hex: "#78716C"))
-                        .listRowBackground(canOpenScheduleInspection ? Color.blue : Color(hex: "#E7E5E4"))
+                        .foregroundColor(canOpenScheduleInspection ? theme.onAccent : AppTheme.disabledButtonText)
+                        .listRowBackground(Group {
+                            if canOpenScheduleInspection { theme.accentGradient } else { AppTheme.disabledButtonFill }
+                        })
 
                         if let helper = scheduleEnablementHelperText {
                             Text(helper)
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                                 .padding(.top, 2)
                         }
                     }
@@ -476,8 +478,8 @@ struct LeadSheetView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 4)
                             }
-                            .foregroundColor(.white)
-                            .listRowBackground(Color.blue)
+                            .foregroundColor(theme.tint)
+                            .listRowBackground(Color.white)
                         } else if let reason = sw.reason {
                             Text("Soft wash: \(reason)").font(.footnote).foregroundColor(.primary)
                         }

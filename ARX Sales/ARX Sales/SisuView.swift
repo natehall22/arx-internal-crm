@@ -40,8 +40,8 @@ struct SisuView: View {
                         VStack(spacing: 12) {
                             Image(systemName: "wifi.exclamationmark")
                                 .font(.system(size: 40))
-                                .foregroundColor(.secondary)
-                            Text(error).foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
+                            Text(error).foregroundColor(AppTheme.mutedText)
                             Button("Retry") { Task { await loadData() } }
                                 .buttonStyle(.borderedProminent)
                                 .tint(theme.isThemed ? theme.buttonFill : nil)
@@ -109,7 +109,7 @@ struct SisuView: View {
                 HStack {
                     Text("THIS WEEK")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                     Spacer()
                     if let board = myEntryBoard {
                         Text(board == .closers ? "Closer" : "Setter")
@@ -123,24 +123,24 @@ struct SisuView: View {
                         Text(rankEmoji(me.rank))
                             .font(.system(size: 30))
                         Text("Rank \(me.rank)")
-                            .font(.caption2).foregroundColor(.secondary)
+                            .font(.caption2).foregroundColor(AppTheme.mutedText)
                     }
                     Divider().frame(height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(me.primary_metric)")
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                         Text(myEntryBoard == .closers ? "Sales" : "Inspections")
-                            .font(.caption2).foregroundColor(.secondary)
+                            .font(.caption2).foregroundColor(AppTheme.mutedText)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         HStack(spacing: 4) {
-                            Image(systemName: "medal.fill").foregroundColor(.orange)
+                            Image(systemName: "medal.fill").foregroundColor(AppTheme.warningText)
                             Text("\(me.badge_count)")
                                 .font(.system(size: 20, weight: .bold, design: .rounded))
                         }
                         Text("Badges")
-                            .font(.caption2).foregroundColor(.secondary)
+                            .font(.caption2).foregroundColor(AppTheme.mutedText)
                     }
                 }
             }
@@ -168,7 +168,7 @@ struct SisuView: View {
                 HStack {
                     Text("THIS WEEK'S COMMISSION ESTIMATE")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(AppSettings.darkText.opacity(0.65))
+                        .foregroundColor(AppTheme.mutedText)
                     Spacer()
                     Text(payEstimateLaneChip(est.perspectiveLane))
                         .font(.caption2.weight(.semibold))
@@ -185,22 +185,22 @@ struct SisuView: View {
 
                 Text("Not a paycheck — estimate from funded commission rows.")
                     .font(.caption2)
-                    .foregroundColor(AppSettings.darkText.opacity(0.6))
+                    .foregroundColor(AppTheme.mutedText)
 
                 Text(payEstimateSubtitle(for: est))
                     .font(.caption)
-                    .foregroundColor(AppSettings.darkText.opacity(0.75))
+                    .foregroundColor(AppTheme.mutedText)
 
                 if let laneHint = payEstimateLaneHint(est.perspectiveLane) {
                     Text(laneHint)
                         .font(.caption2)
-                        .foregroundColor(AppSettings.darkText.opacity(0.55))
+                        .foregroundColor(AppTheme.mutedText)
                 }
 
                 if !est.hasCompPlan {
                     Text("Ask your manager to assign a comp plan so commission can accrue on your deals.")
                         .font(.caption2)
-                        .foregroundColor(Color(hex: "#B45309"))
+                        .foregroundColor(AppTheme.warningText)
                 }
             }
             .padding()
@@ -246,7 +246,7 @@ struct SisuView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("ACTIVE SPIFFS")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
                     .padding(.horizontal)
 
                 ForEach(spiffs) { spiff in
@@ -265,7 +265,7 @@ struct SisuView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("MY WEEKLY GOAL")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
                     .padding(.horizontal)
 
                 VStack(spacing: 12) {
@@ -294,7 +294,7 @@ struct SisuView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("BADGES")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
                     .padding(.horizontal)
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -324,7 +324,7 @@ struct SisuView: View {
             let entries = selectedBoard == .closers ? (leaderboard?.closers ?? []) : (leaderboard?.setters ?? [])
             if entries.isEmpty {
                 Text("No activity yet this week")
-                    .font(.subheadline).foregroundColor(.secondary)
+                    .font(.subheadline).foregroundColor(AppTheme.mutedText)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
             } else {
@@ -388,8 +388,8 @@ struct SpiffCard: View {
     @ObservedObject private var theme = AppTheme.shared
 
     private var accent: Color {
-        if spiff.qualified { return Color(hex: "#10B981") }
-        if spiff.isUrgent { return Color(hex: "#EF4444") }
+        if spiff.qualified { return AppTheme.successText }
+        if spiff.isUrgent { return AppTheme.errorText }
         return theme.tint
     }
 
@@ -402,7 +402,7 @@ struct SpiffCard: View {
                         .foregroundColor(AppSettings.darkText)
                     Text(spiff.metricLabel)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -411,7 +411,7 @@ struct SpiffCard: View {
                         .foregroundColor(accent)
                     Text(spiff.timeRemainingLabel)
                         .font(.caption2.weight(spiff.isUrgent ? .bold : .regular))
-                        .foregroundColor(spiff.isUrgent ? Color(hex: "#EF4444") : .secondary)
+                        .foregroundColor(spiff.isUrgent ? AppTheme.errorText : AppTheme.mutedText)
                 }
             }
 
@@ -477,13 +477,13 @@ struct GoalProgressRow: View {
                 Spacer()
                 Text("\(current) / \(target)")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(fraction >= 1 ? Color(hex: "#10B981") : AppSettings.darkText)
+                    .foregroundColor(fraction >= 1 ? AppTheme.successText : AppSettings.darkText)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.15))
                     Capsule()
-                        .fill(fraction >= 1 ? Color(hex: "#10B981") : theme.tint)
+                        .fill(fraction >= 1 ? AppTheme.successText : theme.tint)
                         .frame(width: max(4, geo.size.width * fraction))
                 }
             }
@@ -565,13 +565,13 @@ struct SisuLeaderboardRow: View {
                 HStack(spacing: 6) {
                     Text(entry.role.replacingOccurrences(of: "_", with: " ").capitalized)
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                     if entry.badge_count > 0 {
                         HStack(spacing: 2) {
                             Image(systemName: "medal.fill").font(.system(size: 9))
                             Text("\(entry.badge_count)").font(.caption2)
                         }
-                        .foregroundColor(.orange)
+                        .foregroundColor(AppTheme.warningText)
                     }
                 }
             }
@@ -581,9 +581,9 @@ struct SisuLeaderboardRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(entry.primary_metric)")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundColor(entry.rank <= 3 ? AppSettings.darkText : .secondary)
+                    .foregroundColor(entry.rank <= 3 ? AppSettings.darkText : AppTheme.mutedText)
                 Text(metricLabel)
-                    .font(.caption2).foregroundColor(.secondary)
+                    .font(.caption2).foregroundColor(AppTheme.mutedText)
             }
         }
         .padding(.horizontal, 16)

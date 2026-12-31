@@ -20,7 +20,7 @@ struct CheckingView: View {
 enum TwoStepStyle {
     static let page = Color(hex: "#F6F5F2")
     static let border = Color(hex: "#8A877D")
-    static let error = Color(hex: "#9B1C1C")
+    static let error = Color(hex: "#B91C1C")
 }
 
 /// Title, a card, and "Sign out" under it. Scrolls, so small phones and large text sizes work with the keyboard up.
@@ -106,18 +106,18 @@ struct TwoStepButton: View {
         Button(action: action) {
             ZStack {
                 if busy {
-                    ProgressView().tint(secondary ? AppSettings.darkText : theme.onButton)
+                    ProgressView().tint(busy ? AppTheme.disabledButtonText : (secondary ? AppSettings.darkText : theme.onButton))
                 } else {
                     Text(title)
                         .font(.headline)
                         .multilineTextAlignment(.center)
-                        .foregroundColor(secondary ? AppSettings.darkText : theme.onButton)
+                        .foregroundColor(busy ? AppTheme.disabledButtonText : (secondary ? AppSettings.darkText : theme.onButton))
                 }
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(secondary ? Color.white : theme.buttonFill)
+            .background(busy ? AppTheme.disabledButtonFill : (secondary ? Color.white : theme.buttonFill))
             .cornerRadius(12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(secondary ? TwoStepStyle.border : .clear, lineWidth: 1))
             .contentShape(Rectangle())

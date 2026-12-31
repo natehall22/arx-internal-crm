@@ -28,7 +28,7 @@ struct ReferralPartnersView: View {
                     if let error {
                         Text(error)
                             .font(.subheadline)
-                            .foregroundColor(.red)
+                            .foregroundColor(AppTheme.errorText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
@@ -89,13 +89,13 @@ struct ReferralPartnersView: View {
 
     private var searchField: some View {
         HStack {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            Image(systemName: "magnifyingglass").foregroundColor(AppTheme.mutedText)
             TextField("Search name, company or phone", text: $query)
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundColor(AppTheme.mutedText)
                 }
             }
         }
@@ -173,16 +173,16 @@ private struct PartnerRow: View {
                     Text(partner.name).font(.headline).foregroundColor(.primary)
                     Text([partner.company, partner.typeLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                 }
                 Spacer()
             }
             HStack {
                 PartnerOwnerBadge(partner: partner)
                 if partner.similar == true {
-                    Text("Similar spelling").font(.caption).foregroundColor(.secondary)
+                    Text("Similar spelling").font(.caption).foregroundColor(AppTheme.mutedText)
                 } else if partner.isMine, let opens = partner.opensInLabel {
-                    Text(opens).font(.caption).foregroundColor(.secondary)
+                    Text(opens).font(.caption).foregroundColor(AppTheme.mutedText)
                 }
             }
         }
@@ -252,7 +252,7 @@ struct AddPartnerSheet: View {
                     }
                 }
                 if let error {
-                    Section { Text(error).foregroundColor(.red) }
+                    Section { Text(error).foregroundColor(AppTheme.errorText) }
                 }
 
                 Section {

@@ -7,6 +7,7 @@ import ARKit
 struct MeasureView: View {
     @StateObject private var vm = MeasureViewModel()
     @State private var activeScan: ScanType? = nil
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         NavigationView {
@@ -75,7 +76,7 @@ struct MeasureView: View {
                     HStack {
                         ProgressView()
                         Text("Loading saved measurements…")
-                            .font(.subheadline).foregroundColor(.secondary)
+                            .font(.subheadline).foregroundColor(AppTheme.mutedText)
                     }
                 }
             } else if !vm.savedMeasurements.isEmpty {
@@ -97,20 +98,20 @@ struct MeasureView: View {
             Spacer()
 
             ZStack {
-                Circle().fill(Color.blue.opacity(0.1)).frame(width: 110, height: 110)
+                Circle().fill(theme.tint.opacity(0.1)).frame(width: 110, height: 110)
                 Image(systemName: hasLiDAR ? "lidar.scanner" : "camera.metering.matrix")
-                    .font(.system(size: 48)).foregroundColor(.blue)
+                    .font(.system(size: 48)).foregroundColor(theme.tint)
             }
 
             VStack(spacing: 10) {
                 Text(hasLiDAR ? "LiDAR Roof & Siding Scanner" : "AR Measurement")
                     .font(.title2.weight(.bold))
                 Text("Walk around the structure — your phone builds a live 3D model, auto-detects roof facets with pitch angles and wall elevations for siding quotes.")
-                    .font(.subheadline).foregroundColor(.secondary)
+                    .font(.subheadline).foregroundColor(AppTheme.mutedText)
                     .multilineTextAlignment(.center).padding(.horizontal, 32)
                 if hasLiDAR {
                     Label("LiDAR active — Pro accuracy", systemImage: "checkmark.seal.fill")
-                        .font(.caption).foregroundColor(.green)
+                        .font(.caption).foregroundColor(AppTheme.successText)
                 }
             }
 
@@ -119,14 +120,16 @@ struct MeasureView: View {
                     Label("Start Roof Scan", systemImage: "house.fill")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity).padding()
-                        .background(Color.blue).foregroundColor(.white).cornerRadius(14)
+                        .background(theme.accentGradient).foregroundColor(theme.onAccent).cornerRadius(14)
                 }
                 Button { activeScan = .siding } label: {
                     Label("Start Siding Scan", systemImage: "square.split.2x1.fill")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity).padding()
-                        .background(Color(.secondarySystemBackground))
-                        .foregroundColor(.primary).cornerRadius(14)
+                        .background(Color.white)
+                        .foregroundColor(theme.tint)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(theme.tint, lineWidth: 1))
+                        .cornerRadius(14)
                 }
             }
             .padding(.horizontal, 32)
@@ -144,6 +147,7 @@ struct MeasureView: View {
 
 struct ScanResultRow: View {
     let result: ScanResult
+    @ObservedObject private var theme = AppTheme.shared
     var scanType: ScanType { result.roofFaces.isEmpty ? .siding : .roof }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -151,10 +155,10 @@ struct ScanResultRow: View {
                 Label(scanType == .roof ? "Roof" : "Siding",
                       systemImage: scanType == .roof ? "house.fill" : "square.split.2x1.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(scanType == .roof ? .blue : .purple)
+                    .foregroundColor(theme.tint)
                 Spacer()
                 Text(result.scanDate, style: .date)
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(AppTheme.mutedText)
             }
             Text(result.address.isEmpty ? "No address" : result.address)
                 .font(.subheadline.weight(.medium))
@@ -169,10 +173,10 @@ struct ScanResultRow: View {
                     Label("\(result.wallFaces.count) walls", systemImage: "rectangle.portrait")
                 }
                 if result.usedLiDAR {
-                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(.blue)
+                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(theme.tint)
                 }
             }
-            .font(.caption).foregroundColor(.secondary)
+            .font(.caption).foregroundColor(AppTheme.mutedText)
         }
         .padding(.vertical, 4)
     }
@@ -203,6 +207,7 @@ enum MeasurementListDateParsing {
 
 struct SavedMeasurementRow: View {
     let measurement: SavedMeasurement
+    @ObservedObject private var theme = AppTheme.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -210,12 +215,12 @@ struct SavedMeasurementRow: View {
                 Label(measurement.scanTypeLabel,
                       systemImage: isRoof ? "house.fill" : "square.split.2x1.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(isRoof ? .blue : .purple)
+                    .foregroundColor(theme.tint)
                 Spacer()
                 if let dateStr = measurement.created_at,
                    let date = MeasurementListDateParsing.parse(dateStr) {
                     Text(date, style: .date)
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(AppTheme.mutedText)
                 }
             }
             Text(measurement.address_text ?? "No address")
@@ -231,10 +236,10 @@ struct SavedMeasurementRow: View {
                     Label("\(faces) faces", systemImage: "triangle")
                 }
                 if measurement.usedLiDAR {
-                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(.blue)
+                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(theme.tint)
                 }
             }
-            .font(.caption).foregroundColor(.secondary)
+            .font(.caption).foregroundColor(AppTheme.mutedText)
         }
         .padding(.vertical, 4)
     }

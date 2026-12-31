@@ -27,6 +27,7 @@ struct CanvassView: View {
     @State private var hasInitiallyZoomed = false
     @State private var trackingMode: MKUserTrackingMode = .none
     @State private var flyTarget: CLLocationCoordinate2D? = nil
+    @ObservedObject private var theme = AppTheme.shared
 
     @AppStorage(AppSettings.Keys.mapStyle) private var mapStyleRaw = MapStyleSetting.hybrid.rawValue
     @AppStorage(AppSettings.Keys.enable3DBuildings) private var enable3DBuildings = true
@@ -172,7 +173,7 @@ struct CanvassView: View {
                         if let err = vm.loadError {
                             MapHUDChip {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Color(hex: "#B45309"))
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(AppTheme.warningText)
                                     Text(err)
                                 }
                             }
@@ -182,7 +183,7 @@ struct CanvassView: View {
                         } else if vm.loadError == nil {
                             MapHUDChip {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "mappin.circle.fill").foregroundColor(AppSettings.brandBlue)
+                                    Image(systemName: "mappin.circle.fill").foregroundColor(theme.tint)
                                     Text(visiblePins.isEmpty ? "No leads in this area" : "\(visiblePins.count) lead\(visiblePins.count == 1 ? "" : "s")")
                                 }
                             }
@@ -266,13 +267,14 @@ struct CanvassView: View {
                 Button { pinTimeFilterRaw = filter.rawValue } label: {
                     Text(filter.label)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(timeFilter == filter ? AppSettings.brandBlue : .white)
+                        .foregroundColor(timeFilter == filter ? AppSettings.darkText : .white)
                         .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(Capsule().fill(timeFilter == filter ? Color.white : Color.clear))
                 }.buttonStyle(.plain)
             }
         }
         .padding(4)
-        .background(Capsule().fill(Color.black.opacity(0.55)))
+        .background(Capsule().fill(Color.black))
     }
 
     private var trackingGlyph: String {

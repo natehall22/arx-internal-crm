@@ -15,8 +15,8 @@ struct ReferredByRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "person.2.fill").font(.caption).foregroundColor(.secondary)
-                Text("Referred By:").font(.caption).foregroundColor(.secondary)
+                Image(systemName: "person.2.fill").font(.caption).foregroundColor(AppTheme.mutedText)
+                Text("Referred By:").font(.caption).foregroundColor(AppTheme.mutedText)
                 if currentId != nil {
                     Text(current.map { "\($0.name) · \($0.assignedToLabel)" } ?? "…")
                         .font(.caption.weight(.semibold)).foregroundColor(.primary)
@@ -30,7 +30,7 @@ struct ReferredByRow: View {
                 }
             }
             if let error {
-                Text(error).font(.caption).foregroundColor(.red)
+                Text(error).font(.caption).foregroundColor(AppTheme.errorText)
             }
         }
         .task {
@@ -82,7 +82,7 @@ struct PartnerPickerSheet: View {
                 if loading && partners.isEmpty {
                     ProgressView()
                 } else if partners.isEmpty {
-                    Text("No match.").foregroundColor(.secondary)
+                    Text("No match.").foregroundColor(AppTheme.mutedText)
                 }
                 ForEach(partners) { partner in
                     Button { onPick(partner) } label: {
@@ -90,7 +90,7 @@ struct PartnerPickerSheet: View {
                             Text(partner.name).font(.headline).foregroundColor(.primary)
                             Text([partner.company, partner.typeLabel, partner.assignedToLabel]
                                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption).foregroundColor(.secondary)
+                                .font(.caption).foregroundColor(AppTheme.mutedText)
                         }
                     }
                 }

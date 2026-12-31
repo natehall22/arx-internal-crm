@@ -12,6 +12,7 @@ struct OpportunityDetailView: View {
     @State private var activeScanType: ScanType? = nil
     @State private var selectedProposal: Proposal? = nil
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
 
     init(opportunity: Opportunity) {
         self.opportunity = opportunity
@@ -30,9 +31,9 @@ struct OpportunityDetailView: View {
                 Section {
                     HStack(spacing: 12) {
                         Image(systemName: "arrow.right.circle.fill")
-                            .foregroundColor(.blue).font(.title3)
+                            .foregroundColor(theme.tint).font(.title3)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Next Step").font(.caption).foregroundColor(.secondary)
+                            Text("Next Step").font(.caption).foregroundColor(AppTheme.mutedText)
                             Text(next).font(.subheadline.weight(.semibold))
                         }
                     }
@@ -45,7 +46,7 @@ struct OpportunityDetailView: View {
                 Section("Inspection") {
                     FormValueRow(label: "Outcome", value: outcome)
                     if let notes = opportunity.inspection_notes, !notes.isEmpty {
-                        Text(notes).font(.caption).foregroundColor(.secondary)
+                        Text(notes).font(.caption).foregroundColor(AppTheme.mutedText)
                     }
                     if let date = opportunity.inspection_date {
                         FormValueRow(label: "Date", value: friendlyDate(date))
@@ -59,11 +60,11 @@ struct OpportunityDetailView: View {
                     HStack {
                         ProgressView()
                         Text("Loading measurements…")
-                            .font(.subheadline).foregroundColor(.secondary)
+                            .font(.subheadline).foregroundColor(AppTheme.mutedText)
                     }
                 } else if vm.measurements.isEmpty {
                     Text("No measurements yet")
-                        .font(.subheadline).foregroundColor(.secondary)
+                        .font(.subheadline).foregroundColor(AppTheme.mutedText)
                 } else {
                     ForEach(vm.measurements) { m in
                         MeasurementSummaryRow(measurement: m)
@@ -81,8 +82,8 @@ struct OpportunityDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color.blue)
-                            .foregroundColor(.white)
+                            .background(theme.accentGradient)
+                            .foregroundColor(theme.onAccent)
                             .cornerRadius(10)
                     }
                     Button {
@@ -92,8 +93,9 @@ struct OpportunityDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color.purple)
-                            .foregroundColor(.white)
+                            .background(Color.white)
+                            .foregroundColor(theme.tint)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.tint, lineWidth: 1))
                             .cornerRadius(10)
                     }
                 }
@@ -105,11 +107,11 @@ struct OpportunityDetailView: View {
                 if vm.isLoadingProposals {
                     HStack {
                         ProgressView()
-                        Text("Loading…").font(.subheadline).foregroundColor(.secondary)
+                        Text("Loading…").font(.subheadline).foregroundColor(AppTheme.mutedText)
                     }
                 } else if vm.proposals.isEmpty {
                     Text("No proposals yet")
-                        .font(.subheadline).foregroundColor(.secondary)
+                        .font(.subheadline).foregroundColor(AppTheme.mutedText)
                 } else {
                     ForEach(vm.proposals) { p in
                         Button { selectedProposal = p } label: {
@@ -153,7 +155,7 @@ struct OpportunityDetailView: View {
                         .font(.subheadline.weight(.medium))
                     if let closer = opportunity.closerName {
                         Text("Closer: \(closer)")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundColor(AppTheme.mutedText)
                     }
                 }
                 Spacer()
@@ -164,7 +166,7 @@ struct OpportunityDetailView: View {
 
             if let phone = opportunity.lead_phone, !phone.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "phone.fill").foregroundColor(.green).font(.caption)
+                    Image(systemName: "phone.fill").foregroundColor(AppTheme.successText).font(.caption)
                     Text(phone).font(.caption)
                     Spacer()
                     Button {
@@ -175,7 +177,7 @@ struct OpportunityDetailView: View {
                         Text("Call").font(.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Color.green.opacity(0.15))
-                            .foregroundColor(.green)
+                            .foregroundColor(AppTheme.successText)
                             .cornerRadius(8)
                     }
                 }
@@ -202,6 +204,7 @@ struct OpportunityDetailView: View {
 
 struct MeasurementSummaryRow: View {
     let measurement: SavedMeasurement
+    @ObservedObject private var theme = AppTheme.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -209,11 +212,11 @@ struct MeasurementSummaryRow: View {
                 Label(measurement.scanTypeLabel,
                       systemImage: isRoof ? "house.fill" : "square.split.2x1.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(isRoof ? .blue : .purple)
+                    .foregroundColor(theme.tint)
                 Spacer()
                 if let dateStr = measurement.created_at,
                    let date = MeasurementListDateParsing.parse(dateStr) {
-                    Text(date, style: .date).font(.caption2).foregroundColor(.secondary)
+                    Text(date, style: .date).font(.caption2).foregroundColor(AppTheme.mutedText)
                 }
             }
             HStack(spacing: 12) {
@@ -224,10 +227,10 @@ struct MeasurementSummaryRow: View {
                     Label("\(Int(area)) ft²", systemImage: "ruler")
                 }
                 if measurement.usedLiDAR {
-                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(.blue)
+                    Label("LiDAR", systemImage: "lidar.scanner").foregroundColor(theme.tint)
                 }
             }
-            .font(.caption2).foregroundColor(.secondary)
+            .font(.caption2).foregroundColor(AppTheme.mutedText)
         }
         .padding(.vertical, 2)
     }
@@ -246,10 +249,10 @@ struct Proposal: Decodable, Identifiable {
     var statusLabel: String { status?.capitalized ?? "Draft" }
     var statusColor: Color {
         switch status {
-        case "accepted": return .green
-        case "rejected": return .red
-        case "sent":     return .blue
-        default:         return .secondary
+        case "accepted": return AppTheme.successText
+        case "rejected": return AppTheme.errorText
+        case "sent":     return Color(hex: "#1E40AF")
+        default:         return AppTheme.mutedText
         }
     }
 }
@@ -264,7 +267,7 @@ struct ProposalRow: View {
                     .foregroundColor(AppSettings.darkText)
                 if let total = proposal.total_price {
                     Text(String(format: "$%.2f", total))
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(AppTheme.mutedText)
                 }
             }
             Spacer()
@@ -273,7 +276,7 @@ struct ProposalRow: View {
                 .foregroundColor(proposal.statusColor)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())

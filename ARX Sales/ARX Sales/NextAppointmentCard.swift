@@ -9,6 +9,7 @@ struct NextAppointmentCard: View {
     var refreshToken: Int = 0
 
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
+    @ObservedObject private var theme = AppTheme.shared
 
     @State private var appointments: [MobileAppointment] = []
     @State private var expanded = false
@@ -33,7 +34,7 @@ struct NextAppointmentCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("NEXT APPOINTMENT")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                         .padding(.horizontal)
 
                     VStack(spacing: 0) {
@@ -62,7 +63,7 @@ struct NextAppointmentCard: View {
                                         systemImage: expanded ? "chevron.up" : "chevron.down"
                                     )
                                     .font(.caption.weight(.medium))
-                                    .foregroundColor(AppSettings.brandBlue)
+                                    .foregroundColor(theme.tint)
                                     Spacer()
                                 }
                                 .padding(.vertical, 10)
@@ -92,7 +93,7 @@ struct NextAppointmentCard: View {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "calendar")
                         .font(.system(size: isPrimary ? 18 : 14))
-                        .foregroundColor(AppSettings.brandBlue)
+                        .foregroundColor(theme.tint)
                         .frame(width: 24)
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -107,13 +108,13 @@ struct NextAppointmentCard: View {
                         if let address = apt.displayAddress {
                             Text(address)
                                 .font(isPrimary ? .caption : .caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                                 .lineLimit(2)
                         }
 
                         Text(apt.typeLabel)
                             .font(.caption2.weight(.medium))
-                            .foregroundColor(AppSettings.brandBlue)
+                            .foregroundColor(theme.tint)
                     }
 
                     Spacer(minLength: 0)
@@ -121,7 +122,7 @@ struct NextAppointmentCard: View {
                     if isPrimary, upcoming.count > 1 {
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                 }
                 .contentShape(Rectangle())
@@ -141,7 +142,7 @@ struct NextAppointmentCard: View {
                                 .padding(.vertical, isPrimary ? 8 : 6)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(AppSettings.brandBlue)
+                        .tint(theme.tint)
                     }
 
                     if let phone = apt.phone {
@@ -157,7 +158,7 @@ struct NextAppointmentCard: View {
                                 .padding(.vertical, isPrimary ? 8 : 6)
                         }
                         .buttonStyle(.bordered)
-                        .tint(Color(hex: "#10B981"))
+                        .tint(AppTheme.successText)
                     }
                 }
             }

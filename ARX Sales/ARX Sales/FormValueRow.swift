@@ -4,7 +4,7 @@ import SwiftUI
 struct FormValueRow: View {
     let label: String
     let value: String
-    var valueForeground: Color = .secondary
+    var valueForeground: Color = AppTheme.mutedText
     var valueWeight: Font.Weight = .regular
 
     var body: some View {

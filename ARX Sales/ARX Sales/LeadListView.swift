@@ -42,6 +42,7 @@ struct LeadListView: View {
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
     @State private var leads: [MobileLead] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -70,8 +71,8 @@ struct LeadListView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "wifi.exclamationmark")
                             .font(.system(size: 40))
-                            .foregroundColor(.secondary)
-                        Text(error).foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
+                        Text(error).foregroundColor(AppTheme.mutedText)
                         Button("Retry") { Task { await load() } }
                             .buttonStyle(.borderedProminent)
                     }
@@ -80,14 +81,14 @@ struct LeadListView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "mappin.slash")
                             .font(.system(size: 40))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                         Text(leads.isEmpty ? "No leads yet" : "No matches")
                             .foregroundColor(.primary)
                         Text(leads.isEmpty
                              ? "Pins you knock will show up here."
                              : "Try a different search or filter.")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -121,11 +122,11 @@ struct LeadListView: View {
                     } label: {
                         Text(chip.label)
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(filter == chip ? .white : .primary)
+                            .foregroundColor(filter == chip ? theme.onAccent : AppSettings.darkText)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
-                                Capsule().fill(filter == chip ? AppSettings.brandBlue : Color(.secondarySystemBackground))
+                                Capsule().fill(filter == chip ? theme.accent : Color(.secondarySystemBackground))
                             )
                     }
                     .buttonStyle(.plain)
@@ -144,7 +145,7 @@ struct LeadListView: View {
             if hasMore {
                 Text("Showing first 500 leads")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
                     .listRowBackground(Color.clear)
             }
             ForEach(filtered) { lead in
@@ -166,7 +167,7 @@ struct LeadListView: View {
                         } label: {
                             Label("Call", systemImage: "phone.fill")
                         }
-                        .tint(.green)
+                        .tint(AppTheme.successFill)
                     }
                     if let address = lead.address_text, !address.isEmpty {
                         Button {
@@ -174,7 +175,7 @@ struct LeadListView: View {
                         } label: {
                             Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                         }
-                        .tint(AppSettings.brandBlue)
+                        .tint(theme.tint)
                     }
                 }
             }
@@ -242,37 +243,27 @@ private struct LeadListRow: View {
                    address != lead.homeowner_name {
                     Text(address)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                         .lineLimit(2)
                 }
 
                 HStack(spacing: 8) {
                     if let disp = disposition {
-                        Text(disp.label)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color(hex: disp.color)))
+                        StatusBadge(label: disp.label, hex: disp.color)
                     } else if lead.isScheduled {
-                        Text("Scheduled")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(AppSettings.brandBlue))
+                        StatusBadge(label: "Scheduled", hex: "#2563EB")
                     }
 
                     if let updated = relativeUpdated(lead.updated_at) {
                         Text(updated)
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
 
                     if !lead.hasCoordinate {
                         Text("No map pin")
                             .font(.caption2)
-                            .foregroundColor(Color(hex: "#B45309"))
+                            .foregroundColor(AppTheme.warningText)
                     }
                 }
             }
@@ -281,7 +272,7 @@ private struct LeadListRow: View {
 
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
                 .opacity(lead.hasCoordinate ? 1 : 0.3)
         }
         .padding(.vertical, 4)

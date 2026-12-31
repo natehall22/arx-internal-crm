@@ -1,11 +1,12 @@
 import Combine
 import SwiftUI
+import UIKit
 
 // MARK: - Company look (Settings → Company look on the web)
 //
 // The server sends the resolved hex colors in `GET /api/mobile/capabilities` → `look` (lib/company-look.ts `mobileLook`,
 // straight from `themeVars`: the one mapping, already contrast-guarded). The app never recomputes colors.
-// `colors == nil` means Plain: every accessor below returns exactly the colors the app used before this existed.
+// `colors == nil` means Plain: accessors use the app's default colors (brand blue `#2563EB`, solid muted gray).
 
 /// Wire shape of `look`. Every key is optional so an older/newer server never breaks capabilities decoding.
 struct CompanyLookPayload: Codable, Equatable {
@@ -78,7 +79,7 @@ final class AppTheme: ObservableObject {
 
     /// Buttons, selected states and links on light cards: the company's main color (dark enough to read on a card).
     var tint: Color { color(colors?.heading ?? colors?.primary, plain: AppSettings.brandBlue) }
-    /// System tint for the whole app (`.tint`): nil in Plain so system controls stay exactly as they were.
+    /// System tint for the whole app (`.tint`): nil in Plain so system controls keep the default look.
     var systemTint: Color? { isThemed ? tint : nil }
     /// Fill of a primary button and the text that reads on it.
     var buttonFill: Color { color(colors?.primary, plain: AppSettings.brandBlue) }
@@ -90,12 +91,11 @@ final class AppTheme: ObservableObject {
     var cardBackground: Color { isThemed ? color(colors?.card, plain: Color(.secondarySystemBackground)) : Color(.secondarySystemBackground) }
     var cardEdge: Color { color(colors?.edge, plain: Color.clear) }
     /// Tab bar base: the company's main color (Plain keeps the black glass).
-    var tabBarFill: Color { isThemed ? color(colors?.primary, plain: Color.black).opacity(0.94) : Color.black.opacity(0.55) }
-    /// Selected tab color on the bar.
-    var tabSelected: Color { isThemed ? color(colors?.accentFill, plain: AppSettings.brandBlue) : AppSettings.brandBlue }
-    var tabUnselected: Color { isThemed ? color(colors?.onPrimary, plain: .white).opacity(0.78) : Color.white.opacity(0.78) }
-    /// Muted text: Plain stays `.secondary`; themed cards are light, so use dark ink (never a light gray).
-    var mutedText: Color { isThemed ? AppSettings.darkText.opacity(0.72) : .secondary }
+    var tabBarFill: Color { isThemed ? color(colors?.primary, plain: Color.black).opacity(0.94) : Color.black.opacity(0.82) }
+    var tabUnselected: Color { isThemed ? color(colors?.onPrimary, plain: .white) : Color.white }
+    /// Solid dark gray on light cards, Plain and themed. One definition for every view.
+    static let mutedText = Color(hex: "#57534E")
+    var mutedText: Color { Self.mutedText }
 
     /// Main-color panel (headers, balance card). Plain = a flat brand blue.
     var panelGradient: LinearGradient {
@@ -110,6 +110,42 @@ final class AppTheme: ObservableObject {
         let b = color(colors?.accentFillMid ?? colors?.accentFill, plain: AppSettings.brandBlue)
         let c = color(colors?.accentFillTo ?? colors?.accentFill, plain: AppSettings.brandBlue)
         return LinearGradient(gradient: Gradient(colors: [a, b, c]), startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// Solid neutrals for disabled controls, placeholders, and status chips. Never faded with `.opacity`.
+    static let disabledButtonFill = Color(hex: "#E7E5E4")
+    static let disabledButtonText = AppSettings.darkText
+    static let fieldPlaceholder = Color(hex: "#4A4A46")
+    static let statusBadgeText = AppSettings.darkText
+    /// Dark status text on light surfaces. Never use system `.green` / `.orange` / `.red`.
+    static let successText = Color(hex: "#166534")
+    static let warningText = Color(hex: "#9A3412")
+    static let errorText = Color(hex: "#B91C1C")
+    /// Darker green fill so white swipe-action icons pass.
+    static let successFill = Color(hex: "#166534")
+
+    /// Light wash of a status color so `statusBadgeText` reads on every opportunity status.
+    static func statusBadgeFill(hex: String) -> Color {
+        let ui = UIColor(Color(hex: hex))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return Color(hex: "#F2F2F7") }
+        let t: CGFloat = 0.22
+        return Color(red: Double(r * t + (1 - t)), green: Double(g * t + (1 - t)), blue: Double(b * t + (1 - t)))
+    }
+}
+
+/// Primary action: `accentGradient` + `onAccent`. Disabled is a solid neutral fill with dark text.
+struct AccentPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @ObservedObject private var theme = AppTheme.shared
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundColor(isEnabled ? theme.onAccent : AppTheme.disabledButtonText)
+            .background {
+                if isEnabled { theme.accentGradient } else { AppTheme.disabledButtonFill }
+            }
+            .cornerRadius(12)
     }
 }
 

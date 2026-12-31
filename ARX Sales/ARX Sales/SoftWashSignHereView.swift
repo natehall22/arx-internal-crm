@@ -376,7 +376,7 @@ struct SoftWashSignHereView: View {
 
     @ViewBuilder
     private var signedWords: some View {
-        Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(Color(hex: "#15803D"))
+        Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(AppTheme.successText)
         Text(signedEmail.isEmpty ? "Signed" : "Signed — a copy was emailed to \(signedEmail)")
             .font(.title3.weight(.bold)).foregroundColor(ink).multilineTextAlignment(.center)
         Text("Hand the phone back to your representative.").font(.body).foregroundColor(ink).multilineTextAlignment(.center)
@@ -509,12 +509,12 @@ struct SoftWashSignHereView: View {
         Button(action: action) {
             HStack {
                 Spacer()
-                if busy { ProgressView().progressViewStyle(CircularProgressViewStyle(tint: theme.onButton)) }
-                Text(title).font(.headline).foregroundColor(theme.onButton)
+                if busy { ProgressView().progressViewStyle(CircularProgressViewStyle(tint: AppTheme.disabledButtonText)) }
+                Text(title).font(.headline).foregroundColor(busy ? AppTheme.disabledButtonText : theme.onButton)
                 Spacer()
             }
             .frame(minHeight: 56)
-            .background(busy ? Color(hex: "#78716C") : fill)
+            .background(busy ? AppTheme.disabledButtonFill : fill)
             .cornerRadius(14)
         }
         .disabled(busy)

@@ -50,7 +50,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Version").foregroundColor(AppSettings.darkText)
                         Spacer()
-                        Text(appVersion).foregroundColor(AppSettings.darkText.opacity(0.75))
+                        Text(appVersion).foregroundColor(AppTheme.mutedText)
                     }
                 }
             }

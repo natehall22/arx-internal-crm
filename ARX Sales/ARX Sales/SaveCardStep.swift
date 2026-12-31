@@ -44,7 +44,7 @@ struct SaveCardStep: View {
             case .ask: ask
             case .saved:
                 HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(Color(hex: "#15803D")).accessibilityHidden(true)
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(AppTheme.successText).accessibilityHidden(true)
                     Text("Card saved").foregroundColor(AppSettings.darkText)
                 }
                 .font(.title2.weight(.bold))
@@ -92,11 +92,13 @@ struct SaveCardStep: View {
     private func button(_ title: String, busy isThis: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if isThis { ProgressView().progressViewStyle(CircularProgressViewStyle(tint: theme.onButton)) }
-                Text(title).font(.headline).foregroundColor(theme.onButton)
+                if isThis { ProgressView().progressViewStyle(CircularProgressViewStyle(tint: AppTheme.disabledButtonText)) }
+                Text(title).font(.headline).foregroundColor(busy ? AppTheme.disabledButtonText : theme.onAccent)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(theme.buttonFill)
+            .background {
+                if busy { AppTheme.disabledButtonFill } else { theme.accentGradient }
+            }
             .cornerRadius(14)
         }
         .buttonStyle(.plain)

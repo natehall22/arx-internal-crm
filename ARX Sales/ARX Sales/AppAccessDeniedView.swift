@@ -6,6 +6,7 @@ import Supabase
 /// ARX Sales is the field-canvassing app for setters/closers only.
 struct AppAccessDeniedView: View {
     @State private var isSigningOut = false
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         VStack(spacing: 20) {
@@ -13,7 +14,7 @@ struct AppAccessDeniedView: View {
 
             Image(systemName: "figure.walk.circle")
                 .font(.system(size: 56))
-                .foregroundColor(AppSettings.brandBlue)
+                .foregroundColor(theme.tint)
 
             Text("This app is for field reps")
                 .font(.title2.weight(.semibold))
@@ -22,7 +23,7 @@ struct AppAccessDeniedView: View {
 
             Text("ARX Sales is the canvassing app for setters and closers in the field. Inside sales works from the web CRM. If you think this is a mistake, contact your admin.")
                 .font(.subheadline)
-                .foregroundColor(AppSettings.darkText.opacity(0.75))
+                .foregroundColor(AppTheme.mutedText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
 
@@ -36,10 +37,12 @@ struct AppAccessDeniedView: View {
                 } else {
                     Text("Sign Out")
                         .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(AppSettings.brandBlue)
+            .buttonStyle(AccentPrimaryButtonStyle())
+            .padding(.horizontal, 32)
             .disabled(isSigningOut)
             .padding(.bottom, 40)
         }

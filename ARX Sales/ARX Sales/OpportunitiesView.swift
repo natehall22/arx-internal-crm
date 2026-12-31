@@ -10,6 +10,7 @@ struct OpportunitiesView: View {
     @State private var searchText = ""
     @State private var statusFilter: StatusFilter = .active
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
+    @ObservedObject private var theme = AppTheme.shared
 
     /// "Active" is the working default — a closer's daily list shouldn't start
     /// buried under every won/lost record from the past year.
@@ -95,7 +96,7 @@ struct OpportunitiesView: View {
                 if filteredOpportunities.isEmpty {
                     Text(searchText.isEmpty ? "Nothing matching this filter" : "No matches for “\(searchText)”")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(AppTheme.mutedText)
                 } else {
                     ForEach(filteredOpportunities) { opp in
                         NavigationLink(destination: OpportunityDetailView(opportunity: opp)) {
@@ -110,7 +111,7 @@ struct OpportunitiesView: View {
                                 } label: {
                                     Label("Call", systemImage: "phone.fill")
                                 }
-                                .tint(.green)
+                                .tint(AppTheme.successFill)
                             }
                             if let address = opp.address_text, !address.isEmpty {
                                 Button {
@@ -118,7 +119,7 @@ struct OpportunitiesView: View {
                                 } label: {
                                     Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                                 }
-                                .tint(AppSettings.brandBlue)
+                                .tint(theme.tint)
                             }
                         }
                     }
@@ -156,11 +157,11 @@ struct OpportunitiesView: View {
             Spacer()
             Image(systemName: "briefcase")
                 .font(.system(size: 52))
-                .foregroundColor(.blue)
+                .foregroundColor(theme.tint)
             Text("No Opportunities")
                 .font(.title2.weight(.bold))
             Text("Opportunities assigned to you will appear here.")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.subheadline).foregroundColor(AppTheme.mutedText)
                 .multilineTextAlignment(.center).padding(.horizontal, 40)
             Button("Refresh") { Task { await vm.load() } }
                 .buttonStyle(.borderedProminent)
@@ -172,7 +173,7 @@ struct OpportunitiesView: View {
         VStack(spacing: 16) {
             ProgressView()
             Text("Loading opportunities…")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.subheadline).foregroundColor(AppTheme.mutedText)
         }
     }
 }
@@ -192,21 +193,22 @@ struct OpportunityRow: View {
             }
 
             Text(opportunity.address_text ?? "No address")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(AppTheme.mutedText)
 
             HStack(spacing: 12) {
                 if let closer = opportunity.closerName {
                     Label(closer, systemImage: "person.fill")
-                        .font(.caption2).foregroundColor(.secondary)
+                        .font(.caption2).foregroundColor(AppTheme.mutedText)
+                        .lineLimit(1)
                 }
                 if let outcome = opportunity.inspectionOutcomeLabel {
-                    Label(outcome, systemImage: "checkmark.circle")
-                        .font(.caption2)
-                        .foregroundColor(opportunity.inspectionOutcomeColorHex.map { Color(hex: $0) } ?? .orange)
+                    StatusBadge(label: outcome, hex: opportunity.inspectionOutcomeColorHex ?? "#57534E")
+                        .lineLimit(1)
                 }
                 if let pt = opportunity.project_type {
                     Label(pt.capitalized, systemImage: "house")
-                        .font(.caption2).foregroundColor(.secondary)
+                        .font(.caption2).foregroundColor(AppTheme.mutedText)
+                        .lineLimit(1)
                 }
             }
         }
@@ -222,9 +224,10 @@ struct StatusBadge: View {
     var body: some View {
         Text(label)
             .font(.caption2.weight(.semibold))
-            .foregroundColor(.white)
+            .foregroundColor(AppTheme.statusBadgeText)
+            .lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Color(UIColor(hex: hex)))
+            .background(AppTheme.statusBadgeFill(hex: hex))
             .cornerRadius(8)
     }
 }

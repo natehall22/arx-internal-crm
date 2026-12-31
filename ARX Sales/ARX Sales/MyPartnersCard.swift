@@ -14,7 +14,7 @@ struct MyPartnersCard: View {
             if !failed {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("MY PARTNERS").font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                        Text("MY PARTNERS").font(.caption.weight(.semibold)).foregroundColor(AppTheme.mutedText)
                         Spacer()
                         Button("Open") { onOpenPartners?() }.font(.caption.weight(.semibold))
                     }
@@ -40,7 +40,7 @@ struct MyPartnersCard: View {
                                         Text(soon.name).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
                                         Spacer()
                                         Text(soon.days_until_open == 0 ? "Opens today" : "Opens in \(soon.days_until_open)d")
-                                            .font(.caption.weight(.medium)).foregroundColor(.orange)
+                                            .font(.caption.weight(.medium)).foregroundColor(AppTheme.warningText)
                                     }
                                     PartnerTouchButtons(partnerId: soon.id, compact: true) {
                                         Task { await load() }
@@ -65,7 +65,7 @@ struct MyPartnersCard: View {
     private func stat(_ value: Int, _ label: String, warn: Bool) -> some View {
         VStack(spacing: 2) {
             Text("\(value)").font(.title3.bold()).foregroundColor(.primary)
-            Text(label).font(.caption2).foregroundColor(.secondary)
+            Text(label).font(.caption2).foregroundColor(AppTheme.mutedText)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)

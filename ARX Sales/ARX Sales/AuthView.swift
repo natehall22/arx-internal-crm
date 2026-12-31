@@ -45,23 +45,33 @@ struct AuthView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    fieldContainer {
-                        TextField("Email", text: $email)
-                            .keyboardType(.emailAddress)
-                            .textContentType(.username)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                            .focused($focusedField, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focusedField = .password }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Email")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(AppSettings.darkText)
+                        fieldContainer {
+                            TextField("", text: $email, prompt: Text("Email").foregroundColor(AppTheme.fieldPlaceholder))
+                                .keyboardType(.emailAddress)
+                                .textContentType(.username)
+                                .autocapitalization(.none)
+                                .disableAutocorrection(true)
+                                .focused($focusedField, equals: .email)
+                                .submitLabel(.next)
+                                .onSubmit { focusedField = .password }
+                        }
                     }
 
-                    fieldContainer {
-                        SecureField("Password", text: $password)
-                            .textContentType(.password)
-                            .focused($focusedField, equals: .password)
-                            .submitLabel(.go)
-                            .onSubmit(signIn)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Password")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(AppSettings.darkText)
+                        fieldContainer {
+                            SecureField("", text: $password, prompt: Text("Password").foregroundColor(AppTheme.fieldPlaceholder))
+                                .textContentType(.password)
+                                .focused($focusedField, equals: .password)
+                                .submitLabel(.go)
+                                .onSubmit(signIn)
+                        }
                     }
 
                     if let errorMessage {
@@ -71,14 +81,14 @@ struct AuthView: View {
                             Text(errorMessage)
                                 .font(.footnote)
                         }
-                        .foregroundColor(.red)
+                        .foregroundColor(AppTheme.errorText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     Button(action: signIn) {
                         Group {
                             if isLoading {
-                                ProgressView().tint(.white)
+                                ProgressView().tint(AppTheme.disabledButtonText)
                             } else {
                                 Text("Sign In")
                                     .fontWeight(.semibold)
@@ -87,11 +97,8 @@ struct AuthView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                     }
-                    .background(AppSettings.brandBlue)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
+                    .buttonStyle(AccentPrimaryButtonStyle())
                     .disabled(isLoading || email.isEmpty || password.isEmpty)
-                    .opacity(isLoading || email.isEmpty || password.isEmpty ? 0.6 : 1)
                     .padding(.top, 6)
                 }
                 .padding(.horizontal, 28)

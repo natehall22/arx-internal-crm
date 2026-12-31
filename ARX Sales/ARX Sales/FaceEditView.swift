@@ -82,7 +82,7 @@ struct FaceEditView: View {
 
             Section("Override Pitch") {
                 Text("If the detected pitch doesn't match the actual roof, select the correct value below.")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(AppTheme.mutedText)
                 Picker("Pitch", selection: Binding(
                     get: { editedRoof?.pitchRise ?? 6 },
                     set: { newVal in editedRoof?.pitchRise = newVal }
@@ -128,7 +128,7 @@ struct FaceEditView: View {
             Section {
                 if let wall = editedWall, wall.openings.isEmpty {
                     Text("No openings added yet.")
-                        .foregroundColor(.secondary).font(.subheadline)
+                        .foregroundColor(AppTheme.mutedText).font(.subheadline)
                 } else if let wall = editedWall {
                     ForEach(wall.openings) { opening in
                         HStack {
@@ -136,11 +136,11 @@ struct FaceEditView: View {
                                 Text(opening.type.rawValue).font(.subheadline)
                                 Text(String(format: "%.1f ft × %.1f ft = %.1f ft²",
                                             opening.widthFt, opening.heightFt, opening.areaSqFt))
-                                    .font(.caption).foregroundColor(.secondary)
+                                    .font(.caption).foregroundColor(AppTheme.mutedText)
                             }
                             Spacer()
                             Text("−\(Int(opening.areaSqFt)) ft²")
-                                .font(.caption).foregroundColor(.red)
+                                .font(.caption).foregroundColor(AppTheme.errorText)
                         }
                     }
                     .onDelete { indices in
@@ -256,6 +256,7 @@ struct AddOpeningSheet: View {
     @Binding var height: Double
     let onAdd: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
 
     var area: Double { width * height }
 
@@ -280,7 +281,7 @@ struct AddOpeningSheet: View {
                         Text("Width")
                         Spacer()
                         Text(String(format: "%.1f ft", width))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                     Slider(value: $width, in: 1...20, step: 0.5)
 
@@ -288,14 +289,14 @@ struct AddOpeningSheet: View {
                         Text("Height")
                         Spacer()
                         Text(String(format: "%.1f ft", height))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                     Slider(value: $height, in: 1...12, step: 0.5)
 
                     FormValueRow(
                         label: "Area",
                         value: String(format: "%.1f ft²", area),
-                        valueForeground: .secondary,
+                        valueForeground: AppTheme.mutedText,
                         valueWeight: .semibold
                     )
                 }
@@ -306,9 +307,9 @@ struct AddOpeningSheet: View {
                         dismiss()
                     } label: {
                         Text("Add Opening")
-                            .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(.white)
+                            .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(theme.onAccent)
                     }
-                    .listRowBackground(Color.blue)
+                    .listRowBackground(theme.accentGradient)
                 }
             }
             .navigationTitle("Add Opening").navigationBarTitleDisplayMode(.inline)

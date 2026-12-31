@@ -305,7 +305,6 @@ struct SisuContestsSection: View {
     let currentUserId: String?
 
     @ObservedObject private var theme = AppTheme.shared
-    @Environment(\.colorScheme) private var colorScheme
     @State private var pendingItem: SisuStoreItem?
     @State private var showConfirm = false
     @State private var resultMessage: String?
@@ -369,7 +368,7 @@ struct SisuContestsSection: View {
         Text(text)
             .font(.caption.weight(.semibold))
             // Titles sit on the page itself (dark in dark mode): the company color only on the light page; otherwise the system label color.
-            .foregroundColor(theme.isThemed && colorScheme == .light ? theme.tint : .secondary)
+            .foregroundColor(theme.isThemed ? theme.tint : AppTheme.mutedText)
             .padding(.horizontal)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -413,7 +412,7 @@ struct SisuContestsSection: View {
                         .foregroundColor(theme.isThemed ? theme.onButton : .white)
                     Text(pts.held > 0 ? "to spend  ·  \(pts.balance) total, \(pts.held) held on requests" : "points to spend")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor((theme.isThemed ? theme.onButton : Color.white).opacity(0.9))
+                        .foregroundColor(theme.isThemed ? theme.onButton : Color.white)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -469,10 +468,12 @@ struct SisuContestsSection: View {
         } label: {
             Text(model.requestingItemId == item.id ? "Sending…" : (enough ? "Request" : "Need \(item.points - available) more"))
                 .font(.subheadline.weight(.bold))
-                .foregroundColor(enough && !busy ? theme.onButton : AppSettings.darkText)
+                .foregroundColor(enough && !busy ? theme.onAccent : AppTheme.disabledButtonText)
                 .padding(.horizontal, 14)
                 .frame(minWidth: 92, minHeight: 44)
-                .background(enough && !busy ? theme.buttonFill : Color.gray.opacity(0.22))
+                .background {
+                    if enough && !busy { theme.accentGradient } else { AppTheme.disabledButtonFill }
+                }
                 .cornerRadius(10)
         }
         .buttonStyle(.plain)
@@ -517,7 +518,7 @@ struct SisuContestsSection: View {
 
     private func statusColor(_ status: String) -> Color {
         switch status {
-        case "approved", "handed_out": return Color(hex: "#047857")
+        case "approved", "handed_out": return AppTheme.successText
         case "declined": return Color(hex: "#B91C1C")
         default: return AppSettings.darkText
         }

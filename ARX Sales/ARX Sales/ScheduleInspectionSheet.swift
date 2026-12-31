@@ -29,6 +29,7 @@ struct ScheduleInspectionSheet: View {
     var onSuccess: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var theme = AppTheme.shared
 
     @State private var notes: String = ""
     @State private var isScheduling: Bool = false
@@ -88,7 +89,7 @@ struct ScheduleInspectionSheet: View {
                     Section {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "wifi.slash")
-                                .foregroundColor(Color(hex: "#B45309"))
+                                .foregroundColor(AppTheme.warningText)
                             Text("You're offline — scheduling an inspection needs a connection.")
                                 .font(.subheadline)
                                 .foregroundColor(.primary)
@@ -100,7 +101,7 @@ struct ScheduleInspectionSheet: View {
                     Section {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "mappin.slash")
-                                .foregroundColor(Color(hex: "#B45309"))
+                                .foregroundColor(AppTheme.warningText)
                             Text("This knock is missing map coordinates. Close and save the pin on the map first.")
                                 .font(.subheadline)
                                 .foregroundColor(.primary)
@@ -118,7 +119,7 @@ struct ScheduleInspectionSheet: View {
                         if !address.isEmpty {
                             Text(address)
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                         }
                     }
                     .padding(.vertical, 4)
@@ -127,7 +128,7 @@ struct ScheduleInspectionSheet: View {
                 Section {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "person.3.fill")
-                            .foregroundColor(.blue)
+                            .foregroundColor(theme.tint)
                             .padding(.top, 2)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Team round-robin")
@@ -135,7 +136,7 @@ struct ScheduleInspectionSheet: View {
                                 .foregroundColor(.primary)
                             Text("Pick a time when someone on the closer queue is free. The system assigns the next closer automatically — same as the canvass web app.")
                                 .font(.footnote)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                         }
                     }
                 }
@@ -146,17 +147,17 @@ struct ScheduleInspectionSheet: View {
                             ProgressView()
                             Text("Loading teams…")
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                         }
                     }
                 } else if let metaError {
                     Section {
                         Text(metaError)
                             .font(.footnote)
-                            .foregroundColor(Color(hex: "#B45309"))
+                            .foregroundColor(AppTheme.warningText)
                         Text("You can still pick a date and time below; the server will assign a closer via round-robin.")
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                 }
 
@@ -190,19 +191,19 @@ struct ScheduleInspectionSheet: View {
                                                 .padding(.vertical, 8)
                                                 .background(
                                                     selectedDateYmd == option.id
-                                                        ? Color.blue.opacity(0.15)
+                                                        ? theme.tint.opacity(0.15)
                                                         : Color(hex: "#F5F5F4")
                                                 )
                                                 .foregroundColor(
                                                     selectedDateYmd == option.id
-                                                        ? Color.blue
+                                                        ? theme.tint
                                                         : AppSettings.darkText
                                                 )
                                                 .cornerRadius(8)
                                                 .overlay(
                                                     RoundedRectangle(cornerRadius: 8)
                                                         .stroke(
-                                                            selectedDateYmd == option.id ? Color.blue : Color(hex: "#E7E5E4"),
+                                                            selectedDateYmd == option.id ? theme.tint : Color(hex: "#E7E5E4"),
                                                             lineWidth: 1
                                                         )
                                                 )
@@ -236,12 +237,12 @@ struct ScheduleInspectionSheet: View {
                                         ProgressView()
                                         Text("Loading available times…")
                                             .font(.subheadline)
-                                            .foregroundColor(.secondary)
+                                            .foregroundColor(AppTheme.mutedText)
                                     }
                                 } else if let slotsError {
                                     Text(slotsError)
                                         .font(.footnote)
-                                        .foregroundColor(Color(hex: "#B45309"))
+                                        .foregroundColor(AppTheme.warningText)
                                     Button("Tap to retry") {
                                         Task { await loadSlots(isRetry: false) }
                                     }
@@ -250,11 +251,11 @@ struct ScheduleInspectionSheet: View {
                                     if teamHasConnectedCalendars == false {
                                         Text("This team isn't ready to show open times — no closers in the queue have a connected Google Calendar. Contact ops to connect calendars, or ask them to schedule manually in the CRM.")
                                             .font(.footnote)
-                                            .foregroundColor(Color(hex: "#B45309"))
+                                            .foregroundColor(AppTheme.warningText)
                                     } else {
                                         Text("No open slots on this day. Try another date or tap Refresh.")
                                             .font(.footnote)
-                                            .foregroundColor(.secondary)
+                                            .foregroundColor(AppTheme.mutedText)
                                     }
                                 } else {
                                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
@@ -266,27 +267,26 @@ struct ScheduleInspectionSheet: View {
                                                 VStack(spacing: 2) {
                                                     Text(slot.display)
                                                         .font(.subheadline.weight(.medium))
+                                                        .strikethrough(!slot.available)
                                                     if let count = slot.availableClosers, count > 0 {
                                                         Text("\(count) free")
                                                             .font(.caption2)
-                                                            .foregroundColor(Color(hex: "#57534E"))
+                                                            .foregroundColor(selectedSlotTime == slot.time ? theme.onButton : AppTheme.mutedText)
                                                     }
                                                 }
                                                 .frame(maxWidth: .infinity)
                                                 .padding(.vertical, 8)
                                                 .background(
                                                     selectedSlotTime == slot.time
-                                                        ? Color.blue
-                                                        : slot.available
-                                                            ? Color.white
-                                                            : Color(hex: "#F5F5F4")
+                                                        ? theme.buttonFill
+                                                        : Color.white
                                                 )
                                                 .foregroundColor(
                                                     selectedSlotTime == slot.time
-                                                        ? Color.white
+                                                        ? theme.onButton
                                                         : slot.available
                                                             ? AppSettings.darkText
-                                                            : Color(hex: "#A8A29E")
+                                                            : AppTheme.mutedText
                                                 )
                                                 .cornerRadius(8)
                                                 .overlay(
@@ -306,10 +306,10 @@ struct ScheduleInspectionSheet: View {
                                 Section {
                                     HStack(spacing: 8) {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundColor(Color(hex: "#16A34A"))
+                                            .foregroundColor(AppTheme.successText)
                                         Text("Time selected — tap Schedule to confirm round-robin assignment.")
                                             .font(.footnote)
-                                            .foregroundColor(.secondary)
+                                            .foregroundColor(AppTheme.mutedText)
                                     }
                                 }
                             }
@@ -325,10 +325,10 @@ struct ScheduleInspectionSheet: View {
                         )
                         .labelsHidden()
                         .datePickerStyle(.graphical)
-                        .tint(.blue)
+                        .tint(theme.tint)
                         Text("Round-robin will assign the next available closer for this time.")
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(AppTheme.mutedText)
                     }
                 }
 
@@ -340,7 +340,7 @@ struct ScheduleInspectionSheet: View {
                 if let msg = errorMessage {
                     Section {
                         Text(msg)
-                            .foregroundColor(.red)
+                            .foregroundColor(AppTheme.errorText)
                             .font(.footnote)
                     }
                 }

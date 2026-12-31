@@ -34,7 +34,7 @@ enum AppSettings {
         static func cachedAppAccessKey(userId: String) -> String { cachedAppAccessPrefix + userId }
     }
 
-    static let brandBlue = Color(hex: "#3B82F6")
+    static let brandBlue = Color(hex: "#2563EB")
     static let darkText = Color(hex: "#2c2c2a")
     static let floatingTabContentInset: CGFloat = 88
 
@@ -110,6 +110,7 @@ struct MapCircleButton: View {
     let systemImage: String
     var isActive: Bool = false
     let action: () -> Void
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         Button {
@@ -125,7 +126,7 @@ struct MapCircleButton: View {
                         Circle().fill(.ultraThinMaterial)
                         Circle().fill(Color.black.opacity(0.42))
                         if isActive {
-                            Circle().strokeBorder(AppSettings.brandBlue, lineWidth: 2)
+                            Circle().strokeBorder(theme.tint, lineWidth: 2)
                         }
                     }
                 }

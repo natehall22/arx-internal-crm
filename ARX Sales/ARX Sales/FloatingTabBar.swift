@@ -153,7 +153,7 @@ struct FloatingTabBar: View {
     @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(tabs) { tab in
                 tabButton(tab)
             }
@@ -161,7 +161,7 @@ struct FloatingTabBar: View {
                 searchButton(action: onSearch)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 4)
         .padding(.vertical, 8)
         .background {
             Capsule()
@@ -169,7 +169,7 @@ struct FloatingTabBar: View {
                 .overlay(Capsule().fill(theme.tabBarFill))
                 .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 8)
         .padding(.bottom, 12)
     }
 
@@ -187,14 +187,15 @@ struct FloatingTabBar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
             }
-            .foregroundColor(isSelected ? theme.tabSelected : theme.tabUnselected)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
+            .foregroundColor(isSelected ? theme.onAccent : theme.tabUnselected)
+            .padding(.horizontal, 2)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
             .background {
-                if isSelected { Capsule().fill(Color.white.opacity(0.14)) }
+                if isSelected { Capsule().fill(theme.accent) }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -209,10 +210,12 @@ struct FloatingTabBar: View {
                     .font(.system(size: 18, weight: .semibold))
                 Text("Search")
                     .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundColor(theme.tabUnselected)
-            .frame(width: 56)
-            .padding(.vertical, 6)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Search address")

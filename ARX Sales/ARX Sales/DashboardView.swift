@@ -18,6 +18,7 @@ struct DashboardView: View {
     @State private var userName: String = ""
     @State private var userRole: String = ""
     @State private var appointmentRefreshToken = 0
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         NavigationView {
@@ -50,9 +51,9 @@ struct DashboardView: View {
                         VStack(spacing: 12) {
                             Image(systemName: "wifi.exclamationmark")
                                 .font(.system(size: 40))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                             Text(error)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(AppTheme.mutedText)
                             Button("Retry") {
                                 Task { await loadData() }
                             }
@@ -100,14 +101,14 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("MY NUMBERS")
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
                 .padding(.horizontal)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                StatCard(label: "Doors", value: stats?.doorsKnocked ?? 0, icon: "hand.raised.fill", color: .blue)
-                StatCard(label: "Contacts", value: stats?.contacts ?? 0, icon: "person.fill.checkmark", color: .purple)
-                StatCard(label: "Inspections", value: stats?.inspectionsSet ?? 0, icon: "calendar.badge.plus", color: .orange)
-                StatCard(label: "Sales", value: stats?.sales ?? 0, icon: "dollarsign.circle.fill", color: .green)
+                StatCard(label: "Doors", value: stats?.doorsKnocked ?? 0, icon: "hand.raised.fill", color: theme.tint)
+                StatCard(label: "Contacts", value: stats?.contacts ?? 0, icon: "person.fill.checkmark", color: theme.tint)
+                StatCard(label: "Inspections", value: stats?.inspectionsSet ?? 0, icon: "calendar.badge.plus", color: AppTheme.warningText)
+                StatCard(label: "Sales", value: stats?.sales ?? 0, icon: "dollarsign.circle.fill", color: AppTheme.successText)
             }
             .padding(.horizontal)
 
@@ -115,10 +116,10 @@ struct DashboardView: View {
             if stats?.closeRate != nil || stats?.efficiency != nil {
                 HStack(spacing: 12) {
                     if let closeRate = stats?.closeRate {
-                        RateCard(label: "Close Rate", value: closeRate, color: .teal)
+                        RateCard(label: "Close Rate", value: closeRate, color: theme.tint)
                     }
                     if let efficiency = stats?.efficiency {
-                        RateCard(label: "Efficiency", value: efficiency, color: .indigo)
+                        RateCard(label: "Efficiency", value: efficiency, color: theme.tint)
                     }
                 }
                 .padding(.horizontal)
@@ -213,7 +214,7 @@ struct StatCard: View {
                 .font(.system(size: 34, weight: .bold, design: .rounded))
             Text(label)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
         }
         .padding()
         .background(Color(.secondarySystemBackground))
@@ -232,7 +233,7 @@ struct RateCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
             Text(String(format: "%.1f%%", value))
                 .font(.system(size: 28, weight: .bold, design: .rounded))
                 .foregroundColor(color)
@@ -261,7 +262,7 @@ struct LeaderboardSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
+                .foregroundColor(AppTheme.mutedText)
                 .padding(.horizontal)
 
             VStack(spacing: 0) {
@@ -300,7 +301,7 @@ struct LeaderboardRow: View {
                     .font(.subheadline.weight(.medium))
                 Text(member.role?.replacingOccurrences(of: "_", with: " ").capitalized ?? "")
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
             }
 
             Spacer()
@@ -309,10 +310,10 @@ struct LeaderboardRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(value)")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundColor(rank <= 3 ? .primary : .secondary)
+                    .foregroundColor(rank <= 3 ? .primary : AppTheme.mutedText)
                 Text(metric)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(AppTheme.mutedText)
             }
         }
         .padding(.horizontal, 16)

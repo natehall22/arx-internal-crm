@@ -71,8 +71,8 @@ struct SoftWashSellSheet: View {
                         } label: {
                             Text("Sign here on my phone").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .foregroundColor(theme.onButton)
-                        .listRowBackground(theme.buttonFill)
+                        .foregroundColor(theme.onAccent)
+                        .listRowBackground(theme.accentGradient)
                         Button {
                             showShare = true
                         } label: {
@@ -115,7 +115,7 @@ struct SoftWashSellSheet: View {
                         }
                     }
                     if let error {
-                        Section { Text(error).foregroundColor(.red).font(.footnote) }
+                        Section { Text(error).foregroundColor(AppTheme.errorText).font(.footnote) }
                     }
                     Section {
                         Button {
@@ -123,13 +123,20 @@ struct SoftWashSellSheet: View {
                         } label: {
                             HStack {
                                 Spacer()
-                                if isSelling { ProgressView() } else { Text("Sell soft wash").fontWeight(.semibold) }
+                                if isSelling {
+                                    ProgressView().tint(AppTheme.disabledButtonText)
+                                } else {
+                                    Text("Sell soft wash").fontWeight(.semibold)
+                                }
                                 Spacer()
                             }
+                            .frame(minHeight: 44)
                         }
                         .disabled(isSelling)
-                        .foregroundColor(.white)
-                        .listRowBackground(isSelling ? Color(hex: "#78716C") : theme.buttonFill)
+                        .foregroundColor(isSelling ? AppTheme.disabledButtonText : theme.onAccent)
+                        .listRowBackground(Group {
+                            if isSelling { AppTheme.disabledButtonFill } else { theme.accentGradient }
+                        })
                     }
                 }
             }

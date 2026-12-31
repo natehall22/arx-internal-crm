@@ -34,10 +34,10 @@ struct PartnerTouchButtons: View {
                 }
             }
             if let done, error == nil {
-                Text("Logged: \(done)").font(.caption).foregroundColor(.green)
+                Text("Logged: \(done)").font(.caption).foregroundColor(AppTheme.successText)
             }
             if let error {
-                Text(error).font(.caption).foregroundColor(.red)
+                Text(error).font(.caption).foregroundColor(AppTheme.errorText)
             }
         }
     }
@@ -78,7 +78,7 @@ struct ReferralPartnerDetailView: View {
                 if let detail {
                     content(detail)
                 } else if let error {
-                    Text(error).foregroundColor(.red).padding(.top, 40)
+                    Text(error).foregroundColor(AppTheme.errorText).padding(.top, 40)
                 } else {
                     ProgressView().padding(.top, 60)
                 }
@@ -101,7 +101,7 @@ struct ReferralPartnerDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.name).font(.title3.bold()).foregroundColor(.primary)
                     Text([p.company, p.typeLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundColor(.secondary)
+                        .font(.subheadline).foregroundColor(AppTheme.mutedText)
                 }
                 Spacer()
                 PartnerOwnerBadge(partner: p)
@@ -155,7 +155,7 @@ struct ReferralPartnerDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Touch history").font(.subheadline.weight(.semibold)).foregroundColor(.primary)
                 if detail.touches.isEmpty {
-                    Text("No touches logged yet.").font(.subheadline).foregroundColor(.secondary)
+                    Text("No touches logged yet.").font(.subheadline).foregroundColor(AppTheme.mutedText)
                 }
                 ForEach(detail.touches) { touch in
                     Text("\(touch.body) · \(touch.user?.full_name ?? "Someone") · \(Self.dateLabel(touch.created_at))")
@@ -173,7 +173,7 @@ struct ReferralPartnerDetailView: View {
     private func fact(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.footnote.bold()).foregroundColor(.primary).multilineTextAlignment(.center)
-            Text(label).font(.caption2).foregroundColor(.secondary)
+            Text(label).font(.caption2).foregroundColor(AppTheme.mutedText)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

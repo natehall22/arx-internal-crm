@@ -185,7 +185,7 @@ struct AddressSearchSheet: View {
                             if !result.subtitle.isEmpty {
                                 Text(result.subtitle)
                                     .font(.caption)
-                                    .foregroundColor(AppSettings.darkText.opacity(0.7))
+                                    .foregroundColor(AppTheme.mutedText)
                             }
                         }
                     }
@@ -284,7 +284,7 @@ struct NavBarSettingsView: View {
                             Text(tab.title)
                             Spacer()
                             if isHubSlot || tab == .canvass {
-                                Text("Required").font(.caption).foregroundColor(.secondary)
+                                Text("Required").font(.caption).foregroundColor(AppTheme.mutedText)
                             } else {
                                 Toggle("", isOn: bindingForVisible(idx))
                                     .labelsHidden()
@@ -297,7 +297,7 @@ struct NavBarSettingsView: View {
             Section {
                 Text("Canvass and \(homeScreen.hubTab.title) are always available. Opportunities and Measure follow your role permissions. Choose which screen opens on launch from the main Settings screen.")
                     .font(.caption)
-                    .foregroundColor(AppSettings.darkText.opacity(0.75))
+                    .foregroundColor(AppTheme.mutedText)
             }
         }
         .navigationTitle("Nav Bar")

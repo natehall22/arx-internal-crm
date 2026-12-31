@@ -427,7 +427,7 @@ struct PendingSyncSheet: View {
             List {
                 if bridge.pendingItems.isEmpty {
                     Text("No pending syncs")
-                        .foregroundColor(AppSettings.darkText.opacity(0.75))
+                        .foregroundColor(AppTheme.mutedText)
                 } else {
                     ForEach(bridge.pendingItems) { item in
                         VStack(alignment: .leading, spacing: 4) {
@@ -437,21 +437,21 @@ struct PendingSyncSheet: View {
                             if item.request.lead_id != nil {
                                 Text("Edit to existing lead")
                                     .font(.caption2)
-                                    .foregroundColor(AppSettings.darkText.opacity(0.6))
+                                    .foregroundColor(AppTheme.mutedText)
                             }
                             if let disp = item.request.canvass_disposition, !disp.isEmpty {
                                 Text(CanvassDisposition.find(disp)?.label ?? disp)
                                     .font(.caption)
-                                    .foregroundColor(AppSettings.darkText.opacity(0.75))
+                                    .foregroundColor(AppTheme.mutedText)
                             }
                             if item.needsAttention {
                                 Text("Needs attention — tap Retry")
                                     .font(.caption)
-                                    .foregroundColor(Color(hex: "#B45309"))
+                                    .foregroundColor(AppTheme.warningText)
                             } else {
                                 Text("Waiting to sync")
                                     .font(.caption)
-                                    .foregroundColor(AppSettings.darkText.opacity(0.6))
+                                    .foregroundColor(AppTheme.mutedText)
                             }
                         }
                         .swipeActions {
@@ -459,7 +459,7 @@ struct PendingSyncSheet: View {
                                 Button("Retry") {
                                     Task { await bridge.retry(id: item.id) }
                                 }
-                                .tint(AppSettings.brandBlue)
+                                .tint(AppTheme.shared.tint)
                             }
                         }
                     }
