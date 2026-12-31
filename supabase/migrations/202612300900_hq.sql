@@ -3,7 +3,7 @@
 -- HQ (hq.<product domain>): the product owners' own notes about the companies that buy the CRM.
 --
 -- What it does, in plain words:
---   1. hq_accounts: one card per customer (start date, price, setup steps, their contact), typed by the owners.
+--   1. hq_accounts: one card per customer (start date, price, setup steps, their contact, the day they stopped being one), typed by the owners.
 --   2. hq_notes: check-in calls, notes, what the customer asked for, and what was changed on the card.
 --   3. hq_people_requests: a copy of each walkthrough / trial request (today only an email exists).
 --   4. `hq` becomes a reserved web name: no company can take hq.<product domain>. It takes over from `arx` (202611230090), which stays reserved. Same rule as 202611230090 plus 'hq'; mirrors
@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS public.hq_accounts (
   set_up_on date NULL,
   trained_on date NULL,
   first_bill_on date NULL,
+  -- The company was already running when its card was made: the setup steps do not apply.
+  already_on date NULL,
+  -- No longer a customer since this day. HQ's own mark: it changes nothing at the company, and clearing it brings the card back.
+  ended_on date NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by text NOT NULL
 );
@@ -60,7 +64,7 @@ CREATE TABLE IF NOT EXISTS public.hq_notes (
   id uuid PRIMARY KEY,
   account_id uuid NOT NULL REFERENCES public.hq_accounts(id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN ('call', 'note', 'ask', 'change')),
-  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4500),
   happened_on date NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by text NOT NULL,

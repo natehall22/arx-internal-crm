@@ -12,67 +12,78 @@ export const SETUP_STEPS = [
 export type SetupKey = (typeof SETUP_STEPS)[number]['key']
 export type SetupDays = Record<SetupKey, string | null>
 
-/** Days without a move before setup counts as stuck, and without anyone using it before a company counts as quiet. */
+/** Days without a move before setup counts as stuck. */
 export const STUCK_DAYS = 7
-export const QUIET_DAYS = 7
+/** "This week" and "quiet" are the same 7 days (lib/hq/facts.ts counts them), so a company is never both quiet and used this week. */
+export const LATELY_DAYS = 7
 
-export type Flag = { kind: 'call' | 'setup' | 'quiet'; text: string }
+export type Flag = { kind: 'call' | 'bill' | 'setup' | 'quiet'; text: string }
 
 export type CustomerState = {
   /** null = no HQ card yet (a company nobody has filled in here). */
-  card: { startDate: string | null; steps: SetupDays; madeOn: string; lastCallOn: string | null } | null
+  card: { startDate: string | null; steps: SetupDays; madeOn: string; lastCallOn: string | null; /** Was already running when the card was made. */ alreadyOn: string | null; /** No longer a customer since. */ endedOn: string | null } | null
   /** null = their CRM is not made yet. */
-  usage: { people: number; lastUsedOn: string | null } | null
+  usage: { people: number; peopleLately: number; lastUsedOn: string | null } | null
 }
 
 export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000)
 
 /**
- * The next check-in call: a month after the last one (or after the start date) for the first 12 months, then three months.
- * A call before the start date does not move it. No start date = none planned.
+ * The next check-in call: a month after the last one (or after the start date) for the first 12 months, then three months. A call before
+ * the start date does not move it. Calls that fell due before the card was made are nobody's debt: the first one counted is the first due
+ * on or after that day. No start date = none planned.
  */
-export function nextCallOn(startDate: string | null, lastCallOn: string | null): string | null {
+export function nextCallOn(startDate: string | null, lastCallOn: string | null, madeOn: string): string | null {
   if (!startDate) return null
   const from = lastCallOn && lastCallOn > startDate ? lastCallOn : startDate
-  return addMonthsYmd(from, from >= addMonthsYmd(startDate, 12) ? 3 : 1)
+  const quarterlyFrom = addMonthsYmd(startDate, 12)
+  let next = from
+  // Always counted from `from`, so the 31st stays the 31st after a short month.
+  for (let months = 0; next === from || next < madeOn; next = addMonthsYmd(from, months)) months += next >= quarterlyFrom ? 3 : 1
+  return next
 }
 
-/** The first step not done, or null when setup is finished. */
-export function openStep(steps: SetupDays): (typeof SETUP_STEPS)[number] | null {
-  return SETUP_STEPS.find((s) => !steps[s.key]) ?? null
+/** The first step not done, or null when setup is finished (or never applied: the company was already running). */
+export function openStep(steps: SetupDays, alreadyOn: string | null = null): (typeof SETUP_STEPS)[number] | null {
+  return alreadyOn ? null : SETUP_STEPS.find((s) => !steps[s.key]) ?? null
 }
 
 export function setupLabel(state: CustomerState): string {
   if (!state.card) return 'Not filled in yet'
-  const step = openStep(state.card.steps)
+  const step = openStep(state.card.steps, state.card.alreadyOn)
   if (!step) return 'Done'
   return `Next: ${step.label.charAt(0).toLowerCase()}${step.label.slice(1)}`
 }
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-/** What needs one of us, most pressing first. */
+/** What needs one of us, most pressing first. Nothing, once they are no longer a customer. */
 export function flagsFor(state: CustomerState, today: string): Flag[] {
   const out: Flag[] = []
   const { card, usage } = state
-  const step = card ? openStep(card.steps) : null
+  if (card?.endedOn) return out
+  const step = card ? openStep(card.steps, card.alreadyOn) : null
   const started = !!card?.startDate && card.startDate <= today
   if (card) {
-    const call = nextCallOn(card.startDate, card.lastCallOn)
+    const call = nextCallOn(card.startDate, card.lastCallOn, card.madeOn)
     if (call && call <= today) out.push({ kind: 'call', text: call === today ? 'Check-in call today' : `Check-in call is ${days(daysBetween(call, today))} late` })
-    if (step) {
+    if (step?.key === 'first_bill_on') {
+      // Only the bill is left: it waits for the start date, then it is due.
+      if (started) out.push({ kind: 'bill', text: card.startDate === today ? 'First bill is due' : `First bill is ${days(daysBetween(card.startDate as string, today))} late` })
+    } else if (step && started) {
+      out.push({ kind: 'setup', text: `Already started, still to do: ${step.label.toLowerCase()}` })
+    } else if (step) {
       const lastMove = SETUP_STEPS.reduce((last, s) => { const d = card.steps[s.key]; return d && d > last ? d : last }, card.madeOn)
       const still = daysBetween(lastMove, today)
-      // Only the first bill is left: that waits for the start date, it is not stuck.
-      const waiting = step.key === 'first_bill_on' && !started
-      if (started && step.key !== 'first_bill_on') out.push({ kind: 'setup', text: `Already started, still to do: ${step.label.toLowerCase()}` })
-      else if (!waiting && still >= STUCK_DAYS) out.push({ kind: 'setup', text: `Setup has not moved for ${days(still)}: ${step.label.toLowerCase()}` })
+      if (still >= STUCK_DAYS) out.push({ kind: 'setup', text: `Setup has not moved for ${days(still)}: ${step.label.toLowerCase()}` })
     }
   }
   // Quiet matters once they should be using it: set up, started, or never filled in here.
-  if (usage && usage.people > 0 && (!card || !step || started)) {
-    if (!usage.lastUsedOn) out.push({ kind: 'quiet', text: 'Nobody has used it yet' })
-    else if (daysBetween(usage.lastUsedOn, today) >= QUIET_DAYS) out.push({ kind: 'quiet', text: `Nobody has used it for ${days(daysBetween(usage.lastUsedOn, today))}` })
+  if (usage && (!card || !step || started)) {
+    if (usage.people === 0) {
+      if (card) out.push({ kind: 'quiet', text: 'Nobody has been added to their CRM yet' })
+    } else if (!usage.lastUsedOn) out.push({ kind: 'quiet', text: 'Nobody has used it yet' })
+    else if (usage.peopleLately === 0) out.push({ kind: 'quiet', text: `Nobody has used it for ${days(Math.max(LATELY_DAYS, daysBetween(usage.lastUsedOn, today)))}` })
   }
   return out
 }

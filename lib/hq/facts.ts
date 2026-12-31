@@ -8,8 +8,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { companyAppUrl } from '@/lib/company-host'
 import { ORG_FEATURE_DEFS, type OrgFeature } from '@/lib/org-features'
+import { LATELY_DAYS } from '@/lib/hq/rules'
 import { currentPlan, DOOR_TO_DOOR_FEATURES, ESSENTIALS_FEATURES, GROWTH_FEATURES, OUTSIDE_PLANS, partsOn, planLabel } from '@/lib/plan-presets'
-import { liveSupportAccess } from '@/lib/support/access'
+import { readSupportAccess } from '@/lib/support/access'
 import { listPlanCompanies } from '@/lib/support/plans'
 
 export type CompanyFacts = {
@@ -28,7 +29,6 @@ export type CompanyFacts = {
   lastUsedAt: string | null
 }
 
-export const LATELY_DAYS = 7
 const PAGE = 1000
 
 type Usage = Pick<CompanyFacts, 'people' | 'peopleLately' | 'lastUsedAt'>
@@ -85,27 +85,28 @@ export async function listCompanyFacts(admin: SupabaseClient, now: Date = new Da
 }
 
 export type SupportFacts = {
-  /** Is the company's own switch on right now, and until when (null = always). */
-  on: boolean
+  /** Is the company's own switch on right now. null = could not be read: never shown as off. */
+  on: boolean | null
+  /** Until when (null = always). */
   until: string | null
-  /** Our visits, newest first. */
-  visits: string[]
-  /** The existing support screen (it lives on the operator's own company address). null = its address is not known. */
+  /** Our visits, newest first. null = could not be read: never shown as none. */
+  visits: string[] | null
+  /** The existing support screen (it lives on the operator's own company address). null = its address is not known right now. */
   door: string | null
 }
 
 export async function supportFacts(admin: SupabaseClient, orgId: string): Promise<SupportFacts> {
   const [live, log, operator] = await Promise.all([
-    liveSupportAccess(admin, orgId),
+    readSupportAccess(admin, orgId),
     admin.from('support_access_log').select('at').eq('org_id', orgId).eq('event', 'enter').order('id', { ascending: false }).limit(5),
     // org-scope-ok: the operator's own company, only for the address of the support screen
     admin.from('orgs').select('subdomain').eq('support_access_always', true).limit(1),
   ])
   const home = companyAppUrl((operator.data as Array<{ subdomain: string | null }> | null)?.[0]?.subdomain)
   return {
-    on: live !== null,
-    until: live?.kind === 'grant' ? live.expiresAt : null,
-    visits: ((log.data as Array<{ at: string }> | null) ?? []).map((v) => v.at),
+    on: live === 'unreadable' ? null : live !== null,
+    until: live !== 'unreadable' && live?.kind === 'grant' ? live.expiresAt : null,
+    visits: log.error ? null : ((log.data as Array<{ at: string }> | null) ?? []).map((v) => v.at),
     door: home ? `${home}/support` : null,
   }
 }

@@ -43,7 +43,7 @@ export default function PeopleView({ requests, ready }: { requests: HqRequest[];
 
   return (
     <>
-      <ListCard>
+      <ListCard data-tint="none">
         {requests.map((r) => (
           <ListRow
             key={r.id}
@@ -67,7 +67,7 @@ export default function PeopleView({ requests, ready }: { requests: HqRequest[];
         {requests.length === 0 ? <ListRow title="Nobody is waiting">People who ask for a walkthrough on the website show up here.</ListRow> : null}
       </ListCard>
 
-      <Card>
+      <Card data-tint="none">
         <CardHeader><CardTitle>Add someone</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={(e) => void add(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">

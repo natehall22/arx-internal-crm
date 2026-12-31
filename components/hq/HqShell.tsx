@@ -2,21 +2,23 @@ import Link from 'next/link'
 
 import ProductLogo from '@/components/ProductLogo'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/cn'
 
-/** HQ's page frame: the product's logo, two places to go, sign out. Never the company menu (components/Nav.tsx): HQ is no company. */
+/**
+ * HQ's page frame: the product's logo, two places to go, sign out. Never the company menu (components/Nav.tsx): HQ is no company. The colors
+ * are the CRM's own look, set for this address in lib/company-look-server.ts.
+ */
 export default function HqShell({ at, newPeople = 0, children }: { at: 'home' | 'people'; newPeople?: number; children: React.ReactNode }) {
   const tab = (href: string, label: string, on: boolean) => (
-    <Link href={href} aria-current={on ? 'page' : undefined} className={cn('inline-flex min-h-tap items-center border-b-2 px-3 text-ui-base text-ink', on ? 'border-ink font-semibold' : 'border-transparent font-medium')}>
+    <Link href={href} aria-current={on ? 'page' : undefined} className={`inline-flex min-h-tap items-center border-b-2 px-3 text-ui-base text-ink ${on ? 'font-semibold' : 'border-transparent font-medium'}`}>
       {label}
     </Link>
   )
   return (
-    <div data-light-only className="min-h-screen bg-surface-subtle text-ink">
-      <header className="border-b border-surface-line bg-surface">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 pt-3 sm:px-6">
+    <div className="min-h-screen bg-surface-subtle text-ink">
+      <header className="look-topbar bg-surface">
+        <div className="look-toptabs mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-2 px-4 pt-3 sm:px-6">
           <Link href="/hq" className="inline-flex min-h-tap items-center gap-2 text-ui-lg font-semibold text-ink">
-            <ProductLogo surface="page" className="h-6" /> HQ
+            <ProductLogo surface="page" className="h-7 max-[359px]:h-6" /> HQ
           </Link>
           <form method="POST" action="/api/hq/logout">
             <Button type="submit" variant="ghost" size="sm" className="px-1">Sign out</Button>
@@ -35,7 +37,7 @@ export default function HqShell({ at, newPeople = 0, children }: { at: 'home' | 
 /** Shown while the lists have not been made (migration 202612300900): what works, what waits. */
 export function NotSetUp() {
   return (
-    <p role="status" className="rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
+    <p role="status" data-tint="gold" className="look-card rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
       <strong>HQ is not set up yet.</strong> You can see each company below. Calls, notes, prices and new people start once HQ&rsquo;s lists are made.
     </p>
   )

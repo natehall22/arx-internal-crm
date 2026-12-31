@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { hqAccountCheck } from '@/lib/hq/access'
 import { isHqHost } from '@/lib/hq/host'
 import { waitForFailureTarget } from '@/lib/login-refusal-timing'
-import { clearLoginFailures, loginLockedFor, loginThrottleKeys, recordLoginFailure } from '@/lib/login-throttle'
+import { clearLoginFailures, issueKnownDevice, KNOWN_DEVICE_MAX_AGE_SECONDS, knownDeviceCookieName, loginLockedFor, loginThrottleKeys, readKnownDevice, recordLoginFailure } from '@/lib/login-throttle'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 import { createServiceClient } from '@/lib/supabase/service'
 import { writeSessionCookies } from '@/lib/supabase/session-refresh'
@@ -32,7 +32,9 @@ export async function POST(req: NextRequest) {
   if (!email || !password) return back('wrong')
 
   const admin = createServiceClient()
-  const keys = loginThrottleKeys(email, clientIpFromRequest(req))
+  // A browser that signed in here before answers only for its own tries, so a stranger guessing can't keep an owner out.
+  const deviceId = readKnownDevice(req.cookies.get(knownDeviceCookieName(email))?.value, email)
+  const keys = loginThrottleKeys(email, clientIpFromRequest(req), deviceId)
   if ((await loginLockedFor(admin, keys)) > 0) return back('wait')
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } })
@@ -55,6 +57,8 @@ export async function POST(req: NextRequest) {
 
   await clearLoginFailures(admin, keys)
   const res = go('/hq/two-step')
+  const device = issueKnownDevice(email, deviceId)
+  if (device) res.cookies.set(device.name, device.value, { path: '/api/hq/login', httpOnly: true, secure: req.url.startsWith('https'), sameSite: 'lax', maxAge: KNOWN_DEVICE_MAX_AGE_SECONDS })
   writeSessionCookies(res, req.cookies.getAll().map((c) => c.name), data.session, req.url.startsWith('https'))
   return res
 }

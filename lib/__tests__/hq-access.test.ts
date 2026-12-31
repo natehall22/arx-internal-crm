@@ -33,7 +33,8 @@ jest.mock('@/lib/supabase/service', () => ({
     rpc: async () => ({ data: null, error: null }),
   }),
 }))
-jest.mock('@/lib/login-throttle', () => ({ loginThrottleKeys: () => ({}), loginLockedFor: async () => 0, recordLoginFailure: jest.fn(async () => 0), clearLoginFailures: jest.fn(async () => undefined) }))
+const usedKeys: Array<{ knownDevice: boolean }> = []
+jest.mock('@/lib/login-throttle', () => ({ ...jest.requireActual('@/lib/login-throttle'), loginThrottleKeys: (...a: [string, string, string | null]) => { const k = jest.requireActual('@/lib/login-throttle').loginThrottleKeys(...a); usedKeys.push(k); return k }, loginLockedFor: async () => 0, recordLoginFailure: jest.fn(async () => 0), clearLoginFailures: jest.fn(async () => undefined) }))
 jest.mock('@/lib/login-refusal-timing', () => ({ waitForFailureTarget: async () => undefined }))
 
 import { POST as login } from '@/app/api/hq/login/route'
@@ -124,12 +125,20 @@ describe('every page and every route asks', () => {
 })
 
 describe('signing in', () => {
-  const send = () => {
+  const send = (cookie = '') => {
     const body = new FormData()
     body.set('email', 'nathan@product.test')
     body.set('password', 'right')
-    return login(new NextRequest(`https://hq.${BASE}/api/hq/login`, { method: 'POST', body, headers: { host: `hq.${BASE}` } }))
+    return login(new NextRequest(`https://hq.${BASE}/api/hq/login`, { method: 'POST', body, headers: { host: `hq.${BASE}`, ...(cookie ? { cookie } : {}) } }))
   }
+  it('a browser that signed in before answers only for its own tries, so a stranger cannot lock an owner out', async () => {
+    usedKeys.length = 0
+    const device = (await send()).headers.getSetCookie().find((c) => c.includes('Path=/api/hq/login'))!
+    expect(device).toMatch(/HttpOnly/i)
+    await send(device.split(';')[0])
+    await send('forged=1')
+    expect(usedKeys.map((k) => k.knownDevice)).toEqual([false, true, false])
+  })
   it('goes to the code step with a cookie for this address alone', async () => {
     const res = await send()
     expect(res.headers.get('location')).toBe('/hq/two-step')

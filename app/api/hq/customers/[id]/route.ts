@@ -11,5 +11,5 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   const body: unknown = await request.json().catch(() => null)
   if (!body || typeof body !== 'object' || Array.isArray(body)) return hqJson({ error: 'Invalid request' }, 400)
   const r = await saveCard(createServiceClient(), person, params.id, body as Record<string, unknown>)
-  return r.ok ? hqJson({ ok: true }) : hqJson({ error: r.error }, r.status)
+  return r.ok ? hqJson({ ok: true, key: r.key }) : hqJson({ error: r.error }, r.status)
 }

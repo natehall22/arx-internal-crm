@@ -6,7 +6,7 @@
  * The tables come with migration 202612300900. Until it is applied every read answers `ready: false` and every write says so.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 
 import type { HqPerson } from '@/lib/hq/access'
 import { listCompanyFacts, type CompanyFacts } from '@/lib/hq/facts'
@@ -26,12 +26,14 @@ export type HqAccount = SetupDays & {
   contact_name: string | null
   contact_email: string | null
   contact_phone: string | null
+  already_on: string | null
+  ended_on: string | null
   created_at: string
 }
 export type HqNote = { id: string; account_id: string; kind: 'call' | 'note' | 'ask' | 'change'; body: string; happened_on: string; created_at: string; created_by: string; done_at: string | null; done_by: string | null }
 export type HqRequest = { id: string; source: 'website' | 'by_hand'; name: string; company: string; email: string | null; phone: string | null; details: string | null; created_at: string }
 
-const ACCOUNT_COLUMNS = 'id, org_id, name, start_date, price_cents, contact_name, contact_email, contact_phone, moved_on, set_up_on, trained_on, first_bill_on, created_at'
+const ACCOUNT_COLUMNS = 'id, org_id, name, start_date, price_cents, contact_name, contact_email, contact_phone, moved_on, set_up_on, trained_on, first_bill_on, already_on, ended_on, created_at'
 
 export type Refused = { ok: false; status: number; error: string }
 type Done<T = object> = ({ ok: true } & T) | Refused
@@ -82,11 +84,12 @@ export async function loadCustomers(admin: SupabaseClient, now: Date = new Date(
 
   const one = (f: CompanyFacts | null, a: HqAccount | null): HqCustomer => {
     const lastCallOn = a ? lastCall.get(a.id) ?? null : null
+    const madeOn = a ? ymdInZone(new Date(a.created_at), DEFAULT_TIMEZONE) : ''
     const state = {
-      card: a ? { startDate: a.start_date, steps: a, madeOn: ymdInZone(new Date(a.created_at), DEFAULT_TIMEZONE), lastCallOn } : null,
-      usage: f ? { people: f.people, lastUsedOn: f.lastUsedAt ? ymdInZone(new Date(f.lastUsedAt), DEFAULT_TIMEZONE) : null } : null,
+      card: a ? { startDate: a.start_date, steps: a, madeOn, lastCallOn, alreadyOn: a.already_on, endedOn: a.ended_on } : null,
+      usage: f ? { people: f.people, peopleLately: f.peopleLately, lastUsedOn: f.lastUsedAt ? ymdInZone(new Date(f.lastUsedAt), DEFAULT_TIMEZONE) : null } : null,
     }
-    return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: ready ? setupLabel(state) : 'Not set up yet', lastCallOn, nextCallOn: a ? nextCallOn(a.start_date, lastCallOn) : null, openAsks: a ? asks.get(a.id) ?? 0 : 0, flags: flagsFor(state, today) }
+    return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: ready ? setupLabel(state) : 'Not set up yet', lastCallOn, nextCallOn: a && !a.ended_on ? nextCallOn(a.start_date, lastCallOn, madeOn) : null, openAsks: a ? asks.get(a.id) ?? 0 : 0, flags: flagsFor(state, today) }
   }
   const byOrg = new Map(accounts.filter((a) => a.org_id).map((a) => [a.org_id as string, a]))
   const known = new Set(facts.map((f) => f.orgId))
@@ -110,7 +113,7 @@ export async function loadRequests(admin: SupabaseClient): Promise<{ ready: bool
 /* ------------------------------- writing ------------------------------- */
 
 /** The card behind a page's key: its own id, or the company's. A real company with no card yet gets one here. */
-async function cardFor(admin: SupabaseClient, by: HqPerson, key: unknown): Promise<Done<{ account: HqAccount }>> {
+async function cardFor(admin: SupabaseClient, by: HqPerson, key: unknown, make = true): Promise<Done<{ account: HqAccount }>> {
   if (!isId(key)) return no(404, 'No such customer')
   const find = async () => {
     // org-scope-ok: HQ's own cards (see the top of this file)
@@ -122,7 +125,7 @@ async function cardFor(admin: SupabaseClient, by: HqPerson, key: unknown): Promi
   const found = await find()
   if (found.error) return dbRefusal('card not readable', found.error)
   if (found.data) return { ok: true, account: found.data as HqAccount }
-  const company = (await listCompanyFacts(admin)).find((f) => f.orgId === key)
+  const company = make ? (await listCompanyFacts(admin)).find((f) => f.orgId === key) : null
   if (!company) return no(404, 'No such customer')
   const made = await admin.from('hq_accounts').insert({ org_id: company.orgId, name: company.name.slice(0, 160), created_by: by.name })
   // 23505: the other owner made it a moment ago; theirs is the card.
@@ -134,51 +137,72 @@ async function cardFor(admin: SupabaseClient, by: HqPerson, key: unknown): Promi
 
 const text = (v: unknown, max: number): string | null | undefined => (v === null ? null : typeof v !== 'string' || v.trim().length > max ? undefined : v.trim() || null)
 
-const TEXT_FIELDS = { contact_name: ['Contact', 160], contact_email: ['Email', 254], contact_phone: ['Phone', 40] } as const
+const TEXT_FIELDS = { name: ['Name', 160], contact_name: ['Contact', 160], contact_email: ['Email', 254], contact_phone: ['Phone', 40] } as const
+const DAY_FIELDS: ReadonlyArray<readonly [keyof HqAccount, string]> = [['start_date', 'Start date'], ['already_on', 'Already set up'], ['ended_on', 'No longer a customer'], ...SETUP_STEPS.map((s) => [s.key, s.label] as const)]
 
-/** Change a card. Only what is named changes; each change is written in the card's history. */
-export async function saveCard(admin: SupabaseClient, by: HqPerson, key: unknown, input: Record<string, unknown>, now: Date = new Date()): Promise<Done> {
-  const patch: Record<string, unknown> = {}
-  const said: string[] = []
-  for (const [k, [label, max]] of Object.entries(TEXT_FIELDS)) {
-    if (!(k in input)) continue
-    const v = text(input[k], max)
-    if (v === undefined) return no(400, `${label} is too long`)
-    patch[k] = v
-    said.push(v ? `${label}: ${v}` : `${label} cleared`)
+/** A line in the card's history. Tried twice: it is the only place an old value is kept. */
+async function writeHistory(admin: SupabaseClient, by: HqPerson, accountId: string, body: string, now: Date): Promise<void> {
+  const row = { id: randomUUID(), account_id: accountId, kind: 'change', body: body.slice(0, 4500), happened_on: hqToday(now), created_by: by.name }
+  const first = await admin.from('hq_notes').insert(row)
+  const last = first.error ? await admin.from('hq_notes').insert(row) : first
+  if (last.error && last.error.code !== '23505') console.error('[hq] change saved but not written in the history', last.error.message)
+}
+
+/**
+ * Change a card. Only what is named changes, and the history keeps the old value beside the new one. `orgId` ties the card to a CRM, or with
+ * null unties it: both are HQ's own link, and nothing in the company changes. Answers the card's own id, which always finds its page.
+ */
+export async function saveCard(admin: SupabaseClient, by: HqPerson, key: unknown, input: Record<string, unknown>, now: Date = new Date()): Promise<Done<{ key: string }>> {
+  const want: Array<{ column: keyof HqAccount; label: string; value: string | number | null; say: (v: unknown) => string }> = []
+  const words = (v: unknown) => String(v)
+  for (const [column, [label, max]] of Object.entries(TEXT_FIELDS)) {
+    if (!(column in input)) continue
+    const value = text(input[column], max)
+    if (value === undefined) return no(400, `${label} is too long`)
+    if (column === 'name' && !value) return no(400, 'A customer needs a name')
+    want.push({ column: column as keyof HqAccount, label, value, say: words })
   }
-  for (const [k, label] of [['start_date', 'Start date'], ...SETUP_STEPS.map((s) => [s.key, s.label])]) {
-    if (!(k in input)) continue
-    const v = input[k] === '' ? null : input[k]
-    if (v !== null && !isDay(v)) return no(400, `${label}: pick a day`)
-    patch[k] = v
-    said.push(v ? `${label}: ${dayLabel(v)}` : `${label} cleared`)
+  for (const [column, label] of DAY_FIELDS) {
+    if (!(column in input)) continue
+    const value = input[column] === '' ? null : input[column]
+    if (value !== null && !isDay(value)) return no(400, `${label}: pick a day`)
+    want.push({ column, label, value, say: (v) => dayLabel(String(v)) })
   }
   if ('price' in input) {
     const cents = parsePrice(input.price)
     if (cents === undefined) return no(400, 'Type the price as a number, like 399')
-    patch.price_cents = cents
-    said.push(`Price: ${priceLabel(cents)}`)
+    want.push({ column: 'price_cents', label: 'Price', value: cents, say: (v) => priceLabel(Number(v)) })
   }
-  if ('orgId' in input) {
-    const company = isId(input.orgId) ? (await listCompanyFacts(admin, now)).find((f) => f.orgId === input.orgId) : null
-    if (!company) return no(400, 'Pick their CRM from the list')
-    patch.org_id = company.orgId
-    said.push(`Tied to its CRM: ${company.name}`)
-  }
-  if (said.length === 0) return no(400, 'Nothing to save')
+  const linking = 'orgId' in input
+  const untie = linking && input.orgId === null
+  if (want.length === 0 && !linking) return no(400, 'Nothing to save')
+  const companies = linking ? await listCompanyFacts(admin, now) : []
+  const company = untie ? null : companies.find((f) => f.orgId === input.orgId)
+  if (linking && !untie && !company) return no(400, 'Pick their CRM from the list')
 
-  const card = await cardFor(admin, by, key)
+  // Untying never makes a card: a second tap finds none under the company, and that is the answer.
+  const card = await cardFor(admin, by, key, !untie)
   if (!card.ok) return card
-  if (patch.org_id && card.account.org_id && card.account.org_id !== patch.org_id) return no(409, 'This customer is already tied to a CRM')
+  const { account } = card
+  if (company && account.org_id && account.org_id !== company.orgId) return no(409, 'This customer is already tied to a CRM. Untie it first.')
+
+  const changed = want.filter((w) => account[w.column] !== w.value)
+  const relink = linking && account.org_id !== (company?.orgId ?? null)
+  if (changed.length === 0 && !relink) return { ok: true, key: account.id }
+  const patch: Record<string, unknown> = Object.fromEntries(changed.map((w) => [w.column, w.value]))
+  if (relink) patch.org_id = company?.orgId ?? null
   // org-scope-ok: HQ's own card, by its id
-  const { data, error } = await admin.from('hq_accounts').update(patch).eq('id', card.account.id).select('id')
-  if (error?.code === '23505') return no(409, 'That CRM already has its own customer page')
+  const saving = admin.from('hq_accounts').update(patch).eq('id', account.id)
+  // A link is changed only from what was just read, so two people at once can't undo each other unseen.
+  const { data, error } = await (!relink ? saving : account.org_id ? saving.eq('org_id', account.org_id) : saving.is('org_id', null)).select('id')
+  if (error?.code === '23505') return no(409, 'That CRM already has its own customer page. Untie it there first.')
   if (error) return dbRefusal('card not saved', error)
-  if (!data?.length) return no(404, 'No such customer')
-  const log = await admin.from('hq_notes').insert({ id: randomUUID(), account_id: card.account.id, kind: 'change', body: said.join('. ').slice(0, 4000), happened_on: hqToday(now), created_by: by.name })
-  if (log.error) console.error('[hq] change saved but not written in the history', log.error.message)
-  return { ok: true }
+  if (!data?.length) return no(409, 'Somebody changed this a moment ago. Open the page again.')
+
+  const said = changed.map((w) => `${w.label}: ${account[w.column] === null ? 'blank' : w.say(account[w.column])} → ${w.value === null ? 'blank' : w.say(w.value)}`)
+  if (relink) said.push(company ? `Tied to the CRM of ${company.name}` : `Untied from the CRM of ${companies.find((f) => f.orgId === account.org_id)?.name ?? 'a company'}`)
+  await writeHistory(admin, by, account.id, said.join('. '), now)
+  return { ok: true, key: account.id }
 }
 
 /** A check-in call, a note, or something they asked for. `id` comes from the form: a second tap finds the first one saved. */
@@ -203,6 +227,35 @@ export async function addNote(admin: SupabaseClient, by: HqPerson, key: unknown,
   return f.account_id === card.account.id && f.kind === kind && f.body === body && f.happened_on === on ? { ok: true } : no(409, 'Your first version was already saved. Open the page again to see it.')
 }
 
+const NOTE_NAME = { call: 'the check-in call', note: 'the note', ask: 'what they asked for' } as const
+
+/**
+ * Put a note's day or words right. `was` is what the person saw when they opened it: if somebody changed it since, nothing is saved. The old
+ * words go into the history FIRST (`change_id`, one per opened form, so a second try adds no second line), and only then are they replaced.
+ */
+export async function correctNote(admin: SupabaseClient, by: HqPerson, key: unknown, input: Record<string, unknown>, now: Date = new Date()): Promise<Done> {
+  const { id, change_id: changeId, happened_on: on } = input
+  const was = (input.was ?? {}) as { body?: unknown; happened_on?: unknown }
+  if (!isId(id) || !isId(changeId)) return no(400, 'Invalid request')
+  const body = text(input.body, 4000)
+  if (!body) return no(400, body === undefined ? 'That is too long' : 'Write something first')
+  if (!isDay(on)) return no(400, 'Pick a day')
+  if (on > hqToday(now)) return no(400, 'That day has not come yet')
+  const card = await cardFor(admin, by, key, false)
+  if (!card.ok) return card
+  const { data, error } = await admin.from('hq_notes').select('id, kind, body, happened_on').eq('id', id).eq('account_id', card.account.id).maybeSingle()
+  if (error) return dbRefusal('note not readable', error)
+  const note = data as Pick<HqNote, 'id' | 'kind' | 'body' | 'happened_on'> | null
+  if (!note || note.kind === 'change') return no(404, 'Not found')
+  if (note.body === body && note.happened_on === on) return { ok: true }
+  if (note.body !== was.body || note.happened_on !== was.happened_on) return no(409, 'Somebody changed this a moment ago. Open the page again.')
+  const kept = await admin.from('hq_notes').insert({ id: changeId, account_id: card.account.id, kind: 'change', body: `Corrected ${NOTE_NAME[note.kind]}. Before, on ${dayLabel(note.happened_on)}: ${note.body}`, happened_on: hqToday(now), created_by: by.name })
+  if (kept.error && kept.error.code !== '23505') return dbRefusal('old words not kept', kept.error)
+  const saved = await admin.from('hq_notes').update({ body, happened_on: on }).eq('id', id).eq('account_id', card.account.id).eq('body', note.body).eq('happened_on', note.happened_on).select('id')
+  if (saved.error) return dbRefusal('note not corrected', saved.error)
+  return saved.data?.length ? { ok: true } : no(409, 'Somebody changed this a moment ago. Open the page again.')
+}
+
 /** "They asked for" done, or open again. */
 export async function setAskDone(admin: SupabaseClient, by: HqPerson, key: unknown, noteId: unknown, done: unknown, now: Date = new Date()): Promise<Done> {
   if (!isId(noteId) || typeof done !== 'boolean') return no(400, 'Invalid request')
@@ -211,6 +264,30 @@ export async function setAskDone(admin: SupabaseClient, by: HqPerson, key: unkno
   const { data, error } = await admin.from('hq_notes').update({ done_at: done ? now.toISOString() : null, done_by: done ? by.name : null }).eq('id', noteId).eq('account_id', card.account.id).eq('kind', 'ask').select('id')
   if (error) return dbRefusal('ask not saved', error)
   return data?.length ? { ok: true } : no(404, 'Not found')
+}
+
+/** How long the website may wait for HQ's copy. The visitor's own answer never depends on it. */
+const WEBSITE_WAIT_MS = 1500
+
+/**
+ * HQ's copy of a website request. Never throws and never holds the visitor up. The same person asking again for the same company while the
+ * first request is still open adds nothing; two sends at the same moment get the same id, so the second is refused by the database.
+ */
+export async function keepWebsiteRequest(admin: SupabaseClient, input: { name: string; company: string; email: string; phone: string; details: string }, waitMs = WEBSITE_WAIT_MS): Promise<void> {
+  const keep = async (): Promise<string | null> => {
+    const open = await admin.from('hq_people_requests').select('company').eq('source', 'website').eq('email', input.email).is('closed_at', null).limit(50)
+    if (open.error) return open.error.message
+    const company = input.company.toLowerCase()
+    if (((open.data as Array<{ company: string }> | null) ?? []).some((r) => r.company.toLowerCase() === company)) return null
+    const h = createHash('sha256').update(JSON.stringify([input.email, company, Math.floor(Date.now() / 600_000)])).digest('hex')
+    const r = await addRequest(admin, 'website', { ...input, id: `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}` })
+    return r.ok ? null : r.error
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve('too slow'), waitMs) })
+  const problem = await Promise.race([keep().catch((e: unknown) => String(e)), late])
+  clearTimeout(timer)
+  if (problem) console.error('[hq] walkthrough request emailed but not kept', problem)
 }
 
 export type NewRequest = { id?: unknown; name: unknown; company: unknown; email?: unknown; phone?: unknown; details?: unknown }

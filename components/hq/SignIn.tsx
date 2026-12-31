@@ -14,13 +14,15 @@ const PROBLEM: Record<string, string> = {
 
 export function SignInFrame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main data-light-only className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 bg-surface-subtle px-4 py-8 text-ink">
-      <p className="flex items-center gap-2 text-ui-lg font-semibold"><ProductLogo surface="page" className="h-7" /> HQ</p>
-      <Card>
-        <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </main>
+    <div className="min-h-screen bg-surface-subtle text-ink">
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 px-4 py-8">
+        <p className="flex items-center justify-center gap-2 text-ui-section font-semibold"><ProductLogo surface="page" className="h-8" /> HQ</p>
+        <Card data-tint="none">
+          <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+          <CardContent>{children}</CardContent>
+        </Card>
+      </main>
+    </div>
   )
 }
 

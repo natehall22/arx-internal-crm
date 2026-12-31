@@ -52,11 +52,18 @@ export async function isPlatformStaff(admin: SupabaseClient, userId: string | nu
   }
 }
 
-/** The company's live support access right now: always-on, a grant that is neither ended nor expired, or null. */
+/** The company's live support access right now: always-on, a grant that is neither ended nor expired, or null. A failed read is null (no access). */
 export async function liveSupportAccess(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<LiveAccess | null> {
+  const r = await readSupportAccess(admin, orgId, now)
+  return r === 'unreadable' ? null : r
+}
+
+/** The same answer, with a failed read told apart. Only for SAYING whether it is on; every decision to let someone in uses `liveSupportAccess`. */
+export async function readSupportAccess(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<LiveAccess | null | 'unreadable'> {
   try {
     const { data: org, error } = await admin.from('orgs').select('id, support_access_always').eq('id', orgId).maybeSingle()
-    if (error || !org) return null
+    if (error) return 'unreadable'
+    if (!org) return null
     if ((org as { support_access_always?: boolean | null }).support_access_always === true) return { kind: 'always' }
     const { data: grants, error: gErr } = await admin
       .from('support_access_grants')
@@ -66,10 +73,11 @@ export async function liveSupportAccess(admin: SupabaseClient, orgId: string, no
       .gt('expires_at', now.toISOString())
       .order('expires_at', { ascending: false })
       .limit(1)
-    if (gErr || !grants?.length) return null
+    if (gErr) return 'unreadable'
+    if (!grants?.length) return null
     return { kind: 'grant', expiresAt: String((grants[0] as { expires_at: string }).expires_at) }
   } catch {
-    return null
+    return 'unreadable'
   }
 }
 

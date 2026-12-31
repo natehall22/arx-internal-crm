@@ -2,7 +2,8 @@ import { flagsFor, isDay, nextCallOn, parsePrice, priceLabel, setupLabel, type C
 
 const none: SetupDays = { moved_on: null, set_up_on: null, trained_on: null, first_bill_on: null }
 const done: SetupDays = { moved_on: '2026-12-20', set_up_on: '2026-12-22', trained_on: '2026-12-29', first_bill_on: '2027-01-04' }
-const state = (card: Partial<NonNullable<CustomerState['card']>> | null, lastUsedOn: string | null = '2027-01-10', people = 3): CustomerState => ({ card: card && { startDate: '2027-01-04', steps: done, madeOn: '2026-12-15', lastCallOn: null, ...card }, usage: { people, lastUsedOn } })
+/** `lately` follows the last day used unless a test says otherwise, as the counts do. */
+const state = (card: Partial<NonNullable<CustomerState['card']>> | null, lastUsedOn: string | null = '2027-01-10', people = 3, peopleLately = 0): CustomerState => ({ card: card && { startDate: '2027-01-04', steps: done, madeOn: '2026-12-15', lastCallOn: null, alreadyOn: null, endedOn: null, ...card }, usage: { people, peopleLately, lastUsedOn } })
 const kinds = (s: CustomerState, today: string) => flagsFor(s, today).map((f) => f.kind)
 
 describe('the next check-in call', () => {
@@ -15,7 +16,14 @@ describe('the next check-in call', () => {
     ['2027-01-04', '2028-01-04', '2028-04-04'], // then quarterly
     ['2027-01-04', '2028-04-10', '2028-07-10'],
     [null, '2027-02-06', null],
-  ])('start %s, last call %s: %s', (start, last, next) => expect(nextCallOn(start, last)).toBe(next))
+  ])('start %s, last call %s: %s', (start, last, next) => expect(nextCallOn(start, last, '2026-12-15')).toBe(next))
+  it.each([
+    ['2026-03-10', null, '2026-12-31', '2027-01-10'], // running for months before its card: the first one after it
+    ['2026-03-31', null, '2026-12-31', '2026-12-31'], // due the very day the card was made
+    ['2026-01-31', null, '2026-06-01', '2026-06-30'], // the 31st is not lost in a short month
+    ['2024-03-10', null, '2026-12-31', '2027-03-10'], // past its first year: quarterly
+    ['2026-03-10', '2026-05-01', '2026-12-31', '2027-01-01'], // an old call written down afterwards makes no old debt
+  ])('start %s, last call %s, card made %s: %s', (start, last, made, next) => expect(nextCallOn(start, last, made)).toBe(next))
 })
 
 describe('what needs us', () => {
@@ -31,18 +39,32 @@ describe('what needs us', () => {
     expect(flagsFor(s({}), '2026-12-22')).toEqual([{ kind: 'setup', text: 'Setup has not moved for 7 days: move their data' }])
     expect(kinds(s({ moved_on: '2026-12-22' }), '2026-12-28')).toEqual([])
   })
-  it('started with setup open is said at once; only the first bill left before the start date is waiting, not stuck', () => {
-    expect(flagsFor(state({ steps: { ...done, trained_on: null, first_bill_on: null } }), '2027-01-04')[0].text).toBe('Already started, still to do: train their people')
-    const billLeft = state({ startDate: '2027-02-01', steps: { ...done, first_bill_on: null } })
-    expect(kinds(billLeft, '2027-01-10')).toEqual([])
-    expect(kinds(billLeft, '2027-02-01')).toContain('setup')
+  it('started with setup open is said at once; with only the bill left it is the bill that is due, never "not moved"', () => {
+    expect(flagsFor(state({ steps: { ...done, trained_on: null, first_bill_on: null } }), '2027-01-04')[0]).toEqual({ kind: 'setup', text: 'Already started, still to do: train their people' })
+    const billLeft = state({ steps: { ...done, first_bill_on: null } }, '2027-01-04', 3, 3)
+    expect(flagsFor(billLeft, '2027-01-03')).toEqual([])
+    expect(flagsFor(billLeft, '2027-01-04')).toEqual([{ kind: 'bill', text: 'First bill is due' }])
+    expect(flagsFor(billLeft, '2027-01-06')).toEqual([{ kind: 'bill', text: 'First bill is 2 days late' }])
   })
-  it('quiet after 7 days without anyone, but not while still being set up', () => {
-    expect(kinds(state({}, '2027-01-10'), '2027-01-16')).toEqual([])
-    expect(flagsFor(state({}, '2027-01-10'), '2027-01-17')).toEqual([{ kind: 'quiet', text: 'Nobody has used it for 7 days' }])
+  it('a company that was already running: one tap, and it is never stuck; undone, the steps are back', () => {
+    const running = { steps: none, startDate: null, madeOn: '2026-12-31' }
+    expect(kinds(state(running, '2027-01-20', 3, 3), '2027-01-20')).toEqual(['setup'])
+    expect(kinds(state({ ...running, alreadyOn: '2026-12-31' }, '2027-01-20', 3, 3), '2027-01-20')).toEqual([])
+    expect(setupLabel(state({ ...running, alreadyOn: '2026-12-31' }))).toBe('Done')
+  })
+  it('quiet is exactly "nobody used it this week", but not while still being set up', () => {
+    expect(kinds(state({}, '2027-01-10', 3, 1), '2027-01-17')).toEqual([])
+    expect(flagsFor(state({}, '2027-01-10', 3, 0), '2027-01-17')).toEqual([{ kind: 'quiet', text: 'Nobody has used it for 7 days' }])
     expect(kinds(state({ startDate: null, steps: { ...none, moved_on: '2027-01-16' } }, null), '2027-01-17')).toEqual([])
     expect(kinds(state(null, null), '2027-01-17')).toEqual(['quiet'])
     expect(kinds({ card: null, usage: null }, '2027-01-17')).toEqual([])
+  })
+  it('started, and nobody was ever added', () => {
+    expect(flagsFor(state({}, null, 0), '2027-01-04')).toEqual([{ kind: 'quiet', text: 'Nobody has been added to their CRM yet' }])
+    expect(kinds(state({ steps: { ...done, first_bill_on: null } }, null, 0), '2027-01-03')).not.toContain('quiet')
+  })
+  it('no longer a customer: nothing is said about them, whatever is late', () => {
+    expect(flagsFor(state({ endedOn: '2027-01-20', steps: none }, null, 0), '2027-06-01')).toEqual([])
   })
 })
 
