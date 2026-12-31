@@ -14,7 +14,10 @@ import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import MoveHistory from '@/components/schedule/MoveHistory'
-import RollButton, { type RollOutcome } from '@/components/schedule/RollButton'
+import RollButton, { postRoll, type RollOutcome } from '@/components/schedule/RollButton'
+import { formatDateWeekday } from '@/lib/format'
+import type { InstallDays } from '@/lib/job-trades'
+import { toast } from '@/components/ui/toast'
 import type { RollReason } from '@/lib/work-order-rolls'
 
 /** A row returned by GET /api/ops/jobs/[id]/trades, plus `label` (the company's name for the trade). */
@@ -43,6 +46,12 @@ export interface JobTradeView {
   roll_count?: number
   /** Server says this trade may be rolled (scheduled, and not day 2+ of a multi-day crew). */
   can_roll?: boolean
+  /** Its last day passed, it is not done and the job is open (only where Roll is offered). */
+  roll_late?: boolean
+  /** The day a roll lands on (the server's). */
+  roll_to?: string
+  /** A multi-day crew past its last day: the "days left" answers. */
+  roll_days?: InstallDays[] | null
 }
 
 interface Props {
@@ -52,6 +61,10 @@ interface Props {
   readOnly?: boolean
   /** Bumped by the page's and the file header's "Schedule the crew": open the dialog when exactly one crew has no day, else stay on the list. */
   scheduleAsk?: number
+  /** Bumped after the page's header rolled a crew: read the crews again. */
+  reloadAsk?: number
+  /** The job's "Rolled N×" (all its crews), read with the crews. */
+  onJobRolls?: (count: number) => void
   /** Called after any change, and with the loaded list, so the page can refresh job status. */
   onTradesChange?: (trades: JobTradeView[], changed: boolean) => void
   /** The crews could not be read: the page stops waiting for them. */
@@ -84,10 +97,11 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, onLoadFailed, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, onLoadFailed, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, 'data-fix': dataFix, scheduleAsk = 0, reloadAsk = 0, onJobRolls }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
+  const [rollToday, setRollToday] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [subs, setSubs] = useState<SubContractor[]>([])
@@ -117,6 +131,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         setTrades(list)
         setCanEdit(Boolean(data?.canEdit))
         setRollEnabled(Boolean(data?.rollEnabled))
+        setRollToday(typeof data?.roll_today === 'string' ? data.roll_today : null)
+        onJobRolls?.(Number(data?.job_rolls) || 0)
         setLoadError(null)
         onTradesChange?.(list, changed)
       } catch (e) {
@@ -126,12 +142,16 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         setLoading(false)
       }
     },
-    [jobId, onTradesChange, onLoadFailed]
+    [jobId, onTradesChange, onLoadFailed, onJobRolls]
   )
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (reloadAsk) void load(true)
+  }, [reloadAsk]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editable = canEdit && !readOnly
 
@@ -199,12 +219,14 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   }
 
   /** "Not ready — roll": the next working day for this crew (the server picks it), through the one schedule writer. */
-  async function roll(t: JobTradeView, reason: RollReason | null): Promise<RollOutcome> {
-    const res = await fetch(`/api/ops/work-orders/${t.id}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, from: t.scheduled_date }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }
-    if (!res || !res.ok || !out.to) return { ok: false, error: out.error || 'Could not roll' }
-    await load(true)
-    return { ok: true, to: out.to }
+  async function roll(t: JobTradeView, reason: RollReason | null, daysLeft?: InstallDays): Promise<RollOutcome> {
+    const out = await postRoll(t, reason, daysLeft)
+    if (out.ok) {
+      // `rollToday` is sent only with the company's `lateRolls` switch.
+      if (rollToday) toast.success(`${t.label} rolled to ${formatDateWeekday(out.to)}`)
+      await load(true)
+    }
+    return out
   }
 
   async function unschedule(t: JobTradeView) {
@@ -332,7 +354,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                     {t.calendar_sync_error && (
                       <p className="mt-0.5 text-sm font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
-                    {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
+                    {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" late={rollToday !== null} /> : null}
                   </div>
                 </div>
 
@@ -358,6 +380,9 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Mark done
                       </button>
                     )}
+                    {!done && t.roll_late && t.can_roll && t.roll_to ? (
+                      <RollButton compact label={`Roll to ${formatDateWeekday(t.roll_to)}`} days={t.roll_days} onRoll={(r, d) => roll(t, r, d)} />
+                    ) : null}
                     {done && (
                       <button
                         type="button"
@@ -384,7 +409,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                               Copy crew photo link
                             </button>
                           )}
-                          {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
+                          {rollEnabled && !done && !t.roll_late && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
                           {!done && t.scheduled_date && (
                             <button
                               type="button"
@@ -508,6 +533,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       {scheduling && (
         <ScheduleJobModal
           trade={scheduling}
+          rollToday={rollToday}
           jobLabel={jobLabel}
           subs={subs}
           onClose={() => setScheduling(null)}

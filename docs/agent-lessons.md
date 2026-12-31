@@ -594,3 +594,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-31 · A filter fed by a read that can fail must not filter when it failed ("—" that emptied the board when tapped). Render the failed state and tap it.
 - 2026-12-31 · Matching screens by their label words: grep the real labels and test those exact strings ("Owes (office)" slipped past `owed?`), and test a label carrying two words ("Drafts overdue").
 - 2026-12-31 · A new icon or decoration in a shared part reaches paper too: give it `print:hidden` and test it.
+- 2026-12-31 · A rule that reads a date change also reads its Undo. Run every Undo through the rule in both directions (later then back, earlier then back), plus past → past; an Undo that goes later looked like a roll and added one to the job.
+- 2026-12-31 · When a feature goes behind a switch, compare every shared helper's callers with main while it is OFF: a widened `canRollTrade` changed a second route nobody had gated.

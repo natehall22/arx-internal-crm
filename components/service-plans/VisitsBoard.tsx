@@ -87,7 +87,7 @@ const focusLabels = (visits: string, current: boolean): Record<VisitFocus, strin
  * `initialFrom`: the first day of the week to open (the page gives the company's week start, as Week uses). `initialFocus`: a
  * ticker tile's list (?focus=). `linked`: a link named the week or the list, so remembered filters are not applied over it.
  */
-export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay, dayHours = DEFAULT_CREW_DAY_HOURS, today: companyToday }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number; /** The company's crew day, for the Move sheet's room. */ dayHours?: number; /** The company's day: given, the board may open on the coming week as Week does. */ today?: string } = {}) {
+export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay, dayHours = DEFAULT_CREW_DAY_HOURS, today: companyToday, lateRolls = false }: { lateRolls?: boolean; initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number; /** The company's crew day, for the Move sheet's room. */ dayHours?: number; /** The company's day: given, the board may open on the coming week as Week does. */ today?: string } = {}) {
   // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
   const { visit: visitWord, visits: visitsWord } = useOrgProfile().terms
   // The address outlives the server's props (Back re-shows them as first sent), so a week named there wins.
@@ -582,7 +582,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                           {visitWindowLabel(v) ? <Badge tone="info">Arrive {visitWindowLabel(v)}</Badge> : null}
                           {v.result ? <span className={`rounded-full px-2.5 py-0.5 text-ui-sm font-semibold ${RESULT_TONE_CLASS[v.result.tone]}`}>{v.result.label}</span> : null}
                           {v.moved ? <Badge tone="warning">Moved from {formatDateWeekday(v.plannedDate)}</Badge> : null}
-                          <MoveHistory workOrderId={v.id} rolls={v.rolls} />
+                          <MoveHistory workOrderId={v.id} rolls={v.rolls} late={lateRolls} />
                           {canArrange && orderKey && v.status === 'scheduled' ? (
                             <span className="ml-auto flex items-center gap-1">
                               <span aria-hidden="true" className="hidden cursor-grab select-none px-1 text-ui-lg text-ink sm:inline" title="Drag to change the order">⋮⋮</span>

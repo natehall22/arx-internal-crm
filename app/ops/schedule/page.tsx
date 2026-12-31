@@ -54,8 +54,10 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   let visitsWeekStart: number | undefined
   let visitsDayHours: number | undefined
   let visitsToday: string | undefined
+  let lateRolls = false
   if (visits) {
-    const [zone, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
+    const [zone, crewDay, late] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id), isOrgFeatureOn(profile.org_id, 'lateRolls')])
+    lateRolls = late
     visitsWeekStart = crewDay.weekStartDay
     visitsDayHours = crewDay.hours
     visitsToday = ymdInZone(new Date(), zone)
@@ -91,7 +93,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : all ? (
           <AllWorkCalendar />
         ) : visits ? (
-          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}:${searchParams?.day ?? ''}`} today={visitsToday} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus || searchParams?.day)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+          <VisitsBoard lateRolls={lateRolls} key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}:${searchParams?.day ?? ''}`} today={visitsToday} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus || searchParams?.day)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (

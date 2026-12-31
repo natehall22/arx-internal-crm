@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { FEDERAL_HOLIDAY_KEYS } from '@/lib/company-holidays'
 import { autoRollTargetDay } from '@/lib/work-order-rolls'
 import { DEFAULT_NIGHTLY_SETTINGS, inRunWindow, parseNightlyPatch, readNightlySettings } from '@/lib/schedule-nightly'
 
@@ -63,7 +64,7 @@ describe('pure rules', () => {
     ['March: Monday after spring-forward', '2026-03-09', '2026-03-09'],
     ['March: Sunday of the change → Monday', '2026-03-08', '2026-03-09'],
     ['November: Sunday of fall-back → Monday', '2026-11-01', '2026-11-02'],
-  ])('%s', (_n, today, want) => expect(autoRollTargetDay(today)).toBe(want))
+  ])('%s', (_n, today, want) => expect(autoRollTargetDay(today, { off: FEDERAL_HOLIDAY_KEYS.map((h) => h.key), extra: [] })).toBe(want))
 
   it('settings default OFF; a bad hour is refused; the window is the hour plus two', () => {
     expect(readNightlySettings(undefined)).toEqual(DEFAULT_NIGHTLY_SETTINGS)

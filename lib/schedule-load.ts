@@ -6,7 +6,7 @@ import type { DayVisitRow, QueueTradeRow, ScheduledTradeRow } from '@/lib/dispat
 import type { CrewPapers } from '@/lib/trade-papers'
 
 export type ScheduleCrew = { id: string; name: string; services: string[]; phone: string | null; schedulingEmail: string | null; /** Send schedule can email them (`crewSendEmail`). */ canEmail?: boolean; /** Paper dates (switch `tradePapers`). */ papers?: CrewPapers }
-export type ScheduledRow = ScheduledTradeRow & { roll_count?: number; can_roll?: boolean; job_status?: string }
+export type ScheduledRow = ScheduledTradeRow & { roll_count?: number; job_status?: string }
 export type QueueRow = QueueTradeRow & { sold_at?: string | null }
 export type ScheduleData = {
   start: string

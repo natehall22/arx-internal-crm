@@ -8,6 +8,7 @@
  *   - ScheduleCard, MoveSheet, NotAssignedTray: the visuals.
  */
 import * as React from 'react'
+import Link from 'next/link'
 
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import PhoneLink from '@/components/PhoneLink'
@@ -17,7 +18,7 @@ import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import { CLAMP, LotLines } from '@/components/schedule/lot-lines'
 import { RollChips } from '@/components/schedule/RollButton'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { AddressFact, PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
@@ -65,12 +66,12 @@ import { INSTALL_DAY_OPTIONS, calendarDaySpan, formatInstallDays, installDaysOrD
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { alertClass, statusClass } from '@/lib/color-code'
 import { LAST_FILTER_VIEW, tradeColor } from '@/lib/schedule-filters'
-import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
 import { isNewWork, lastWorkDay, papersExpired, papersRefuse } from '@/lib/trade-papers'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import { weekdayOfYmd } from '@/lib/payroll-week-schedule'
-import type { RollReason } from '@/lib/work-order-rolls'
+import { needsDaysLeft, type RollReason } from '@/lib/work-order-rolls'
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Data (lib/schedule-load.ts)
@@ -854,6 +855,25 @@ export function initials(name: string): string {
 // Move… sheet (the phone's way, and the keyboard's): pick a day and a crew, see each crew's room that day
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** The Move sheet's roll. With `lateRolls`, a multi-day crew that already started is not offered a roll it would refuse. */
+function SheetRoll({ card, today, rolling, onStart, onPick }: { card: DispatchCard; today: string; rolling: boolean; onStart: () => void; onPick: (reason: RollReason | null) => void }) {
+  const lateRolls = useOrgFeatures().lateRolls
+  if (lateRolls && card.start && calendarDaySpan(card.installDays) > 1 && card.start < today) {
+    // Past its last day it needs the days left, which only the job page asks. In the middle of its days there is nothing to offer.
+    return card.jobId && needsDaysLeft({ scheduled_date: card.start, install_days: card.installDays }, today) ? (
+      <Link href={`/ops/jobs/${card.jobId}?tab=crews`} className={buttonVariants({ variant: 'secondary' })}>Roll it from the job</Link>
+    ) : null
+  }
+  return rolling ? (
+    <div>
+      <p className="mb-2 text-ui-sm text-ink">Moves to the crew’s next working day. Why?</p>
+      <RollChips onPick={onPick} />
+    </div>
+  ) : (
+    <Button variant="secondary" onClick={onStart}>Not ready — roll</Button>
+  )
+}
+
 export function MoveSheet({
   card,
   fromDay,
@@ -1087,16 +1107,7 @@ export function MoveSheet({
         {onOpenRecord ? <Button variant="secondary" onClick={() => onOpenRecord(card)}>{card.kind === 'visit' ? 'Open visit' : 'Open job'}</Button> : null}
         {card.kind === 'trade' && card.start && (onUnschedule || (rollEnabled && onRoll)) ? (
           <div className="flex flex-col gap-2 border-t border-surface-line pt-3">
-            {rollEnabled && onRoll && card.start <= today ? (
-              rolling ? (
-                <div>
-                  <p className="mb-2 text-ui-sm text-ink">Moves to the crew’s next working day. Why?</p>
-                  <RollChips onPick={(r) => onRoll(card, r)} />
-                </div>
-              ) : (
-                <Button variant="secondary" onClick={() => setRolling(true)}>Not ready — roll</Button>
-              )
-            ) : null}
+            {rollEnabled && onRoll && card.start <= today ? <SheetRoll card={card} today={today} rolling={rolling} onStart={() => setRolling(true)} onPick={(r) => onRoll(card, r)} /> : null}
             {onUnschedule ? <Button variant="secondary" onClick={() => onUnschedule(card)}>Take it off the schedule</Button> : null}
           </div>
         ) : null}

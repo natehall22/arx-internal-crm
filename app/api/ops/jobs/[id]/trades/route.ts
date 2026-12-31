@@ -15,8 +15,9 @@ import { JOB_TRADE_COLUMNS, crewLinkUrl, installDaysOrDefault, type JobTradeRow 
 import { activeTrades, isAddableTrade, loadOrgTrades, sortTrades, tradeLabel, tradeOptions } from '@/lib/org-trades'
 import { loadBeforeYou } from '@/lib/before-you-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
-import { canRollTrade } from '@/lib/work-order-rolls'
+import { loadJobRollCounts, loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { canRollTrade, daysLeftOptions, jobAllowsAutoRoll, needsDaysLeft, rollTargetDay, tradeLastDay } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ymdInZone } from '@/lib/service-plans'
 import { recordJobChanges } from '@/lib/job-changes'
@@ -54,11 +55,11 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const propertyTools = await isOrgFeatureOn(orgId, 'projectTools')
   const { data: jobRow } = await admin
     .from('production_jobs')
-    .select(propertyTools ? 'id, property_id' : 'id')
+    .select(propertyTools ? 'id, status, cancelled_at, property_id' : 'id, status, cancelled_at')
     .eq('id', params.id)
     .eq('org_id', orgId)
     .maybeSingle()
-  const job = jobRow as { id: string; property_id?: string | null } | null
+  const job = jobRow as { id: string; status: string | null; cancelled_at: string | null; property_id?: string | null } | null
   if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
   // Adoption copies the job's own sub/date onto its primary trade, so the
@@ -122,10 +123,30 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
   const todayYmd = rollEnabled ? ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)) : ''
   const rolls = rollEnabled ? await loadWorkOrderRollCounts(admin, orgId, tradeIds) : new Map<string, number>()
+  // "Rolled N×" for the whole job: every crew it has had, a removed one included.
+  const late = await isOrgFeatureOn(orgId, 'lateRolls')
+  const jobRolls = late ? ((await loadJobRollCounts(admin, orgId, [job.id])).get(job.id) ?? 0) : 0
+  /** What the screens need to offer Roll on one crew. `passed` = its last day passed, it is not done, and the job is open. */
+  const holidays = late ? (await loadCrewDaySettings(admin, orgId)).holidays : null
+  const rollFacts = (t: JobTradeRow) => {
+    // Without the company's `lateRolls` switch: exactly the one flag, and no late crew of more than one day.
+    if (!late) return { can_roll: rollEnabled && canRollTrade(t, todayYmd) && !needsDaysLeft(t, todayYmd) }
+    const passed = !!t.scheduled_date && t.status !== 'completed' && jobAllowsAutoRoll(job) && tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < todayYmd
+    const long = needsDaysLeft(t, todayYmd)
+    // A crew with nobody on it has nothing to roll: the office books one first.
+    const can = canEditJobs && !!t.assigned_sub_id && canRollTrade(t, todayYmd) && (!long || passed)
+    return {
+      can_roll: can,
+      roll_late: passed,
+      ...(can ? { roll_to: rollTargetDay(t.scheduled_date as string, todayYmd, holidays), roll_days: long ? daysLeftOptions(t.install_days) : null } : {}),
+    }
+  }
   const needsPhotos = await loadJobPhotoRule(admin, orgId, [job.id])
   return NextResponse.json({
     canEdit: canEditJobs,
     rollEnabled,
+    /** Only with `lateRolls`: the job's count, and the company's today (the Change window asks why a late crew is moving). */
+    ...(late ? { job_rolls: jobRolls, roll_today: todayYmd } : {}),
     /** The company's trades (labels for every row; active ones are what "+ Add trade" offers). */
     orgTrades: tradeOptions(orgTrades),
     trades: trades.map((t) => {
@@ -153,7 +174,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
         photo_count: tags.length,
         crew_link_url: t.crew_link_token && appUrl ? crewLinkUrl(t.crew_link_token, appUrl) : null,
         roll_count: rolls.get(t.id) ?? 0,
-        can_roll: rollEnabled && canRollTrade(t, todayYmd),
+        ...rollFacts(t),
       }
     }),
   })
