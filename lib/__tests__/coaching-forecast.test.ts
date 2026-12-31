@@ -446,3 +446,70 @@ describe('the one step', () => {
     expect(play('setter', 200, 0.4)).toBeGreaterThan(0.8)
   })
 })
+
+describe('someone who sells without inspections (all self-generated)', () => {
+  /** `n` sales with a deal and no visit, one every `every` days. */
+  const bare = (closer: string, n: number, every = 15, from = 3) => {
+    const at = (i: number) => iso(from + i * every)
+    return {
+      scheduled_appointments: [] as Row[],
+      opportunities: Array.from({ length: n }, (_, i): Row => ({ id: `s-${closer}-${i}`, org_id: 'o1', owner_user_id: closer, setter_user_id: null, lead_id: null, status: 'won', created_at: at(i), updated_at: at(i), inspection_outcome: null, inspection_outcome_at: null, is_self_generated: true })),
+      rpt_sales: Array.from({ length: n }, (_, i): Row => ({ org_id: 'o1', contract_id: `sc-${closer}-${i}`, opportunity_id: `s-${closer}-${i}`, agreement_type: 'installation', amount: 10_000, signed_at: at(i), closer_user_id: closer, setter_user_id: null })),
+    }
+  }
+  const quote = (id: string, deal: string | null, daysAgo: number, more: Row = {}): Row => ({ id, org_id: 'o1', opportunity_id: deal, status: 'sent', sent_at: iso(daysAgo), accepted_at: null, created_by: 'cal', ...more })
+  it('no inspections at all: read as how they sell, from their records', async () => {
+    db = seed([...TEAM(), bare('cal', 9)])
+    as('admin')
+    const { body } = await ask('cal')
+    expect(body).toMatchObject({ noSits: true, salesNoSit: 9, salesCounted: 9, step: null, thin: [] })
+    expect(body.best.sales!.count).toBeGreaterThan(0)
+    expect(body.rates.quoteToSale).toEqual({ rate: null, sample: 0 })
+  })
+  it('the same sales with their inspections saved: as before, too few sits to know', async () => {
+    db = seed([...TEAM(), work('cal', 'sid', 9, { from: 3, every: 15, sat: () => true, sold: () => true })])
+    as('admin')
+    expect((await ask('cal')).body).toMatchObject({ noSits: false, salesNoSit: 0, salesCounted: 9 })
+  })
+  it('a mix: most without is how they sell; most with is not', async () => {
+    as('admin')
+    db = seed([bare('cal', 6), work('cal', 'sid', 4, { from: 4, every: 20, sat: () => true, sold: () => true })])
+    expect((await ask('cal')).body.noSits).toBe(true)
+    db = seed([bare('cal', 4), work('cal', 'sid', 6, { from: 4, every: 20, sat: () => true, sold: () => true })])
+    expect((await ask('cal')).body.noSits).toBe(false)
+  })
+  it('two sales say nothing yet; 20 judged sits always mean sits', async () => {
+    as('admin')
+    db = seed([bare('cal', 2)])
+    expect((await ask('cal')).body.noSits).toBe(false)
+    db = seed([bare('cal', 20, 7), work('cal', 'sid', 40, { from: 2, every: 5, sat: () => true, sold: (i) => i % 8 === 0 })])
+    const { body } = await ask('cal')
+    expect(body.noSits).toBe(false)
+    expect(body.salesNoSit * 3).toBeGreaterThan(body.salesCounted)
+    expect(read).not.toContain('proposals')
+  })
+  it('20 sent quotes give a rate of their own; an approved draft that was never sent is not one of them', async () => {
+    const deals = bare('cal', 9)
+    const quotes = [
+      ...Array.from({ length: 24 }, (_, i) => quote(`q${i}`, i < 6 ? `s-cal-${i + 2}` : null, 30 + i * 5)),
+      quote('older', 's-cal-2', 200), // the same sold deal: only its newest quote is the approved one
+      ...Array.from({ length: 30 }, (_, i) => quote(`draft${i}`, null, 40, { status: 'accepted', sent_at: null, accepted_at: iso(40 + i) })),
+    ]
+    db = seed([...TEAM(), deals], { proposals: quotes })
+    as('admin')
+    const { body } = await ask('cal')
+    expect(body.rates.quoteToSale).toEqual({ rate: 6 / 24, sample: 24 })
+    expect(body.lately.quotes).toBe(12)
+  })
+  it('their own doors are counted, nobody else’s', async () => {
+    const knock = (user_id: string, i: number): Row => ({ id: `k${user_id}${i}`, org_id: 'o1', user_id, lead_id: `h${user_id}${i}`, created_at: iso(5 + i), source: 'canvass', disposition: 'not_home', leads: { lat: 1, lng: 1 } })
+    db = seed([bare('cal', 5)], { canvass_knocks: [...Array.from({ length: 12 }, (_, i) => knock('cal', i)), ...Array.from({ length: 9 }, (_, i) => knock('ben', i))] })
+    as('admin')
+    expect((await ask('cal')).body.lately.doors).toBe(12)
+  })
+  it('a setter is never read this way', async () => {
+    db = seed([bare('sid', 9)].map((x) => ({ ...x, rpt_sales: x.rpt_sales.map((r) => ({ ...r, closer_user_id: 'cal', setter_user_id: 'sid' })) })))
+    as('admin')
+    expect((await ask('sid')).body.noSits).toBe(false)
+  })
+})

@@ -1,6 +1,6 @@
 /** Team Coaching: what a goal takes, worked back with the person's own rates, and the one gap. */
 import { goalPlan, incomeSales, salesWithoutSitLine, type CoachingGoals } from '@/lib/coaching-goal'
-import type { CoachForecast } from '@/lib/coaching-step'
+import { noStepLine, type CoachForecast } from '@/lib/coaching-step'
 import { planNextMonth } from '@/lib/forecast-plan'
 
 const GOALS: CoachingGoals = { annual_income_goal: 150_000, avg_deal_value: 17_000, close_rate_override: null, stick_rate_override: null, commission_rate_override: null }
@@ -8,9 +8,9 @@ const counts = (sets: number, booked: number, sits: number, sales: number) => ({
 /** The owner's own card on Dec 30, 2026, from the live numbers: 12 of 64 sits signed, 5 more sales with no inspection saved, 68 of 120 booked happened, 7 sits in 90 days. */
 const OWNER: CoachForecast = {
   kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' },
-  month: { label: 'December 2026', daysLeft: 1, workdays: 1, counts: counts(1, 1, 0, 2), quotes: 0 }, next: { label: 'January 2027', workdays: 21 },
+  month: { label: 'December 2026', daysLeft: 1, workdays: 1, counts: counts(1, 1, 0, 2), quotes: 0, doors: 0 }, next: { label: 'January 2027', workdays: 21 },
   lately: { days: 90, counts: counts(7, 9, 7, 6), quotes: 0, doors: 0 },
-  rates: { setToSit: { rate: 68 / 120, sample: 120 }, sitToSale: { rate: 12 / 64, sample: 64 } }, salesNoSit: 5,
+  rates: { setToSit: { rate: 68 / 120, sample: 120 }, sitToSale: { rate: 12 / 64, sample: 64 } }, salesNoSit: 5, salesCounted: 17, noSits: false,
   outlook: { likely: null, high: null, bestStretch: 3 }, best: { sits: { count: 35, label: 'June' }, sets: { count: 20, label: 'June' } }, oddSales: { noResult: 1, earlier: 1 },
   sold: { soFar: 45_645, likely: null, low: null, high: null, bestStretch: 40_000, why: 'no_better', tested: null },
   step: null, compared: ['past'], fewer: null, thin: [], freshForMs: 1, empty: false, goal: null,
@@ -140,4 +140,55 @@ it('a dollar goal beside a smaller sales goal: next month is planned for the dol
   const both = (sales: number) => plan({ goal: { sales, dollars: 100_000 } }, { avg_deal_value: 10_000 })!.lines.join(' ')
   expect(both(5)).toContain('January: 10 sales takes')
   expect(both(12)).toContain('January: 12 sales takes')
+})
+/** Sells without inspections: 9 sales in the half year, 7 of them with no sit saved, 3 judged sits. */
+const SELF_GEN: Partial<CoachForecast> = { noSits: true, salesNoSit: 7, salesCounted: 9, rates: { setToSit: { rate: null, sample: 4 }, sitToSale: { rate: null, sample: 3 }, quoteToSale: { rate: null, sample: 6 } }, lately: { ...OWNER.lately, counts: counts(1, 2, 1, 5), quotes: 6 }, best: { sits: { count: 2, label: 'May' }, sales: { count: 4, label: 'May', doors: 0 } }, thin: [], compared: [] }
+it('sells without inspections and too few quotes: planned in sales, never in sits, and no rate asked for or made up', () => {
+  const p = plan(SELF_GEN)!
+  expect([p.state, p.title]).toEqual(['short', 'Sales'])
+  expect(p.lines).toEqual([
+    'Your best month was 4 sales (May). Start there, or change the goal.',
+    'January: 11 sales, about 2.6 a week. Lately: 1.7 sales a month.',
+    'Most of your sales come without an inspection, so this plan counts sales.',
+  ])
+  expect(p.lines.join(' ')).not.toMatch(/\bsits?\b|%|Type|doors/)
+  expect(plan(SELF_GEN, {}, false)!.lines.join(' ')).not.toMatch(/\byour?\b/i)
+})
+it('with doors on record they are said as counted, never turned into sales', () => {
+  const p = plan({ ...SELF_GEN, lately: { ...SELF_GEN.lately!, doors: 514 }, best: { sales: { count: 4, label: 'May', doors: 310 } } })!
+  expect(p.lines).toEqual([
+    'Your best month was 4 sales (May, with 310 doors). Start there, or change the goal.',
+    'January: 11 sales, about 2.6 a week. Lately: 1.7 sales a month and 40 doors a week.',
+    'Most of your sales come without an inspection, so this plan counts sales and doors.',
+  ])
+})
+it('with 20 quotes on record it is planned on quotes, at their own approval rate', () => {
+  const p = plan({ ...SELF_GEN, rates: { ...SELF_GEN.rates, quoteToSale: { rate: 0.4, sample: 25 } }, best: { quotes: { count: 12, label: 'May' } }, lately: { ...SELF_GEN.lately!, quotes: 26 } })!
+  expect(p.title).toBe('Quotes sent')
+  expect(p.lines).toEqual([
+    'Your best month was 12 quotes sent (May). At that pace you would sell about 4 or 5. Start there, or change the goal.',
+    'January: 11 sales takes about 28 quotes sent (6.7 a week). Lately: 2. That uses your 40% approval rate. The gap is mostly quotes sent.',
+    'Most of your sales come without an inspection, so this plan counts quotes.',
+  ])
+})
+it('a typed rate is used: on their quotes when there are any, else on sits as it was typed', () => {
+  expect(plan(SELF_GEN, { close_rate_override: 50 })!.lines).toContainEqual(expect.stringMatching(/takes about 22 quotes sent .* That uses the 50% approval rate typed below\./))
+  expect(plan({ ...SELF_GEN, rates: { sitToSale: { rate: null, sample: 3 } } }, { close_rate_override: 50 })!.lines).toContainEqual(expect.stringMatching(/takes about 22 sits .* That uses the 50% close rate typed below\./))
+})
+it('no note about missing results for someone who sells without inspections; kept for someone who does them', () => {
+  expect(salesWithoutSitLine({ ...OWNER, noSits: true })).toBeNull()
+  expect(salesWithoutSitLine(OWNER)).not.toBeNull()
+  expect(noStepLine({ ...OWNER, ...SELF_GEN }, true)).toBe('Most of your sales come without an inspection, so there is no close rate to compare.')
+})
+it('more than a third of the sales with no sit saved: the sits are a range, both ways of counting', () => {
+  // 10 of 40 sits signed (25%); 10 more sales with none saved: 20 of 50 (40%). 11 sales = 28 to 44 sits.
+  const mix = { rates: { setToSit: { rate: 0.5, sample: 60 }, sitToSale: { rate: 0.25, sample: 40 } }, salesNoSit: 10, salesCounted: 20, best: {} }
+  expect(plan(mix)!.lines).toEqual(['January: 11 sales takes about 28 to 44 sits (6.7 to 10 a week), from about 55 to 88 booked inspections. Lately: 0.5. The low number counts 10 sales with no inspection saved; the high one leaves them out. The gap is mostly bookings: your own doors, setters and referrals.'])
+  // Exactly a third is not more than a third; a typed rate is one number.
+  expect(plan({ ...mix, salesCounted: 30 })!.lines[0]).toMatch(/takes about 28 sits \(/)
+  expect(plan(mix, { close_rate_override: 50 })!.lines[0]).toMatch(/takes about 22 sits \(/)
+  // Between the two paces it is said to be inside, not "enough".
+  expect(plan({ ...mix, lately: { ...OWNER.lately, counts: counts(7, 200, 103, 20) } })).toMatchObject({ state: 'enough_pace', lines: [expect.stringMatching(/Your pace is inside that\.$/)] })
+  expect(plan({ ...mix, lately: { ...OWNER.lately, counts: counts(7, 400, 200, 20) } })!.lines[0]).toMatch(/Your pace is enough\.$/)
+  expect(plan({ ...mix, rates: { ...mix.rates, sitToSale: { rate: 0, sample: 30 } } })!.lines[0]).toMatch(/takes about 44 sits or more \(10 a week\).*none of the sits on record has signed\./)
 })

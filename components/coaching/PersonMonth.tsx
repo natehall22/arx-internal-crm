@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { goalPlan, salesWithoutSitLine, type CoachingGoals } from '@/lib/coaching-goal'
+import { goalPlan, plansIn, salesWithoutSitLine, type CoachingGoals } from '@/lib/coaching-goal'
 import { fewerLine, finishRow, gainLine, monthLine, noStepLine, paceHint, stepLine, stepTitle, type CoachForecast, type CoachRow } from '@/lib/coaching-step'
 
 /** An answer someone already opened, until it is too old to show again. */
@@ -39,10 +39,12 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
   if (!data) return <Card className="p-4"><p role="status" className="m-0 text-ui-base text-ink">Working out this month…</p></Card>
 
   const { month, lately, words, kind, sold, step } = data
-  const quotes = data.shape === 'quotes' && kind === 'closer'
+  const plansFor = plansIn(data, goals?.close_rate_override ?? null)
+  const quotes = plansFor === 'quotes'
   const tile = (label: string, n: number, recent: number): StatTile => ({ label, value: n, hint: paceHint(recent, lately.days), keepHint: true })
   const sales = tile('Sales', month.counts.sales, lately.counts.sales)
   const tiles = quotes ? [tile('Quotes sent', month.quotes, lately.quotes), sales]
+    : plansFor === 'sales' ? [...(lately.doors ? [tile('Doors', month.doors, lately.doors)] : []), sales] // roofing-ok: only where the company tracks doors
     : kind === 'setter' ? [tile(words.sets, month.counts.sets, lately.counts.sets), tile(words.sits, month.counts.sits, lately.counts.sits), sales]
     : [tile(words.sits, month.counts.sits, lately.counts.sits), sales]
   const plan = goals ? goalPlan(data, goals, commissionRate, self) : null

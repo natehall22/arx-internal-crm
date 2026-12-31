@@ -3915,6 +3915,33 @@ test('team coaching / far from the goal: a rep on their own page reads "your"', 
   await expect(box).not.toContainText(/\btheir\b/i)
   await expectNoSidewaysScroll(page)
 })
+const COACH_SELF_GEN = { ...COACH_MONTH, ...COACH_FAR, noSits: true, compared: [], salesNoSit: 7, salesCounted: 9, oddSales: { noResult: 2, earlier: 0 }, month: { ...COACH_FAR.month, counts: { sets: 0, booked: 0, sits: 0, sales: 2 }, quotes: 4, doors: 96 }, rates: { setToSit: { rate: null, sample: 1 }, sitToSale: { rate: null, sample: 0 }, quoteToSale: { rate: null, sample: 6 } }, best: { sales: { count: 3, label: 'June', doors: 310 } }, lately: { days: 90, counts: { sets: 0, booked: 0, sits: 0, sales: 4 }, quotes: 6, doors: 514 } }
+test('team coaching / sells without inspections: planned in sales and doors, no sits asked for', async ({ page }) => {
+  await openCoachedRep(page, COACH_SELF_GEN)
+  const box = page.getByTestId('coach-step')
+  await expect(box).toContainText('Coach this: Sales')
+  await expect(box).toContainText('Their best month was 3 sales (June, with 310 doors). Start there, or change the goal.')
+  await expect(box).toContainText('January: 5 sales, about 1.2 a week. Lately: 1.3 sales a month and 40 doors a week.')
+  await expect(box).toContainText('Most of their sales come without an inspection, so this plan counts sales and doors.')
+  await expect(box).not.toContainText(/\bsits?\b|Too few|Type/)
+  await expect(page.getByText(/no inspection result saved/)).toHaveCount(0)
+  await expectNoSidewaysScroll(page)
+})
+test('team coaching / sells without inspections, with enough quotes: planned on quotes', async ({ page }) => {
+  await openCoachedRep(page, { ...COACH_SELF_GEN, rates: { ...COACH_SELF_GEN.rates, quoteToSale: { rate: 0.4, sample: 25 } }, best: { quotes: { count: 9, label: 'May' } }, lately: { ...COACH_SELF_GEN.lately, quotes: 14 } })
+  const box = page.getByTestId('coach-step')
+  await expect(box).toContainText('Coach this: Quotes sent')
+  await expect(box).toContainText('That uses their 40% approval rate.')
+  await expect(box).toContainText('Most of their sales come without an inspection, so this plan counts quotes.')
+  await expectNoSidewaysScroll(page)
+})
+test('team coaching / many sales with no inspection saved: the sits are a range', async ({ page }) => {
+  await openCoachedRep(page, { ...COACH_MONTH, ...COACH_FAR, rates: { setToSit: { rate: 0.6, sample: 90 }, sitToSale: { rate: 0.2, sample: 40 } }, salesNoSit: 8, salesCounted: 16, best: {}, lately: { days: 90, counts: { sets: 6, booked: 9, sits: 7, sales: 6 }, quotes: 0, doors: 0 } })
+  const box = page.getByTestId('coach-step')
+  await expect(box).toContainText('takes about 15 to 25 sits (3.6 to 6 a week), from about 25 to 42 booked inspections.')
+  await expect(box).toContainText('The low number counts 8 sales with no inspection saved; the high one leaves them out.')
+  await expectNoSidewaysScroll(page)
+})
 test('team coaching / a new setter: counts only, no money, why there is no step', async ({ page }) => {
   await openCoachedRep(page, { ...COACH_MONTH, kind: 'setter', sold: null, step: null, compared: [], thin: [{ key: 'setToSit', sample: 8 }], rates: { setToSit: { rate: null, sample: 8 }, sitToSale: { rate: null, sample: 6 } } })
   await expect(page.getByTestId('coach-step')).toContainText('Too few sits yet to know their own close rate (6 of the 20 it takes). Type one below to see what 5 sales a month takes.')

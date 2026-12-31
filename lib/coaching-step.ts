@@ -125,7 +125,7 @@ export type CoachForecast = {
   shape: 'field' | 'quotes'
   /** The company's own words ("Sets", "Sits"; "Estimate visits set", "Visits done"). */
   words: CoachWords
-  month: { label: string; daysLeft: number; /** Mon-Fri after today. */ workdays: number; counts: CoachingCounts; quotes: number }
+  month: { label: string; daysLeft: number; /** Mon-Fri after today. */ workdays: number; counts: CoachingCounts; quotes: number; /** A setter's, or a closer's who sells without inspections. */ doors: number }
   next: { label: string; workdays: number }
   /** The last 90 days (or since their first record), as counted. */
   lately: { days: number; counts: CoachingCounts; quotes: number; doors: number }
@@ -133,10 +133,14 @@ export type CoachForecast = {
   rates: Partial<Record<LearnedStepKey, { rate: number | null; sample: number }>>
   /** Sales in the days the close rate rests on that have no sit saved anywhere: they needed a visit too, so planning counts them. */
   salesNoSit: number
+  /** Every sale in those same days. */
+  salesCounted: number
+  /** A closer with no close rate of their own, most of whose recent sales have no sit saved: that is how they sell, so nothing here asks for sits. */
+  noSits: boolean
   /** `soldOutlook` on the count their goal is in: a closer's sales, a setter's sets. No likely or high unless it was earned, as for dollars (`personFinishRefusal`). */
   outlook: { likely: number | null; high: number | null; bestStretch: number | null }
   /** Their best full month of the last year. */
-  best: Partial<Record<'sets' | 'sits' | 'quotes', { count: number; label: string }>>
+  best: Partial<Record<'sets' | 'sits' | 'quotes' | 'sales', { count: number; label: string; /** Their own doors that month. */ doors?: number }>>
   /** This month's sales that no sit of this month explains. */
   oddSales: { noResult: number; earlier: number }
   /** null = this viewer sees no dollars here. `likely` null = `why` says it. */
@@ -176,6 +180,9 @@ export function gainLine(s: CoachStep, w: CoachWords): string {
   return `${s.against === 'team' ? 'Matching the team' : 'Getting back to that'} is about ${one(s.gain.count)} ${what} a month${s.gain.dollars === null ? '' : ` (${about(s.gain.dollars)})`}, if the rest stays the same.`
 }
 
+/** "an inspection", "an estimate visit". */
+export const aVisit = (w: CoachWords): string => { const v = low(w.visits).replace(/s$/, ''); return `${/^[aeiou]/.test(v) ? 'an' : 'a'} ${v}` }
+
 /** What a rate is short of. The boxes above count everything made lately; a rate counts only what has had time to be decided. */
 function thinLine(t: { key: LearnedStepKey; sample: number }, w: CoachWords): string {
   const n = t.sample.toLocaleString('en-US')
@@ -185,9 +192,10 @@ function thinLine(t: { key: LearnedStepKey; sample: number }, w: CoachWords): st
 }
 
 /** Said in place of a step. Nothing is called fine unless it was really compared. */
-export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' | 'words' | 'empty'>, self = false): string | null {
+export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' | 'words' | 'empty'> & Partial<Pick<CoachForecast, 'noSits'>>, self = false): string | null {
   if (f.step) return null
   if (f.empty) return 'Nothing recorded in the last year, so there is nothing to coach from yet.'
+  if (f.noSits && !f.compared.length) return `Most of ${self ? 'your' : 'their'} sales come without ${aVisit(f.words)}, so there is no close rate to compare.`
   const short = f.thin.length ? ` ${thinLine(f.thin[f.thin.length - 1], f.words)}` : ''
   if (!f.compared.length) return `Too early to tell.${short || ' There is no earlier rate and no team to compare with yet.'}`
   return `Not clearly behind ${f.compared.map((c) => (c === 'team' ? 'the team' : self ? 'your own past' : 'their own past')).join(' or ')}.${short}`
