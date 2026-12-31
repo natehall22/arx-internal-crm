@@ -15,6 +15,7 @@ import type {
 } from '@/lib/incentive-metrics'
 import { formatReward } from '@/lib/incentive-metrics'
 import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
+import { pointsInUse } from '@/lib/sisu-work-points-db'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -36,6 +37,8 @@ type IncentivesResponse = {
   asOf: string
   /** App address of the caller's own photo (needs sign-in), or null. */
   photo_url: string | null
+  /** false = the company does not use points: the app hides its points board (the web tab's own rule). */
+  points_in_use: boolean
 }
 
 /**
@@ -180,6 +183,7 @@ export async function GET() {
       activeSpiffs,
       asOf: nowIso,
       photo_url: (await loadPersonPhotos(admin, profile.org_id, [profile.id])).get(profile.id) ?? null,
+      points_in_use: await pointsInUse(admin, profile.org_id),
     } satisfies IncentivesResponse)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Internal server error'

@@ -68,6 +68,7 @@ import * as person from '@/app/api/sisu/people/[id]/photo/route'
 import * as prize from '@/app/api/sisu/store/items/[id]/image/route'
 import { POST as leaderboard } from '@/app/api/sisu/leaderboard/route'
 import { GET as incentives } from '@/app/api/sisu/incentives/route'
+import { GET as badges } from '@/app/api/sisu/badges/route'
 import { GET as contest } from '@/app/api/sisu/contests/[id]/route'
 import { GET as store } from '@/app/api/sisu/store/route'
 import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
@@ -264,7 +265,7 @@ describe('review 2026-12-31', () => {
     const before = files()
     for (const by of ['bearer', 'cookie'] as const) {
       const sub = { who: SUB_A, by }
-      const all = [await call(person.GET, sub, REP_A), await call(person.GET, sub, 'me'), await post(person.POST, sub, 'me'), await call(person.DELETE, sub, 'me', { method: 'DELETE' }), await call(prize.GET, sub, CUP_A), await post(prize.POST, sub, CUP_A), await board(sub), await call(contest, sub, CONTEST_A), await call(store, sub)]
+      const all = [await call(person.GET, sub, REP_A), await call(person.GET, sub, 'me'), await post(person.POST, sub, 'me'), await call(person.DELETE, sub, 'me', { method: 'DELETE' }), await call(prize.GET, sub, CUP_A), await post(prize.POST, sub, CUP_A), await board(sub), await call(badges, sub, 'x', { url: `https://app.test/api/sisu/badges?userId=${REP_A}` }), await call(contest, sub, CONTEST_A), await call(store, sub)]
       expect(all.map((r) => r.status)).toEqual(all.map(() => 403))
       for (const r of all) expect(await r.text()).not.toMatch(/Rex|Sid|\/api\/sisu/)
     }
@@ -319,6 +320,15 @@ describe('review 2026-12-31', () => {
       cleanPicture(await jpeg(20, 20), { edge: 512, square: true }).then((r) => done.push('jpeg' in r ? 'tiny' : '?')),
     ])
     expect(done).toEqual(['big', 'broken', 'tiny'])
+  })
+})
+
+describe('points_in_use (own Sisu profile)', () => {
+  it('false until the company has points; another company’s points do not count; the badges of a colleague still load for staff', async () => {
+    const used = async (who: string) => (await (await call(incentives, { who })).json()).points_in_use
+    mockWorld.db.tables.sisu_points_ledger.push({ id: 'l1', org_id: B, user_id: REP_B, delta: 5, source: 'contest_place' })
+    expect([await used(REP_A), await used(REP_B)]).toEqual([false, true])
+    expect((await call(badges, { who: REP2_A }, 'x', { url: `https://app.test/api/sisu/badges?userId=${REP_A}` })).status).toBe(200)
   })
 })
 
