@@ -179,7 +179,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
   const before = movement.since ? periodRowsBefore(rows, movement.since) : null
 
   const points =
-    args.rankBy === 'points' ? await loadPointsEarned(admin, { orgId: args.orgId, period: args.period, timeZone: args.timeZone, before: movement.since }) : null
+    args.rankBy === 'points' ? await loadPointsEarned(admin, { orgId: args.orgId, period: args.period, timeZone: args.timeZone, before: movement.since && movement.window ? { since: movement.since, window: movement.window } : null }) : null
 
   type Candidate = { person: OrgPerson; lane: Lane; stats: PeriodStats; prevStats: PeriodStats | null }
   const candidates: Candidate[] = []

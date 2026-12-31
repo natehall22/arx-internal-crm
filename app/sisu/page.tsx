@@ -19,7 +19,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
 import EarnPointsBox from '@/components/sisu/EarnPointsBox'
 import { loadEarn, loadPoints, topPlacePoints } from '@/lib/sisu-store-db'
-import { loadEarnInfo } from '@/lib/sisu-work-points-db'
+import { loadEarnInfo, pointsInUse } from '@/lib/sisu-work-points-db'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -166,7 +166,7 @@ export default async function IncentivesPage() {
     }
   })
 
-  const [contestsOn, orgProfile, photo] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id), loadPersonPhoto(admin, profile.org_id, profile.id)])
+  const [contestsOn, orgProfile, photo, showPoints] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id), loadPersonPhoto(admin, profile.org_id, profile.id), pointsInUse(admin, profile.org_id)])
 
   // The person's points and how they earn them. The page never fails over this box: an unreadable one is left out.
   const points = contestsOn
@@ -188,6 +188,7 @@ export default async function IncentivesPage() {
           isSetterLike={isSetterLikeRole(profile.role)}
           orgProfile={clientOrgProfile(orgProfile)}
           photo={photo}
+          showPoints={showPoints}
           points={points ? <EarnPointsBox balance={points[0]} earn={points[1]} earnTop={topPlacePoints(points[1])} work={points[2]} timeZone={zone} /> : null}
           // Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
           // (their pages tell them what is waiting); reps and managers see nothing new.

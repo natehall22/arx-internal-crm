@@ -7,6 +7,7 @@ import { isLeaderboardScope, type LeaderboardScope } from '@/lib/dashboard-membe
 import { isBoardMetric, rankReps, type BoardMetric, type RankedRow } from '@/lib/reporting/rankings'
 import { loadPersonPhotos } from '@/lib/entity-photo'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { refuseSubLogin } from '@/lib/sisu-route-auth'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -83,6 +84,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const orgId = authContext.profile.org_id
+    const sub = refuseSubLogin(authContext.profile)
+    if (sub) return sub
     const featureOff = await orgFeatureOffResponse(orgId, 'incentives')
     if (featureOff) return featureOff
 

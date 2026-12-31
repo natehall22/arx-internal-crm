@@ -3,6 +3,7 @@
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { getCustomDateRange } from '@/lib/date-ranges'
 import { isRankMetric, rankReps, RANK_METRICS, type RankArgs } from '@/lib/reporting/rankings'
+import { pointsInUse } from '@/lib/sisu-work-points-db'
 import { cleanFocus } from '@/lib/sisu-work-points'
 import { isContestMetric } from '@/lib/sisu-contest-rules'
 
@@ -65,6 +66,35 @@ it('where you stood this morning: only what was already added before the last da
   const now = new Date('2026-12-09T20:00:00Z')
   const r = await rank(db([pts('ann', 30), pts('bob', 20), pts('bob', 25, { source: 'work', work_day: '2026-12-06', created_at: '2026-12-09T14:00:00Z' })]) as never, { now })
   expect(r.all?.map((x) => [x.user_id, x.rank, x.previous_rank, x.rank_change, x.primary_metric_previous])).toEqual([['bob', 1, 2, 1, 20], ['ann', 1 + 1, 1, -1, 30], ['cy', 3, 3, 0, 0]])
+})
+
+it('a period that is over compares with the days before its last one, by the day worked, not the day added', async () => {
+  const work = (who: string, delta: number, work_day: string) => pts(who, delta, { source: 'work', work_day, created_at: '2026-12-16T08:00:00Z' }) // all added after the week ended
+  const r = await rank(db([work('ann', 30, '2026-12-10'), work('bob', 20, '2026-12-11'), work('bob', 25, '2026-12-12'), pts('cy', 5, { created_at: '2026-12-12T04:59:59Z' }), pts('cy', 1, { created_at: '2026-12-12T05:00:00Z' })]) as never)
+  expect(r.movementWindow).toBe('last_day')
+  expect(r.all?.map((x) => [x.user_id, x.points, x.rank, x.previous_rank, x.primary_metric_previous])).toEqual([['bob', 45, 1, 2, 20], ['ann', 30, 2, 1, 30], ['cy', 6, 3, 3, 5]])
+})
+
+describe('is the Points tab offered (pointsInUse)', () => {
+  const use = (over: Record<string, Row[]> = {}, settings: Row = {}) => pointsInUse(createFakeDb({ orgs: [{ id: ORG, timezone: NY, settings, updated_at: 'x' }], sisu_points_ledger: [], sisu_contests: [], ...over }).client, ORG)
+  const contest = (over: Row) => ({ id: 'c', org_id: ORG, status: 'open', rewards: [{ place: 1, points: 100 }], ...over })
+  it('no points anywhere, another company’s points, a contest that pays none or is over: no', async () => {
+    expect(await use()).toBe(false)
+    expect(await use({ sisu_points_ledger: [{ ...pts('foe', 5), org_id: 'org-b' }, pts('ann', 50, { source: 'redemption' })], sisu_contests: [contest({ org_id: 'org-b' }), contest({ id: 'd', status: 'settled' }), contest({ id: 'e', rewards: [{ place: 1, cash: 50 }] })] })).toBe(false)
+  })
+  it('points for work on, points earned, or an open contest that pays points: yes', async () => {
+    const version = (on: boolean) => ({ sisu: { points: { versions: [{ from: '2026-12-01T00:00:00.000Z', on, values: { doors: 1, contacts: 0, set: 0, sat: 0, sales: 0 }, caps: { doors: 9, contacts: 9, set: 9, sat: 9, sales: 9 }, focuses: [] }] } } })
+    expect([await use({}, version(true)), await use({}, version(false))]).toEqual([true, false])
+    expect(await use({ sisu_points_ledger: [pts('ann', 5)] })).toBe(true)
+    expect(await use({ sisu_contests: [contest({})] })).toBe(true)
+  })
+  it('not readable: shown', async () => {
+    const down: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'down' } }).then(ok) }
+    for (const m of ['select', 'eq', 'in', 'gt', 'limit', 'maybeSingle']) down[m] = () => down
+    const real = createFakeDb({ orgs: [{ id: ORG, timezone: NY, settings: {}, updated_at: 'x' }], sisu_points_ledger: [], sisu_contests: [] }).client as unknown as { from: (t: string) => unknown }
+    for (const broken of ['orgs', 'sisu_points_ledger', 'sisu_contests']) expect(await pointsInUse({ from: (t: string) => (t === broken ? down : real.from(t)) } as never, ORG)).toBe(true)
+    expect(await use({ orgs: [] })).toBe(true)
+  })
 })
 
 it('same people as today’s board: hidden and inactive people do not come on for points alone', async () => {

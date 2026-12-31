@@ -15,9 +15,10 @@ import { loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import { mergeOrgSettings, mergeOrgSettingsIfUnchanged } from '@/lib/org-settings'
 import { addDaysYmd } from '@/lib/payroll-week-schedule'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
+import { EARNED_SOURCES } from '@/lib/reporting/points-earned'
 import { laneForPerson, RANK_METRICS, rankReps, type RankMetric } from '@/lib/reporting/rankings'
 import { writeSisuAudit } from '@/lib/sisu-contests-db'
-import { isContestAdmin, type ContestActor } from '@/lib/sisu-contest-rules'
+import { isContestAdmin, readRewards, type ContestActor } from '@/lib/sisu-contest-rules'
 import {
   actionWords,
   cleanFocus,
@@ -93,6 +94,25 @@ export type EarnInfo = {
   earns: boolean
   /** Owner / admin: where to change it. */
   canEdit: boolean
+}
+
+/**
+ * Does this company use points: points for work are on, somebody has earned some, or an open contest pays some? Only then does the screen
+ * offer the points board. Not readable = yes: a board that says "no points yet" is better than one that vanished.
+ */
+export async function pointsInUse(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  try {
+    const db = orgDb(admin, orgId)
+    const [{ settings }, earned, contests] = await Promise.all([
+      readOrg(admin, orgId),
+      db.from('sisu_points_ledger').select('id').in('source', EARNED_SOURCES).gt('delta', 0).limit(1),
+      db.from('sisu_contests').select('id, rewards').in('status', ['open', 'settling']),
+    ])
+    if (earned.error || contests.error) return true
+    return latestVersion(readVersions(settings))?.on === true || (earned.data ?? []).length > 0 || ((contests.data ?? []) as Array<{ rewards: unknown }>).some((c) => readRewards(c.rewards).some((r) => (r.points ?? 0) > 0))
+  } catch {
+    return true
+  }
 }
 
 /** Is this person on a Sisu board (the boards' own `laneForPerson`, custom roles included)? */

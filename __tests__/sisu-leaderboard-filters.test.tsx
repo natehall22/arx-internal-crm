@@ -245,4 +245,9 @@ describe('points board', () => {
     expect(await screen.findByText('No points earned for this week yet.')).toBeInTheDocument()
     expect(screen.queryByText('Points W.')).toBeNull()
   })
+  it('a company that does not use points gets no Points choice', () => {
+    render(<LeaderboardSection leaderboard={weekBoard} loading={false} error={false} activeRoleTab="setters" setActiveRoleTab={() => {}} currentUserId="u2" leaderboardAsOf={null} showPoints={false} />)
+    expect(screen.getByText('Setters')).toBeInTheDocument()
+    expect(screen.queryByText('Points')).toBeNull()
+  })
 })

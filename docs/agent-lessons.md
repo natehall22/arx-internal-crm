@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-31 · A private picture may be kept by the browser only at an address that changes with the picture (`?v=`); `me` and addresses with no or an old version get no-store. Test all three.
+- 2026-12-31 · A route on the service client skips `sub_user_deny`: test every new route that shows people with a subcontractor's own login (role `sub`).
+- 2026-12-31 · A pixel limit bounds one picture, not several at once: measure peak memory with 3 at the same time, and draw them one by one.
+- 2026-12-31 · Put ids from the address in small letters before comparing them as text: Swift sends UUIDs in capitals.
 - 2026-12-31 · A helper that turns a failed read into "no" is right at a door and wrong on a screen: HQ said "Off" and "never been in" during a blip. Where an answer is shown, tell "could not be read" apart, and test each read failing.
 - 2026-12-31 · A tracker switched on for something already running invents old debt (a check-in 121 days late, setup "stuck"). Count from the day the record was made, give one tap for "already done", and test a record that is years old on its first day.
 - 2026-12-31 · Every link or status a person sets by hand needs its way back in the same change: tie / untie, ended / back. After an undo, tap it again from the old address: it must not make a new record.

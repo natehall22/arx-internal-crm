@@ -17,9 +17,11 @@ delete process.env.APP_BASE_DOMAIN
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a'
 const B = 'bbbbbbbb-0000-4000-8000-00000000000b'
 const id = (n: number) => `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`
-const [OWNER_A, REP_A, REP2_A, GONE_A, OWNER_B, REP_B, CUP_A, CUP_B, CONTEST_A, CONTEST_B] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(id)
+const [OWNER_A, REP_A, REP2_A, GONE_A, OWNER_B, REP_B, CUP_A, CUP_B, CONTEST_A, CONTEST_B, SUB_A] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(id)
+/** An id with letters in it, as a real one: the iPhone writes it in capitals. */
+const LETTERS = 'abcdef12-0000-4000-8000-0000000000ab'
 
-const mockWorld = { db: null as unknown as ReturnType<typeof createFakeDb>, files: new Map<string, Buffer>(), headers: new Headers(), cookies: [] as Array<{ name: string; value: string }>, missing: false, onUpload: null as null | (() => void), loseAnswer: false }
+const mockWorld = { db: null as unknown as ReturnType<typeof createFakeDb>, files: new Map<string, Buffer>(), headers: new Headers(), cookies: [] as Array<{ name: string; value: string }>, missing: false, onUpload: null as null | (() => void), attempts: [] as string[], full: false, read: [] as string[] }
 /** Before the migration: any read or write that names a photo column answers as Postgres does. */
 const mockBefore = (client: { from: (t: string) => Record<string, unknown> }) => ({
   ...client,
@@ -46,8 +48,8 @@ jest.mock('@supabase/supabase-js', () => ({
     const client = (w.missing ? mockBefore(w.db.client as never) : w.db.client) as { from: unknown; rpc: unknown }
     const users = () => w.db.tables.users
     return {
-      from: client.from,
-      rpc: client.rpc,
+      from: (t: string) => { w.read.push(t); return (client.from as (t: string) => unknown)(t) },
+      rpc: async (_n: string, a: { p_key?: string }) => { if (a.p_key) w.attempts.push(a.p_key); return { data: !w.full, error: null } },
       auth: { getUser: async (t?: string) => { const u = users().find((x) => `token-${x.id}` === t); return { data: { user: u ? { id: u.id, email: 'x@y.z', user_metadata: {}, app_metadata: {} } : null }, error: u ? null : { message: 'invalid' } } } },
       storage: {
         from: (b: string) => ({
@@ -68,6 +70,7 @@ import { POST as leaderboard } from '@/app/api/sisu/leaderboard/route'
 import { GET as incentives } from '@/app/api/sisu/incentives/route'
 import { GET as contest } from '@/app/api/sisu/contests/[id]/route'
 import { GET as store } from '@/app/api/sisu/store/route'
+import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { cleanPicture, HEIC_NOT_READ, loadPersonPhotos } from '@/lib/entity-photo'
 
 type Handler = (req: NextRequest, ctx: { params: { id: string } }) => Promise<Response>
@@ -78,13 +81,15 @@ beforeEach(() => {
   mockWorld.files.clear()
   mockWorld.missing = false
   mockWorld.onUpload = null
+  mockWorld.full = false
+  mockWorld.attempts = []
   const org = (o: string) => ({ id: o, name: o, timezone: 'America/New_York', settings: {}, updated_at: 'x' })
   const cup = (i: string, o: string) => ({ id: i, org_id: o, name: 'Cup', points: 80, active: true, image_url: null, photo_path: null, stock: null })
   const race = (i: string, o: string) => ({ id: i, org_id: o, name: 'Blitz', format: 'blitz', metric: 'doors', starts_at: '2026-12-01T00:00:00Z', ends_at: '2026-12-01T05:00:00Z', status: 'settled', placed_at: '2026-12-01T06:00:00Z', rewards: [], parent_id: null, created_by: null })
   mockWorld.db = createFakeDb({
     orgs: [org(A), org(B)],
-    users: [user(OWNER_A, A, 'owner', 'Olive'), user(REP_A, A, 'sales_rep', 'Rex'), user(REP2_A, A, 'setter', 'Sid'), user(GONE_A, A, 'setter', 'Gone', { active: false }), user(OWNER_B, B, 'owner', 'Boss'), user(REP_B, B, 'sales_rep', 'Bea')],
-    sisu_store_items: [cup(CUP_A, A), cup(CUP_B, B)],
+    users: [user(OWNER_A, A, 'owner', 'Olive'), user(REP_A, A, 'sales_rep', 'Rex'), user(REP2_A, A, 'setter', 'Sid'), user(GONE_A, A, 'setter', 'Gone', { active: false }), user(SUB_A, A, SUB_LOGIN_ROLE, 'Subby'), user(LETTERS, A, 'operations', 'Lee'), user(OWNER_B, B, 'owner', 'Boss'), user(REP_B, B, 'sales_rep', 'Bea')],
+    sisu_store_items: [cup(CUP_A, A), cup(CUP_B, B), { ...cup(LETTERS, A), points: 9000 }],
     sisu_contests: [race(CONTEST_A, A), race(CONTEST_B, B)],
     sisu_contest_entrants: [{ id: 'e1', org_id: A, contest_id: CONTEST_A, user_id: REP_A, rank: 1, value: 3, place: 1 }, { id: 'e2', org_id: A, contest_id: CONTEST_A, user_id: REP2_A, rank: 2, value: 1, place: null }],
     sisu_points_ledger: [], sisu_prize_redemptions: [], sisu_audit_log: [], custom_roles: [], user_badges: [],
@@ -110,7 +115,7 @@ describe('a person’s photo', () => {
     const first = await (await post(person.POST, me, 'me')).json()
     expect(first.photo_url).toMatch(new RegExp(`^/api/sisu/people/${REP_A}/photo\\?v=[a-z0-9]+$`))
     expect(files()).toEqual([`sisu-photos/${row('users', REP_A).sisu_photo_path}`])
-    const seen = await call(person.GET, { who: REP2_A, by: 'cookie' }, REP_A)
+    const seen = await call(person.GET, { who: REP2_A, by: 'cookie' }, REP_A, { url: `https://app.test${first.photo_url}` })
     expect([seen.status, seen.headers.get('content-type'), seen.headers.get('cache-control')]).toEqual([200, 'image/jpeg', 'private, max-age=86400'])
     expect((await sharp(Buffer.from(await seen.arrayBuffer())).metadata()).width).toBe(512)
     const second = await (await post(person.POST, { ...me, by: 'cookie' }, REP_A)).json()
@@ -203,7 +208,7 @@ describe('where the photo is sent', () => {
   it('before the migration: same answers with no photo, and an upload says so (503)', async () => {
     mockWorld.missing = true
     expect((await (await board({ who: REP_A })).json()).closers[0]).toMatchObject({ user_id: REP_A, photo_url: null })
-    expect((await (await call(store, { who: REP_A })).json()).items).toHaveLength(1)
+    expect((await (await call(store, { who: REP_A })).json()).items).toHaveLength(2)
     expect((await (await call(contest, { who: REP_A }, CONTEST_A)).json()).board.rows).toHaveLength(2)
     expect((await call(incentives, { who: REP_A })).status).toBe(200)
     expect((await call(person.GET, { who: REP_A }, 'me')).status).toBe(404)
@@ -238,6 +243,82 @@ describe('a prize’s photo', () => {
     expect(row('sisu_store_items', CUP_A).image_url).toBeNull()
     expect(files().filter((f) => f.startsWith('pricebook'))).toEqual([])
     expect(files()).toHaveLength(how === 'replace' ? 1 : 0)
+  })
+})
+
+describe('review 2026-12-31', () => {
+  it('a browser may keep a picture only at the address that names it: not `me`, no v, or an old v', async () => {
+    const a = (await (await post(person.POST, { who: REP_A }, 'me')).json()).photo_url as string
+    const b = (await (await post(prize.POST, { who: OWNER_A }, CUP_A)).json()).image_url as string
+    const keep = async (h: unknown, target: string, url: string) => (await call(h, { who: REP_A }, target, { url: `https://app.test${url}` })).headers.get('cache-control')
+    const v = a.split('?')[1]
+    expect([await keep(person.GET, REP_A, a), await keep(prize.GET, CUP_A, b)]).toEqual(Array(2).fill('private, max-age=86400'))
+    expect([await keep(person.GET, 'me', `/x?${v}`), await keep(person.GET, 'me', '/x'), await keep(person.GET, REP_A, '/x'), await keep(prize.GET, CUP_A, '/x')]).toEqual(Array(4).fill('private, no-store'))
+    await post(person.POST, { who: REP_A }, 'me')
+    expect(await keep(person.GET, REP_A, a)).toBe('private, no-store')
+  })
+
+  it('a subcontractor’s own login opens and sets nothing: photos, prizes, leaderboard, contests, store', async () => {
+    await post(person.POST, { who: REP_A }, 'me')
+    await post(prize.POST, { who: OWNER_A }, CUP_A)
+    const before = files()
+    for (const by of ['bearer', 'cookie'] as const) {
+      const sub = { who: SUB_A, by }
+      const all = [await call(person.GET, sub, REP_A), await call(person.GET, sub, 'me'), await post(person.POST, sub, 'me'), await call(person.DELETE, sub, 'me', { method: 'DELETE' }), await call(prize.GET, sub, CUP_A), await post(prize.POST, sub, CUP_A), await board(sub), await call(contest, sub, CONTEST_A), await call(store, sub)]
+      expect(all.map((r) => r.status)).toEqual(all.map(() => 403))
+      for (const r of all) expect(await r.text()).not.toMatch(/Rex|Sid|\/api\/sisu/)
+    }
+    expect(files()).toEqual(before)
+    row('users', SUB_A).is_super_admin = true // the owner of the product with that role is not a sub-only login
+    expect((await call(person.GET, { who: SUB_A }, REP_A)).status).toBe(200)
+  })
+
+  it('ids in capitals (the iPhone) work for GET, POST and DELETE, your own included', async () => {
+    const up = LETTERS.toUpperCase()
+    for (const [mod, table, who] of [[person, 'users', LETTERS], [prize, 'sisu_store_items', OWNER_A]] as const) {
+      expect((await post(mod.POST, { who }, up)).status).toBe(200)
+      expect((await call(mod.GET, { who: REP_A }, up)).status).toBe(200)
+      expect((await call(mod.DELETE, { who }, up, { method: 'DELETE' })).status).toBe(200)
+      expect(row(table, LETTERS)).toMatchObject(table === 'users' ? { sisu_photo_path: null } : { photo_path: null })
+    }
+    expect(files()).toEqual([])
+    expect(new Set(mockWorld.db.tables.sisu_audit_log.map((r) => r.subject_id))).toEqual(new Set([LETTERS]))
+  })
+
+  it('too many uploads by one person: 429 with nothing stored; removing and looking are not counted', async () => {
+    await post(person.POST, { who: REP_A }, 'me')
+    expect(mockWorld.attempts).toEqual([`sisu-photo:${REP_A}`])
+    expect((await post(person.POST, { who: REP_A }, REP2_A)).status).toBe(403) // refused before it counts
+    mockWorld.full = true
+    const before = files()
+    const no = await post(person.POST, { who: REP_A }, 'me')
+    expect([no.status, no.headers.get('retry-after')]).toEqual([429, '600'])
+    expect((await post(prize.POST, { who: OWNER_A }, CUP_A)).status).toBe(429)
+    expect(files()).toEqual(before)
+    expect((await call(person.GET, { who: REP_A }, 'me')).status).toBe(200)
+    expect((await call(person.DELETE, { who: REP_A }, 'me', { method: 'DELETE' })).status).toBe(200)
+    expect(mockWorld.attempts).toHaveLength(3)
+  })
+
+  it('removing a photo that is not there leaves no audit row; loading a picture does not ask about contests', async () => {
+    await call(person.DELETE, { who: REP_A }, 'me', { method: 'DELETE' })
+    await call(prize.DELETE, { who: OWNER_A }, CUP_A, { method: 'DELETE' })
+    expect(mockWorld.db.tables.sisu_audit_log).toEqual([])
+    mockWorld.read = []
+    await call(person.GET, { who: REP_A }, 'me')
+    await call(prize.GET, { who: REP_A }, CUP_A)
+    expect(mockWorld.read).not.toContain('sisu_contests')
+  })
+
+  it('pictures are drawn one at a time, and one bad file does not stop the next', async () => {
+    const done: string[] = []
+    const big = await jpeg(4000, 3000)
+    await Promise.all([
+      cleanPicture(big, { edge: 512, square: true }).then(() => done.push('big')),
+      cleanPicture((await jpeg()).subarray(0, 300), { edge: 512, square: true }).then((r) => done.push('error' in r ? 'broken' : '?')),
+      cleanPicture(await jpeg(20, 20), { edge: 512, square: true }).then((r) => done.push('jpeg' in r ? 'tiny' : '?')),
+    ])
+    expect(done).toEqual(['big', 'broken', 'tiny'])
   })
 })
 
@@ -284,6 +365,11 @@ describe('the picture itself', () => {
     const r = await post(person.POST, { who: REP_A }, 'me', heic, 'image/jpeg')
     expect([r.status, (await r.json()).error]).toEqual([400, HEIC_NOT_READ])
   })
+  it('30 megapixels: fine as a JPEG, "too large" as PNG, GIF or WebP', async () => {
+    const wide = () => sharp({ create: { width: 6000, height: 5000, channels: 3, background: '#000' } })
+    expect(await cleanPicture(await wide().jpeg().toBuffer(), person512)).toHaveProperty('jpeg')
+    for (const b of [await wide().png().toBuffer(), await wide().gif().toBuffer(), await wide().webp().toBuffer()]) expect(await cleanPicture(b, person512)).toEqual({ error: 'That picture is too large. Pick a smaller one.' })
+  }, 30_000)
   it('refuses a fake, an SVG, a broken file, a file over 5 MB, no file, and a small file that unpacks to a huge picture', async () => {
     const bomb = await sharp({ create: { width: 12000, height: 12000, channels: 3, background: '#000' }, limitInputPixels: false }).png({ compressionLevel: 9 }).toBuffer()
     expect(bomb.length).toBeLessThan(1_000_000)

@@ -988,6 +988,12 @@ function LeaderboardRow({
   const barPct = maxPrimaryMetric > 0 ? (entry.primary_metric / maxPrimaryMetric) * 100 : 0
   const bubbleClass = rankBubbleClass(entry, isCurrentUser)
   const badgeCount = entry.badge_count ?? 0
+  // Beside a face there is no room next to the name on a phone, so it sits under the bar.
+  const gapLine = entry.rank > 1 && gapToNext > 0 && (
+    <p className={`${showFaces ? 'mt-1.5' : 'mt-0.5'} text-sm tabular-nums text-ink`}>
+      <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
+    </p>
+  )
 
   return (
     <button
@@ -1010,7 +1016,7 @@ function LeaderboardRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0">
-              <p className="truncate text-base font-bold text-ink">
+              <p className={`${isCurrentUser ? 'break-words' : 'truncate'} text-base font-bold text-ink`}>
                 {privateDisplayName(entry.full_name)}
               </p>
               {isHustleAward && (
@@ -1022,14 +1028,11 @@ function LeaderboardRow({
             <div className="shrink-0 text-right">
               <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} /></p>
               <p className="text-sm capitalize text-ink">{primaryLabel}</p>
-              {entry.rank > 1 && gapToNext > 0 && (
-                <p className="mt-0.5 text-sm tabular-nums text-ink">
-                  <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
-                </p>
-              )}
+              {!showFaces && gapLine}
             </div>
           </div>
           <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-theme-accent-fill" />
+          {showFaces && gapLine}
           {showDoors && <p className="mt-1.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.doors_knocked} /> doors knocked
           </p>}
@@ -1160,7 +1163,9 @@ export function LeaderboardSection({
   setActiveRoleTab,
   currentUserId,
   leaderboardAsOf,
+  showPoints = true,
 }: {
+  showPoints?: boolean
   /** Default ("this week") leaderboard loaded by the page — reused so the default view costs no extra fetch. */
   leaderboard: LeaderboardResponse | null
   loading: boolean
@@ -1303,7 +1308,7 @@ export function LeaderboardSection({
     <section ref={listRef} className="max-w-[56rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), { value: 'points' as BoardTab, label: 'Points' }]} onChange={setActiveRoleTab} />
+        <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), ...(showPoints ? [{ value: 'points' as BoardTab, label: 'Points' }] : [])]} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
           <SlidersHorizontal aria-hidden className="h-4 w-4" />{changed > 0 ? `Filter (${changed})` : 'Filter'}
         </Button>
@@ -1459,6 +1464,8 @@ interface IncentivesClientProps {
   points?: ReactNode
   /** Your own photo; null = photos are not set up yet, so there is no control for it. */
   photo?: { url: string | null } | null
+  /** false = this company does not use points: no Points tab (`pointsInUse`, decided on the server). */
+  showPoints?: boolean
 }
 
 export default function IncentivesClient({
@@ -1472,6 +1479,7 @@ export default function IncentivesClient({
   links,
   points,
   photo,
+  showPoints = true,
 }: IncentivesClientProps) {
   const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
@@ -1634,6 +1642,7 @@ export default function IncentivesClient({
           activeRoleTab={leaderboardRoleTab}
           setActiveRoleTab={setLeaderboardRoleTab}
           currentUserId={profile.id}
+          showPoints={showPoints}
           leaderboardAsOf={leaderboardAsOf}
         />
       )}

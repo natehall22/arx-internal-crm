@@ -70,7 +70,7 @@ export const PERSON_PHOTO: PhotoTarget & { private: PrivatePhoto } = {
 const OLD_PRIZE_PHOTO: PhotoTarget = { ...STORE_ITEM_PHOTO, filePrefix: 'prize-', private: undefined }
 
 export type PhotoOptions = { /** The save version (`updated_at`) the caller holds; a row that has moved on since answers 409. Templates only. */ expectedUpdatedAt?: string | null }
-export type PhotoResult = { ok: true; image_url: string | null; updated_at?: string } | { ok: false; status: number; error: string }
+export type PhotoResult = { ok: true; image_url: string | null; updated_at?: string; /** Private photos: there was nothing to remove. */ nothing?: true } | { ok: false; status: number; error: string }
 
 /** A template photo change always names the save version the caller holds, so no caller can move an editor's version without having seen it. */
 const NEEDS_VERSION: PhotoResult = { ok: false, status: 400, error: 'This page is out of date. Reload the page and try again.' }
@@ -181,6 +181,7 @@ async function savePrivate(admin: SupabaseClient, orgId: string, target: PhotoTa
     const now = sw.error ? await findRow(admin, orgId, target, row.id) : null
     if (now?.row?.photo !== path) {
       if (!now || now.row) await deleteFile(admin, PRIVATE_PHOTO_BUCKET, path)
+      else console.error(`[photos] file kept, the row could not be read to see if it names it: ${PRIVATE_PHOTO_BUCKET}/${path}`)
       return sw.error ?? { ok: false, status: 409, error: CHANGED }
     }
   }
@@ -202,7 +203,9 @@ async function deleteFile(admin: SupabaseClient, bucket: string, path: string) {
   if (error) console.error(`[photos] file not deleted: ${bucket}/${path}`, error.message)
 }
 
-const MAX_PIXELS = 50_000_000 // a 48 MP iPhone picture fits
+/** JPEG is shrunk while it is read, so a 48 MP iPhone picture fits; the others are unpacked whole. */
+const MAX_PIXELS_JPEG = 50_000_000
+const MAX_PIXELS_OTHER = 25_000_000
 const RASTER = new Set(['jpeg', 'png', 'webp', 'gif'])
 const HEIC_BRANDS = /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1|heif)$/
 const NOT_A_PICTURE = 'That file is not a picture we can use. Pick a JPEG, PNG, WebP or GIF.'
@@ -211,9 +214,17 @@ export const HEIC_NOT_READ = 'This iPhone photo is in the HEIC format, which can
 
 /**
  * Any upload → a new small upright JPEG with no metadata. Judged by the file's own first bytes, never by the type it claims; a picture
- * with too many pixels is refused from its header, before it is unpacked.
+ * with too many pixels is refused from its header, before it is unpacked. One picture at a time per server instance: a few big ones
+ * together would use up its memory.
  */
-export async function cleanPicture(bytes: Buffer, to: { edge: number; square: boolean }): Promise<{ jpeg: Buffer } | { error: string }> {
+export function cleanPicture(bytes: Buffer, to: { edge: number; square: boolean }): Promise<{ jpeg: Buffer } | { error: string }> {
+  const mine = lastPicture.then(() => drawPicture(bytes, to))
+  lastPicture = mine.catch(() => undefined)
+  return mine
+}
+let lastPicture: Promise<unknown> = Promise.resolve()
+
+async function drawPicture(bytes: Buffer, to: { edge: number; square: boolean }): Promise<{ jpeg: Buffer } | { error: string }> {
   const brand = bytes.toString('latin1', 4, 8) === 'ftyp' ? bytes.toString('latin1', 8, 12) : null
   if (brand) return { error: HEIC_BRANDS.test(brand) ? HEIC_NOT_READ : NOT_A_PICTURE }
   const head = bytes.toString('latin1', 0, 12)
@@ -221,12 +232,13 @@ export async function cleanPicture(bytes: Buffer, to: { edge: number; square: bo
   if (!known) return { error: NOT_A_PICTURE }
   try {
     const { default: sharp } = await import('sharp')
-    const open = () => sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
-    const meta = await open().metadata()
+    // The header alone, with no limit, so a picture that is too big is told apart from a broken one.
+    const meta = await sharp(bytes, { limitInputPixels: false }).metadata()
     if (!RASTER.has(meta.format ?? '')) return { error: NOT_A_PICTURE }
-    if ((meta.width ?? 0) * (meta.height ?? 0) > MAX_PIXELS) return { error: TOO_LARGE }
+    const most = meta.format === 'jpeg' ? MAX_PIXELS_JPEG : MAX_PIXELS_OTHER
+    if ((meta.width ?? 0) * (meta.height ?? 0) > most) return { error: TOO_LARGE }
     // `rotate()` turns it upright by its own orientation tag; sharp writes no metadata unless asked to.
-    const jpeg = await open()
+    const jpeg = await sharp(bytes, { limitInputPixels: most, failOn: 'error' })
       .rotate()
       .resize({ width: to.edge, height: to.edge, fit: to.square ? 'cover' : 'inside', withoutEnlargement: !to.square })
       .flatten({ background: '#ffffff' })
@@ -244,14 +256,16 @@ export function ownPrivatePath(orgId: string, target: PhotoTarget, id: string, s
   return target.private && stored?.startsWith(own) && /^[a-z0-9]+\.jpg$/.test(stored.slice(own.length)) ? stored : null
 }
 
+const versionOf = (path: string) => path.slice(path.lastIndexOf('-') + 1, -4)
+
 /** The app address of a private photo (relative; needs sign-in), or null. `v` changes with every new photo, so no old picture is shown from a cache. */
 export function photoHref(target: PhotoTarget, orgId: string, id: string, stored: string | null | undefined): string | null {
   const path = ownPrivatePath(orgId, target, id, stored)
-  return path && target.private ? `${target.private.href(id)}?v=${path.slice(path.lastIndexOf('-') + 1, -4)}` : null
+  return path && target.private ? `${target.private.href(id)}?v=${versionOf(path)}` : null
 }
 
 /** The picture itself, for a row of THIS company. */
-export async function readPrivatePhoto(admin: SupabaseClient, orgId: string, target: PhotoTarget, id: string): Promise<{ ok: true; body: ArrayBuffer } | { ok: false; status: number; error: string }> {
+export async function readPrivatePhoto(admin: SupabaseClient, orgId: string, target: PhotoTarget, id: string): Promise<{ ok: true; body: ArrayBuffer; /** The photo's own `v`. */ version: string } | { ok: false; status: number; error: string }> {
   const none = { ok: false as const, status: 404, error: 'No photo' }
   const found = await findRow(admin, orgId, target, id)
   if (!found.row) return found.error.ok || found.error.status === 503 ? none : found.error
@@ -263,7 +277,7 @@ export async function readPrivatePhoto(admin: SupabaseClient, orgId: string, tar
     if (!gone) console.error('[photos] private read failed', error?.message)
     return gone ? none : { ok: false, status: 500, error: 'Could not load the photo — try again' }
   }
-  return { ok: true, body: await data.arrayBuffer() }
+  return { ok: true, body: await data.arrayBuffer(), version: versionOf(path) }
 }
 
 /** One person's photo for a screen that can change it. null = not set up yet, or not readable (the screen then shows no photo control). */
@@ -279,6 +293,7 @@ export async function removePhoto(admin: SupabaseClient, orgId: string, target: 
   const row = found.row
   if (target.returnsUpdatedAt && !opts.expectedUpdatedAt) return NEEDS_VERSION
   if (target.returnsUpdatedAt && row.updated_at !== opts.expectedUpdatedAt) return { ok: false, status: 409, error: CHANGED }
+  if (target.private && row.photo === null && row.image_url === null) return { ok: true, image_url: null, nothing: true }
   if (row.photo === null && row.image_url === null) return { ok: true, image_url: null, ...(row.updated_at ? { updated_at: row.updated_at } : {}) }
   const sw = await switchPhoto(admin, orgId, target, row, null, opts)
   if (!sw.changed) return sw.error ?? { ok: false, status: 409, error: CHANGED }

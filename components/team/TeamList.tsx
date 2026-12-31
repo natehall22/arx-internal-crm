@@ -16,7 +16,7 @@ export function Avatar({ name, online, idle, size, glyph, photo }: { name: strin
   return (
     <span className={cn('look-avatar relative inline-flex shrink-0 items-center justify-center rounded-full bg-accent-soft font-semibold text-ink', SIZES[size])}>
       {glyph ?? <span>{initialsOf(name)}</span>}
-      {photo ? <img src={photo} alt="" className="absolute inset-0 h-full w-full rounded-full object-cover" /> : null}
+      {photo ? <img src={photo} alt="" loading="lazy" className="absolute inset-0 h-full w-full rounded-full object-cover" /> : null}
       {online ? <span aria-label="Screen open" title="Screen open" className={cn('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface', idle ? 'bg-blue-600' : 'bg-green-600')} /> : null}
     </span>
   )
