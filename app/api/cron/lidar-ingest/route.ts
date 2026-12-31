@@ -4,7 +4,6 @@ import { verifyCronSecret } from '@/lib/cron-auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   DEFAULT_MAX_NEW_TILES,
-  DEFAULT_RECENT_DAYS,
   claimNextTile,
   completeTile,
   createTileUploadTarget,
@@ -14,7 +13,7 @@ import {
 import { LIDAR_BUILDINGS_BUCKET, lidarStoragePath } from '@/lib/lidar/sources'
 
 export const dynamic = 'force-dynamic'
-// The plan action may download tile indexes (a few MB each) from USGS.
+// The plan action may download tile indexes (a few MB each) from USGS; after the first copy it reads ours.
 export const maxDuration = 300
 
 /**
@@ -24,8 +23,8 @@ export const maxDuration = 300
  * never holds the Supabase service key: it claims a tile here, PUTs the encoded tile to the
  * one-time signed URL this returns, then reports back. Bearer CRON_SECRET, like every cron.
  *
- *   { action: 'plan', catchUp? }                         → { queued, deferred, errors } (queues tiles for deals/leads/measurements
- *                                                          touched in the last 3 days; catchUp = every row, once)
+ *   { action: 'plan' }                                   → { queued, deferred, errors, warnings } (queues tiles for every
+ *                                                          deal/lead/measurement no tile covers yet)
  *   { action: 'claim' }                                  → { tile, upload } | { tile: null }
  *   { action: 'complete', id, totalPoints, buildingPoints, storedBytes }
  *   { action: 'fail', id, error }
@@ -44,9 +43,8 @@ export async function POST(request: Request) {
 
   if (body.action === 'plan') {
     // Same planner as `npm run lidar:ingest -- plan`; idempotent and bounded, so safe to call every hour.
-    const since = body.catchUp === true ? undefined : new Date(Date.now() - DEFAULT_RECENT_DAYS * 86_400_000)
-    const res = await planLidarTiles(db, { since, maxNewTiles: DEFAULT_MAX_NEW_TILES })
-    return NextResponse.json({ queued: res.queued, deferred: res.deferred, errors: res.errors })
+    const res = await planLidarTiles(db, { maxNewTiles: DEFAULT_MAX_NEW_TILES })
+    return NextResponse.json({ queued: res.queued, deferred: res.deferred, errors: res.errors, warnings: res.warnings })
   }
 
   if (body.action === 'claim') {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
+import { laserTilesWaiting } from '@/lib/lidar/building-points'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { fetchUsgsLidarAvailability } from '@/lib/usgs-3dep'
@@ -24,7 +25,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Valid lat, lng required' }, { status: 400 })
     }
 
-    return NextResponse.json(await fetchUsgsLidarAvailability(lat, lng))
+    const [availability, tilesWaiting] = await Promise.all([
+      fetchUsgsLidarAvailability(lat, lng),
+      // Only words the badge: a failed read says nothing rather than failing the lookup.
+      laserTilesWaiting(admin, lat, lng).catch(() => false),
+    ])
+    return NextResponse.json({ ...availability, tilesWaiting })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'USGS lidar lookup failed'
     const status = message === 'Unauthorized' || message === 'Account disabled' ? 401 : 502
