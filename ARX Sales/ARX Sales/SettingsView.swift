@@ -4,7 +4,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage(AppSettings.Keys.mapStyle) private var mapStyleRaw = MapStyleSetting.hybrid.rawValue
-    @AppStorage(AppSettings.Keys.colorScheme) private var colorSchemeRaw = ColorSchemeSetting.system.rawValue
     @AppStorage(AppSettings.Keys.navigationApp) private var navigationAppRaw = NavigationAppSetting.appleMaps.rawValue
     @AppStorage(AppSettings.Keys.enable3DBuildings) private var enable3DBuildings = true
     @AppStorage(AppSettings.Keys.focusMode) private var focusMode = false
@@ -42,14 +41,6 @@ struct SettingsView: View {
                     Toggle("Focus Mode (my activity only)", isOn: $focusMode)
                     NavigationLink("Customize Nav Bar") {
                         NavBarSettingsView()
-                    }
-                }
-
-                Section("General") {
-                    Picker("Color Scheme", selection: $colorSchemeRaw) {
-                        ForEach(ColorSchemeSetting.allCases) { scheme in
-                            Text(scheme.label).tag(scheme.rawValue)
-                        }
                     }
                 }
 

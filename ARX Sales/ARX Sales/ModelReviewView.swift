@@ -118,6 +118,7 @@ struct ModelReviewView: View {
                 }
             }
         }
+        .environment(\.colorScheme, .dark)
         .confirmationDialog(
             "Delete this face?",
             isPresented: $showDeleteConfirm,

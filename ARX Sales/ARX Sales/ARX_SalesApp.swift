@@ -11,11 +11,6 @@ import SwiftUI
 struct ARX_SalesApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @ObservedObject private var gate = SessionGate.shared
-    @AppStorage(AppSettings.Keys.colorScheme) private var colorSchemeRaw = ColorSchemeSetting.system.rawValue
-
-    private var preferredScheme: ColorScheme? {
-        (ColorSchemeSetting(rawValue: colorSchemeRaw) ?? .system).preferredColorScheme
-    }
 
     var body: some Scene {
         WindowGroup {
@@ -35,7 +30,7 @@ struct ARX_SalesApp: App {
                     ContentView()
                 }
             }
-            .preferredColorScheme(preferredScheme)
+            .preferredColorScheme(.light)
             // Restores the sign-in and listens for auth changes (once for the whole app). SessionGate decides the screen.
             .task { gate.start() }
         }

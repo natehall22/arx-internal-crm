@@ -7,7 +7,6 @@ import SwiftUI
 enum AppSettings {
     enum Keys {
         static let mapStyle = "settings.mapStyle"
-        static let colorScheme = "settings.colorScheme"
         static let navigationApp = "settings.navigationApp"
         static let enable3DBuildings = "settings.enable3DBuildings"
 
@@ -90,25 +89,6 @@ enum MapStyleSetting: String, CaseIterable, Identifiable {
         case .standard: return .standard
         case .hybrid: return .hybrid
         case .satellite: return .satellite
-        }
-    }
-}
-
-enum ColorSchemeSetting: String, CaseIterable, Identifiable {
-    case system, light, dark
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-    var preferredColorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
         }
     }
 }

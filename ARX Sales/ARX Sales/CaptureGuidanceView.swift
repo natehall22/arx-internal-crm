@@ -41,6 +41,7 @@ struct CaptureGuidanceView: View {
                 bottomPanel
             }
         }
+        .environment(\.colorScheme, .dark)
         .fullScreenCover(isPresented: $showReview) {
             if let result = scanResult {
                 ModelReviewView(
