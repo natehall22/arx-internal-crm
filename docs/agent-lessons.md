@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-31 · USGS refused the Vercel route (429, timeouts) while the GitHub runner got through, and only the live run showed it. Before building a download into a serverless route, ask where it will run from and whether that address is served; keep the fetch where it already works.
 - 2026-12-31 · Widening what a queue wants can bury the urgent work under a backlog and multiply cost. Count the backlog first, rank across all groups before any cap, raise items already queued, and test one urgent item against more than a capful of others.
 - 2026-12-31 · A background job that only looks at recently touched rows drops whatever failed for good, and a green run hid it for nine days. Select by what is still missing, end red when wanted work was not done, and test a failure then an old record.
 - 2026-12-31 · A helper that turns a failed read into "no" is right at a door and wrong on a screen: HQ said "Off" and "never been in" during a blip. Where an answer is shown, tell "could not be read" apart, and test each read failing.

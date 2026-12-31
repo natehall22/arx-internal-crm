@@ -30,7 +30,12 @@ import {
   USGS_MAX_HOLD_MS,
   usgsHeldMs,
   planLidarTiles,
+  planStep,
+  packIndex,
+  saveIndex,
+  storageIndexCache,
   type LidarTileRow,
+  type PlanOptions,
 } from '../lib/lidar/ingest-queue'
 
 for (const filename of ['.env.local', '.env']) {
@@ -56,27 +61,43 @@ const flag = (name: string) => { const i = args.indexOf(`--${name}`); return i >
 const has = (name: string) => args.includes(`--${name}`)
 
 async function plan() {
-  const wanted = flag('counties')?.split(',').map((s) => s.trim())
-  const res = await planLidarTiles(serviceDb(), {
-    counties: wanted,
-    allTiles: has('all-tiles'),
+  const opts = { counties: flag('counties')?.split(',').map((s) => s.trim()), allTiles: has('all-tiles') }
+  let perCounty: { county: string; tiles: number; wanted: number; queued: number }[] = []
+  const res = await planStep({
+    ...local(opts),
+    plan: async () => {
+      const p = await planLidarTiles(serviceDb(), opts)
+      perCounty = p.perCounty
+      return p
+    },
   })
-  for (const c of res.perCounty) console.log(`${c.county}: ${c.tiles} tiles, ${c.wanted} wanted, ${c.queued} newly queued`)
+  for (const c of perCounty) console.log(`${c.county}: ${c.tiles} tiles, ${c.wanted} wanted, ${c.queued} newly queued`)
   console.log(`queued ${res.queued}`)
   for (const w of res.warnings) console.log(`note: ${w}`)
   if (res.errors.length) throw new Error(res.errors.join('; '))
 }
 
+/** The plan step straight against the DB and bucket, with the service key. */
+function local(opts: PlanOptions) {
+  return {
+    wantedIndexes: async () => (await planLidarTiles(serviceDb(), { ...opts, indexListOnly: true })).wantedIndexes,
+    async saveIndex(ds: { workunit: string }, tiles: unknown) {
+      const refused = await saveIndex(storageIndexCache(serviceDb()), ds.workunit, tiles)
+      if (refused) throw new Error(refused)
+    },
+    plan: () => planLidarTiles(serviceDb(), opts),
+  }
+}
+
 /** Where tiles come from and go to: straight to the DB (service key) or via the cron endpoint. */
-type Queue = {
-  plan(): Promise<{ queued: number; deferred: number; errors: string[]; warnings?: string[] }>
+type Queue = Parameters<typeof planStep>[0] & {
   claim(): Promise<{ tile: LidarTileRow; signedUrl: string } | null>
   complete(tile: LidarTileRow, stats: { totalPoints: number; buildingPoints: number; storedBytes: number; storagePath: string }): Promise<void>
   fail(tile: LidarTileRow, message: string): Promise<void>
 }
 
 const localQueue: Queue = {
-  plan: () => planLidarTiles(serviceDb(), { maxNewTiles: DEFAULT_MAX_NEW_TILES }),
+  ...local({ maxNewTiles: DEFAULT_MAX_NEW_TILES }),
   async claim() {
     const tile = await claimNextTile(serviceDb())
     if (!tile) return null
@@ -101,6 +122,12 @@ function remoteQueue(endpoint: string): Queue {
     return json
   }
   return {
+    async wantedIndexes() {
+      return (await call({ action: 'indexes' })).wanted
+    },
+    async saveIndex(ds, tiles) {
+      await call({ action: 'index', workunit: ds.workunit, gz: packIndex(tiles) })
+    },
     async plan() {
       return call({ action: 'plan' })
     },
@@ -144,7 +171,7 @@ async function run() {
   // but a wanted address that could not be planned ends the run red.
   if (remote || has('plan-first')) {
     try {
-      const p = await queue.plan()
+      const p = await planStep(queue)
       console.log(`planned: ${p.queued} new tiles queued, ${p.deferred} deferred`)
       for (const w of p.warnings ?? []) console.log(`note: ${w}`)
       if (p.errors.length) {
