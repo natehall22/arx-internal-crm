@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { categoryScopeOf } from '@/lib/category-scope'
-import { coachingPeople, mayCoach, shownMembers } from '@/lib/coaching-access'
+import { coachPageOf, coachingPeople, mayCoach, MEMBER_COLUMNS, shownMembers, withLanes, type CoachedMember } from '@/lib/coaching-access'
+import { seesCoachDollars } from '@/lib/coaching-dollars'
 import { loadCoachForecast } from '@/lib/coaching-forecast'
-import { isCloserScoped } from '@/lib/deal-scope'
+import { withoutTeam } from '@/lib/coaching-step'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { hasFinancials } from '@/lib/financials-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
-import { isFieldRoleLike } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -26,21 +24,20 @@ export async function GET(request: NextRequest) {
 
     // Whose: the page's own rule (lib/coaching-access.ts). Their own always, or someone they manage.
     if (!(await mayCoach(supabase, profile, userId))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    const { data: person, error } = await orgDb(supabase, profile.org_id).from('users').select('id, role').eq('id', userId).maybeSingle()
+    const { data: person, error } = await orgDb(supabase, profile.org_id).from('users').select(MEMBER_COLUMNS).eq('id', userId).maybeSingle()
     if (error) throw new Error(error.message)
     if (!person) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
     const [perms, people] = await Promise.all([resolveEffectivePermissionNames(supabase, profile.id, profile), coachingPeople(supabase, profile)])
-    // Dollars, as Reports: reports:financials, or a closer's own sales. Never a field role, whatever they were granted, nor a person
-    // limited to some work categories (these totals are not cut by category).
-    const fieldRole = !profile.is_super_admin && isFieldRoleLike({ role: profile.role, customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName })
-    const own = userId === profile.id && isCloserScoped(profile)
-    const dollars = !fieldRole && !categoryScopeOf(profile).limited && (own || (!isCloserScoped(profile) && hasFinancials(perms)))
+    const dollars = seesCoachDollars(profile, perms, userId)
 
-    // The team's rate is made only of people on this person's own page (active, shown in reports). Someone who sees only themselves gets none.
+    // The team's rate is made only of people on this person's own page (active, shown in reports).
     const alone = people?.length === 1 && people[0] === profile.id
-    const others = alone ? [] : (await shownMembers(supabase, profile, people)).filter((m) => m.id !== userId)
-    return NextResponse.json(await loadCoachForecast(supabase, profile.org_id, person as { id: string; role: string }, { others, dollars }))
+    // Someone who sees only themselves gets the answer their manager's page gives, with everything about the others taken out before it is sent.
+    const page = alone ? await coachPageOf(supabase, profile) : { members: await shownMembers(supabase, profile, people), whole: people === null }
+    const [me, ...rest] = await withLanes(supabase, profile.org_id, [person as CoachedMember, ...page.members.filter((m) => m.id !== userId)])
+    const answer = await loadCoachForecast(supabase, profile.org_id, me, { others: rest, dollars, whole: page.whole })
+    return NextResponse.json(alone ? withoutTeam(answer) : answer)
   } catch (error) {
     console.error('[coaching/forecast]', error)
     return NextResponse.json({ error: 'The numbers could not be loaded. Try again.' }, { status: 500 })

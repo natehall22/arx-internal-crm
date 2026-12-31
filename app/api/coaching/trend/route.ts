@@ -6,11 +6,16 @@ import {
   getSitOutcomeNormalizedIdSet,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
-import { coachingPeople, isCoachingManager, mayCoach, shownMembers, type CoachedMember } from '@/lib/coaching-access'
+import { coachingPeople, isCoachingManager, mayCoach, MEMBER_COLUMNS, shownMembers, withLanes, type CoachedMember } from '@/lib/coaching-access'
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
+import { seesCoachDollars } from '@/lib/coaching-dollars'
+import { coachForecast, keptCoachRecords, quotesSentBy } from '@/lib/coaching-forecast'
+import { coachCard, NO_GOALS, workOn } from '@/lib/coaching-goal'
+import { loadCoachGoals } from '@/lib/coaching-goals-db'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { matchedCloseRate } from '@/lib/coaching-rate'
 import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
@@ -116,9 +121,9 @@ export async function GET(request: NextRequest) {
     const db = orgDb(supabase, profile.org_id)
     const people = userId ? [userId] : await coachingPeople(supabase, profile)
     const manages = !userId && isCoachingManager(profile.role) && !(people?.length === 1 && people[0] === profile.id)
-    const memberDetails = manages
+    const memberDetails = await withLanes(supabase, profile.org_id, manages
       ? await shownMembers(supabase, profile, people)
-      : (await Promise.all(chunks(people ?? []).map(part => fetchSupabaseAllPages<CoachedMember>((from, to) => db.from('users').select('id, full_name, role, team_id').in('id', part).order('id').range(from, to))))).flat()
+      : (await Promise.all(chunks(people ?? []).map(part => fetchSupabaseAllPages<CoachedMember>((from, to) => db.from('users').select(MEMBER_COLUMNS).in('id', part).order('id').range(from, to))))).flat())
 
     if (memberDetails.length === 0) {
       return NextResponse.json({ members: [], lookback, bucketCount: getBuckets(lookback).length })
@@ -169,14 +174,39 @@ export async function GET(request: NextRequest) {
 
     const buckets = getBuckets(lookback)
     const overallStart = buckets[0].start
+    const byMonth = lookback !== '4w' && lookback !== '2mo'
     const overallEnd = buckets[buckets.length - 1].end
 
     // The close rate looks back a year whatever the period on screen (every period starts inside it); the sits of the period are cut from the same rows.
     const now = new Date()
     const yearAgo = new Date(now.getTime() - 365 * 86_400_000)
-    const history = loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
-    const [data, matched] = await Promise.all([loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), history.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), history])
-    const series = (people: CoachedMember[]) => ({ ...coachingSeries(people, data, buckets), close: matchedCloseRate(people, matched, now) })
+    // Someone who coaches everyone sees the company's own totals: every inspection, also one set by someone who has left.
+    const whole = manages && people === null
+    type Member = CoachedMember & { setter: boolean; sells: boolean }
+    // A manager's table says what each person should work on, from the very records and rules their card uses.
+    const [records, goals, perms] = manages
+      ? await Promise.all([keptCoachRecords(supabase, profile.org_id, memberDetails, whole, now), loadCoachGoals(supabase, profile.org_id, memberDetails.map(m => m.id)), resolveEffectivePermissionNames(supabase, profile.id, profile)])
+      : [null, null, null]
+    /** Their card's own title, from the same answer and the same goals. Never a dollar: only what to work on is sent. */
+    const workOnOf = (member: Member) => {
+      if (!records || !goals || !perms) return {}
+      const g = goals.get(member.id)
+      const answer = coachForecast(records, member, { others: memberDetails, dollars: seesCoachDollars(profile, perms, member.id) })
+      return { workOn: workOn(coachCard(answer, g?.goals ?? NO_GOALS, g?.commissionRate ?? null, member.id === profile.id)) }
+    }
+    const ownRead = records ? null : loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
+    const [data, matched] = records ? [records.data, records.matched] : await Promise.all([loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), ownRead!.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), ownRead!])
+    // A company that sells by quote is counted in quotes.
+    const byQuotes = records?.shape === 'quotes'
+    const series = (people: Member[], group: 'person' | 'team' | 'whole' = 'team') => {
+      const counted = coachingSeries(people, data, buckets, group)
+      // This month is not over: never drawn or read as a drop from the full ones before it. (Weeks here always end today.)
+      const base = { ...counted, buckets: counted.buckets.map((b, i) => (byMonth && buckets[i].end > now ? { ...b, soFar: true } : b)), close: matchedCloseRate(group === 'whole' ? null : people, matched, now) }
+      if (!records || !byQuotes) return base
+      const { at, approved } = quotesSentBy(records, group === 'whole' ? null : people)
+      const sent = buckets.map(b => at.filter(t => t >= b.start.getTime() && t <= b.end.getTime()).length)
+      return { ...base, close: approved, quotes: sent.reduce((n, v) => n + v, 0), buckets: base.buckets.map((b, i) => ({ ...b, quotes: sent[i] })) }
+    }
 
     const result = memberDetails.map(member => {
       const tid = member.team_id
@@ -185,7 +215,9 @@ export async function GET(request: NextRequest) {
         id: member.id,
         name: member.full_name || 'Unknown',
         role: member.role,
-        ...series([member]),
+        setter: member.setter,
+        ...series([member], 'person'),
+        ...workOnOf(member),
         team_id: tid ?? null,
         region_id: rid,
         region_name: rid ? regionNames[rid] ?? null : null,
@@ -194,7 +226,7 @@ export async function GET(request: NextRequest) {
 
     // Totals count each inspection, sit and sale once. Only a manager gets a team, only an admin gets regions.
     const viewingAll = !userId && isCoachingManager(profile.role)
-    const team = viewingAll ? series(memberDetails) : null
+    const team = viewingAll ? series(memberDetails, whole ? 'whole' : 'team') : null
     const regions = viewingAll && profile.role === 'admin'
       ? Object.fromEntries(
           Array.from(new Set(result.map(m => m.region_id ?? ''))).map(key => [
@@ -211,6 +243,7 @@ export async function GET(request: NextRequest) {
       lookback,
       bucketCount: buckets.length,
       viewerRegion,
+      shape: byQuotes ? 'quotes' : 'field',
     })
   } catch (error) {
     console.error('[coaching/trend]', error)

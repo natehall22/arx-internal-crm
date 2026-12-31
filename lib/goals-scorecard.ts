@@ -633,7 +633,7 @@ export async function upsertOrgMonthlyGoal(
 export const sitOf = (row: { id: string; lead_id: string | null; setter_user_id: string | null; owner_user_id: string | null; inspection_outcome_at: string }): HistorySit => ({ at: row.inspection_outcome_at, opportunityId: row.id, leadId: row.lead_id, setterId: row.setter_user_id, closerId: row.owner_user_id })
 export const saleOf = (c: SignedRow): HistorySale => ({ signedAt: c.customer_signed_at, projectCost: Number(c.project_cost || 0), opportunityId: c.opportunity_id, setterId: c.setter_user_id ?? null, closerId: c.closer_user_id ?? null })
 
-type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null; canvasser_user_id?: string | null; closer_user_id?: string | null }
+type SetRow = { id: string; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type: string | null; status: string | null; canvasser_user_id?: string | null; closer_user_id?: string | null; outcome_not_recorded_at?: string | null }
 type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
 type OutcomeUpdate = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null; created_at?: string | null }
 /**
@@ -667,7 +667,7 @@ export async function buildForecastHistory(
     : fetchSupabaseAllPages<SetRow>(async (from, to) =>
         supabase
           .from('scheduled_appointments')
-          .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status, canvasser_user_id, closer_user_id')
+          .select('id, scheduled_for, opportunity_id, lead_id, appointment_type, status, canvasser_user_id, closer_user_id, outcome_not_recorded_at')
           .eq('org_id', orgId)
           .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
           .gte('scheduled_for', historyStartIso)
@@ -727,7 +727,7 @@ export async function buildForecastHistory(
     fromDoor: fromDoor(row),
     setterId: row.canvasser_user_id ?? null,
     closerId: row.closer_user_id ?? null,
-    ...(resultSaved(row) ? {} : { noResult: true }),
+    ...(resultSaved(row) ? {} : { noResult: true, ...(row.outcome_not_recorded_at ? { closedOut: true } : {}) }),
   }))
 
   const sits = sitRows.map(sitOf)

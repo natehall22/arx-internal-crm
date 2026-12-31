@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { getDateRangeForTimeFrame, getDateRangeWithDebug, getCustomDateRange } from '@/lib/date-ranges'
 import { canSeeTeamScoreboard, isLeaderboardScope } from '@/lib/dashboard-member-scope'
+import { loadCloseRates } from '@/lib/coaching-data'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -49,15 +50,15 @@ export async function GET(request: NextRequest) {
       isLeaderboardScope(rawScope) && (canSeeTeamScoreboard(profile) || (await isOrgFeatureOn(profile.org_id, 'incentives')))
         ? rawScope
         : null
-    const ranked = await rankReps(supabase, {
+    const [closeRateOf, ranked] = await Promise.all([loadCloseRates(supabase, profile.org_id), rankReps(supabase, {
       orgId: profile.org_id,
       viewer: { id: profile.id, role: profile.role },
       scope: pickedScope,
       period: { start: dateRange.start, end: dateRange.end },
       timeZone: zone,
       roster: 'everyone',
-    })
-    const board = teamScoreboard(ranked)
+    })])
+    const board = teamScoreboard(ranked, closeRateOf)
 
     const response: Record<string, unknown> = { ...board, teamMemberCount: board.teamMemberStats.length }
     if (debug) {

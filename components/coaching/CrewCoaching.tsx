@@ -68,11 +68,27 @@ function CrewList({ crews, onOpen }: { crews: CrewCard[]; onOpen: (id: string) =
 export function CrewMonth({ card }: { card: CrewCard }) {
   const max = Math.max(1, ...card.chart.map((m) => m.jobsPerDay ?? 0))
   const { month, pace } = card
+  const working = card.basis || card.ownPast ? (
+    <details className="mt-1">
+      <summary className="flex min-h-[44px] cursor-pointer items-center text-ui-base underline">How this is worked out</summary>
+      {card.basis ? <p className="m-0 mt-1 text-ui-base">{card.basis}</p> : null}
+      {card.ownPast ? <p className="m-0 mt-1 text-ui-base">{card.ownPast}</p> : null}
+    </details>
+  ) : null
   return (
     <>
       <Card className="p-4 text-ink sm:p-6">
-        <h2 className="m-0 text-ui-base font-semibold">{month.label}</h2>
-        {/* The answer first: the word, the arrow and the time, then the numbers behind it. */}
+        {/* The one thing to do first, its working folded, as on a person's card (PersonMonth.tsx). */}
+        {card.box ? (
+          <div className="rounded-ui border border-surface-line bg-inset p-3 sm:p-4" data-testid="crew-step">
+            <h2 className="m-0 text-ui-base font-semibold">{card.box.title}</h2>
+            {card.box.lines.map((line) => <p key={line} className="m-0 mt-1 text-ui-section font-semibold">{line}</p>)}
+            {working}
+          </div>
+        ) : null}
+        {card.why ? <p className="m-0 mt-3 text-ui-base" data-testid="crew-why">{card.why}</p> : null}
+        <h3 className="m-0 mt-4 text-ui-base font-semibold">{month.label}</h3>
+        {/* The word, the arrow and the time, then the numbers behind it. */}
         <dl className="m-0 mt-1">
           <div data-testid="crew-pace">
             <dt className="sr-only">For the size of the {card.noun}s</dt>
@@ -94,13 +110,6 @@ export function CrewMonth({ card }: { card: CrewCard }) {
             { key: 'on', label: 'Clock time on jobs', value: onJobs(card) },
           ]}
         />
-        {card.why ? <p className="m-0 mt-3 text-ui-base" data-testid="crew-why">{card.why}</p> : null}
-        {card.box ? (
-          <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="crew-step">
-            <h3 className="m-0 text-ui-base font-semibold">{card.box.title}</h3>
-            {card.box.lines.map((line) => <p key={line} className="m-0 mt-1 text-ui-base">{line}</p>)}
-          </div>
-        ) : null}
         {card.needsSize ? (
           <div className="mt-3" data-testid="crew-needs-size">
             <p className="m-0 text-ui-base font-semibold">{card.needsSize.text}</p>
@@ -127,13 +136,7 @@ export function CrewMonth({ card }: { card: CrewCard }) {
             </li>
           ))}
         </ul>
-        {card.basis || card.ownPast ? (
-          <details className="mt-2">
-            <summary className="min-h-tap cursor-pointer py-3 text-ui-base font-semibold underline">How this is worked out</summary>
-            {card.basis ? <p className="m-0 text-ui-sm">{card.basis}</p> : null}
-            {card.ownPast ? <p className="m-0 mt-1 text-ui-sm">{card.ownPast}</p> : null}
-          </details>
-        ) : null}
+        {card.box ? null : working}
         {card.returns ? <p className="m-0 mt-1 text-ui-sm">{card.returns}</p> : null}
         {card.leftOut ? <p className="m-0 mt-1 text-ui-sm">{card.leftOut}</p> : null}
         <p className="m-0 mt-1 text-ui-sm">For coaching only. It does not change pay.</p>

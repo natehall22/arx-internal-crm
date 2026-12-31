@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
-import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadCoachGoals } from '@/lib/coaching-goals-db'
 import { mayCoach } from '@/lib/coaching-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
@@ -22,43 +22,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const { data: goals, error: goalsError } = await supabase
-      .from('coaching_goals')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('org_id', profile.org_id)
-      .maybeSingle()
-
-    // Never "no goals yet" for a read that failed: saving over that would wipe them.
-    if (goalsError) {
-      console.error('[coaching/goals GET]', goalsError)
+    try {
+      return NextResponse.json((await loadCoachGoals(supabase, profile.org_id, [userId])).get(userId))
+    } catch (e) {
+      // Never "no goals yet" for a read that failed: saving over that would wipe them.
+      console.error('[coaching/goals GET]', e)
       return NextResponse.json({ error: 'The goals could not be loaded. Try again.' }, { status: 500 })
     }
-
-    // Also fetch the user's comp plan for commission rate pre-fill
-    const todayStr = await orgTodayYmd(supabase, profile.org_id)
-    const { data: userCompPlan, error: planError } = await supabase
-      .from('user_comp_plans')
-      .select('override_percentage, comp_plans(plan_type, base_percentage, flat_amount, is_active)')
-      .eq('user_id', userId)
-      .eq('org_id', profile.org_id)
-      .lte('effective_from', todayStr)
-      .or(`effective_to.is.null,effective_to.gte.${todayStr}`)
-      .order('effective_from', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    // The goals still load; only the pre-filled rate is missing.
-    if (planError) console.error('[coaching/goals GET] comp plan', planError)
-
-    const plan = Array.isArray(userCompPlan?.comp_plans)
-      ? (userCompPlan!.comp_plans as any[])[0]
-      : userCompPlan?.comp_plans as any
-    let commissionRate: number | null = null
-    if (plan?.is_active !== false && (plan?.plan_type === 'percentage' || plan?.base_percentage)) {
-      commissionRate = userCompPlan?.override_percentage ?? plan?.base_percentage ?? null
-    }
-
-    return NextResponse.json({ goals: goals || null, commissionRate })
   } catch (error) {
     console.error('[coaching/goals GET]', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

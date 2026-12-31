@@ -204,6 +204,7 @@ export type IncentiveGoalRow = {
   user_id: string
   weekly_sales_target: number | string | null
   weekly_revenue_target: number | string | null
+  weekly_inspections_target?: number | string | null
   effective_from: string
   effective_to: string | null
 }
@@ -251,6 +252,13 @@ export function monthGoalsFromWeekly(rows: readonly IncentiveGoalRow[], monthSta
   }
   // A sales goal is a whole number of sales: a part-sale is rounded UP (6.4 → 7), so the goal is never set below the reps' own.
   return { dollars: anyDollars ? Math.round(dollars) : null, sales: anySales ? Math.ceil(Math.round(sales * 1000) / 1000) : null, people }
+}
+
+/** A person's weekly inspections goal in effect on a day (the same row the month's goals would use that day). null = none. */
+export function weeklyInspectionsGoal(rows: readonly IncentiveGoalRow[], userId: string, day: string): number | null {
+  const row = rows.filter((r) => r.user_id === userId && r.effective_from.slice(0, 10) <= day).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0]
+  const n = row && !(row.effective_to && row.effective_to.slice(0, 10) < day) ? numOrNull(row.weekly_inspections_target) : null
+  return n !== null && n > 0 ? n : null
 }
 
 export type GoalMeasure = { value: number | null; goal: number | null }

@@ -3,29 +3,34 @@ import { CLOSE_RATE_NOTE } from '@/lib/coaching-rate'
 import type { ExportSheet } from '@/lib/xlsx-export'
 
 type Totals = { sets: number; booked: number; sits: number; sales: number }
-type Trend = 'up' | 'down' | 'flat'
-
 /** The matched close rate (lib/coaching-rate.ts) belongs to a person or group, not to one period, so a period's row has none. */
 type Close = { rate: number | null } | null | undefined
+type Row = { name: string; totals: Totals; close?: Close; setter?: boolean; /** Quotes sent, at a company that sells by quote. */ quotes?: number; workOn?: { label: string } }
+
 const close = (c: Close) => (c?.rate == null ? null : Math.round(c.rate * 100))
-const MEASURES: ExportSheet['columns'] = [{ label: 'Sets', type: 'number' }, { label: 'Sits', type: 'number' }, { label: 'Sales', type: 'number' }, { label: 'Sit rate', type: 'percent' }, { label: 'Close rate, sits that sign', type: 'percent' }]
-export const TREND_WORD = { up: 'Up', down: 'Down', flat: 'Steady' } as const
+const number = (label: string) => ({ label, type: 'number' as const })
+const RATE = { label: 'Close rate, sits that sign', type: 'percent' as const }
 
-/** Sit rate is the screen's own (lib/coaching-trend `sitRate`), passed in. */
-const counts = (t: Totals, sitRate: (sits: number, booked: number) => number | null, c?: Close) => [t.sets, t.sits, t.sales, sitRate(t.sits, t.booked), close(c)]
+const period = (b: { label: string; soFar?: boolean }) => (b.soFar ? `${b.label} so far` : b.label)
 
-/** One person or group, period by period. */
-export function coachingPersonSheet(one: { name: string; totals: Totals; close?: Close; buckets: (Totals & { label: string })[] }, head: { company: string; dates?: string }, sitRate: (sits: number, booked: number) => number | null): ExportSheet {
-  return { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, ...head, columns: [{ label: 'Period' }, ...MEASURES], rows: one.buckets.map((b) => [b.label, ...counts(b, sitRate)]), totals: ['Total', ...counts(one.totals, sitRate, one.close)], notes: [CLOSE_RATE_NOTE] }
+/** One person or group, period by period. A setter is counted by what they set and has no close rate; a closer by what was booked for them. */
+export function coachingPersonSheet(one: Row & { buckets: (Totals & { label: string; quotes?: number; soFar?: boolean })[] }, head: { company: string; dates?: string }): ExportSheet {
+  const base = { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, ...head }
+  if (one.setter) return { ...base, columns: [{ label: 'Period' }, number('Set'), number('Sits'), number('Sales')], rows: one.buckets.map((b) => [period(b), b.sets, b.sits, b.sales]), totals: ['Total', one.totals.sets, one.totals.sits, one.totals.sales] }
+  if (one.quotes !== undefined) return { ...base, columns: [{ label: 'Period' }, number('Quotes sent'), number('Sales'), { label: 'Approved', type: 'percent' }], rows: one.buckets.map((b) => [period(b), b.quotes ?? 0, b.sales, null]), totals: ['Total', one.quotes, one.totals.sales, close(one.close)] }
+  return { ...base, columns: [{ label: 'Period' }, number('Booked'), number('Sits'), number('Sales'), RATE], rows: one.buckets.map((b) => [period(b), b.booked, b.sits, b.sales, null]), totals: ['Total', one.totals.booked, one.totals.sits, one.totals.sales, close(one.close)], notes: [CLOSE_RATE_NOTE] }
 }
 
-/** The ranked reps on screen. `all` = the route's own group totals, each record once: never the rows added up. */
-export function coachingTeamSheet(reps: { name: string; totals: Totals; trend: Trend; close?: Close }[], all: { totals: Totals; trend: Trend; close?: Close } | null, head: { title: string; company: string; dates?: string }, sitRate: (sits: number, booked: number) => number | null): ExportSheet {
+/** The people on screen, closers then setters. `all` = the route's own group totals, each record once: never the rows added up. */
+export function coachingTeamSheet(people: Row[], all: Omit<Row, 'name'> | null, head: { title: string; company: string; dates?: string }): ExportSheet {
+  const byQuotes = people.some((p) => p.quotes !== undefined) || all?.quotes !== undefined
+  const line = (p: Omit<Row, 'name'>, rate: number | null) => [byQuotes ? p.quotes ?? null : p.totals.booked, ...(byQuotes ? [] : [p.totals.sits]), p.totals.sales, rate]
   return {
     file: 'team-coaching', ...head,
-    columns: [{ label: 'Rep' }, ...MEASURES, { label: 'Trend' }],
-    rows: reps.map((m) => [m.name, ...counts(m.totals, sitRate, m.close), TREND_WORD[m.trend]]),
-    totals: all ? ['Team', ...counts(all.totals, sitRate, all.close), TREND_WORD[all.trend]] : null,
-    notes: [CLOSE_RATE_NOTE],
+    columns: [{ label: 'Name' }, { label: 'Work' }, number(byQuotes ? 'Quotes sent' : 'Booked or set'), ...(byQuotes ? [] : [number('Sits')]), number('Sales'), byQuotes ? { label: 'Approved', type: 'percent' } : RATE, { label: 'Work on' }],
+    // A setter only where someone sets for others; at a company that quotes, everyone else is Sales.
+    rows: [...people.filter((p) => !p.setter), ...people.filter((p) => p.setter)].map((p) => [p.name, p.setter ? 'Setter' : byQuotes ? 'Sales' : 'Closer', ...line(p, p.setter ? null : close(p.close)), p.workOn?.label ?? '']), // roofing-ok: see above
+    totals: all ? ['Team', '', ...line(all, close(all.close)), ''] : null,
+    notes: byQuotes ? [] : [CLOSE_RATE_NOTE],
   }
 }
