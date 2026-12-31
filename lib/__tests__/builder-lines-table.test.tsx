@@ -14,7 +14,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
   const brand = { name: 'Green Acres', legalName: 'Green Acres LLC', shortName: 'Green Acres' }
   return { useOrgFeatures: () => (simple ? a : b), useOrgProfile: () => (simple ? lawn : roof), useOrgBrandNames: () => brand, useOrgTimeZone: () => 'America/New_York', useRoofingWord: () => (x: string) => x }
 })
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), undo: jest.fn(), dismiss: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
 import { shownLineCents } from '@/lib/proposals/builder-total'

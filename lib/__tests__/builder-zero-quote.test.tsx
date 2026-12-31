@@ -10,7 +10,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
   const features = { squaresPricing: false, quoteApproval: true, servicePlans: true }
   return { useOrgFeatures: () => features, useOrgProfile: () => profile, useOrgBrandNames: () => ({ original: false }), useOrgTimeZone: () => 'America/New_York', useRoofingWord: () => (_a: string, b: string) => b }
 })
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), undo: jest.fn(), dismiss: jest.fn() }) }))
 jest.mock('@/components/proposals/FastStartSheet', () => function Stub() { return <div>fast start</div> })
 
 import Builder from '@/app/proposals/builder/page'
