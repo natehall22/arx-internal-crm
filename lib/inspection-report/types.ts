@@ -73,6 +73,8 @@ export interface ReportDoc {
   /** photoId -> rotation in degrees (0/90/180/270), baked into the JPEG only at PDF export. */
   rotations: Record<string, number>
   unsorted: string[]
+  /** photoId -> date taken, as the camera wrote it ("2026-12-31T10:22:05"). Never a place. */
+  takenAt?: Record<string, string>
 }
 
 export interface ReportPhotoMeta {
@@ -98,10 +100,12 @@ export interface SeedPrefill {
   preparedBy?: string
   /** users.phone of the report's rep; blank → the company phone. */
   repPhone?: string | null
+  /** Already written out in the company's time zone, e.g. "December 31, 2026". */
+  reportDate?: string
 }
 
 /**
- * Fresh report doc with the standard sections and claims-ready summary copy, prefilled from CRM data.
+ * Fresh report doc with the standard sections and neutral starting words, prefilled from CRM data.
  * `brand` (from getOrgBrand) + `prefill.repPhone` drive the footer lines; omitted → the defaults.
  * Seeded once: a stored doc keeps its footer (normalizeReportDoc only fills missing fields).
  */
@@ -113,7 +117,7 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
     footerLine: reportFooterLine(brand, phone),
     cover: {
       heroPhotoId: null,
-      title: 'ROOF DAMAGE\nDOCUMENTATION',
+      title: 'ROOF INSPECTION\nREPORT',
       subtitle: '',
       infoFields: [
         { id: uid(), label: 'Property Owner', value: prefill.ownerName || '' },
@@ -123,53 +127,24 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
         { id: uid(), label: 'Insurance Carrier', value: '' },
         { id: uid(), label: 'Date of Loss', value: '' },
       ],
-      note: "Prepared for the homeowner and for the insurance carrier's review.",
+      note: 'Prepared for the homeowner.',
       footerContact: reportFooterContact(brand, phone),
     },
+    // Starting words say what the report is and nothing about what is on the roof: findings are written or picked by a person.
     summary: {
       include: true,
-      headerLabel: 'SUMMARY & BASIS FOR INSPECTION',
-      title: 'Summary & Basis for Inspection',
+      headerLabel: 'SUMMARY',
+      title: 'Summary',
       blocks: [
         {
           id: uid(),
-          heading: 'Purpose',
-          body: `Following the carrier's initial claim review, ${brand.name} performed a detailed roof inspection focused specifically on hail and wind. This report documents what was found and respectfully requests a full reinspection of the roof.`,
+          heading: 'About this report',
+          body: `${brand.name} performed a roof inspection. This report holds the photos taken, grouped by side of the home.${prefill.reportDate ? ` Report date: ${prefill.reportDate}.` : ''}`,
         },
-        {
-          id: uid(),
-          heading: 'Background',
-          body: `The homeowner reports that the assigned adjuster was professional and courteous, and that the initial visit was a brief overview rather than a detailed hail and wind assessment. ${brand.shortName} is not disputing that review. The purpose of this report is to provide additional, measured documentation that may not have been captured during a short overview inspection, so the carrier can make a fully informed determination.`,
-        },
-        {
-          id: uid(),
-          heading: 'Hail Findings',
-          body: 'Impacts consistent with hail were identified and circled across multiple roof slopes. Representative impacts were measured with a tape for diameter. Impacts were also noted on soft-metal components, where hail bruising is typically most visible.',
-        },
-        {
-          id: uid(),
-          heading: 'Wind Findings',
-          body: 'Linear creasing consistent with wind was marked along several shingle courses, including locations where the shingle bond has broken at the crease line.',
-        },
-        {
-          id: uid(),
-          heading: 'Roof Age & Overall Condition',
-          body: `The roof is an older asphalt shingle system showing significant granule loss and general weathering, and is at or near the end of its service life. In ${brand.shortName}'s professional opinion, the roof requires full replacement regardless of the claim outcome.`,
-        },
+        { id: uid(), heading: '', body: '' },
       ],
-      requestTitle: 'Request',
-      requestItems: [
-        {
-          id: uid(),
-          subhead: 'Replacement is warranted regardless.',
-          body: `Independent of the claim determination, the roof's age and overall condition place it at or near the end of its serviceable life. ${brand.shortName} recommends full replacement.`,
-        },
-        {
-          id: uid(),
-          subhead: 'A closer look is warranted.',
-          body: `${brand.shortName} respectfully requests that the carrier take a deeper look at the documented hail and wind — either through an on-site reinspection or by reviewing the measured photographs in this report — before finalizing its determination. ${brand.shortName} is available to meet the adjuster on site at the carrier's convenience.`,
-        },
-      ],
+      requestTitle: '',
+      requestItems: [{ id: uid(), subhead: '', body: '' }],
     },
     guide: { include: true },
     sections: [
@@ -182,6 +157,7 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
     captions: {},
     rotations: {},
     unsorted: [],
+    takenAt: {},
   }
 }
 
@@ -236,6 +212,7 @@ export function normalizeReportDoc(raw: unknown, prefill: SeedPrefill = {}, bran
     captions: o.captions && typeof o.captions === 'object' ? o.captions : {},
     rotations: o.rotations && typeof o.rotations === 'object' ? o.rotations : {},
     unsorted: Array.isArray(o.unsorted) ? o.unsorted : [],
+    takenAt: o.takenAt && typeof o.takenAt === 'object' ? o.takenAt : {},
   }
 }
 
@@ -294,4 +271,18 @@ export function photosInSavedPdf<P extends { id: string }>(
   if (placed.length !== report.pdf_photo_count) return []
   const inPdf = new Set(placed)
   return photos.filter((p) => inPdf.has(p.id))
+}
+
+/** A page left open on an older version sends a doc without the newer fields: what is saved stays. */
+export function keepUnsentFields(sent: object, next: ReportDoc, stored: unknown): ReportDoc {
+  const before = (stored && typeof stored === 'object' ? stored : {}) as Partial<ReportDoc>
+  if (!('takenAt' in sent) && before.takenAt) return { ...next, takenAt: before.takenAt }
+  return next
+}
+
+/** Photos the report places (in a section or on the cover) that are no longer there to draw. */
+export function goneFromReport(doc: ReportDoc, has: (photoId: string) => boolean): string[] {
+  const placed = new Set(doc.sections.flatMap((s) => s.photoIds))
+  if (doc.cover.heroPhotoId) placed.add(doc.cover.heroPhotoId)
+  return Array.from(placed).filter((id) => !has(id))
 }

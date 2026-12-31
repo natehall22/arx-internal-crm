@@ -16,10 +16,13 @@ import { toast as notify } from '@/components/ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 import {
+  goneFromReport,
   ReportDoc,
   ReportSection,
   reportSlug,
 } from '@/lib/inspection-report/types'
+import { createReportSaver, readDraft, recoverDraft, type SaveState, writeDraft } from '@/lib/inspection-report/autosave'
+import { chipsForSection } from '@/lib/inspection-report/captions'
 import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/lib/inspection-report/pdf'
 import PhotoLightbox from '@/components/PhotoLightbox'
 import { processFile, reencodeJpeg } from '@/lib/inspection-report/image-client'
@@ -65,35 +68,6 @@ interface Props {
   useBundledLogo?: boolean
 }
 
-/** One-tap captions per section flavor — typing on a roof is the enemy. */
-function chipsForSection(s: ReportSection): string[] {
-  const t = `${s.dividerTitle} ${s.headerLabel}`.toLowerCase()
-  if (t.includes('hail'))
-    return [
-      'Hail impact — circled and measured',
-      'Impact measured with tape for diameter',
-      'Soft-metal hail bruising',
-      'Multiple impacts on this slope',
-    ]
-  if (t.includes('wind'))
-    return [
-      'Wind crease along shingle course',
-      'Shingle bond broken at crease line',
-      'Lifted / displaced shingle',
-    ]
-  if (t.includes('penetration') || t.includes('pipe') || t.includes('vent') || t.includes('flashing'))
-    return ['Pipe boot — weathered and cracked', 'Hail impact on vent', 'Flashing damage']
-  if (t.includes('count'))
-    return ['Marked impacts on this slope', 'Test square — impacts circled']
-  if (t.includes('overview') || t.includes('gutter') || t.includes('age'))
-    return [
-      'Granule loss consistent with weathering',
-      'Granule accumulation in gutter',
-      'General roof condition',
-    ]
-  return ['Documented condition', 'Close-up of damage']
-}
-
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 export default function ReportBuilder(props: Props) {
@@ -106,7 +80,7 @@ export default function ReportBuilder(props: Props) {
     }
     return m
   })
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
+  const [saveState, setSaveState] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<string | null>(null)
   const [pdfInfo, setPdfInfo] = useState<{ generatedAt: string; sizeBytes: number | null } | null>(
     props.pdfGeneratedAt ? { generatedAt: props.pdfGeneratedAt, sizeBytes: props.pdfSizeBytes } : null
@@ -121,18 +95,13 @@ export default function ReportBuilder(props: Props) {
   const [summaryOpen, setSummaryOpen] = useState(false)
 
   // ---- refs for async flows ----
-  const docRef = useRef(doc)
-  docRef.current = doc
+  const docRef = useRef(doc) // moved only by updateDoc, so it is never behind what was typed
   const photosRef = useRef(photos)
   photosRef.current = photos
   const bytesRef = useRef<Map<string, Uint8Array>>(new Map()) // local JPEG bytes (pending + PDF gen cache)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const uploadingRef = useRef(false)
   const lastPdfBytesRef = useRef<Uint8Array | null>(null)
-  const aliveRef = useRef(true) // false after unmount — kills zombie autosave retries
   const deletedRef = useRef<Set<string>>(new Set()) // photos deleted while still in the upload queue
-  const baseUpdatedAtRef = useRef<string | null>(null) // optimistic-concurrency base for PATCH
   const [missingIds, setMissingIds] = useState<string[]>([])
 
   const showToast = useCallback((msg: string) => {
@@ -140,68 +109,60 @@ export default function ReportBuilder(props: Props) {
     setTimeout(() => setToast(null), 3500)
   }, [])
 
-  // ---------------- autosave ----------------
-  const savingNowRef = useRef(false)
-  const savedDocRef = useRef(props.initialDoc) // the doc `baseUpdatedAtRef` is the version of
-  const saveDoc = useCallback(async () => {
-    if (!aliveRef.current) return // component unmounted — never let a zombie retry win later
-    if (savingNowRef.current) return // single-flight; the retry timer re-enters
-    savingNowRef.current = true
-    setSaveState('saving')
-    const sent = docRef.current
-    try {
-      const res = await fetch(`/api/inspection-reports/${props.reportId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doc: sent, base_updated_at: baseUpdatedAtRef.current }),
-      })
-      if (res.status === 409) {
-        // another device changed this report — reload rather than silently overwrite
-        notify('This report was changed on another device. Reloading to pick up the latest version.')
-        window.location.reload()
-        return
-      }
-      if (!res.ok) throw new Error('save failed')
-      const data = await res.json().catch(() => null)
-      if (data?.updated_at) {
-        baseUpdatedAtRef.current = data.updated_at
-        savedDocRef.current = sent
-      }
-      setSaveState('saved')
-    } catch {
-      if (!aliveRef.current) return
-      setSaveState('error')
-      if (retryTimer.current) clearTimeout(retryTimer.current)
-      retryTimer.current = setTimeout(() => { void saveDoc() }, 5000) // retry until signal returns
-    } finally {
-      savingNowRef.current = false
-    }
-  }, [props.reportId])
+  // ---------------- autosave (the rules live in lib/inspection-report/autosave) ----------------
+  const [saver] = useState(() =>
+    createReportSaver(
+      {
+        patch: async (next, base) => {
+          const res = await fetch(`/api/inspection-reports/${props.reportId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ doc: next, base_updated_at: base }),
+          })
+          const data = await res.json().catch(() => null)
+          return { status: res.status, updatedAt: data?.updated_at ?? null }
+        },
+        load: async () => {
+          const res = await fetch(`/api/inspection-reports/${props.reportId}`, { cache: 'no-store' })
+          if (!res.ok) throw new Error('load failed')
+          const { report } = await res.json()
+          return { doc: report.doc, base: report.doc_updated_at ?? report.updated_at }
+        },
+        onState: setSaveState,
+        onConflict: () => {
+          notify('This report was changed on another device. Reloading to pick up the latest version.')
+          leavingRef.current = true
+          window.location.reload()
+        },
+        persist: (draft) => writeDraft(props.reportId, draft),
+      },
+      { doc: props.initialDoc, base: props.updatedAt }
+    )
+  )
+  const leavingRef = useRef(false)
 
   const updateDoc = useCallback(
     (fn: (d: ReportDoc) => ReportDoc) => {
-      setDoc((d) => fn(d))
-      setSaveState('saving') // honest from the first keystroke, not from the debounce firing
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(() => { void saveDoc() }, 1200)
+      const next = fn(docRef.current)
+      if (next === docRef.current) return
+      docRef.current = next
+      setDoc(next)
+      saver.change(next)
     },
-    [saveDoc]
+    [saver]
   )
 
-  // lifecycle: initialize concurrency base; kill timers, retries and blob URLs on unmount
+  // lifecycle: kill save timers and blob URLs on unmount
   useEffect(() => {
-    aliveRef.current = true
-    baseUpdatedAtRef.current = props.updatedAt
+    saver.start()
     void import('heic2any').catch(() => {}) // pre-warm the chunk while there's signal
     return () => {
-      aliveRef.current = false
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      if (retryTimer.current) clearTimeout(retryTimer.current)
+      saver.stop()
       for (const p of Object.values(photosRef.current)) {
         if (p.url?.startsWith('blob:')) URL.revokeObjectURL(p.url)
       }
     }
-  }, [props.updatedAt])
+  }, [saver])
 
   // ---------------- photo upload queue ----------------
   const pumpUploads = useCallback(async () => {
@@ -275,6 +236,7 @@ export default function ReportBuilder(props: Props) {
   // ---------------- crash recovery + reconciliation (runs once on mount) ----------------
   useEffect(() => {
     let cancelled = false
+    const kept = readDraft(props.reportId) // read now: the first keystroke writes over it
     ;(async () => {
       // 1) Restore photos that were captured but never uploaded (tab evicted mid-queue)
       const pending = await listPendingPhotos(props.reportId)
@@ -293,12 +255,18 @@ export default function ReportBuilder(props: Props) {
         }
       }
       if (Object.keys(restored).length) {
+        photosRef.current = { ...restored, ...photosRef.current }
         setPhotos((m) => ({ ...restored, ...m }))
         setTimeout(() => void pumpUploads(), 100)
       }
+      // words and sides that never reached the server (typed offline, then the tab closed)
+      const untouched = docRef.current === props.initialDoc
+      const back = recoverDraft({ doc: docRef.current, base: untouched ? props.updatedAt : null }, kept, (id) => !!photosRef.current[id])
+      if (back) updateDoc(() => back)
+      else if (untouched) writeDraft(props.reportId, null)
       // 2) Surface doc references whose photo is gone (lost before upload, or purged) —
       //    hiding them silently would let a rep think the report is complete when it isn't
-      const known = new Set([...Object.keys(photosRef.current), ...Object.keys(restored)])
+      const known = new Set(Object.keys(photosRef.current))
       const d = docRef.current
       const referenced = new Set<string>()
       for (const s of d.sections) for (const pid of s.photoIds) referenced.add(pid)
@@ -308,7 +276,7 @@ export default function ReportBuilder(props: Props) {
       if (missing.length) setMissingIds(missing)
       // 3) Orphan server photos nothing references (deleted-while-queued leftovers) →
       //    make them visible in Unsorted instead of invisible forever
-      const orphans = Object.keys(photosRef.current).filter((pid) => !referenced.has(pid))
+      const orphans = Array.from(known).filter((pid) => !referenced.has(pid))
       if (orphans.length) {
         updateDoc((dd) => ({ ...dd, unsorted: [...dd.unsorted, ...orphans.filter((o) => !dd.unsorted.includes(o))] }))
       }
@@ -326,7 +294,7 @@ export default function ReportBuilder(props: Props) {
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       const uploading = Object.values(photosRef.current).some((p) => !p.uploaded)
-      if (uploading || saveStateRef.current !== 'saved') {
+      if (!leavingRef.current && (uploading || saveStateRef.current !== 'saved')) {
         e.preventDefault()
         e.returnValue = ''
       }
@@ -371,10 +339,9 @@ export default function ReportBuilder(props: Props) {
           bytesRef.current.set(id, r.bytes)
           void stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
           const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
-          setPhotos((m) => ({
-            ...m,
-            [id]: { id, url, width: r.width, height: r.height, uploaded: false, failed: false },
-          }))
+          const added: PhotoState = { id, url, width: r.width, height: r.height, uploaded: false, failed: false }
+          photosRef.current = { ...photosRef.current, [id]: added }
+          setPhotos((m) => ({ ...m, [id]: added }))
           updateDoc((d) => {
             const sections = d.sections.map((s) =>
               s.id === sectionId ? { ...s, photoIds: [...s.photoIds, id] } : s
@@ -383,10 +350,12 @@ export default function ReportBuilder(props: Props) {
               ...d,
               sections,
               captions: { ...d.captions, [id]: d.captions[id] || '' },
+              takenAt: r.takenAt ? { ...d.takenAt, [id]: r.takenAt } : d.takenAt,
               cover: d.cover.heroPhotoId ? d.cover : { ...d.cover, heroPhotoId: id },
             }
           })
           done++
+          void pumpUploads() // send as they are ready, not after the last one
           setBusy(`Processing photo ${done} of ${files.length}…`)
         } catch (e) {
           console.error('photo process failed', e)
@@ -548,11 +517,11 @@ export default function ReportBuilder(props: Props) {
     const d = docRef.current
     const allIds = Object.keys(photosRef.current)
     // Source photos are purged ~30 days after the PDF is built (the PDF is the record).
-    // Rebuilding then would silently replace a full PDF with an empty one — stop that.
-    const docReferencesPhotos = d.sections.some((s) => s.photoIds.length > 0)
-    if (!allIds.length && docReferencesPhotos && pdfInfo) {
+    // Rebuilding then would drop them from the saved PDF and the link already sent.
+    const gone = goneFromReport(d, (id) => !!photosRef.current[id])
+    if (pdfInfo && gone.length) {
       notify(
-        'The source photos for this report have been archived — the saved PDF is the permanent record. Rebuilding now would produce a PDF without photos, so it is disabled. Use View / Share / Email instead.'
+        `${gone.length} photo${gone.length > 1 ? 's' : ''} in this report ${gone.length > 1 ? 'are' : 'is'} no longer stored, so rebuilding would leave ${gone.length > 1 ? 'them' : 'it'} out. Your saved PDF and its link have not changed. Use View, Share or Email.`
       )
       return
     }
@@ -565,8 +534,8 @@ export default function ReportBuilder(props: Props) {
     try {
       setBusy('Preparing photos…')
       // The PDF is stamped with the saved version it shows; not saved right now (no signal) = no stamp, and its photos are never cleaned up.
-      if (savedDocRef.current !== d) await saveDoc()
-      const docVersion = savedDocRef.current === d ? baseUpdatedAtRef.current : null
+      await saver.flush()
+      const docVersion = saver.savedVersion(d)
       let logoPng: Uint8Array | null = null
       try {
         if (!props.useBundledLogo) throw new Error('no bundled logo')
@@ -612,6 +581,10 @@ export default function ReportBuilder(props: Props) {
       embeddedCount = orderedPhotoIds(d, (id) => !!photosRef.current[id] && !failedPhotoIds.has(id)).length
       if (failedPhotoIds.size > 0) {
         setBusy(null)
+        if (pdfInfo) {
+          notify(`${failedPhotoIds.size} photo${failedPhotoIds.size > 1 ? 's' : ''} couldn't be loaded, so the PDF was not rebuilt. Your saved PDF and its link have not changed. Check your signal and try again.`)
+          return
+        }
         const proceed = (await confirmDialog({ title: `${failedPhotoIds.size} photo${failedPhotoIds.size > 1 ? 's' : ''} couldn't be loaded and would be MISSING from this PDF.\n\nBuild it anyway? (Cancel keeps the previously saved PDF.)`, destructive: true }))
         if (!proceed) return
         setBusy('Saving PDF to the CRM…')
@@ -676,7 +649,7 @@ export default function ReportBuilder(props: Props) {
       console.error(e)
       notify('PDF generation failed: ' + (e instanceof Error ? e.message : 'unknown error'))
     }
-  }, [getOriginalBytes, props.reportId, pumpUploads, saveDoc, showToast])
+  }, [getOriginalBytes, props.reportId, pumpUploads, saver, showToast, pdfInfo])
 
   // Synchronous window.open inside the tap's call stack — iOS Safari blocks popups opened
   // after an await, so the redirect happens server-side (?redirect=1 → 302 to signed URL).
@@ -795,8 +768,8 @@ export default function ReportBuilder(props: Props) {
             {missingIds.length} photo{missingIds.length > 1 ? 's' : ''} in this report{' '}
             {missingIds.length > 1 ? 'are' : 'is'} no longer available (not uploaded before the app
             closed, or archived after the PDF was saved).
-            {pdfInfo ? ' The saved PDF still has every photo it was built with.' : ''}
-            <button
+            {pdfInfo ? ' The saved PDF still has every photo it was built with.' : null}
+            {pdfInfo ? null : <button
               onClick={() => {
                 const dead = new Set(missingIds)
                 updateDoc((d) => ({
@@ -813,7 +786,7 @@ export default function ReportBuilder(props: Props) {
               style={{ border: '1px solid #e6a85a', color: '#7a4a12' }}
             >
               Clear missing entries
-            </button>
+            </button>}
           </div>
         ) : null}
 
@@ -1139,6 +1112,7 @@ export default function ReportBuilder(props: Props) {
                     }
                     className="w-full rounded-md border p-2"
                     style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
+                    placeholder="Your words (blank = not printed)"
                   />
                 </div>
               ))}
@@ -1191,6 +1165,7 @@ export default function ReportBuilder(props: Props) {
                     }
                     className="w-full rounded-md border p-2"
                     style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
+                    placeholder="Your words (blank = not printed)"
                   />
                 </div>
               ))}

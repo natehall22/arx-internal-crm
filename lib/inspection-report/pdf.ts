@@ -322,7 +322,7 @@ function drawSummary(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: Font
     }
     y -= 10
   }
-  const items = sm.requestItems || []
+  const items = (sm.requestItems || []).filter((it) => (it.subhead || '').trim() || (it.body || '').trim())
   if (items.length || (sm.requestTitle || '').trim()) {
     const innerW = maxW - 48
     const itemLines = items.map((it) => wrapText(it.body || '', fonts.reg, 9.5, innerW))
