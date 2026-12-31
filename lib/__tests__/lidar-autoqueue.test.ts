@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { claimNextTile, downloadWithRanges, failTile, tileFailureIsRed, GONE_TILE_ATTEMPTS, LEAD_WINDOW_DAYS, loadVpc, planLidarTiles, planRowsForDataset, readPlanPoints, type IndexCache, type PlanPoint, type VpcTile } from '@/lib/lidar/ingest-queue'
+import { claimNextTile, downloadIndexes, packIndex, planStep, saveIndex, unpackIndex, type PlanOptions, downloadWithRanges, failTile, tileFailureIsRed, GONE_TILE_ATTEMPTS, LEAD_WINDOW_DAYS, loadVpc, planLidarTiles, planRowsForDataset, readPlanPoints, type IndexCache, type PlanPoint, type VpcTile } from '@/lib/lidar/ingest-queue'
 import { NC_LIDAR_DATASETS } from '@/lib/lidar/sources'
 import { droppedSectionsNotice, lidarBadgeNote } from '@/components/roof-measure/load-notices'
 
@@ -12,6 +12,33 @@ const inA: PlanPoint = { lat: 35.05, lng: -80.95 }
 const inB: PlanPoint = { lat: 35.05, lng: -80.85 }
 
 const noSleep = async () => {}
+
+const copies = new WeakMap<object, IndexCache>()
+function memoryCache(): IndexCache {
+  const store = new Map<string, { tiles: VpcTile[]; fetchedAt: number }>()
+  let noTile: any = null
+  return {
+    read: async (ds) => store.get(ds.county) ?? null,
+    write: async (ds, tiles) => void store.set(ds.county, { tiles, fetchedAt: Date.now() }),
+    readNoTile: async () => noTile,
+    writeNoTile: async (l) => void (noTile = l),
+  }
+}
+
+/** A worker's plan step, as scripts/lidar-ingest.ts runs it: fetch the missing indexes, then plan from copies. */
+async function plan(db: any, o: PlanOptions & { loadTiles?: (ds: any, ms: number) => Promise<VpcTile[]>; sleep?: (ms: number) => Promise<void> }) {
+  const { loadTiles, sleep = noSleep, ...opts } = o
+  const indexCache = opts.indexCache ?? copies.get(db) ?? memoryCache()
+  copies.set(db, indexCache)
+  return planStep(
+    {
+      wantedIndexes: async () => (await planLidarTiles(db, { ...opts, indexCache, indexListOnly: true })).wantedIndexes,
+      saveIndex: (ds, tiles) => indexCache.write(ds, tiles),
+      plan: () => planLidarTiles(db, { ...opts, indexCache }),
+    },
+    { fetchTiles: loadTiles, sleep, now: opts.now },
+  )
+}
 
 /** Minimal in-memory stand-in for the lidar_tiles table calls the planner makes. */
 function fakeDb(initial: any[] = []) {
@@ -75,11 +102,11 @@ describe('planLidarTiles', () => {
   it('queues a new deal tile once; a second run inserts nothing and reads no tile index', async () => {
     const { db, rows } = fakeDb()
     const calls: string[] = []
-    const first = await planLidarTiles(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: loader(calls) })
+    const first = await plan(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: loader(calls) })
     expect(first.queued).toBe(1)
     expect(rows.size).toBe(1)
     const callsAfterFirst = calls.length
-    const second = await planLidarTiles(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: loader(calls) })
+    const second = await plan(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: loader(calls) })
     expect(second.queued).toBe(0)
     expect(rows.size).toBe(1)
     expect(calls.length).toBe(callsAfterFirst) // covered by an existing tile row: no USGS index download
@@ -88,7 +115,7 @@ describe('planLidarTiles', () => {
   it('never resets an existing tile and only inserts the uncovered one', async () => {
     const existing = { id: `${MECK.workunit}/A`, status: 'ready', min_lng: -81, min_lat: 35, max_lng: -80.9, max_lat: 35.1 }
     const { db, rows, upserts } = fakeDb([existing])
-    const res = await planLidarTiles(db, { sleep: noSleep, readPoints: only([inA, inB]), loadTiles: loader([]) })
+    const res = await plan(db, { sleep: noSleep, readPoints: only([inA, inB]), loadTiles: loader([]) })
     expect(res.queued).toBe(1)
     expect(rows.get(existing.id).status).toBe('ready')
     expect(upserts.flat().map((r) => r.tile_name)).toEqual(['B'])
@@ -96,7 +123,7 @@ describe('planLidarTiles', () => {
 
   it('is bounded per run: highest priority first, rest deferred', async () => {
     const { db, upserts } = fakeDb()
-    const res = await planLidarTiles(db, { sleep: noSleep, readPoints: only([inA, inB, inB]), loadTiles: loader([]), maxNewTiles: 1 })
+    const res = await plan(db, { sleep: noSleep, readPoints: only([inA, inB, inB]), loadTiles: loader([]), maxNewTiles: 1 })
     expect(res.queued).toBe(1)
     expect(res.deferred).toBe(1)
     expect(upserts.flat().map((r) => r.tile_name)).toEqual(['B'])
@@ -105,7 +132,7 @@ describe('planLidarTiles', () => {
   it('spends the cap on the highest-priority tile across counties, not registry order', async () => {
     const { db, upserts } = fakeDb()
     const iredellTile: VpcTile = { name: 'I', bbox: [-80.95, 35.6, -80.9, 35.65], href: 'http://x/I.laz' }
-    const res = await planLidarTiles(db, {
+    const res = await plan(db, {
       sleep: noSleep,
       readPoints: async (t) => (t === 'opportunities' ? [{ lat: 35.62, lng: -80.92 }, { lat: 35.62, lng: -80.92 }, inA] : []),
       loadTiles: async (ds) => (ds.county === 'Iredell' ? [iredellTile] : ds.county === 'Mecklenburg' ? [tileA] : []),
@@ -118,14 +145,14 @@ describe('planLidarTiles', () => {
   it('only plans registered datasets whose extent holds the point', async () => {
     const { db } = fakeDb()
     const calls: string[] = []
-    await planLidarTiles(db, { readPoints: async (t) => (t === 'leads' ? [inA] : []), loadTiles: loader(calls), sleep: noSleep })
+    await plan(db, { readPoints: async (t) => (t === 'leads' ? [inA] : []), loadTiles: loader(calls), sleep: noSleep })
     expect(calls.sort()).toEqual(['Gaston', 'Mecklenburg'])
   })
 
   it('points outside every registered extent never download an index', async () => {
     const { db, rows } = fakeDb()
     const calls: string[] = []
-    const res = await planLidarTiles(db, { sleep: noSleep, readPoints: only([{ lat: 34.0, lng: -80.9 }]), loadTiles: loader(calls) }) // SC
+    const res = await plan(db, { sleep: noSleep, readPoints: only([{ lat: 34.0, lng: -80.9 }]), loadTiles: loader(calls) }) // SC
     expect(calls).toEqual([])
     expect(res.queued).toBe(0)
     expect(rows.size).toBe(0)
@@ -133,21 +160,21 @@ describe('planLidarTiles', () => {
 
   it('keeps what was inserted when a later county fails; counts only inserted rows', async () => {
     const { db, rows } = fakeDb()
-    const res = await planLidarTiles(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: async (ds) => { if (ds.county === 'Mecklenburg') return [tileA]; throw new Error('timeout') } })
+    const res = await plan(db, { sleep: noSleep, readPoints: only([inA]), loadTiles: async (ds) => { if (ds.county === 'Mecklenburg') return [tileA]; throw new Error('timeout') } })
     expect(rows.size).toBe(1)
     expect(res.queued).toBe(1)
   })
 
   it('one failing county index is reported, the rest still queue', async () => {
     const { db } = fakeDb()
-    const res = await planLidarTiles(db, {
+    const res = await plan(db, {
       sleep: noSleep,
       readPoints: only([inA]),
       loadTiles: async (ds) => { if (ds.county === 'Gaston') throw new Error('HTTP 503'); return ds.county === 'Mecklenburg' ? [tileA] : [elsewhere] },
     })
     expect(res.queued).toBe(1)
     expect(res.errors).toEqual([]) // Mecklenburg has this address: said, not red
-    expect(res.warnings.join()).toMatch(/Gaston: HTTP 503/)
+    expect(res.warnings.join()).toMatch(/Gaston index: HTTP 503/)
   })
 })
 
@@ -186,7 +213,7 @@ describe('county tile indexes', () => {
       if (!String(url).includes('Mecklenburg')) return response(200, {}, [elsewhere])
       return ++mecklenburg === 1 ? response(429, { 'retry-after': '60' }) : response(200, {}, [tileA])
     }
-    const res = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, fetchImpl as any, ms) })
+    const res = await plan(db, { ...r, readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, fetchImpl as any, ms) })
     expect(res.errors).toEqual([])
     expect(res.queued).toBe(1)
     expect(most).toBe(1)
@@ -199,11 +226,11 @@ describe('county tile indexes', () => {
     const { db, rows } = fakeDb()
     const r = rig()
     let tries = 0
-    const down = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: async (ds) => { if (ds.county === 'Mecklenburg') { tries++; throw new Error('The operation was aborted due to timeout') } return [elsewhere] } })
+    const down = await plan(db, { ...r, readPoints: only([inA]), loadTiles: async (ds) => { if (ds.county === 'Mecklenburg') { tries++; throw new Error('The operation was aborted due to timeout') } return [elsewhere] } })
     expect(tries).toBe(4)
     expect(down.errors).toEqual(['Mecklenburg: The operation was aborted due to timeout'])
     expect(rows.size).toBe(0)
-    const later = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: loader([]) })
+    const later = await plan(db, { ...r, readPoints: only([inA]), loadTiles: loader([]) })
     expect(later.queued).toBe(1)
   })
 
@@ -211,7 +238,7 @@ describe('county tile indexes', () => {
     const { db } = fakeDb()
     const r = rig()
     let asked = 0
-    const res = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, (async () => { asked++; return response(429, { 'retry-after': '3600' }) }) as any, ms) })
+    const res = await plan(db, { ...r, readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, (async () => { asked++; return response(429, { 'retry-after': '3600' }) }) as any, ms) })
     expect(asked).toBe(1)
     expect(res.errors).toHaveLength(2)
     expect(res.errors.join()).toMatch(/out of time/)
@@ -220,7 +247,7 @@ describe('county tile indexes', () => {
   it('a 404 is not retried', async () => {
     const { db } = fakeDb()
     let asked = 0
-    await planLidarTiles(db, { ...rig(), readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, (async () => { asked++; return response(404) }) as any, ms) })
+    await plan(db, { ...rig(), readPoints: only([inA]), loadTiles: (ds, ms) => loadVpc(ds, (async () => { asked++; return response(404) }) as any, ms) })
     expect(asked).toBe(2) // Gaston and Mecklenburg, once each
   })
 
@@ -228,28 +255,28 @@ describe('county tile indexes', () => {
     const { db } = fakeDb()
     const r = rig({ Mecklenburg: [tileA], Gaston: [elsewhere] })
     const never = async () => { throw new Error('asked USGS') }
-    const first = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: never })
+    const first = await plan(db, { ...r, readPoints: only([inA]), loadTiles: never })
     expect(first).toMatchObject({ queued: 1, errors: [], warnings: [] })
     let reads = 0
-    const second = await planLidarTiles(db, { readPoints: only([inA]), loadTiles: never, indexCache: { read: async () => { reads++; return null }, write: async () => {}, readNoTile: async () => { reads++; return null }, writeNoTile: async () => {} } })
+    const second = await plan(db, { readPoints: only([inA]), loadTiles: never, indexCache: { read: async () => { reads++; return null }, write: async () => {}, readNoTile: async () => { reads++; return null }, writeNoTile: async () => {} } })
     expect(second).toMatchObject({ queued: 0, errors: [] })
     expect(reads).toBe(0)
   })
 
-  it('an old copy is refreshed once, and stays in use when the refresh fails', async () => {
+  it('an old copy that cannot be refreshed stays in use when the refresh fails', async () => {
     const { db } = fakeDb()
     const r = rig({ Mecklenburg: [tileA], Gaston: [elsewhere] }, 31 * 86_400_000)
     const calls: string[] = []
-    const res = await planLidarTiles(db, { ...r, readPoints: only([inA]), loadTiles: async (ds) => { calls.push(ds.county); throw new Error('index HTTP 429') } })
-    expect(calls).toHaveLength(2)
+    const res = await plan(db, { ...r, readPoints: only([inA]), loadTiles: async (ds) => { calls.push(ds.county); throw new Error('index HTTP 429') } })
+    expect(calls).toHaveLength(8) // four tries each
     expect(res.queued).toBe(1)
     expect(res.errors).toEqual([])
-    expect(res.warnings.join()).toMatch(/using the old index copy/)
+    expect(res.warnings.join()).toMatch(/Mecklenburg index: index HTTP 429/)
   })
 
   it('no coordinate reaches the messages', async () => {
     const { db } = fakeDb()
-    const res = await planLidarTiles(db, { ...rig(), readPoints: only([inA]), loadTiles: async () => { throw new Error('index HTTP 429') } })
+    const res = await plan(db, { ...rig(), readPoints: only([inA]), loadTiles: async () => { throw new Error('index HTTP 429') } })
     expect(res.errors.length).toBeGreaterThan(0)
     expect([...res.errors, ...res.warnings].join()).not.toMatch(/35\.0|80\.9/)
   })
@@ -276,7 +303,7 @@ describe('deals first, and no old lead backlog', () => {
 
   it('a deal in Gaston is queued before 199 lead-only Cabarrus tiles', async () => {
     const { db, upserts } = fakeDb()
-    const res = await planLidarTiles(db, { sleep: noSleep, loadTiles, maxNewTiles: 199, readPoints: async (t) => (t === 'leads' ? leads : t === 'opportunities' ? [deal] : []) })
+    const res = await plan(db, { sleep: noSleep, loadTiles, maxNewTiles: 199, readPoints: async (t) => (t === 'leads' ? leads : t === 'opportunities' ? [deal] : []) })
     expect(res.queued).toBe(199)
     expect(res.deferred).toBe(1)
     expect(upserts.flat()[0].tile_name).toBe('G')
@@ -286,7 +313,7 @@ describe('deals first, and no old lead backlog', () => {
     const waiting = { id: `${MECK.workunit}/A`, status: 'failed', priority: 40, updated_at: 'then', min_lng: -81, min_lat: 35, max_lng: -80.9, max_lat: 35.1 }
     const ready = { ...waiting, id: `${MECK.workunit}/B`, status: 'ready', min_lng: -80.9, max_lng: -80.8 }
     const { db, rows } = fakeDb([waiting, ready])
-    await planLidarTiles(db, { readPoints: async (t) => (t === 'opportunities' ? [inA, inB] : []) })
+    await plan(db, { readPoints: async (t) => (t === 'opportunities' ? [inA, inB] : []) })
     expect(rows.get(waiting.id)).toMatchObject({ priority: 100_000, updated_at: 'then' })
     expect(rows.get(ready.id).priority).toBe(40)
   })
@@ -295,7 +322,7 @@ describe('deals first, and no old lead backlog', () => {
     const { db } = fakeDb()
     const asked: Record<string, Date | undefined> = {}
     const at = Date.parse('2026-12-31T00:00:00Z')
-    await planLidarTiles(db, { now: () => at, readPoints: async (t, since) => { asked[t] = since; return [] } })
+    await plan(db, { now: () => at, readPoints: async (t, since) => { asked[t] = since; return [] } })
     expect(LEAD_WINDOW_DAYS).toBe(14)
     expect(asked).toEqual({ opportunities: undefined, roof_measurements: undefined, leads: new Date('2026-12-17T00:00:00Z') })
   })
@@ -336,9 +363,9 @@ describe('county indexes that hang, come back empty or have no tile', () => {
     const deals: PlanPoint[] = [{ lat: 35.4, lng: -80.5 }, { lat: 35.7, lng: -80.4 }, { lat: 35.9, lng: -80.8 }, inA]
     const read = async (t: string) => (t === 'opportunities' ? deals : [])
     const { db, rows } = fakeDb()
-    await planLidarTiles(db, { ...w.opts, readPoints: read })
+    await plan(db, { ...w.opts, readPoints: read })
     w.pass(3_600_000)
-    await planLidarTiles(db, { ...w.opts, readPoints: read })
+    await plan(db, { ...w.opts, readPoints: read })
     expect(rows.has(`${MECK.workunit}/A`)).toBe(true)
   })
 
@@ -353,7 +380,7 @@ describe('county indexes that hang, come back empty or have no tile', () => {
     const everywhere = NC_LIDAR_DATASETS.map((d) => ({ lat: (d.bbox[1] + d.bbox[3]) / 2, lng: (d.bbox[0] + d.bbox[2]) / 2 }))
     const { db } = fakeDb()
     for (let run = 0; run < 24; run++) {
-      await planLidarTiles(db, { ...w.opts, now: () => at, sleep: async (ms) => void (at += ms), loadTiles: slow, readPoints: only(everywhere) })
+      await plan(db, { ...w.opts, now: () => at, sleep: async (ms) => void (at += ms), loadTiles: slow, readPoints: only(everywhere) })
       at += 3_600_000
     }
     expect(w.store.size).toBe(NC_LIDAR_DATASETS.length)
@@ -362,14 +389,14 @@ describe('county indexes that hang, come back empty or have no tile', () => {
   it('counties with a deal are asked before counties with only leads', async () => {
     const w = world([])
     const { db } = fakeDb()
-    await planLidarTiles(db, { ...w.opts, readPoints: async (t) => (t === 'leads' ? [{ lat: 35.9, lng: -80.2 }] : t === 'opportunities' ? [inA] : []) })
+    await plan(db, { ...w.opts, readPoints: async (t) => (t === 'leads' ? [{ lat: 35.9, lng: -80.2 }] : t === 'opportunities' ? [inA] : []) })
     expect(w.asked.indexOf('Davidson')).toBe(w.asked.length - 1)
   })
 
   it('an empty index is not kept, and the run says so', async () => {
     const w = world([])
     const { db } = fakeDb()
-    const res = await planLidarTiles(db, { ...w.opts, loadTiles: async () => [], readPoints: only([inA]) })
+    const res = await plan(db, { ...w.opts, loadTiles: async () => [], readPoints: only([inA]) })
     expect(w.store.size).toBe(0)
     expect(res.errors.join()).toMatch(/index came back empty/)
   })
@@ -378,9 +405,9 @@ describe('county indexes that hang, come back empty or have no tile', () => {
     const w = world([])
     const { db } = fakeDb()
     const nowhere = only([{ lat: 35.2, lng: -80.95 }])
-    await planLidarTiles(db, { ...w.opts, readPoints: nowhere })
+    await plan(db, { ...w.opts, readPoints: nowhere })
     let reads = 0
-    const res = await planLidarTiles(db, { ...w.opts, readPoints: nowhere, indexCache: { ...w.opts.indexCache, read: async () => { reads++; return null } } })
+    const res = await plan(db, { ...w.opts, readPoints: nowhere, indexCache: { ...w.opts.indexCache, read: async () => { reads++; return null } } })
     expect(reads).toBe(0)
     expect(res.errors).toEqual([])
   })
@@ -444,6 +471,114 @@ describe('tile queue and downloads', () => {
     expect(heads).toBe(2)
     expect(most).toBe(4)
     expect(Math.max(...waits)).toBeGreaterThan(25_000)
+  })
+})
+
+describe('indexes come from the worker, never from the route', () => {
+  const cab = NC_LIDAR_DATASETS.find((d) => d.county === 'Cabarrus')!
+  const good = (name: string, dx = 0): VpcTile => ({ name, bbox: [-80.6 + dx, 35.3, -80.59 + dx, 35.31], href: `${cab.baseUrl}/LAZ/${name}.laz` })
+
+  it('planning uses saved copies only: no request leaves it, and a missing copy is said', async () => {
+    const real = global.fetch
+    const spy = jest.fn(async () => { throw new Error('asked') })
+    global.fetch = spy as any
+    try {
+      const { db, rows } = fakeDb()
+      const res = await planLidarTiles(db, { indexCache: memoryCache(), readPoints: only([inA]) })
+      expect(res.errors).toEqual(['Mecklenburg: no saved tile index yet', 'Gaston: no saved tile index yet'])
+      expect(res.wantedIndexes.sort()).toEqual(['NC_Phase4_Gaston_2016', 'NC_Phase4_Mecklenburg_2016'])
+      expect(rows.size).toBe(0)
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      global.fetch = real
+    }
+  })
+
+  it('asking for the list writes nothing', async () => {
+    const waiting = { id: 'x', status: 'pending', priority: 0, min_lng: -81, min_lat: 35, max_lng: -80.9, max_lat: 35.1 }
+    const { db, rows, upserts } = fakeDb([waiting])
+    await planLidarTiles(db, { indexListOnly: true, indexCache: memoryCache(), readPoints: only([inA, inB]) })
+    expect(rows.get('x').priority).toBe(0)
+    expect(upserts).toEqual([])
+  })
+
+  it('refuses a foreign address, an unknown county, an empty list, a bad box, a path in a name', async () => {
+    const cache = memoryCache()
+    const bad = (t: Partial<VpcTile>) => saveIndex(cache, cab.workunit, [{ ...good('A'), ...t }])
+    for (const href of ['https://evil.example/A.laz', `${cab.baseUrl}.evil.example/A.laz`, `${cab.baseUrl}/../other/A.laz`, `${cab.baseUrl}/%2e%2e/A.laz`]) {
+      expect(await bad({ href })).toMatch(/bad name or address/)
+    }
+    expect(await saveIndex(cache, 'NC_Phase4_Wake_2016', [good('A')])).toBe('unknown county')
+    expect(await saveIndex(cache, cab.workunit, [])).toBe('empty tile list')
+    expect(await saveIndex(cache, cab.workunit, unpackIndex('not gzip'))).toBe('empty tile list')
+    expect(await bad({ bbox: [-70, 40, -69.9, 40.1] })).toMatch(/box/)
+    expect(await bad({ bbox: [-80.8, 35.2, -80.3, 35.5] })).toMatch(/box/)
+    expect(await bad({ name: '../x' })).toMatch(/name/)
+    expect(await cache.read(cab)).toBeNull()
+  })
+
+  it('skips a tile with a bad box and keeps the rest; refuses the list when a quarter are bad', async () => {
+    const many = Array.from({ length: 1200 }, (_, i) => good(`T${i}`, i * 0.0001))
+    const outside: VpcTile = { ...good('out'), bbox: [-70, 40, -69.99, 40.01] }
+    const cache = memoryCache()
+    let skipped = 0
+    expect(await saveIndex(cache, cab.workunit, [...many, outside], (n) => (skipped = n))).toBeNull()
+    expect((await cache.read(cab))!.tiles).toHaveLength(1200)
+    expect(skipped).toBe(1)
+    const quarter = [good('a'), good('b'), good('c'), outside]
+    const empty = memoryCache()
+    expect(await saveIndex(empty, cab.workunit, quarter)).toBe('1 of 4 tiles have a bad box')
+    expect(await empty.read(cab)).toBeNull()
+    expect(await saveIndex(empty, cab.workunit, [...many, { ...outside, href: 'https://evil.example/x.laz' }])).toMatch(/address/)
+  })
+
+  it('sends a save that failed on the way twice more, and says how many tiles were skipped', async () => {
+    let sent = 0
+    const res = await planStep(
+      {
+        wantedIndexes: async () => [cab.workunit],
+        saveIndex: async () => { if (++sent < 3) throw Object.assign(new Error('index HTTP 502'), { retry: true }); return 2 },
+        plan: async () => ({ queued: 1, deferred: 0, errors: [] }),
+      },
+      { fetchTiles: async () => [good('A')], sleep: noSleep },
+    )
+    expect(sent).toBe(3)
+    expect(res.errors).toEqual([])
+    expect(res.warnings).toEqual(['Cabarrus index: 2 tiles with a bad box skipped'])
+  })
+
+  it('never replaces a good copy with a much smaller one', async () => {
+    const cache = memoryCache()
+    const ten = Array.from({ length: 10 }, (_, i) => good(`T${i}`, i * 0.01))
+    expect(await saveIndex(cache, cab.workunit, unpackIndex(packIndex(ten)))).toBeNull()
+    expect(await saveIndex(cache, cab.workunit, ten.slice(0, 7))).toMatch(/far fewer/)
+    expect((await cache.read(cab))!.tiles).toEqual(ten)
+    expect(await saveIndex(cache, cab.workunit, ten.slice(0, 9))).toBeNull()
+  })
+
+  it('a county the route refuses is named in the red run and not downloaded again this run', async () => {
+    let asked = 0
+    const res = await planStep(
+      {
+        wantedIndexes: async () => [cab.workunit],
+        saveIndex: async () => { throw Object.assign(new Error('index HTTP 422: far fewer tiles'), { retry: false }) },
+        plan: async () => ({ queued: 0, deferred: 0, errors: ['Cabarrus: no saved tile index yet'] }),
+      },
+      { fetchTiles: async () => { asked++; return [good('A')] }, sleep: noSleep },
+    )
+    expect(asked).toBe(1)
+    expect(res.errors).toEqual(['Cabarrus: index not saved: index HTTP 422: far fewer tiles'])
+  })
+
+  it('a worker that cannot get the list still plans, and ends red', async () => {
+    const res = await planStep({
+      wantedIndexes: async () => { throw new Error('indexes HTTP 500') },
+      saveIndex: async () => {},
+      plan: async () => ({ queued: 3, deferred: 0, errors: [] }),
+    })
+    expect(res.queued).toBe(3)
+    expect(res.errors).toEqual(['index list: indexes HTTP 500'])
+    expect((await downloadIndexes([], { save: async () => {} })).size).toBe(0)
   })
 })
 

@@ -198,17 +198,13 @@ export const PLAN_POINT_SOURCES: { table: 'opportunities' | 'roof_measurements' 
 
 export const DEFAULT_MAX_NEW_TILES = 200
 
-// The county tile indexes (VPC). USGS answers 429 or stalls when asked for several at once, so they are
-// downloaded one at a time, and a copy of each is kept in our own bucket so a normal hour asks USGS nothing.
+// The county tile indexes (VPC). USGS answers the Vercel route with 429 or stalls, so only the worker (the GitHub
+// runner, or the local `plan` command) downloads them: one at a time. A copy of each is kept in our own bucket and
+// the planner reads nothing but those copies.
 const INDEX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-const INDEX_REQUEST_TIMEOUT_MS = 75_000
-/** All index downloading in one run; the cron route's limit is 300 s. */
-const INDEX_BUDGET_MS = 200_000
-/**
- * First tries are short, so counties that hang do not use up the run before the others are asked. The first county
- * of the run gets the full time, so a slow server still lets every run save at least one.
- */
-const INDEX_FIRST_TIMEOUT_MS = 30_000
+const INDEX_REQUEST_TIMEOUT_MS = 120_000
+/** All index downloading in one run, out of the worker's 50 minutes. */
+const INDEX_BUDGET_MS = 10 * 60 * 1000
 /** Wait before the 2nd, 3rd and 4th try of the indexes that failed. */
 const INDEX_RETRY_WAITS_MS = [5_000, 15_000, 30_000]
 const INDEX_SPACING_MS = 2_000
@@ -259,78 +255,162 @@ export function storageIndexCache(db: SupabaseClient): IndexCache {
   }
 }
 
-type IndexLoad = { tiles: Map<string, VpcTile[]>; failed: Map<string, string>; warnings: string[] }
+// What the route will save from a worker. Real tiles are about 0.01 degrees across.
+const INDEX_MAX_TILES = 20_000
+const INDEX_BOX_PAD_DEG = 0.1
+const INDEX_MAX_TILE_DEG = 0.2
+/** A new copy with fewer than this share of the saved one's tiles is a broken download, not a change. */
+const INDEX_MIN_SHARE = 0.8
+/** More than this share of tiles with a bad box and the whole list is wrong. */
+const INDEX_MAX_BAD_SHARE = 0.2
+/** A save that failed on the way (5xx, network) is sent this many times in all. */
+const INDEX_SAVE_TRIES = 3
+/** Vercel refuses a request body over 4.5 MB; a county's list gzips to far less. */
+const INDEX_MAX_BODY_CHARS = 4_000_000
+
+export function packIndex(tiles: VpcTile[]): string {
+  const gz = gzipSync(JSON.stringify(tiles)).toString('base64')
+  if (gz.length > INDEX_MAX_BODY_CHARS) throw new Error('tile list too large to send')
+  return gz
+}
+
+export function unpackIndex(gz: unknown): unknown {
+  if (typeof gz !== 'string' || gz.length > INDEX_MAX_BODY_CHARS) return null
+  try {
+    return JSON.parse(gunzipSync(Buffer.from(gz, 'base64'), { maxOutputLength: 20_000_000 }).toString('utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** One tile of a handed-in index. 'unsafe' (name, link) condemns the list; 'bad box' only drops the tile. */
+function checkedTile(ds: LidarDataset, t: any): VpcTile | 'unsafe' | 'bad box' {
+  const { name, bbox, href } = t ?? {}
+  // The name becomes part of a storage path.
+  if (typeof name !== 'string' || !/^[^/\\\s?#%]{1,200}$/.test(name) || name.includes('..')) return 'unsafe'
+  // Compared after URL normalising, so `..` cannot walk out of the county's folder.
+  if (typeof href !== 'string' || !URL.canParse(href) || !new URL(href).href.startsWith(`${ds.baseUrl}/`)) return 'unsafe'
+  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every((n) => typeof n === 'number' && Number.isFinite(n))) return 'bad box'
+  const [w, s, e, n] = bbox
+  const [minLng, minLat, maxLng, maxLat] = ds.bbox
+  if (!(w < e && s < n && e - w <= INDEX_MAX_TILE_DEG && n - s <= INDEX_MAX_TILE_DEG)) return 'bad box'
+  if (w < minLng - INDEX_BOX_PAD_DEG || s < minLat - INDEX_BOX_PAD_DEG || e > maxLng + INDEX_BOX_PAD_DEG || n > maxLat + INDEX_BOX_PAD_DEG) return 'bad box'
+  return { name, bbox: [w, s, e, n], href: new URL(href).href }
+}
+
+/** The ONE way a county index is saved. Returns why it was refused, or null; `onSkipped` hears of dropped tiles. */
+export async function saveIndex(cache: IndexCache, workunit: unknown, tiles: unknown, onSkipped?: (count: number) => void): Promise<string | null> {
+  const ds = NC_LIDAR_DATASETS.find((d) => d.workunit === workunit)
+  if (!ds) return 'unknown county'
+  if (!Array.isArray(tiles) || !tiles.length) return 'empty tile list'
+  if (tiles.length > INDEX_MAX_TILES) return 'too many tiles'
+  const checked = tiles.map((t) => checkedTile(ds, t))
+  if (checked.includes('unsafe')) return 'a tile has a bad name or address'
+  const good = checked.filter((t): t is VpcTile => typeof t !== 'string')
+  const skipped = checked.length - good.length
+  if (skipped > checked.length * INDEX_MAX_BAD_SHARE) return `${skipped} of ${checked.length} tiles have a bad box`
+  const saved = await cache.read(ds).catch(() => null)
+  if (saved?.tiles && good.length < saved.tiles.length * INDEX_MIN_SHARE) return 'far fewer tiles than the saved copy'
+  await cache.write(ds, good)
+  if (skipped) onSkipped?.(skipped)
+  return null
+}
 
 /**
- * Cached copy first. What is missing (or old) is downloaded one at a time: counties with a waiting deal first,
- * smallest county box first, starting one further along each hour so the same county is not always last.
+ * Downloads county indexes one at a time, in the order given, and saves each as it arrives.
+ * Returns why each county that was not saved failed.
  */
-async function loadIndexes(
-  datasets: LidarDataset[],
+export async function downloadIndexes(
+  workunits: string[],
   opts: {
-    hasDeal: (ds: LidarDataset) => boolean
-    cache: IndexCache
-    fetchTiles: (ds: LidarDataset, timeoutMs: number) => Promise<VpcTile[]>
-    sleep: (ms: number) => Promise<void>
-    now: () => number
+    /** Resolves to the number of tiles dropped, if any. An error with `retry: false` is a refusal. */
+    save: (ds: LidarDataset, tiles: VpcTile[]) => Promise<number | void>
+    note?: (text: string) => void
+    fetchTiles?: (ds: LidarDataset, timeoutMs: number) => Promise<VpcTile[]>
+    sleep?: (ms: number) => Promise<void>
+    now?: () => number
   }
-): Promise<IndexLoad> {
-  const { cache, fetchTiles, sleep, now, hasDeal } = opts
-  const out: IndexLoad = { tiles: new Map(), failed: new Map(), warnings: [] }
-  const area = (d: LidarDataset) => (d.bbox[2] - d.bbox[0]) * (d.bbox[3] - d.bbox[1])
-  const missing: LidarDataset[] = []
-  const old: LidarDataset[] = []
-  for (const ds of [...datasets].sort((a, b) => area(a) - area(b))) {
-    const got = await cache.read(ds).catch(() => null)
-    if (!got?.tiles?.length) missing.push(ds)
-    else {
-      out.tiles.set(ds.workunit, got.tiles)
-      if (now() - got.fetchedAt > INDEX_MAX_AGE_MS) old.push(ds)
-    }
-  }
-
+): Promise<Map<string, string>> {
+  const { save, fetchTiles = (ds, ms) => loadVpc(ds, fetch, ms), sleep = realSleep, now = Date.now } = opts
+  const failed = new Map<string, string>()
   const deadline = now() + INDEX_BUDGET_MS
   let holdUntil = 0
   let asked = false
   // Rounds, not one county at a time to exhaustion: a county that always hangs must not starve the others.
-  // Old copies get one try, after the missing ones; the old copy stays in use if it fails.
-  const turn = Math.floor(now() / 3_600_000)
-  const rotate = (list: LidarDataset[]) => list.map((_, i) => list[(i + turn) % list.length])
-  let queue = [...rotate(missing.filter(hasDeal)), ...rotate(missing.filter((d) => !hasDeal(d))), ...old]
+  let queue = workunits.flatMap((w) => NC_LIDAR_DATASETS.filter((d) => d.workunit === w))
   for (let round = 0; queue.length && round <= INDEX_RETRY_WAITS_MS.length; round++) {
     if (round) holdUntil = Math.max(holdUntil, now() + INDEX_RETRY_WAITS_MS[round - 1])
     const again: LidarDataset[] = []
     for (const ds of queue) {
       const wait = Math.max(holdUntil - now(), asked ? INDEX_SPACING_MS : 0)
       if (deadline - now() - wait < 5_000) {
-        if (!out.failed.has(ds.workunit)) out.failed.set(ds.workunit, 'index not tried, out of time this run')
+        if (!failed.has(ds.county)) failed.set(ds.county, 'index not tried, out of time this run')
         continue
       }
       if (wait > 0) await sleep(wait)
       asked = true
+      let tiles: VpcTile[]
       try {
-        const short = !round && ds !== queue[0]
-        const tiles = await fetchTiles(ds, Math.min(short ? INDEX_FIRST_TIMEOUT_MS : INDEX_REQUEST_TIMEOUT_MS, deadline - now()))
-        // Never a real answer for a county: keep it out of the 30-day copy and ask again.
+        tiles = await fetchTiles(ds, Math.min(INDEX_REQUEST_TIMEOUT_MS, deadline - now()))
+        // Never a real answer for a county: ask again.
         if (!tiles.length) throw new UsgsError('index came back empty', true)
-        out.tiles.set(ds.workunit, tiles)
-        out.failed.delete(ds.workunit)
-        await cache.write(ds, tiles).catch((e: any) => out.warnings.push(`${ds.county} index copy not saved: ${e?.message ?? e}`))
       } catch (e: any) {
-        out.failed.set(ds.workunit, String(e?.message ?? e))
+        failed.set(ds.county, String(e?.message ?? e))
         // Retry-After is the server speaking, so it holds back every county.
         if (e?.retryAfterMs) holdUntil = Math.max(holdUntil, now() + e.retryAfterMs)
-        if (e?.retry !== false && !out.tiles.has(ds.workunit)) again.push(ds)
+        if (e?.retry !== false) again.push(ds)
+        continue
+      }
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const skipped = await save(ds, tiles)
+          if (skipped) opts.note?.(`${ds.county} index: ${skipped} tiles with a bad box skipped`)
+          failed.delete(ds.county)
+          break
+        } catch (e: any) {
+          if (e?.retry !== false && attempt < INDEX_SAVE_TRIES) {
+            await sleep(INDEX_SPACING_MS * attempt)
+            continue
+          }
+          failed.set(ds.county, `index not saved: ${e?.message ?? e}`)
+          break
+        }
       }
     }
     queue = again
   }
-  for (const ds of old) {
-    const why = out.failed.get(ds.workunit)
-    if (why) out.warnings.push(`${ds.county}: using the old index copy (${why})`)
-    out.failed.delete(ds.workunit)
+  return failed
+}
+
+/** A worker's plan step: fetch the indexes the planner lacks, then plan. Errors end the run red. */
+export async function planStep(
+  queue: {
+    wantedIndexes(): Promise<string[]>
+    saveIndex(ds: LidarDataset, tiles: VpcTile[]): Promise<number | void>
+    plan(): Promise<{ queued: number; deferred: number; errors: string[]; warnings?: string[] }>
+  },
+  download: Omit<Parameters<typeof downloadIndexes>[1], 'save' | 'note'> = {}
+) {
+  let failed = new Map<string, string>()
+  const unlisted: string[] = []
+  const notes: string[] = []
+  try {
+    failed = await downloadIndexes(await queue.wantedIndexes(), { ...download, save: (ds, tiles) => queue.saveIndex(ds, tiles), note: (text) => notes.push(text) })
+  } catch (e: any) {
+    unlisted.push(`index list: ${e?.message ?? e}`)
   }
-  return out
+  const planned = await queue.plan()
+  // The planner only knows a copy is missing; say what the download ran into.
+  const named = new Set<string>()
+  const errors = planned.errors.map((error) => {
+    const county = error.split(':')[0]
+    const why = failed.get(county)
+    if (!why) return error
+    named.add(county)
+    return `${county}: ${why}`
+  })
+  const rest = Array.from(failed).filter(([county]) => !named.has(county)).map(([county, why]) => `${county} index: ${why}`)
+  return { ...planned, errors: [...unlisted, ...errors], warnings: [...(planned.warnings ?? []), ...notes, ...rest] }
 }
 
 export function tileContains(bbox: [number, number, number, number], p: PlanPoint): boolean {
@@ -394,6 +474,8 @@ export type PlanResult = {
   errors: string[]
   /** Worth reading, nothing was lost. */
   warnings: string[]
+  /** Counties whose saved index is missing or old, in the order the worker should fetch them. */
+  wantedIndexes: string[]
 }
 
 export type PlanOptions = {
@@ -401,18 +483,19 @@ export type PlanOptions = {
   allTiles?: boolean
   /** Most NEW tile rows one call inserts, highest priority first. */
   maxNewTiles?: number
+  /** Only work out `wantedIndexes`: nothing is written. */
+  indexListOnly?: boolean
   /** Test seams. */
-  loadTiles?: (ds: LidarDataset, timeoutMs: number) => Promise<VpcTile[]>
   readPoints?: (table: string, createdSince?: Date) => Promise<PlanPoint[]>
   indexCache?: IndexCache
-  sleep?: (ms: number) => Promise<void>
   now?: () => number
 }
 
 /**
  * Queue the tiles that hold our opportunities / measurements / leads. Idempotent: rows go in with
  * ignoreDuplicates, so a tile that is already pending/processing/ready/failed is never reset, and the
- * tile index (VPC) is only needed for points that no existing tile row already covers.
+ * tile index (VPC) is only needed for points that no existing tile row already covers. Reads saved index copies
+ * only: it never asks USGS.
  * Every deal and measurement is read, not a recent window: an address whose planning failed stays wanted until
  * it is covered. Leads count for LEAD_WINDOW_DAYS from the day they were made.
  * Only tiles of the registered datasets (lib/lidar/sources.ts) can ever be queued.
@@ -423,7 +506,7 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
   const read = opts.readPoints ?? ((t: string, createdSince?: Date) => readPlanPoints(db, t, createdSince))
   const now = opts.now ?? Date.now
   const cache = opts.indexCache ?? storageIndexCache(db)
-  const result: PlanResult = { queued: 0, deferred: 0, perCounty: [], errors: [], warnings: [] }
+  const result: PlanResult = { queued: 0, deferred: 0, perCounty: [], errors: [], warnings: [], wantedIndexes: [] }
 
   const sources: Sources = []
   for (const s of PLAN_POINT_SOURCES) {
@@ -454,7 +537,7 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
     const box = (k: Known): [number, number, number, number] => [k.min_lng, k.min_lat, k.max_lng, k.max_lat]
 
     // A tile still waiting moves up when work lands on it (a lead tile that now holds a deal).
-    for (const k of known) {
+    for (const k of opts.indexListOnly ? [] : known) {
       if (k.status === 'ready') continue
       let strong = 0, weak = 0
       for (const s of sources) {
@@ -485,28 +568,39 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
     if (datasets.length === 0) return result
   }
 
-  const loaded = await loadIndexes(datasets, {
-    cache,
-    hasDeal: (ds) => uncovered.some((s) => s.weight >= DEAL_WEIGHT && s.pts.some((p) => tileContains(ds.bbox, p))),
-    fetchTiles: opts.loadTiles ?? ((ds, timeoutMs) => loadVpc(ds, fetch, timeoutMs)),
-    sleep: opts.sleep ?? ((ms) => new Promise((res) => setTimeout(res, ms))),
-    now,
-  })
-  result.warnings.push(...loaded.warnings)
+  // Saved copies, and which of them the worker should fetch: missing before old, counties with a waiting deal
+  // first, smallest box first, starting one further along each hour so the same county is not always last.
+  const loaded = new Map<string, VpcTile[]>()
+  const missing: LidarDataset[] = []
+  const old: LidarDataset[] = []
+  const area = (d: LidarDataset) => (d.bbox[2] - d.bbox[0]) * (d.bbox[3] - d.bbox[1])
+  for (const ds of [...datasets].sort((a, b) => area(a) - area(b))) {
+    const got = await cache.read(ds).catch(() => null)
+    if (!got?.tiles?.length) missing.push(ds)
+    else {
+      loaded.set(ds.workunit, got.tiles)
+      if (now() - got.fetchedAt > INDEX_MAX_AGE_MS) old.push(ds)
+    }
+  }
+  const hasDeal = (ds: LidarDataset) => uncovered.some((s) => s.weight >= DEAL_WEIGHT && s.pts.some((p) => tileContains(ds.bbox, p)))
+  const turn = Math.floor(now() / 3_600_000)
+  const rotate = (list: LidarDataset[]) => list.map((_, i) => list[(i + turn) % list.length])
+  result.wantedIndexes = [...rotate(missing.filter(hasDeal)), ...rotate(missing.filter((d) => !hasDeal(d))), ...old].map((d) => d.workunit)
+  if (opts.indexListOnly) return result
 
   const points = uncovered.flatMap((s) => s.pts)
-  const allLoaded = Array.from(loaded.tiles.values()).flat()
+  const allLoaded = Array.from(loaded.values()).flat()
   const placed = (p: PlanPoint) => allLoaded.some((t) => tileContains(t.bbox, p))
 
   // First work out what each dataset still needs, then spend the cap on the highest-priority tiles of all of them.
   type Row = ReturnType<typeof planRowsForDataset>[number]
   const added: { entry: PlanResult['perCounty'][number]; row: Row }[] = []
   for (const ds of datasets) {
-    const tiles = loaded.tiles.get(ds.workunit)
+    const tiles = loaded.get(ds.workunit)
     if (!tiles) {
       // Red only when some address here has no other county's tile to go to.
       const blocked = points.some((p) => tileContains(ds.bbox, p) && !placed(p))
-      ;(blocked ? result.errors : result.warnings).push(`${ds.county}: ${loaded.failed.get(ds.workunit)}`)
+      ;(blocked ? result.errors : result.warnings).push(`${ds.county}: no saved tile index yet`)
       continue
     }
     const rows = planRowsForDataset(ds, tiles, uncovered, { allTiles: opts.allTiles })
@@ -545,7 +639,7 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
   if (!opts.allTiles) {
     const nowhere = points.filter((p) => {
       const around = NC_LIDAR_DATASETS.filter((d) => tileContains(d.bbox, p))
-      return around.length > 0 && around.every((d) => loaded.tiles.has(d.workunit)) && !placed(p)
+      return around.length > 0 && around.every((d) => loaded.has(d.workunit)) && !placed(p)
     })
     if (nowhere.length) {
       await cache
