@@ -5,6 +5,8 @@ import { escapeHtml } from '@/lib/html'
 import { createHash } from 'crypto'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
+import { hqOn } from '@/lib/hq/host'
+import { addRequest } from '@/lib/hq/store'
 import { createServiceClient } from '@/lib/supabase/service'
 import { TRADE_CHOICES } from '@/components/landing/front/trade-choices'
 
@@ -147,6 +149,14 @@ export async function POST(request: NextRequest) {
       html: htmlContent,
       replyTo: email.trim(),
     })
+
+    // HQ keeps a copy for its New people list (only while HQ is on). The email is what counts: a copy that fails changes nothing here.
+    if (hqOn()) {
+      const said = (v: unknown, label: string) => (typeof v === 'string' && v.trim() ? [`${label}: ${v.trim().slice(0, 120)}`] : [])
+      const details = [...(TRADE_CHOICES.includes(trade) ? [`Trade: ${trade}`] : []), ...said(teamSize, 'Team'), ...said(currentCrm, 'Uses now'), ...said(howDidYouHear, 'Heard from')].join('\n')
+      const saved = await addRequest(admin, 'website', { name: `${firstName.trim()} ${lastName.trim()}`.slice(0, 160), company: companyName.trim().slice(0, 160), email: email.trim().slice(0, 254), phone: phone.trim().slice(0, 40), details }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+      if (!saved.ok) console.error('[hq] walkthrough request emailed but not kept', saved.error)
+    }
 
     return NextResponse.json({ success: true })
 
