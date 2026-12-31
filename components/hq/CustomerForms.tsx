@@ -134,7 +134,7 @@ export function CopyAsk({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <Button variant="secondary" className="self-start" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}>
-      {copied ? 'Copied' : 'Copy a message asking for access'}
+      {copied ? 'Copied' : 'Copy a request to send'}
     </Button>
   )
 }
