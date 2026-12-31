@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
+import { hasFinancials } from '@/lib/financials-access'
 import { mayOpenLaborReport } from '@/lib/job-labor-access'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadOrgFeatures } from '@/lib/org-features'
@@ -20,6 +21,10 @@ export type CrewCoachingAccess = {
   only: string[] | null
   /** The crews this person leads. */
   leads: string[]
+  /** reports:financials: price-book labor hours may be used (cost-side, so never for anyone else). */
+  withMoney: boolean
+  /** May open the labor report: gets the addresses of jobs with no size. */
+  addresses: boolean
 }
 
 type Viewer = Parameters<typeof resolveOpsAccess>[2] & Parameters<typeof resolveIsFieldRole>[1] & Parameters<typeof mayOpenLaborReport>[1] & { id: string }
@@ -42,6 +47,7 @@ export async function crewCoachingAccess(admin: SupabaseClient, profile: Viewer)
   if (led.error) throw new Error(led.error.message)
   const mine = new Set(((led.data ?? []) as Array<{ sub_id: string }>).map((r) => r.sub_id))
   const leads = crews.filter((c) => mine.has(c.id)).map((c) => c.id)
-  if (mayOpenLaborReport(ops.canJobBoard, profile)) return { crews, only: null, leads }
-  return canSeeCoaching(profile.role) && leads.length ? { crews, only: leads, leads } : null
+  const withMoney = hasFinancials(ops.permissions)
+  if (mayOpenLaborReport(ops.canJobBoard, profile)) return { crews, only: null, leads, withMoney, addresses: true }
+  return canSeeCoaching(profile.role) && leads.length ? { crews, only: leads, leads, withMoney, addresses: false } : null
 }

@@ -9,7 +9,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import {
   crewCard,
+  fitSize,
   rankCrews,
+  serviceNoun,
   sizeUnitOf,
   sizeWords,
   type CrewCard,
@@ -69,33 +71,56 @@ const num = (v: unknown): number | null => (v === null || v === undefined || v =
 const badClock = (e: TimeEntry) => e.needsReview || e.source === 'auto_closed' || e.endSource === 'auto_closed'
 const iv = (e: TimeEntry): Interval => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })
 const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]) }
-/** The unit most of the size in a list of lines is sold in, pallets and area first. */
+/**
+ * The size of a job's sold lines: the first unit they are sold in (pallets and area first), of ONE item. Two different items in
+ * that unit (a house and a driveway) are unlike areas and are never added: 'many' = the size is missing.
+ */
 const SIZE_ORDER: SizeUnit[] = ['pallet', 'sqft', 'square', 'yard', 'lf']
-function sizeOfLines(lines: ReadonlyArray<{ unit: string | null; qty: number }>): Size | null {
-  const totals = new Map<SizeUnit, number>()
-  for (const l of lines) {
+function sizeOfLines(lines: ReadonlyArray<{ item: string | null; unit: string | null; qty: number }>): Size | 'many' | null {
+  const totals = new Map<SizeUnit, { value: number; items: Set<string> }>()
+  lines.forEach((l, i) => {
     const u = (l.unit ?? '').trim().toLowerCase()
     const unit: SizeUnit | null = u === 'sqft' || u === 'per_sqft' || u === 'acre' ? 'sqft' : u === 'pallet' || u === 'lf' || u === 'square' || u === 'yard' ? u : null
-    if (unit && l.qty > 0) totals.set(unit, (totals.get(unit) ?? 0) + l.qty * (u === 'acre' ? 43_560 : 1))
-  }
+    if (!unit || !(l.qty > 0)) return
+    const t = totals.get(unit) ?? { value: 0, items: new Set<string>() }
+    t.value += l.qty * (u === 'acre' ? 43_560 : 1)
+    t.items.add(l.item ?? `line ${i}`)
+    totals.set(unit, t)
+  })
   const unit = SIZE_ORDER.find((x) => totals.has(x))
-  return unit ? { unit, value: totals.get(unit)! } : null
+  if (!unit) return null
+  return totals.get(unit)!.items.size > 1 ? 'many' : { unit, value: totals.get(unit)!.value }
 }
 
 type FieldDef = { id: string; entity: string; label: string; unit: SizeUnit; times: number }
-function sizeFromCustom(defs: readonly FieldDef[], entity: string, values: unknown): (Size & { label: string }) | null {
+/** One size a job or visit might be measured by. */
+type Candidate = Size & { noun: string | null; own: boolean }
+function customSizes(defs: readonly FieldDef[], entity: string, values: unknown, own: boolean): Candidate[] {
   const v = values && typeof values === 'object' ? (values as Record<string, unknown>) : {}
-  for (const d of defs) {
+  return defs.flatMap((d) => {
     const n = d.entity === entity ? num(v[d.id]) : null
-    if (n !== null && n > 0) return { unit: d.unit, value: n * d.times, label: d.label }
-  }
-  return null
+    return n !== null && n > 0 ? [{ unit: d.unit, value: n * d.times, noun: sizeWords(d.label).noun, own }] : []
+  })
+}
+/** The words for a stop's noun and for what to add: from the size used, else from the service (a job is not renamed by its work type). */
+function wordsFor(size: Candidate | null, service: string, visit: boolean): { noun: string | null; sizeName: string } {
+  const noun = size?.noun ?? (visit ? serviceNoun(service) : null)
+  const add = size?.noun ?? serviceNoun(service)
+  return { noun, sizeName: add ? `${add} size` : 'size' }
 }
 
 export async function loadCrewCoaching(
   admin: SupabaseClient,
   orgId: string,
-  access: { crews: OwnCrew[]; only: string[] | null; leads: string[] },
+  access: {
+    crews: OwnCrew[]
+    only: string[] | null
+    leads: string[]
+    /** reports:financials: without it no price-book estimate is used or read. */
+    withMoney: boolean
+    /** The viewer may open the labor report: the address lists are sent. */
+    addresses: boolean
+  },
   now: Date = new Date()
 ): Promise<{ crews: CrewCard[] }> {
   const db = orgDb(admin, orgId)
@@ -173,7 +198,9 @@ export async function loadCrewCoaching(
     for (const crewId of Array.from(crewsOnIt)) {
       const mine = entries.filter((e) => e.subId === crewId)
       const orders = stops.filter((w) => w.assigned_sub_id === crewId)
-      if (!done(job) && !(orders.length && orders.every((w) => w.status === 'completed'))) continue
+      // A job that more than one crew (or an unassigned trade) is on has no true share until it is complete.
+      const shared = new Set([...entries.map((e) => e.subId!), ...stops.map((w) => w.assigned_sub_id ?? w.id)]).size > 1
+      if (!done(job) && (shared || !orders.length || !orders.every((w) => w.status === 'completed'))) continue
       // Finished when the crew last worked it (a return visit's clock does not move the job to a later month).
       const own = mine.filter((e) => { const stop = entryStops(e).find((s) => s.jobId === job.id); return !RETURN_TYPES.includes((stop?.workOrderId && wos.get(stop.workOrderId)?.work_order_type) || '') })
       const last = own.length ? Math.max(...own.map((e) => Date.parse(e.startedAt))) : null
@@ -222,13 +249,13 @@ export async function loadCrewCoaching(
   const doneJobIds = Array.from(new Set(jobPairs.map((p) => p.job.id)))
   const [pallets, lotLines, quoteOf] = await Promise.all([
     loadLotPallets(admin, orgId, doneJobIds),
-    loadSoldLaborLines(admin, orgId, doneJobIds),
+    access.withMoney ? loadSoldLaborLines(admin, orgId, doneJobIds) : Promise.resolve(new Map<string, Array<{ qty: number; hoursPerUnit: number | null }>>()),
     proposalByJob(admin, orgId, doneJobIds.map((id) => jobs.get(id)!) as Parameters<typeof proposalByJob>[2]),
   ])
-  const lotUnits = new Map<string, Array<{ unit: string | null; qty: number }>>()
+  const lotUnits = new Map<string, Array<{ item: string | null; unit: string | null; qty: number }>>()
   try {
-    for (const l of await selectIn<{ job_id: string; unit: string | null; qty: number | string }>(doneJobIds, (c, from, to) =>
-      db.from('lot_work_lines').select('job_id, unit, qty').in('job_id', c).is('removed_at', null).order('id').range(from, to))) push(lotUnits, l.job_id, { unit: l.unit, qty: Number(l.qty) })
+    for (const l of await selectIn<{ job_id: string; item_id: string | null; unit: string | null; qty: number | string }>(doneJobIds, (c, from, to) =>
+      db.from('lot_work_lines').select('job_id, item_id, unit, qty').in('job_id', c).is('removed_at', null).order('id').range(from, to))) push(lotUnits, l.job_id, { item: l.item_id, unit: l.unit, qty: Number(l.qty) })
   } catch (e) {
     if (!isMissingTable(e as { code?: string })) throw e
   }
@@ -248,7 +275,7 @@ export async function loadCrewCoaching(
   }
   for (const l of allLines) if (isCountedLine(l) && !l.service_plan_template_id) push(quoteLines, l.proposal_id, l)
   const hoursPerUnit = new Map<string, number>()
-  const itemIds = Array.from(new Set(allLines.map((l) => l.pricebook_item_id).filter((x): x is string => !!x)))
+  const itemIds = access.withMoney ? Array.from(new Set(allLines.map((l) => l.pricebook_item_id).filter((x): x is string => !!x))) : []
   try {
     for (const r of await selectIn<{ id: string; labor_hours_per_unit: number | string | null }>(itemIds, (c) => db.from('pricebook_items').select('id, labor_hours_per_unit').in('id', c))) {
       const h = num(r.labor_hours_per_unit)
@@ -258,7 +285,12 @@ export async function loadCrewCoaching(
     if (!isMissingColumn(e as { code?: string; message?: string }, 'labor_hours_per_unit')) throw e
   }
 
-  const lawnLike = (...words: Array<string | null | undefined>) => /lawn|mow|turf|grass/i.test(words.filter(Boolean).join(' '))
+  const serviceWords = (...words: Array<string | null | undefined>) => words.filter(Boolean).join(' ').replace(/_/g, ' ')
+  /** The measured yard is a lawn's size; `fitSize` decides whether this service is about a lawn. */
+  const yardSizes = (propertyId: string | null): Candidate[] => {
+    const yard = propertyId ? yards.get(propertyId) : undefined
+    return yard ? [{ unit: 'sqft', value: yard, noun: 'lawn', own: false }] : []
+  }
 
   // ── Units ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const units: CrewUnit[] = []
@@ -277,16 +309,18 @@ export async function loadCrewCoaching(
     const lot = lotUnits.get(job.id) ?? []
     const quote = (quoteOf.get(job.id) && quoteLines.get(quoteOf.get(job.id)!)) || []
     const used = pallets.get(job.id)?.used
-    const custom = sizeFromCustom(defs, 'job', job.custom_fields) ?? sizeFromCustom(defs, 'property', prop?.custom_fields)
-    const yard = job.property_id && lawnLike(trade, trade ? tradeLabel(trade, trades) : null) ? yards.get(job.property_id) : undefined
+    const service = serviceWords(trade, trade ? tradeLabel(trade, trades) : null, job.job_type)
+    const fitted = fitSize([...customSizes(defs, 'job', job.custom_fields, true), ...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(job.property_id)], service)
+    const fromLines = sizeOfLines(lot) ?? sizeOfLines(quote.map((l) => ({ item: l.pricebook_item_id, unit: l.unit, qty: Number(l.quantity) })))
     const size: Size | null = used && used > 0
       ? { unit: 'pallet', value: used }
-      : sizeOfLines(lot) ?? sizeOfLines(quote.map((l) => ({ unit: l.unit, qty: Number(l.quantity) }))) ?? (custom ? { unit: custom.unit, value: custom.value } : yard ? { unit: 'sqft', value: yard } : null)
+      : fromLines === 'many' ? null : fromLines ?? (fitted ? { unit: fitted.unit, value: fitted.value } : null)
     const sold = lotLines.get(job.id)?.length
       ? lotLines.get(job.id)!
       : quote.map((l) => ({ qty: Number(l.quantity), hoursPerUnit: l.pricebook_item_id ? hoursPerUnit.get(l.pricebook_item_id) ?? null : null }))
-    const est = laborEstimate(num(job.estimated_hours), sold)
-    const words = custom ? sizeWords(custom.label) : yard ? { noun: 'lawn', sizeName: 'lawn size' } : { noun: null, sizeName: 'size' }
+    // Without reports:financials the price book's hours are never read, so only the job's own estimate is left.
+    const est = laborEstimate(num(job.estimated_hours), access.withMoney ? sold : [])
+    const words = wordsFor(fitted, service, false)
     units.push({
       id: `${p.crewId}|job|${job.id}`,
       crewId: p.crewId,
@@ -312,21 +346,24 @@ export async function loadCrewCoaching(
     const plan = w.service_plan_id ? plans.get(w.service_plan_id) : undefined
     const trade = w.trade ?? plan?.trade ?? null
     const prop = w.property_id ? props.get(w.property_id) : undefined
-    // The size: what was answered for this home on its plan, else the property's field, else the measured yard (lawn work).
-    const fields = ((plan?.pricing as { fields?: Array<{ key?: string; label?: string }> } | null)?.fields ?? [])
-      .flatMap((f) => { const label = `${f.label ?? ''}`; const u = sizeUnitOf(label) ?? sizeUnitOf(`${f.key ?? ''}`); return u && f.key ? [{ key: f.key, label, ...u }] : [] })
-      .sort((a, b) => SIZE_ORDER.indexOf(a.unit) - SIZE_ORDER.indexOf(b.unit))
+    // The size: what was answered for this home on its plan, else the property's field, else the measured yard. Only one that
+    // belongs to this service. Two answers on the plan (house and driveway) count only if the service names exactly one.
     const answers = (plan?.pricing_inputs ?? {}) as Record<string, unknown>
-    const answered = fields.find((f) => (num(answers[f.key]) ?? 0) > 0)
-    const custom = sizeFromCustom(defs, 'property', prop?.custom_fields)
-    const lawn = lawnLike(trade, trade ? tradeLabel(trade, trades) : null, plan?.name, ...fields.map((f) => f.label))
-    const yard = lawn && w.property_id ? yards.get(w.property_id) : undefined
-    const size: Size | null = answered
-      ? { unit: answered.unit, value: num(answers[answered.key])! * answered.times }
-      : custom ? { unit: custom.unit, value: custom.value } : yard ? { unit: 'sqft', value: yard } : null
-    const label = answered?.label ?? fields[0]?.label ?? custom?.label
-    const words = label ? sizeWords(label) : lawn ? { noun: 'lawn', sizeName: 'lawn size' } : { noun: null, sizeName: 'size' }
-    const est = laborEstimate(num(w.estimated_hours), [])
+    const answered: Candidate[] = ((plan?.pricing as { fields?: Array<{ key?: string; label?: string }> } | null)?.fields ?? []).flatMap((f) => {
+      const label = `${f.label ?? ''}`
+      const u = sizeUnitOf(label) ?? sizeUnitOf(`${f.key ?? ''}`)
+      const n = f.key ? num(answers[f.key]) : null
+      return u && n !== null && n > 0 ? [{ unit: u.unit, value: n * u.times, noun: sizeWords(label).noun, own: true }] : []
+    })
+    const service = serviceWords(trade, trade ? tradeLabel(trade, trades) : null, plan?.name)
+    const several = new Set(answered.map((c) => c.noun)).size > 1
+    const onPlan = fitSize(answered, service)
+    const named = !!onPlan?.noun && new RegExp(`\\b${onPlan.noun}`, 'i').test(service)
+    const fitted = several ? (named ? onPlan : null) : onPlan ?? fitSize([...customSizes(defs, 'property', prop?.custom_fields, false), ...yardSizes(w.property_id)], service)
+    const size: Size | null = fitted ? { unit: fitted.unit, value: fitted.value } : null
+    const words = wordsFor(fitted, service, true)
+    // A visit's "Estimated hours" is clock time on site (as crew incentives read it), never man-hours.
+    const onSiteHours = num(w.estimated_hours)
     const total = s.crewSeconds
     for (const crewId of crewsOnIt) {
       const mine = entries.filter((e) => e.subId === crewId)
@@ -335,17 +372,20 @@ export async function loadCrewCoaching(
       const last = mine.length ? Math.max(...mine.map((e) => Date.parse(e.startedAt))) : null
       const day = last !== null ? localYmd(last, tz) : at !== null ? localYmd(at, tz) : w.scheduled_date
       if (!day || !inMonths(day)) continue
+      const onSite = summarize(mine).onSiteSeconds
+      // Two crews there one after the other split the visit's clock time; two there together each had all of it.
+      const part = s.onSiteSeconds > 0 ? Math.min(1, onSite / s.onSiteSeconds) : 1
       units.push({
         id: `${crewId}|visit|${w.id}`,
         crewId,
         day,
         typeKey: `${trade ?? ''}|${plan?.template_id ?? plan?.name?.trim().toLowerCase() ?? w.work_order_type ?? ''}`,
         manSeconds: man,
-        onSiteSeconds: summarize(mine).onSiteSeconds,
+        onSiteSeconds: onSite,
         share: total > 0 ? man / total : 1,
         problem: problemOf(mine, man),
         size,
-        estimate: est.hours !== null ? { hours: est.hours, source: est.source! } : null,
+        estimate: onSiteHours !== null && onSiteHours > 0 ? { hours: onSiteHours * part, source: 'job', site: true } : null,
         ...words,
         placeId: w.property_id,
         place: w.address ?? prop?.address_text ?? null,
@@ -376,7 +416,8 @@ export async function loadCrewCoaching(
   const days: CrewDay[] = []
   for (const key of Array.from(new Set([...Array.from(workByDay.keys()), ...Array.from(weather)]))) {
     const [crewId, day] = key.split('|')
-    if (!crewSet.has(crewId) || !inMonths(day)) continue
+    // Today is not over: it is in no per-day figure.
+    if (!crewSet.has(crewId) || !inMonths(day) || day === today) continue
     const entries = workByDay.get(key) ?? []
     const people = Array.from(new Set(entries.map((e) => e.userId!)))
     const mine = people.flatMap((u) => personEntries.get(u) ?? [])
@@ -419,10 +460,26 @@ export async function loadCrewCoaching(
     const [, kind, id] = u.id.split('|')
     if (kind === 'job' && u.manSeconds >= (didJob.get(id)?.manSeconds ?? 0)) didJob.set(id, u)
   }
-  for (const w of returnOrders) {
-    // Against the crew that did the work, whoever goes back.
-    const crewId = (w.job_id ? didJob.get(w.job_id)?.crewId : undefined) ?? w.assigned_sub_id
-    if (w.status !== 'cancelled' && crewId && crewSet.has(crewId) && w.created_at) addReturn(crewId, localYmd(Date.parse(w.created_at), tz))
+  // The visits that were done, to find the one a go-back with no job is about.
+  const visitsDone = units.flatMap((u) => {
+    const [, kind, id] = u.id.split('|')
+    const w = kind === 'visit' ? wos.get(id) : undefined
+    return w?.property_id ? [{ u, w }] : []
+  })
+  for (const r of returnOrders) {
+    if (r.status === 'cancelled' || !r.created_at) continue
+    const made = localYmd(Date.parse(r.created_at), tz)
+    // Against the crew that did the work, never the one sent back. Not found = nobody.
+    let crewId: string | undefined
+    if (r.job_id) crewId = didJob.get(r.job_id)?.crewId
+    else if (r.property_id) {
+      const same = visitsDone.filter((v) => v.w.property_id === r.property_id && (!r.service_plan_id || v.w.service_plan_id === r.service_plan_id) && v.u.day <= made)
+      const last = same.reduce((d, v) => (v.u.day > d ? v.u.day : d), '')
+      // With no plan on the go-back, only one crew having worked the property settles it.
+      const crews = new Set((r.service_plan_id ? same.filter((v) => v.u.day === last) : same).map((v) => v.u.crewId))
+      if (crews.size === 1) crewId = Array.from(crews)[0]
+    }
+    if (crewId && crewSet.has(crewId)) addReturn(crewId, made)
   }
   try {
     const marks = await fetchSupabaseAllPages<{ work_order_id: string }>((from, to) => db.from('crew_visit_marks').select('work_order_id').eq('kind', 'callback').gte('marked_at', startIso).order('id').range(from, to))
@@ -436,5 +493,5 @@ export async function loadCrewCoaching(
   }
 
   const shown = access.only ? access.crews.filter((c) => access.only!.includes(c.id)) : access.crews
-  return { crews: rankCrews(shown.map((crew) => crewCard({ crew, units, days, returns: returns.get(crew.id) ?? new Map(), months, self: access.leads.includes(crew.id) }))) }
+  return { crews: rankCrews(shown.map((crew) => crewCard({ crew, units, days, returns: returns.get(crew.id) ?? new Map(), months, self: access.leads.includes(crew.id), addresses: access.addresses }))) }
 }

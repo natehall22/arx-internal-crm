@@ -7,9 +7,10 @@ import { addCrew, emptySeed, ORG, OTHER, type Seed } from '@/lib/test-helpers/cr
 let clock = true
 let field = false
 let board = false
+let money: string[] = []
 jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: async () => ({ timeTracking: clock, fullReports: true }) }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveIsFieldRole: async () => field }))
-jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: board }) }))
+jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: board, permissions: { fullAccess: false, permissionNames: new Set(money) } }) }))
 jest.mock('@/lib/job-labor-access', () => ({ mayOpenLaborReport: (canJobBoard: boolean) => canJobBoard }))
 
 function seed(): Seed {
@@ -26,15 +27,18 @@ beforeEach(() => {
   clock = true
   field = false
   board = false
+  money = []
 })
 
 describe('crew coaching access', () => {
   it('the labor report people see every own crew, and never another company’s', async () => {
     board = true
-    expect(await ask('boss', 'operations')).toEqual({ crews: [{ id: 'one', name: 'Crew one' }, { id: 'two', name: 'Crew two' }], only: null, leads: [] })
+    expect(await ask('boss', 'operations')).toEqual({ crews: [{ id: 'one', name: 'Crew one' }, { id: 'two', name: 'Crew two' }], only: null, leads: [], withMoney: false, addresses: true })
+    money = ['reports:financials']
+    expect((await ask('boss', 'owner'))?.withMoney).toBe(true)
   })
   it('a lead who can open the coaching page sees only their crew', async () => {
-    expect((await ask('lead', 'sales_manager'))?.only).toEqual(['two'])
+    expect(await ask('lead', 'sales_manager')).toMatchObject({ only: ['two'], withMoney: false, addresses: false })
   })
   it('nobody else: no crew led, a field role, the clock off, or no own crew', async () => {
     expect(await ask('someone', 'sales_manager')).toBeNull()

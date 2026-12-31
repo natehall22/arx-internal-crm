@@ -29,6 +29,7 @@ import {
 } from '@/lib/job-labor'
 import { loadLotPallets } from '@/lib/lot-pallets-db'
 import { loadOrgTrades, MIXED_JOB_TYPE, tradeLabel, type OrgTrade } from '@/lib/org-trades'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { entryFromRow, entryStops, localTimeToInstant, localYmd, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
@@ -140,13 +141,23 @@ export async function loadJobLabor(
     for (const r of (data ?? []) as Array<{ id: string; company_name: string | null }>) crewNames.set(r.id, r.company_name?.trim() || 'Crew')
   }
   const names = await loadAnyNames(admin, orgId, users)
+  // Grouped once: a long list of jobs never scans the whole clock for each one.
+  const workByJob = new Map<string, TimeEntry[]>()
+  for (const e of work) {
+    for (const jobId of Array.from(new Set(entryStops(e).map((st) => st.jobId)))) {
+      if (!jobId) continue
+      const list = workByJob.get(jobId)
+      if (list) list.push(e)
+      else workByJob.set(jobId, [e])
+    }
+  }
   const byJob = new Map<string, JobLaborSummary>()
   for (const id of ids) {
     const jt = jobTypes.get(id) ?? null
     byJob.set(
       id,
       summarizeJobLabor({
-        jobWork: work.filter((e) => entryStops(e).some((st) => st.jobId === id)),
+        jobWork: workByJob.get(id) ?? [],
         jobId: id,
         personEntries,
         names,
@@ -282,15 +293,19 @@ type SoldLine = { itemId: string | null; qty: number; hoursPerUnit: number | nul
 export async function loadSoldLaborLines(admin: SupabaseClient, orgId: string, jobIds: readonly string[]): Promise<Map<string, SoldLine[]>> {
   const out = new Map<string, SoldLine[]>()
   const db = orgDb(admin, orgId)
-  const raw: Array<{ job_id: string; item_id: string | null; qty: number | string; auto_kind?: string | null }> = []
-  for (const chunk of chunks(Array.from(new Set(jobIds)))) {
-    let res: Page = await db.from('lot_work_lines').select('job_id, item_id, qty, auto_kind').in('job_id', chunk).is('removed_at', null)
-    if (res.error && isMissingColumn(res.error, 'auto_kind')) res = await db.from('lot_work_lines').select('job_id, item_id, qty').in('job_id', chunk).is('removed_at', null)
-    if (res.error) {
-      if (isMissingTable(res.error)) return out
-      throw res.error
-    }
-    raw.push(...((res.data ?? []) as typeof raw))
+  type Raw = { job_id: string; item_id: string | null; qty: number | string; auto_kind?: string | null }
+  const ids = Array.from(new Set(jobIds))
+  const read = (cols: string) =>
+    selectIn<Raw>(ids, (chunk, from, to) => db.from('lot_work_lines').select(cols).in('job_id', chunk).is('removed_at', null).order('id').range(from, to) as unknown as PromiseLike<{ data: Raw[] | null; error: { code?: string; message: string } | null }>)
+  let raw: Raw[]
+  try {
+    raw = await read('job_id, item_id, qty, auto_kind').catch((e) => {
+      if (!isMissingColumn(e as { code?: string; message?: string }, 'auto_kind')) throw e
+      return read('job_id, item_id, qty')
+    })
+  } catch (e) {
+    if (isMissingTable(e as { code?: string })) return out
+    throw e
   }
   const lines = raw.filter((l) => !l.auto_kind)
   const itemIds = Array.from(new Set(lines.map((l) => l.item_id).filter((x): x is string => !!x)))

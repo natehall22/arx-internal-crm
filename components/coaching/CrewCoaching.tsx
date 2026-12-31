@@ -72,19 +72,9 @@ export function CrewMonth({ card }: { card: CrewCard }) {
     <>
       <Card className="p-4 text-ink sm:p-6">
         <h2 className="m-0 text-ui-base font-semibold">{month.label}</h2>
-        <p className="m-0 mt-1 text-ui-section font-semibold" data-testid="crew-month">
-          {month.jobs} {unit(card, month.jobs)} finished so far this month.
-        </p>
-        <StatTiles
-          className="mt-3"
-          tiles={[
-            { key: 'day', label: `${unit(card, 2).replace(/^./, (x) => x.toUpperCase())} a day`, value: perDay(card) },
-            { key: 'time', label: `Time a ${card.noun}`, value: month.minutesPerJob === null ? '—' : durationWords(month.minutesPerJob * 60) },
-            { key: 'on', label: 'Time on jobs', value: onJobs(card), hint: 'of the time on the clock', keepHint: true },
-          ]}
-        />
-        <dl className="m-0 mt-3">
-          <div className="border-b border-surface-line py-2" data-testid="crew-pace">
+        {/* The answer first: the word, the arrow and the time, then the numbers behind it. */}
+        <dl className="m-0 mt-1">
+          <div data-testid="crew-pace">
             <dt className="sr-only">For the size of the {card.noun}s</dt>
             <dd className="m-0 flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="text-ui-section font-semibold">{pace.word}</span>
@@ -94,6 +84,16 @@ export function CrewMonth({ card }: { card: CrewCard }) {
             {pace.note ? <dd className="m-0 mt-1 text-ui-sm">{pace.note}</dd> : null}
           </div>
         </dl>
+        <p className="m-0 mt-3 border-t border-surface-line pt-3 text-ui-base font-semibold" data-testid="crew-month">
+          {month.jobs} {unit(card, month.jobs)} finished this month, not counting today.
+        </p>
+        <StatTiles
+          className="mt-3"
+          tiles={[
+            { key: 'day', label: `${unit(card, 2).replace(/^./, (x) => x.toUpperCase())} a day`, value: perDay(card) },
+            { key: 'on', label: 'Clock time on jobs', value: onJobs(card) },
+          ]}
+        />
         {card.why ? <p className="m-0 mt-3 text-ui-base" data-testid="crew-why">{card.why}</p> : null}
         <div className="mt-4 rounded-ui border border-surface-line bg-inset p-3" data-testid="crew-step">
           <h3 className="m-0 text-ui-base font-semibold">{card.box.title}</h3>
@@ -102,12 +102,14 @@ export function CrewMonth({ card }: { card: CrewCard }) {
         {card.needsSize ? (
           <div className="mt-3" data-testid="crew-needs-size">
             <p className="m-0 text-ui-base font-semibold">{card.needsSize.text}</p>
-            <details>
-              <summary className="min-h-tap cursor-pointer py-3 text-ui-base font-semibold underline">Show which</summary>
-              <ul className="m-0 list-disc pl-5 text-ui-base">
-                {card.needsSize.places.map((p) => <li key={p.id} className="break-words">{p.label}</li>)}
-              </ul>
-            </details>
+            {card.needsSize.places.length ? (
+              <details>
+                <summary className="min-h-tap cursor-pointer py-3 text-ui-base font-semibold underline">Show which</summary>
+                <ul className="m-0 list-disc pl-5 text-ui-base">
+                  {card.needsSize.places.map((p) => <li key={p.id} className="break-words">{p.label}</li>)}
+                </ul>
+              </details>
+            ) : null}
           </div>
         ) : null}
       </Card>
@@ -119,12 +121,17 @@ export function CrewMonth({ card }: { card: CrewCard }) {
               <span className="text-ui-base">{m.label}</span>
               <FillBar share={(m.jobsPerDay ?? 0) / max} />
               <span className="text-right text-ui-base font-semibold tabular-nums">{m.jobsPerDay === null ? '—' : oneDecimal(m.jobsPerDay)}</span>
-              <span className="col-start-2 col-end-4 text-ui-sm">{m.size ? `Average size ${m.size}` : m.jobsPerDay === null ? 'Nothing clocked' : 'No size'}</span>
+              {m.size ? <span className="col-start-2 col-end-4 text-ui-sm">{m.size}</span> : null}
             </li>
           ))}
         </ul>
-        {card.basis ? <p className="m-0 mt-3 text-ui-sm">{card.basis}</p> : null}
-        <p className="m-0 mt-1 text-ui-sm">{card.returns}</p>
+        {card.basis ? (
+          <details className="mt-2">
+            <summary className="min-h-tap cursor-pointer py-3 text-ui-base font-semibold underline">How this is worked out</summary>
+            <p className="m-0 text-ui-sm">{card.basis}</p>
+          </details>
+        ) : null}
+        {card.returns ? <p className="m-0 mt-1 text-ui-sm">{card.returns}</p> : null}
         {card.leftOut ? <p className="m-0 mt-1 text-ui-sm">{card.leftOut}</p> : null}
         <p className="m-0 mt-1 text-ui-sm">For coaching only. It does not change pay.</p>
       </Card>

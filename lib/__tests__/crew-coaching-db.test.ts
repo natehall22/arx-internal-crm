@@ -16,15 +16,17 @@ function monthOf(seed: Seed, crew: string, month: string, stops: Stop[], extra: 
 const load = async (seed: Seed, over: Partial<Parameters<typeof loadCrewCoaching>[2]> = {}) => {
   const fake = createFakeDb(seed, { maxRows: 1000 })
   const crews = seed.sub_contractors.filter((c) => c.org_id === ORG).map((c) => ({ id: String(c.id), name: String(c.company_name) }))
-  return { fake, ...(await loadCrewCoaching(fake.client as never, ORG, { crews, only: null, leads: [], ...over }, NOW)) }
+  return { fake, ...(await loadCrewCoaching(fake.client as never, ORG, { crews, only: null, leads: [], withMoney: true, addresses: true, ...over }, NOW)) }
 }
 
 function twoCrews() {
   const seed = emptySeed()
   addCrew(seed, 'one', 'Mowing crew 1')
   addCrew(seed, 'two', 'Mowing crew 2')
+  addCrew(seed, 'six', 'Mowing crew 3')
   for (const m of ['2026-06', '2026-07', '2026-08']) {
     monthOf(seed, 'one', m, lawns(MIX))
+    monthOf(seed, 'six', m, lawns(MIX))
     monthOf(seed, 'two', m, lawns(MIX, m === '2026-08' ? 1.5 : 1))
   }
   return seed
@@ -35,10 +37,10 @@ describe('crews read from the clock', () => {
     const seed = twoCrews()
     expect(seed.time_entries.length).toBeGreaterThan(300)
     const { crews, fake } = await load(seed)
-    expect(crews.map((c) => c.name)).toEqual(['Mowing crew 1', 'Mowing crew 2'])
-    expect(crews[1].pace.word).toBe('Behind pace')
-    expect(crews[1].arrow).toBe('slower')
-    expect(crews[1].basis).toContain('by your other crews')
+    expect(crews.map((c) => c.name)).toEqual(['Mowing crew 1', 'Mowing crew 3', 'Mowing crew 2'])
+    expect(crews[2].pace.word).toBe('Behind pace')
+    expect(crews[2].arrow).toBe('slower')
+    expect(crews[2].basis).toContain('by your other crews')
     expect(crews[0].month).toMatchObject({ label: 'August', jobs: 32, jobsPerDay: 4 })
     expect(crews[0].noun).toBe('lawn')
     expect(fake.writes).toEqual([])
@@ -55,7 +57,7 @@ describe('crews read from the clock', () => {
     const fake = createFakeDb(twoCrews())
     const real = fake.client as unknown as { from: (t: string) => unknown }
     const client = { from: (t: string) => { if (t === 'time_entries') throw new Error('down'); return real.from(t) } }
-    await expect(loadCrewCoaching(client as never, ORG, { crews: [{ id: 'one', name: 'x' }], only: null, leads: [] }, NOW)).rejects.toThrow('down')
+    await expect(loadCrewCoaching(client as never, ORG, { crews: [{ id: 'one', name: 'x' }], only: null, leads: [], withMoney: true, addresses: true }, NOW)).rejects.toThrow('down')
   })
   it('a lead is shown only their crew, judged on the same yardstick', async () => {
     const all = await load(twoCrews())
@@ -70,16 +72,85 @@ describe('crews read from the clock', () => {
     monthOf(seed, 'their', '2026-08', lawns(MIX, 0.2), { org: OTHER })
     expect((await load(seed)).crews).toEqual(before)
   })
-  it('cancelled visits are not jobs; a go-back is a return visit against the crew that did the work', async () => {
+  it('cancelled visits are not jobs; a go-back counts against the crew that did the original visit, never the one sent', async () => {
     const seed = twoCrews()
     const before = (await load(seed)).crews.find((c) => c.id === 'one')!
     const [day] = weekdays('2026-08', 1)
     const [id] = addDay(seed, { crew: 'one', day, stops: lawns([3000]), utcOffset: 4, startHour: 16 })
     seed.work_orders.find((w) => w.id === id)!.status = 'cancelled'
-    seed.work_orders.push({ id: 'gb', org_id: ORG, job_id: null, work_order_type: 'go_back', status: 'scheduled', assigned_sub_id: 'one', created_at: `${day}T15:00:00Z`, scheduled_date: day })
-    const after = (await load(seed)).crews.find((c) => c.id === 'one')!
+    const original = seed.work_orders.filter((w) => w.assigned_sub_id === 'one' && String(w.scheduled_date).startsWith('2026-08') && w.status === 'completed')[0]
+    const goBack = (n: string, over: Record<string, unknown>) => ({ id: n, org_id: ORG, job_id: null, work_order_type: 'go_back', status: 'scheduled', assigned_sub_id: 'two', created_at: '2026-08-28T15:00:00Z', scheduled_date: '2026-08-28', property_id: null, service_plan_id: null, ...over })
+    seed.work_orders.push(goBack('gb1', { property_id: original.property_id, service_plan_id: original.service_plan_id }), goBack('gb2', { property_id: original.property_id }))
+    // No property and no job: nobody's.
+    seed.work_orders.push(goBack('gb3', {}))
+    const { crews } = await load(seed)
+    const after = crews.find((c) => c.id === 'one')!
     expect(after.month.jobs).toBe(before.month.jobs)
-    expect(after.returns).toMatch(/^Return visits in August: 1 /)
+    expect(after.returns).toMatch(/^Return visits in August: 2 /)
+    expect(crews.find((c) => c.id === 'two')!.returns).toBeNull()
+  })
+  it.each([1, 2, 3])('a visit’s estimated hours are time on site: %i people read the same', async (people) => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Mowing crew 1')
+    for (const day of weekdays('2026-08', 8)) addDay(seed, { crew: 'one', day, people, utcOffset: 4, stops: [{ sqft: null, min: 30 }, { sqft: null, min: 30 }] })
+    for (const w of seed.work_orders) w.estimated_hours = 0.5
+    const c = (await load(seed)).crews[0]
+    expect(c.pace).toMatchObject({ word: 'On pace', time: '30 minutes a lawn. About 30 expected for this size.' })
+    expect(c.basis).toBe('Expected time: the hours estimated on each visit.')
+  })
+  it('price book hours are used, and read, only for a viewer with reports:financials', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Sod crew')
+    seed.users.push({ id: 'u', org_id: ORG, full_name: 'Pat' })
+    seed.pricebook_items.push({ id: 'sod', org_id: ORG, labor_hours_per_unit: 2 })
+    weekdays('2026-08', 12).forEach((day, i) => {
+      seed.production_jobs.push({ id: `job${i}`, org_id: ORG, status: 'complete', completed_at: `${day}T20:00:00Z`, job_type: 'sod', estimated_hours: null, property_id: null, address_text: `Lot ${i}` })
+      seed.lot_work_lines.push({ id: `l${i}`, org_id: ORG, job_id: `job${i}`, item_id: 'sod', qty: 1, unit: 'pallet', removed_at: null, auto_kind: null })
+      seed.time_entries.push({ id: `te${i}`, org_id: ORG, user_id: 'u', sub_id: 'one', work_order_id: null, production_job_id: `job${i}`, kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T15:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
+    })
+    const rich = await load(seed)
+    expect(rich.crews[0].basis).toBe('Expected time: the price book’s labor hours per unit.')
+    const plain = await load(seed, { withMoney: false })
+    expect(plain.crews[0].pace).toMatchObject({ standing: null, time: null })
+    expect(plain.crews[0].basis).toBeNull()
+    expect(JSON.stringify(plain.crews)).not.toMatch(/price book/)
+  })
+  it('a house size never measures a mowing visit, and a house plus a driveway on one plan is missing', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'Mowing crew 1')
+    for (const day of weekdays('2026-08', 8)) addDay(seed, { crew: 'one', day, utcOffset: 4, stops: lawns([3000, 6000]) })
+    for (const p of seed.service_plans) p.pricing = { fields: [{ key: 'size', label: 'House size (sq ft)' }] }
+    expect((await load(seed)).crews[0].needsSize!.text).toBe('Can’t judge the size yet: add the lawn size to these 16 properties.')
+    for (const p of seed.service_plans) {
+      Object.assign(p, { name: 'House and driveway wash', trade: 'soft_wash', pricing: { fields: [{ key: 'size', label: 'House size (sq ft)' }, { key: 'drive', label: 'Driveway size (sq ft)' }] }, pricing_inputs: { size: 2000, drive: 600 } })
+    }
+    for (const w of seed.work_orders) w.trade = 'soft_wash'
+    const c = (await load(seed, { addresses: false })).crews[0]
+    expect(c.needsSize).toMatchObject({ places: [] })
+    expect(c.chart[5].size).toBe('Size not added')
+  })
+  it('a job two crews share is judged only once it is complete', async () => {
+    const seed = emptySeed()
+    addCrew(seed, 'one', 'A')
+    addCrew(seed, 'two', 'B')
+    seed.users.push({ id: 'u', org_id: ORG, full_name: 'Pat' })
+    const day = '2026-08-03'
+    seed.production_jobs.push({ id: 'j', org_id: ORG, status: 'in_progress', completed_at: null, job_type: 'sod', estimated_hours: 8, property_id: null, address_text: 'Lot' })
+    seed.work_orders.push(
+      { id: 'w1', org_id: ORG, job_id: 'j', trade: 'sod', status: 'completed', work_order_type: 'install', assigned_sub_id: 'one', scheduled_date: day, completed_at: `${day}T20:00:00Z`, created_at: `${day}T10:00:00Z` },
+      { id: 'w2', org_id: ORG, job_id: 'j', trade: 'irrigation', status: 'scheduled', work_order_type: 'install', assigned_sub_id: 'two', scheduled_date: '2026-08-05', completed_at: null, created_at: `${day}T10:00:00Z` }
+    )
+    seed.time_entries.push({ id: 'te', org_id: ORG, user_id: 'u', sub_id: 'one', work_order_id: 'w1', production_job_id: 'j', kind: 'work', started_at: `${day}T13:00:00Z`, ended_at: `${day}T17:00:00Z`, source: 'lead_tap', end_source: 'lead_tap', needs_review: false, removed_at: null })
+    expect((await load(seed)).crews.find((c) => c.id === 'one')!.month.jobs).toBe(0)
+    seed.production_jobs[0].status = 'complete'
+    expect((await load(seed)).crews.find((c) => c.id === 'one')!.month.jobs).toBe(1)
+  })
+  it('today is in no per-day figure', async () => {
+    const seed = twoCrews()
+    const before = (await load(seed)).crews.find((c) => c.id === 'one')!.month
+    addDay(seed, { crew: 'one', day: '2026-08-31', stops: lawns([3000]), utcOffset: 4 })
+    const after = (await load(seed)).crews.find((c) => c.id === 'one')!.month
+    expect([after.jobs, after.jobsPerDay, after.timeOnJobs]).toEqual([before.jobs, before.jobsPerDay, before.timeOnJobs])
   })
   it('forgotten, flagged, running and unclocked visits are left out and counted', async () => {
     const seed = twoCrews()

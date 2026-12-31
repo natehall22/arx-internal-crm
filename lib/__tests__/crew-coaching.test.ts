@@ -6,8 +6,10 @@ import {
   crewCard,
   expectedFor,
   fitHours,
+  fitSize,
   MIN_JOBS_TO_JUDGE,
   paceOf,
+  riseBeyondChance,
   sizeUnitOf,
   sizeWords,
   standingOf,
@@ -47,7 +49,7 @@ const merge = (...parts: Array<{ units: CrewUnit[]; days: CrewDay[] }>) => ({ un
 const usual = (sqft: number | null) => 10 + (4 * (sqft ?? 5000)) / 1000
 const sizes = (i: number) => [3000, 6000, 9000, 4000, 12000][i % 5]
 const card = (data: { units: CrewUnit[]; days: CrewDay[] }, crew = 'a', self = false) =>
-  crewCard({ crew: { id: crew, name: 'Mowing crew 1' }, ...data, returns: new Map(), months: MONTHS, self })
+  crewCard({ crew: { id: crew, name: 'Mowing crew 1' }, ...data, returns: new Map(), months: MONTHS, self, addresses: true })
 
 describe('expected time', () => {
   it('learns a set-up part and a per-size part, and needs 20 jobs', () => {
@@ -57,17 +59,44 @@ describe('expected time', () => {
     expect(fit.perUnit * 1000 * 60).toBeCloseTo(4, 5)
     expect(fitHours(samples.slice(0, 19))).toBeNull()
   })
-  it('leaves the crew’s own jobs out when other crews have enough; with one crew uses earlier months only', () => {
+  it('learns from other crews only when two of them have enough; else from its own earlier months', () => {
     const slow = month('a', '2026-08', 4, sizes, (s) => usual(s) * 2)
-    const other = month('b', '2026-08', 4, sizes, usual)
-    const two = expectedFor([...slow.units, ...other.units], 'a', '2026-08-01')(slow.units[0])!
+    const b = month('b', '2026-08', 4, sizes, usual)
+    const c = month('c', '2026-08', 4, sizes, usual)
+    const two = expectedFor([...slow.units, ...b.units, ...c.units], 'a', '2026-08-01')(slow.units[0])!
     expect(two.basis).toBe('other_crews')
     expect(two.seconds).toBeCloseTo(usual(3000) * 2 * 60, 3)
+    // One other crew is not enough: its own earlier months, or nothing.
+    expect(expectedFor([...slow.units, ...b.units], 'a', '2026-08-01')(slow.units[0])).toBeNull()
     const past = month('a', '2026-07', 4, sizes, usual)
-    const one = expectedFor([...past.units, ...slow.units], 'a', '2026-08-01')(slow.units[0])!
+    const one = expectedFor([...past.units, ...b.units, ...slow.units], 'a', '2026-08-01')(slow.units[0])!
     expect(one.basis).toBe('own_earlier')
     expect(one.seconds).toBeCloseTo(usual(3000) * 2 * 60, 3)
-    expect(expectedFor(slow.units, 'a', '2026-08-01')(slow.units[0])).toBeNull()
+  })
+  it('a visit’s estimate is time on site: the same verdict with 1, 2 or 3 people', () => {
+    for (const people of [1, 2, 3]) {
+      const u = unit('a', '2026-08-01', null, 30, { manSeconds: 30 * 60 * people, estimate: { hours: 0.5, source: 'job', site: true } })
+      const e = expectedFor([u], 'a', '2026-08-01')(u)!
+      expect(e.seconds / u.manSeconds).toBeCloseTo(1, 9)
+    }
+  })
+  it('takes only a size that belongs to the service, never two unlike ones', () => {
+    const house = { noun: 'house', own: true, v: 1 }
+    const drive = { noun: 'driveway', own: true, v: 2 }
+    const lawn = { noun: 'lawn', own: false, v: 3 }
+    expect(fitSize([house, lawn], 'lawn Weekly mowing')).toBe(lawn)
+    expect(fitSize([house], 'Weekly mowing')).toBeNull()
+    expect(fitSize([house], 'soft wash')).toBe(house)
+    expect(fitSize([house, drive], 'House and driveway wash')).toBeNull()
+    expect(fitSize([{ noun: null, own: true }], 'Gutter cleaning')).not.toBeNull()
+    expect(fitSize([{ noun: null, own: false }], 'Gutter cleaning')).toBeNull()
+  })
+  it('return visits: two or more, and more than luck', () => {
+    expect(riseBeyondChance(1, 40, 0, 120)).toBe(false)
+    expect(riseBeyondChance(2, 40, 1, 120)).toBe(false)
+    expect(riseBeyondChance(2, 40, 0, 400)).toBe(true)
+    expect(riseBeyondChance(6, 40, 0, 40)).toBe(true)
+    expect(riseBeyondChance(3, 40, 0, 40)).toBe(false)
   })
   it('falls to the estimate, then to nothing', () => {
     const u = unit('a', '2026-08-01', null, 30, { estimate: { hours: 1.5, source: 'price_book' } })
@@ -85,7 +114,7 @@ describe('expected time', () => {
 })
 
 describe('fair by size', () => {
-  const other = merge(...MONTHS.map((m) => month('b', m, 4, sizes, usual)))
+  const other = merge(...MONTHS.flatMap((m) => [month('b', m, 4, sizes, usual), month('c', m, 4, sizes, usual)]))
   it('small lawns or large lawns at the usual time are both on pace', () => {
     const small = card(merge(other, month('a', '2026-08', 8, () => 3000, usual)))
     const large = card(merge(other, month('a', '2026-08', 3, () => 12000, usual)))
@@ -107,17 +136,20 @@ describe('fair by size', () => {
     expect(c.arrow).toBe('slower')
     expect(c.why).toBe('August: 3 lawns a day, June: 5. Same size lawns, but each lawn took 17 minutes longer for its size.')
     expect(c.box.title).toBe('Work on this')
+    // One message.
+    expect(c.box.lines).toEqual([expect.stringMatching(/^Each lawn is taking about 17 minutes longer than expected\./)])
   })
   it('same size jobs, more time between stops: says so', () => {
     const c = card(merge(other, month('a', '2026-06', 5, () => 6000, usual, 10), month('a', '2026-08', 4, () => 3000, usual, 70)))
     expect(c.pace.word).toBe('On pace')
     expect(c.why).toContain('more a day between stops')
-    expect(c.box.lines.join(' ')).toMatch(/One more lawn a day needs about .*a day between stops; .* less gets you there\./)
+    expect(c.box.lines).toHaveLength(1)
+    expect(c.box.lines[0]).toMatch(/about what its size calls for, or less\. One more lawn a day needs about .*a day between stops; .* less gets you there\./)
   })
   it('one crew only: compared with its own earlier months, and says so', () => {
     const c = card(merge(month('a', '2026-06', 5, sizes, usual), month('a', '2026-07', 5, sizes, usual), month('a', '2026-08', 4, sizes, (s) => usual(s) * 1.4)))
     expect(c.pace.word).toBe('Behind pace')
-    expect(c.basis).toContain('this crew’s own earlier jobs (no other crew has enough)')
+    expect(c.basis).toContain('this crew’s own earlier jobs (fewer than two other crews have enough)')
   })
   it('the schedule is the limit when they finish everything on it', () => {
     const a = month('a', '2026-08', 4, sizes, usual)
@@ -129,6 +161,8 @@ describe('fair by size', () => {
     expect(c.pace).toMatchObject({ standing: null, word: 'Not enough to say yet', time: null })
     expect(c.needsSize!.text).toBe('Can’t judge the size yet: add the lawn size to these 14 properties.')
     expect(c.needsSize!.places).toHaveLength(14)
+    const without = crewCard({ crew: { id: 'a', name: 'A' }, ...month('a', '2026-08', 2, () => null, () => 30, 10, 7), returns: new Map(), months: MONTHS, self: true })
+    expect(without.needsSize).toEqual({ text: c.needsSize!.text, places: [] })
     expect(c.box.title).toBe('Work on this')
   })
   it(`says nothing under ${MIN_JOBS_TO_JUDGE} jobs with time and size`, () => {
@@ -146,11 +180,13 @@ describe('fair by size', () => {
     const data = merge(other, month('a', '2026-07', 4, sizes, usual), month('a', '2026-08', 4, sizes, (s) => usual(s) * 0.6))
     const fast = card(data)
     expect(fast.pace.word).toBe('Ahead of pace')
-    const redo = crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map([['2026-08', 3]]), months: MONTHS, self: false })
+    const redo = crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map([['2026-08', 6]]), months: MONTHS, self: false })
     expect(redo.pace.word).toBe('On pace')
     expect(redo.box.title).toBe('Work on this')
     expect(redo.box.lines[0]).toContain('Return visits went up')
-    expect(redo.box.lines.join(' ')).not.toContain('One more')
+    expect(redo.box.lines).toHaveLength(1)
+    const one = crewCard({ crew: { id: 'a', name: 'A' }, ...data, returns: new Map([['2026-08', 1]]), months: MONTHS, self: false })
+    expect(one.pace.word).toBe('Ahead of pace')
   })
   it('never shows a letter, points or a percent score, and never says to skip breaks or work longer', () => {
     const data = merge(other, month('a', '2026-06', 5, sizes, usual), month('a', '2026-08', 3, sizes, (s) => usual(s) * 1.6, 60))
@@ -185,7 +221,7 @@ describe('more than chance', () => {
     let flips = 0
     let arrows = 0
     for (let r = 0; r < runs; r++) {
-      const all = [...noisy('2026-07', 'a', jobs, speed), ...noisy('2026-08', 'a', jobs, speed), ...noisy('2026-07', 'b', 80, 1)]
+      const all = [...noisy('2026-07', 'a', jobs, speed), ...noisy('2026-08', 'a', jobs, speed), ...noisy('2026-07', 'b', 80, 1), ...noisy('2026-07', 'c', 80, 1)]
       const expect1 = expectedFor(all, 'a', '2026-08-01')
       const [before, now] = ['2026-07', '2026-08'].map((m) => paceOf(all.filter((u) => u.crewId === 'a' && u.day.startsWith(m)).map((u) => ({ u, e: expect1(u)! }) as Judged)))
       seen[standingOf(now)!]++
