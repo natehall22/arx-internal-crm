@@ -67,6 +67,8 @@ export type HistorySet = Credited & {
   leadId: string | null
   /** The visit is over and nobody saved what happened: unknown, not a no-show, so it is left out of the set→sit rate. */
   noResult?: boolean
+  /** Closed out by the owner as "outcome not recorded" (lib/appointment-closeout.ts): nobody is asked for it again. */
+  closedOut?: boolean
   /** false = this inspection did not come from a knocked door (web, call-in, referral): never part of doors→set. */
   fromDoor?: boolean
 }

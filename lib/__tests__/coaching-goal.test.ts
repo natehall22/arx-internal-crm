@@ -1,6 +1,6 @@
 /** Team Coaching, one person: the one next step, in few words, and the working behind it. */
 import { coachCard, incomeSales, salesWithoutSitLine, workOn, type CoachingGoals } from '@/lib/coaching-goal'
-import { noStepLine, type CoachForecast } from '@/lib/coaching-step'
+import { noStepLine, withoutTeam, type CoachForecast } from '@/lib/coaching-step'
 
 const GOALS: CoachingGoals = { annual_income_goal: 150_000, avg_deal_value: 17_000, close_rate_override: null, stick_rate_override: null, commission_rate_override: null }
 const counts = (sets: number, booked: number, sits: number, sales: number) => ({ sets, booked, sits, sales })
@@ -12,7 +12,7 @@ const OWNER: CoachForecast = {
   rates: { setToSit: { rate: 68 / 120, sample: 120 }, sitToSale: { rate: 12 / 64, sample: 64 } }, salesNoSit: 5, salesCounted: 17, noSits: false, sisuGoal: false,
   outlook: { likely: null, high: null, bestStretch: 3 }, best: { sits: { count: 35, label: 'June' }, sets: { count: 20, label: 'June' }, sales: { count: 5, label: 'June' } }, oddSales: { noResult: 1, earlier: 1 },
   sold: { soFar: 45_645, likely: null, low: null, high: null, bestStretch: 40_000, why: 'no_better', tested: null },
-  step: null, ahead: null, watch: null, sells: true, newHere: false, ownBooked: 9, fedBySetters: false, teamRates: {}, doneSoFar: 71, unsaved: 0, setsPerWeek: null, compared: ['past'], fewer: null, thin: [], freshForMs: 1, empty: false, goal: null,
+  step: null, ahead: null, watch: null, seesTeam: true, same: { sitToSale: ['past'] }, sells: true, newHere: false, ownBooked: 9, fedBySetters: false, teamRates: {}, doneSoFar: 71, unsaved: 0, setsPerWeek: null, compared: ['past'], fewer: null, thin: [], freshForMs: 1, empty: false, goal: null,
 }
 const card = (f: Partial<CoachForecast> = {}, g: Partial<CoachingGoals> = {}, self = true, rate: number | null = 7) => coachCard({ ...OWNER, ...f }, { ...GOALS, ...g }, rate, self)
 const MID = { ...OWNER.month, daysLeft: 17, workdays: 12 }
@@ -42,8 +42,15 @@ it('the owner\'s card: one number he controls, this week; the chain, the 25% and
 })
 it('no goal: how it stands, and where to add one; never asked when Sisu has one this viewer may not see', () => {
   const c = card({}, { annual_income_goal: null })
-  expect([c.goal, c.say]).toEqual([null, '19% of your sits end in a sale. Nothing is clearly behind.'])
-  expect([c.title, c.task]).toEqual(['Going well', false])
+  expect([c.goal, c.say]).toEqual([null, '19% of your sits end in a sale, about the same as before. No team to compare with yet.'])
+  expect([c.title, c.task]).toEqual(['Steady', false])
+  // The box has said it: the working does not say it again.
+  expect(c.work.join(' ')).not.toMatch(/end in a sale|clearly behind|compare/)
+  expect(card({ same: { sitToSale: ['past', 'team'] } }, { annual_income_goal: null }).say).toBe('19% of your sits end in a sale, about the same as before and not clearly behind the rest of the team.')
+  // Nothing about a team for someone who sees only themselves.
+  expect(card({ seesTeam: false, same: { sitToSale: ['own'] } }, { annual_income_goal: null }).say).toBe('19% of your sits end in a sale.')
+  // Someone who does not sell is not asked for an income goal.
+  expect(card({ sells: false }, { annual_income_goal: null }).work.join(' ')).not.toContain('Add an income goal')
   // Nothing to compare with is said as that, with the week's number.
   expect(card({ compared: [] }, { annual_income_goal: null })).toMatchObject({ title: 'Not enough to compare', task: false, say: 'This week: book 2 inspections. You have been averaging 0.7 a week.' })
   expect(c.work[0]).toMatch(/^Add an income goal/)
@@ -128,7 +135,8 @@ it('a setter: Sisu\'s weekly goal first, else worked back with the team\'s close
   expect(card(SETTER).work.slice(0, 2)).toEqual(['January: 65 inspections set, about 15 a week.', "That uses the team's 30% close rate and your 57% sit rate."])
   expect(card(SETTER).say).not.toMatch(/clos|sits|\$/)
   // Without a team rate their closer's is still not borrowed.
-  expect(card({ ...SETTER, teamRates: {} }).work[0]).toBe('Type a close rate below to see how many inspections 11 sales takes.')
+  expect(card({ ...SETTER, teamRates: {} }).work[0]).toBe('There is no close rate yet to work out how many inspections 11 sales takes.')
+  expect(card({ ...SETTER, teamRates: {} }, {}, false).work[0]).toBe('Type a close rate below to see how many inspections 11 sales takes.')
   expect(card({ ...SETTER, teamRates: {} }, { close_rate_override: 40, stick_rate_override: 60 }).work.slice(0, 2)).toEqual(['January: 46 inspections set, about 11 a week.', 'That uses the 40% close rate typed below and the 60% sit rate typed below (your own is about 57%).'])
 })
 const QUOTES: Partial<CoachForecast> = { shape: 'quotes', words: { sets: 'Estimate visits set', sits: 'Visits done', visits: 'Estimate visits' }, rates: { quoteToSale: { rate: 0.5, sample: 60 } }, lately: { ...OWNER.lately, quotes: 12 }, best: { quotes: { count: 9, label: 'May' } }, oddSales: { noResult: 0, earlier: 0 } }
@@ -219,22 +227,23 @@ it('more than a third of the sales with no sit saved: the sits are a range, both
 it('one true thing they do well, and the results to save, each only when there is one', () => {
   expect([card().good, card().save, card({ unsaved: 2 }).save]).toEqual([null, null, null])
   expect(card({ unsaved: 9 }).save).toBe('Save the result for 9 inspections.')
-  // From ten up it is the step itself, in the card as in the table.
-  expect(card({ unsaved: 40 })).toMatchObject({ title: 'Save 40 results', rank: 1, save: null, say: '40 inspections are over with no result saved. Start with the last 10: your close rate counts only the saved ones.' })
+  // The step itself only for someone with no close rate yet: these may be all that is missing. Otherwise a small line.
+  expect(card({ unsaved: 40, rates: { ...OWNER.rates, sitToSale: { rate: null, sample: 8 } } })).toMatchObject({ title: 'Save 40 results', rank: 1, save: null, say: '40 inspections of the last 60 days have no result saved. Your close rate starts with them.' })
+  expect(card({ unsaved: 40 })).toMatchObject({ title: 'Booked inspections', save: 'Save the result for 40 inspections.' })
   expect(card({ ahead: { key: 'sitToSale', against: 'team', now: step()!.then, then: step()!.now } }).good).toBe('Going well: 40% of your sits end in a sale, against 19% for the rest of the team.')
   expect(card({ month: { ...MID, counts: counts(0, 0, 9, 7) } }).good).toBe('Going well: 7 sales is your best month in a year.')
 })
-it('well behind with too few to be sure: said under the box and in the table, never the thing to work on', () => {
-  const watch = { key: 'sitToSale' as const, against: 'team' as const, now: { value: 2 / 26, sample: 26, days: 90 }, then: { value: 0.3, sample: 60, days: 90 } }
-  const c = card({ watch })
-  expect([c.title, c.watch]).toEqual(['Booked inspections', '2 of 26 signed. Too few to be sure, but watch it.'])
-  expect(c.work.join(' ')).toContain('8% of your sits end in a sale (2 of 26, last 90 days). The rest of the team: 30%')
-  expect(c.work.join(' ')).not.toContain('Not clearly behind')
-  expect(workOn(c)).toEqual({ label: 'Booked inspections', task: true, rank: 3, note: '2 of 26 signed. Too few to be sure, but watch it.' })
-  // No goal: it is what the card says, never "no clear gap" and never a task.
-  const bare = card({ watch }, { annual_income_goal: null })
-  expect([bare.title, bare.say, bare.watch]).toEqual(['Too few to be sure', '2 of 26 signed. Too few to be sure, but watch it.', null])
-  expect(workOn(bare)).toEqual({ label: '2 of 26 signed. Too few to be sure, but watch it.', task: false, rank: 4, note: null })
+it('well behind with too few to be sure: whoever coaches them looks once, with why; no goal changes that', () => {
+  const watch = { key: 'sitToSale' as const, against: 'team' as const, now: { value: 2 / 34, sample: 34, days: 90 }, then: { value: 0.3, sample: 60, days: 90 } }
+  for (const g of [{}, { annual_income_goal: null }]) {
+    const c = card({ watch }, g, false)
+    expect([c.title, c.say, workOn(c).note, c.rank]).toEqual(['Sit in on one', 'Sit in on one of their next inspections. 2 of 34 signed. Could be chance. Look again at 50.', '2 of 34 signed. Could be chance. Look again at 50.', 3])
+    expect(c.work.join(' ')).toContain('6% of sits end in a sale (2 of 34, last 90 days). The rest of the team: 30%')
+  }
+  // The rep is sent nothing of it.
+  const rep = card(withoutTeam({ ...OWNER, watch, compared: ['team', 'past'], same: { sitToSale: ['team', 'past'] } }), { annual_income_goal: null })
+  expect([rep.title, rep.say]).toEqual(['Steady', '19% of your sits end in a sale, about the same as before.'])
+  expect(JSON.stringify(rep)).not.toMatch(/chance|34|30%|team/)
 })
 it('every card says its step in about 25 words, and every number has its unit', () => {
   const all = [{}, { step: step() }, { doneSoFar: 3 }, SETTER, QUOTES, SELF_GEN, { lately: NONE }, { rates: { ...OWNER.rates, sitToSale: { rate: 0, sample: 34 } }, teamRates: { sitToSale: 0.3 } }].flatMap((f) => [card(f), card(f, {}, false)])
@@ -253,8 +262,8 @@ it('a closer whose visits setters book is asked for some of their own', () => {
   const fed = { fedBySetters: true, ownBooked: 0 }
   expect(card(fed)).toMatchObject({ title: 'Own inspections', say: 'Book 1 of your own this week: a referral or a past customer. This is a first step toward the goal.' })
   expect(card({ ...fed, ownBooked: 26 }).say).toMatch(/^Book 3 of your own this week/)
-  // Nothing behind and no goal: what goes well, not more work.
-  expect(card(fed, { annual_income_goal: null }).title).toBe('Going well')
+  // Nothing behind and no goal: how it stands, not more work.
+  expect(card(fed, { annual_income_goal: null }).title).toBe('Steady')
   expect(card({ ...fed, lately: { ...OWNER.lately, counts: counts(7, 400, 200, 20) } })).toMatchObject({ title: 'On pace', task: false })
 })
 it('a rate typed as a share is asked about and not used', () => {

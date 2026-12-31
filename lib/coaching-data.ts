@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CoachingAppt, CoachingData, CoachingPerson } from '@/lib/coaching-trend'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import type { ForecastHistory, HistorySit } from '@/lib/goals-forecast'
+import { newestChange } from '@/lib/coaching-changes'
 import { withLanes } from '@/lib/coaching-access'
 import { closeRateHint, matchedCloseRate, type CloseRate } from '@/lib/coaching-rate'
 import { fetchSignedContracts, saleOf, sitOf, sitOutcomesOf } from '@/lib/goals-scorecard'
@@ -35,12 +36,12 @@ export async function loadSitsAndSales(admin: SupabaseClient, orgId: string, sit
  */
 export async function loadCloseRates(admin: SupabaseClient, orgId: string, now = new Date()): Promise<(people: readonly CoachingPerson[] | null) => CloseRate | null> {
   try {
-    // The year's read is kept ten minutes: the Dashboard is opened far more often than a sit or a sale is saved.
+    // The year's read is kept ten minutes, or until something is saved: the Dashboard is opened far more often than that.
     const read = await keepFor(`close-rates:${orgId}`, 10 * 60_000, async () => {
       const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
       if (error) throw error
       return { now, history: await loadSitsAndSales(admin, orgId, sitOutcomesOf(data?.settings), new Date(now.getTime() - 365 * 86_400_000).toISOString(), now.toISOString()) }
-    })
+    }, await newestChange(admin, orgId))
     return (people) => matchedCloseRate(people, read.history, read.now)
   } catch (e) {
     console.error('Close rates could not be read:', e instanceof Error ? e.message : e)

@@ -105,6 +105,8 @@ export function judge(p: {
   }
 }
 
-/** Visits that are over and have no result saved, booked for this closer. `before` = the start of today: today's can still be answered. */
+/** Results still worth asking for: older ones are nobody's memory any more. */
+export const UNSAVED_DAYS = 60
+/** Visits of the last 60 days that are over, have no result saved and were not closed out as "not recorded". `before` = the start of today: today's can still be answered. */
 export const unsavedOf = (index: Pick<CoachIndex, 'booked'>, closerId: string, before: number): number =>
-  index.booked(closerId).filter((s) => s.noResult && Date.parse(s.at) < before).length
+  index.booked(closerId).filter((s) => { const t = Date.parse(s.at); return s.noResult && !s.closedOut && t < before && t >= before - UNSAVED_DAYS * DAY }).length

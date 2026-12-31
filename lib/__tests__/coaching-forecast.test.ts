@@ -134,6 +134,7 @@ describe('whose records', () => {
     as('mgr')
     const full = (await ask('ana')).body
     expect([coachCard(full, null, null, false).title, full.step!.against]).toEqual(['Close rate', 'team'])
+    expect([body.watch, body.seesTeam]).toEqual([null, false])
     // Not one number of the others is in her answer.
     const theirs = [full.step!.then.value, full.step!.then.sample, ...Object.values(full.teamRates)]
     const numbers = JSON.stringify(body).match(/-?\d+(\.\d+)?/g)!.map(Number)
@@ -265,7 +266,7 @@ describe('what the card and the table work from', () => {
   it('the year is read once for the table, every period of it and each card; a new period or a saved goal is not a new read', async () => {
     __forgetKeptForTests(); db = seed(TEAM())
     as('mgr')
-    const reads = () => read.filter((t) => t === 'inspection_status_updates').length
+    const reads = () => read.filter((t) => t === 'rpt_sales').length
     await table()
     const once = reads()
     expect(once).toBeGreaterThan(0)
@@ -284,6 +285,28 @@ describe('what the card and the table work from', () => {
     await table()
     expect(reads()).toBeGreaterThan(more)
   })
+  it('something saved a moment ago shows at once: a result, a sale, a visit, a Sisu goal', async () => {
+    db = seed([work('ana', 'sid', 9, { from: 5, every: 2, sat: () => true, sold: () => false })], { user_incentive_goals: [] })
+    as('mgr')
+    const now = async () => { const { body } = await ask('ana'); return [body.doneSoFar, body.lately.counts.sales, body.lately.counts.booked, body.goal?.sales ?? null] }
+    expect(await now()).toEqual([9, 0, 9, null])
+    const at = iso(0.01)
+    // The result alone, with no date on the deal but its own.
+    db.tables.scheduled_appointments.push({ id: 'new', org_id: 'o1', opportunity_id: 'nd', lead_id: null, canvasser_user_id: 'sid', closer_user_id: 'ana', scheduled_for: at, created_at: at, updated_at: at, appointment_type: 'inspection', status: 'completed' })
+    expect(await now()).toEqual([9, 0, 10, null])
+    db.tables.opportunities.push({ id: 'nd', org_id: 'o1', owner_user_id: 'ana', setter_user_id: 'sid', lead_id: null, status: 'open', created_at: at, updated_at: at, inspection_outcome: 'said_no', inspection_outcome_at: at })
+    expect(await now()).toEqual([10, 0, 10, null])
+    db.tables.order_form_contracts = [{ id: 'c1', org_id: 'o1', updated_at: at }]
+    db.tables.rpt_sales.push({ org_id: 'o1', contract_id: 'c1', opportunity_id: 'nd', agreement_type: 'installation', amount: 1, signed_at: at, closer_user_id: 'ana', setter_user_id: 'sid' })
+    expect(await now()).toEqual([10, 1, 10, null])
+    db.tables.user_incentive_goals.push({ id: 'g', org_id: 'o1', user_id: 'ana', weekly_sales_target: 1, weekly_revenue_target: null, effective_from: '2026-01-01', effective_to: null, updated_at: at })
+    expect((await now())[3]).toBe(5)
+    // Another company's save is no reason to read again.
+    const reads = read.filter((t) => t === 'rpt_sales').length
+    db.tables.opportunities.push({ id: 'zz', org_id: 'o2', updated_at: iso(0), inspection_outcome_at: iso(0) })
+    await now()
+    expect(read.filter((t) => t === 'rpt_sales').length).toBe(reads)
+  })
   it('a failed read is not kept', async () => {
     __forgetKeptForTests(); db = seed(TEAM()); as('mgr'); broken = 'scheduled_appointments'
     expect((await ask('ana')).status).toBe(500)
@@ -299,16 +322,17 @@ describe('what the card and the table work from', () => {
     expect([await label('old'), await label('since'), await label('office')]).toEqual(['Not enough to compare', 'Nothing on record', 'Nothing on record'])
   })
   it('someone whose visits were booked and never answered is not "self-gen": the results are the step', async () => {
-    const open = work('cal', 'sid', 14, { from: 3, every: 9, sat: () => false, sold: () => false })
+    const open = work('cal', 'sid', 24, { from: 3, every: 5, sat: () => false, sold: () => false })
+    open.scheduled_appointments[0].outcome_not_recorded_at = iso(1) // closed out by the owner
     open.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
     const sales = open.opportunities.slice(0, 6).map((o, i): Row => ({ org_id: 'o1', contract_id: `z${i}`, opportunity_id: o.id, agreement_type: 'installation', amount: 1, signed_at: iso(2 + i * 9), closer_user_id: 'cal', setter_user_id: 'sid' }))
     open.rpt_sales.push(...sales)
     __forgetKeptForTests(); db = seed([open])
     as('admin')
     const { body } = await ask('cal')
-    expect([body.noSits, body.unsaved]).toEqual([false, 14])
-    expect((await table()).members.find((m) => m.id === 'cal')!.workOn).toMatchObject({ label: 'Save 14 results', rank: 1 })
-    expect(coachCard(body, null, null, false).title).toBe('Save 14 results')
+    expect([body.noSits, body.unsaved]).toEqual([false, 11]) // 12 in the last 60 days, one closed out
+    expect((await table()).members.find((m) => m.id === 'cal')!.workOn).toMatchObject({ label: 'Save 11 results', rank: 1 })
+    expect(coachCard(body, null, null, false).title).toBe('Save 11 results')
   })
   it('nobody signed in 20 or more sits', async () => {
     __forgetKeptForTests(); db = seed([work('ana', 'sid', 60, { from: 9, every: 2, sat: (i) => i % 2 === 0, sold: () => false })])
@@ -452,7 +476,7 @@ it('a setter with no doors is not told how few', async () => {
   expect(noStepLine({ ...body, thin: [] })).not.toContain('doors')
 })
 
-it.each([['2026-12-14T17:00:00Z', 600_000], ['2026-12-15T04:57:00Z', 180_000], ['2026-07-15T03:57:00Z', 180_000]])('asked at %s, the answer may be kept %i ms: ten minutes, or until the company\'s midnight', async (now, want) => {
+it.each([['2026-12-14T17:00:00Z', 60_000], ['2026-12-15T04:59:30Z', 30_000], ['2026-07-15T03:59:30Z', 30_000]])('asked at %s, the answer may be shown again for %i ms: a minute, or until the company\'s midnight', async (now, want) => {
   jest.setSystemTime(new Date(now))
   as('admin')
   expect((await ask('ana')).body.freshForMs).toBe(want)
@@ -561,14 +585,14 @@ describe('the one step', () => {
     const at = (rate: number, sample: number) => coachStep({ ...base, steps: [step('sitToSale', rate, sample)], team: [step('sitToSale', 0.3, 60)] })
     const two = at(2 / 26, 26)
     expect(two.step).toBeNull()
-    expect(watchLine(two.watch!, W)).toBe('2 of 26 signed. Too few to be sure, but watch it.')
+    expect(watchLine(two.watch!, W)).toBe('2 of 26 signed. Could be chance. Look again at 50.')
     expect(at(1 / 40, 40)).toMatchObject({ step: { key: 'sitToSale' }, watch: null })
-    expect(at(6 / 26, 26).watch).toBeNull()
+    expect([at(6 / 26, 26).watch, at(4 / 26, 26).watch]).toEqual([null, null]) // more than half the team's rate
     // Their own past alone is not the team.
     expect(coachStep({ ...base, steps: [step('sitToSale', 2 / 26, 26, { before: { rate: 0.3, sample: 60 } as never })] }).watch).toBeNull()
   })
   it('a gap no bigger than chance is not a step, nor is being ahead; both were compared', () => {
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: ['team'] })
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: ['team'], same: { sitToSale: ['team'] } })
     // Clearly ahead is said as what goes well, by the same test.
     expect(coachStep({ ...base, steps: [step('sitToSale', 0.6, 60)], team: [step('sitToSale', 0.3, 100)] })).toMatchObject({ step: null, ahead: { key: 'sitToSale', against: 'team', now: { value: 0.6 }, then: { value: 0.3 } } })
   })
@@ -577,7 +601,7 @@ describe('the one step', () => {
     expect(noStepLine({ ...none, compared: [], thin: [{ key: 'setToSit', sample: 8 }] })).toBe('Too early to tell. Only 8 sets in the last year have a result saved; a rate takes 20.')
     expect(noStepLine({ ...none, compared: [], thin: [] })).toBe('There is no earlier rate and no team to compare with yet.')
     expect(noStepLine({ ...none, compared: ['team', 'past'], thin: [] })).toBe('Not clearly behind the team or their own past.')
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: [] })
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: [], same: {} })
   })
   it('without a close rate the gain is said in sits, never made up in sales or dollars', () => {
     const s = coachStep({ ...base, steps: [step('setToSit', 0.4, 60), step('sitToSale', null, 9)], team: [step('setToSit', 0.8, 90)] }).step!
@@ -616,8 +640,8 @@ describe('the one step', () => {
     expect(closer).toBeLessThan(0.07)
     expect(setter).toBeLessThan(0.07)
     expect(play('setter', 200, 0.4)).toBeGreaterThan(0.8)
-    // Someone as good as the rest has "watch it" on the card about 1 time in 11: it is a fact beside the step, never the step.
-    expect(play('closer', 800, 1, 'watch')).toBeLessThan(0.11)
+    // Someone as good as the rest has "watch it" on the card rarely: it asks a manager to look once.
+    expect(play('closer', 800, 1, 'watch')).toBeLessThan(0.05)
   })
 })
 
@@ -680,7 +704,6 @@ describe('someone who sells without inspections (all self-generated)', () => {
     const { body } = await ask('cal')
     expect(body.noSits).toBe(false)
     expect(body.salesNoSit * 3).toBeGreaterThan(body.salesCounted)
-    expect(read).not.toContain('proposals')
   })
   it('20 sent quotes give a rate of their own; an approved draft that was never sent is not one of them', async () => {
     const deals = bare('cal', 9)

@@ -9,7 +9,7 @@ const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
   kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0, doors: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
-  sold: null, thin: [], empty: false, ahead: null, watch: null, sells: true, newHere: false, ownBooked: 9, fedBySetters: false, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
+  sold: null, thin: [], empty: false, ahead: null, watch: null, seesTeam: true, same: { sitToSale: ['past'] }, sells: true, newHere: false, ownBooked: 9, fedBySetters: false, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
 let put: { ok: boolean; body: Record<string, unknown> }

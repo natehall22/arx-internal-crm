@@ -3,7 +3,7 @@
  * typed. A rate clearly behind comes first, goal or not; else the first 20 (someone new); else one number they control, this week, from their own pace. The
  * chain back from the goal is `workBack` (Reports -> Forecast's own) and is shown only under "How this is worked out".
  */
-import { actionLine, aVisit, count, fewerLine, gainLine, noStepLine, ratePct, stepLine, stepTitle, watchLine, type CoachForecast, type CoachRow, type CoachWords } from '@/lib/coaching-step'
+import { actionLine, aVisit, count, fewerLine, gainLine, lookLine, noStepLine, ratePct, stepLine, stepTitle, watchLine, type CoachForecast, type CoachRow, type CoachWords } from '@/lib/coaching-step'
 import { workBack, type Rates, type StageKey } from '@/lib/forecast-plan'
 import { plural, reachOf, usd } from '@/lib/forecast-words'
 
@@ -94,7 +94,7 @@ function goalOf(f: CoachForecast, g: CoachingGoals, commissionRate: number | nul
   // A dollar goal beside a sales goal: whichever takes more sales, so a plan never falls short of the dollars it is judged by.
   const forDollars = dollars && g.avg_deal_value ? upTo(dollars / g.avg_deal_value) : null
   const sales = f.goal?.sales ? Math.max(f.goal.sales, forDollars ?? 0) : dollars ? forDollars : income?.sales ?? null
-  if (sales === null && !dollars) return { ...none, work: f.sisuGoal ? [] : ['Add an income goal, deal value and commission rate below to see what the goal takes.'] }
+  if (sales === null && !dollars) return { ...none, work: f.sisuGoal || !f.sells ? [] : ['Add an income goal, deal value and commission rate below to see what the goal takes.'] }
 
   // Sold without sits: no rate at all, not even the team's, which is a rate for sits.
   const close = inUnits === 'sales' ? null : rateOf(f, byQuote ? 'quoteToSale' : 'sitToSale', g.close_rate_override)
@@ -122,6 +122,8 @@ function goalOf(f: CoachForecast, g: CoachingGoals, commissionRate: number | nul
   const what = setter ? `${low(w.visits)} set` : byQuote ? 'quotes sent' : low(w.sits)
   /** 20 or more on record and not one: a known 0%, never "too few". */
   const noRate = (rate: string, records: number, of: string, never: string) => open([records >= 20 ? `None of ${n(records)} ${of} has ${never} yet. Type a rate below to plan with.` : `Too few ${of} yet to know ${your} own ${rate} (${n(records)} old enough to judge; it takes 20). Type one below to see what ${target === null ? plural(sales, 'sale') : unit(target)} a month takes.`])
+  // A setter does not set close rates: on their own page nothing asks them to.
+  if (setter && target === null && self) return open([`There is no close rate yet to work out how many ${low(w.visits)} ${plural(sales, 'sale')} takes.`])
   if (setter && target === null) return open([`Type a close rate${show ? '' : ' and a sit rate'} below to see how many ${low(w.visits)} ${plural(sales, 'sale')} takes.`])
   if (!close && inUnits !== 'sales') return byQuote ? noRate('approval rate', f.rates.quoteToSale?.sample ?? 0, 'quotes', 'been approved') : noRate('close rate', f.rates.sitToSale?.sample ?? 0, low(w.sits), 'signed')
 
@@ -176,7 +178,7 @@ export type CoachCard = {
   goal: CoachRow | null
   /** Something typed below that cannot be right. */
   ask: string | null
-  /** A rate that looks well behind with too few records to be sure: said, never the step. */
+  /** Why someone should look once ("2 of 34 signed…"): already in the box, and the table's small line. */
   watch: string | null
   /** One true thing they do well, when there is one. */
   good: string | null
@@ -190,9 +192,8 @@ export type CoachCard = {
 
 /** The table's "Work on" cell: the card's own title, and the number to watch when there is one. */
 export type WorkOn = { label: string; task: boolean; rank: number; note: string | null }
-export const workOn = (c: CoachCard): WorkOn => (c.title === UNSURE ? { label: c.say, task: false, rank: c.rank, note: null } : { label: c.title, task: c.task, rank: c.rank, note: c.watch })
-const UNSURE = 'Too few to be sure'
-/** Results left unsaved before saving them is the step itself: without them every rate here is a guess. */
+export const workOn = (c: CoachCard): WorkOn => ({ label: c.title, task: c.task, rank: c.rank, note: c.watch })
+/** Results of the last 60 days left unsaved before saving them is the step itself, for someone with no close rate yet: they may be all that is missing. */
 const SAVE_FIRST = 10
 
 /** The unit the first milestone is counted in: a setter's inspections, a quotes rep's quotes, else sits. */
@@ -203,6 +204,10 @@ const noneYet = (f: Pick<CoachForecast, 'kind' | 'rates' | 'shape' | 'words'>): 
   const r = f.rates[key]
   return f.kind === 'closer' && r?.rate === 0 ? { count: r.sample, of: key === 'quoteToSale' ? 'quotes' : low(f.words.sits), key } : null
 }
+
+/** The rate that says how someone stands: a closer's closing before their visits, a setter's visits before their doors. Only one that was compared. */
+const steadyKey = (f: Pick<CoachForecast, 'kind' | 'shape' | 'rates' | 'same'>) =>
+  (f.kind === 'setter' ? ['setToSit', 'doorToSet'] as const : f.shape === 'quotes' ? ['quoteToSale'] as const : ['sitToSale', 'setToSit'] as const).find((k) => f.rates[k]?.rate != null && !!f.same[k]?.length)
 
 /** One person's whole card, and (through `workOn`) their line in the table: one answer, so the two can never say different things. */
 export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionRate: number | null, self: boolean): CoachCard {
@@ -225,22 +230,29 @@ export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionR
   const odd = salesWithoutSitLine(f)
   const how = f.noSits && inUnits !== 'sits' ? `Most of ${your} sales come without ${aVisit(w)}, so this plan counts ${inUnits === 'quotes' ? 'quotes' : f.lately.doors > 0 ? 'doors and sales' : 'sales'}.` : null // roofing-ok: as above
   const plain = { gain: { count: 0, of: 'sales' as const, dollars: null } }
+  /** No goal and nothing behind: the box itself says how the rates stand, so the working does not say it again. */
+  const standing = goal.state === 'none' && !f.noSits && !f.watch && f.compared.length > 0 && !!steadyKey(f)
+  const compare = f.step ? [stepLine(f.step, w, self ? 'your' : ''), ...(f.step.against === 'own' ? [] : [gainLine(f.step, w)])]
+    : none || how || standing ? []
+    : f.watch ? [stepLine({ ...f.watch, ...plain }, w, self ? 'your' : '')]
+    : goal.state === 'none' && !f.compared.length && !f.thin.length && !f.empty ? [] // the title says it
+    : [noStepLine(f, self)]
   const work = [
     ...goal.work,
     ...(f.empty ? [] : [unitLately ? `Lately: ${unitLately} a week.` : `Lately: ${salesPace}${f.lately.doors > 0 ? ` and ${each(f.lately.doors, 'doors')} a week` : ''}.`]), // roofing-ok: doors only where the company tracks them
     ...(top ? [`${self ? 'Your' : 'Their'} best month was ${topUnit} (${top.label}${topKey === 'sales' && top.doors ? `, with ${n(top.doors)} doors` : ''}).`] : []), // roofing-ok: as above
-    ...(f.step ? [stepLine(f.step, w, self ? 'your' : ''), ...(f.step.against === 'own' ? [] : [gainLine(f.step, w)])] : none || how ? [] : [f.watch ? stepLine({ ...f.watch, ...plain }, w, self ? 'your' : '') : noStepLine(f, self)]),
+...compare,
     fewerLine(f, self), odd,
   ].filter((x): x is string => !!x)
 
   // ── One true thing they do well, by the same test that names a step. ──
   const a = f.ahead
   const rateSays = (s: Pick<NonNullable<typeof a>, 'key' | 'against' | 'now' | 'then'>) => stepLine({ ...s, ...plain }, w, self ? 'your' : '').split(' (')[0]
-  const well = a ? `${rateSays(a)}${a.against === 'own' ? '' : `, against ${ratePct(a.then.value, a.key)} ${a.against === 'team' ? 'for the rest of the team' : 'before'}`}.`
-    : !setter && f.best.sales && f.month.counts.sales >= 2 && f.month.counts.sales > f.best.sales.count ? `${n(f.month.counts.sales)} sales is ${your} best month in a year.` : null
+  const best = !setter && f.best.sales && f.month.counts.sales >= 2 && f.month.counts.sales > f.best.sales.count ? `${n(f.month.counts.sales)} sales is ${your} best month in a year.` : null
+  const well = a ? `${rateSays(a)}${a.against === 'own' ? '' : `, against ${ratePct(a.then.value, a.key)} ${a.against === 'team' ? 'for the rest of the team' : 'before'}`}.` : null
   const watch = f.watch && !none ? watchLine(f.watch, w) : null
   const card = (title: string, rank: number, say: string, more: Partial<CoachCard> = {}): CoachCard => ({
-    title, rank, task: rank <= 3, say, goal: goal.row, ask: g && askRate(g), how, watch, good: well && `Going well: ${well}`,
+    title, rank, task: rank <= 3, say, goal: goal.row, ask: g && askRate(g), how, watch, good: well || best ? `Going well: ${well ?? best}` : null,
     save: f.unsaved >= 3 ? `Save the result for ${count(f.unsaved, low(w.visits))}.` : null, work, ...more,
   })
 
@@ -250,8 +262,10 @@ export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionR
     return card(none.key === 'quoteToSale' ? 'Quotes approved' : 'Close rate', 0, `None of ${self ? 'your ' : ''}${n(none.count)} ${none.of} has ${none.key === 'quoteToSale' ? 'been approved' : 'signed'} yet.${team ? ` The rest of the team: ${ratePct(team)}.` : ''} ${actionLine(none.key, w, self)}`)
   }
   if (f.step) return card(stepTitle(f.step, w), 0, `${rateSays(f.step)}.${f.step.against === 'own' ? '' : ` ${f.step.against === 'team' ? 'The rest of the team' : 'Before that'}: ${ratePct(f.step.then.value, f.step.key)}.`} ${actionLine(f.step.key, w, self)}`)
-  // 2. So many results missing that no rate can be trusted.
-  if (f.unsaved >= SAVE_FIRST) return card(`Save ${n(f.unsaved)} results`, 1, `${n(f.unsaved)} ${low(w.visits)} are over with no result saved. Start with the last ${SAVE_FIRST}: ${your} close rate counts only the saved ones.`, { save: null })
+  // Looks well behind, too few to be sure: look once. Only whoever coaches them is told why (`withoutTeam` takes it out for the rep).
+  if (f.watch) { const look = lookLine(f.watch.key, w, self); return card(look.title, 3, `${look.say} ${watchLine(f.watch, w)}`) }
+  // 2. No close rate yet, and results that would give one were never saved.
+  if (f.unsaved >= SAVE_FIRST && f.rates.sitToSale?.rate == null) return card(`Save ${n(f.unsaved)} results`, 1, `${n(f.unsaved)} ${low(w.visits)} of the last 60 days have no result saved. ${self ? 'Your' : 'Their'} close rate starts with them.`, { save: null })
   if (goal.state === 'met') return card('Goal reached', 4, goal.said!)
 
   // 3. Someone new: their first 20, counted from their first day, the newest included.
@@ -266,11 +280,15 @@ export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionR
 
   // 4. No goal, and nothing behind: say how it stands, not a number nobody asked for.
   if (goal.state === 'none' && !f.noSits && f.compared.length) {
-    if (watch) return card(UNSURE, 4, watch, { watch: null })
-    if (well) return card('Going well', 4, well, { good: null })
-    const key = (setter ? ['setToSit', 'doorToSet'] as const : f.shape === 'quotes' ? ['quoteToSale'] as const : ['sitToSale', 'setToSit'] as const).find((k) => f.rates[k]?.rate != null)
-    const rate = key && f.rates[key]
-    if (key && rate) { const now = { value: rate.rate!, sample: rate.sample, days: null }; return card('Going well', 4, `${rateSays({ key, against: 'own', now, then: now })}. Nothing is clearly behind.`) }
+    // "Going well" is said only of a rate clearly ahead; anything else is steady, with what it was compared to.
+    if (well) return card('Going well', 4, well, { good: best && `Going well: ${best}` })
+    const key = steadyKey(f)
+    if (key) {
+      const now = { value: f.rates[key]!.rate!, sample: f.rates[key]!.sample, days: null }
+      const same = f.same[key]!
+      const said = [same.includes('past') ? 'about the same as before' : null, same.includes('team') ? 'not clearly behind the rest of the team' : null].filter(Boolean).join(' and ')
+      return card('Steady', 4, `${rateSays({ key, against: 'own', now, then: now })}${said ? `, ${said}` : ''}.${f.seesTeam && !same.includes('team') ? ' No team to compare with yet.' : ''}`)
+    }
   }
 
   // 5. One number they control, this week, a step up from their own pace.

@@ -49,15 +49,15 @@ const STEPS_OF: Record<CoachKind, LearnedStepKey[]> = { setter: ['doorToSet', 's
  * behind at all (coaching-forecast.test.ts plays it out).
  */
 export const PERSON_BAR = 2.3
-/** "Looks well behind" the team: at most two thirds of its rate, and past the Forecast's usual bar (`realGap`). Between that and PERSON_BAR it is only said, as too few to be sure. */
-const WELL_BEHIND = 2 / 3
+/** "Looks well behind" the team: at most half its rate, and past the Forecast's usual bar (`realGap`). Between that and PERSON_BAR it is only said, as too few to be sure. */
+const WELL_BEHIND = 1 / 2
 /** The past must hold this many days for a count to be compared with it (half a quarter, as the Forecast's quarters). */
 export const MIN_PAST_DAYS = 45
 /** A "team" is at least this many other people, each with at least MIN_EACH records in the step. */
 export const MIN_TEAM = 2
 export const MIN_EACH = 5
 
-export type CoachAnswer = { step: CoachStep | null; /** The one they are clearly ahead in, by the same test. */ ahead: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** A rate that looks well behind the team's, with too few records to be sure. A fact to say, never a step. Only when there is no step. */ watch: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: Against[] }
+export type CoachAnswer = { step: CoachStep | null; /** The one they are clearly ahead in, by the same test. */ ahead: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** A rate that looks well behind the team's, with too few records to be sure. A fact to say, never a step. Only when there is no step. */ watch: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: Against[]; /** What each rate was compared with and not found clearly behind. */ same: Partial<Record<LearnedStepKey, Against[]>> }
 
 export function coachStep(p: {
   kind: CoachKind
@@ -87,12 +87,14 @@ export function coachStep(p: {
   const ahead: NonNullable<CoachAnswer['ahead']>[] = []
   const watch: NonNullable<CoachAnswer['watch']>[] = []
   const compared = new Set<Against>()
+  const same: CoachAnswer['same'] = {}
   for (const s of p.steps) {
     if (!mine.includes(s.key) || s.rate === null) continue
     const rate = s.rate
     const now = { value: rate, sample: s.sample, days: s.days }
     const look = (against: 'team' | 'past', then: { rate: number; sample: number; days: number | null }) => {
       compared.add(against)
+      if (then.rate <= rate || !realGap({ rate, sample: s.sample }, then, PERSON_BAR)) same[s.key] = [...(same[s.key] ?? []), against]
       if (then.rate < rate && realGap({ rate, sample: s.sample }, then, PERSON_BAR)) ahead.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days } })
       if (then.rate <= rate) return
       if (!realGap({ rate, sample: s.sample }, then, PERSON_BAR)) {
@@ -107,7 +109,7 @@ export function coachStep(p: {
   }
   // Under a tenth of one a month is not worth naming.
   const step = found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null
-  return { step, watch: step ? null : watch.sort((a, b) => a.now.value / a.then.value - b.now.value / b.then.value)[0] ?? null, ahead: ahead.sort((a, b) => b.now.value / b.then.value - a.now.value / a.then.value)[0] ?? null, compared: Array.from(compared) }
+  return { step, watch: step ? null : watch.sort((a, b) => a.now.value / a.then.value - b.now.value / b.then.value)[0] ?? null, ahead: ahead.sort((a, b) => b.now.value / b.then.value - a.now.value / a.then.value)[0] ?? null, compared: Array.from(compared), same }
 }
 
 /** Said as a fact, never as a step: a closer does not control what is booked for them. */
@@ -162,6 +164,7 @@ export type CoachForecast = {
   ahead: CoachAnswer['ahead']
   watch: CoachAnswer['watch']
   compared: CoachAnswer['compared']
+  same: CoachAnswer['same']
   /** The rest of the team's own rates, only for a viewer who sees the team: what a plan uses while a person has none of their own. */
   teamRates: Partial<Record<LearnedStepKey, number>>
   /** What they have done since their first record (a year at most), the newest included: sits (a setter's sets, a quotes rep's quotes). */
@@ -175,6 +178,8 @@ export type CoachForecast = {
   freshForMs: number
   /** Nothing at all in the last year. */
   empty: boolean
+  /** false = made for someone who sees only themselves: nothing here says anything about a team. */
+  seesTeam: boolean
   /** Selling or setting is their job. */
   sells: boolean
   /** Their first record (else their login) is under about six months old. */
@@ -219,14 +224,22 @@ export function withoutTeam(f: CoachForecast): CoachForecast {
   const bare = <T extends { against: Against; now: CoachStep['now']; then: CoachStep['then'] }>(x: T): T => (x.against === 'team' ? { ...x, against: 'own', then: x.now } : x)
   const step = f.step?.against === 'team' ? { ...bare(f.step), gain: { ...f.step.gain, count: 0, dollars: null } } : f.step
   return {
-    ...f, step, ahead: f.ahead && bare(f.ahead), watch: f.watch && bare(f.watch),
+    ...f, step, ahead: f.ahead && bare(f.ahead), watch: null, seesTeam: false,
+    same: Object.fromEntries(Object.entries(f.same).map(([k, v]) => [k, v!.map((c) => (c === 'team' ? 'own' as const : c))])),
     compared: f.compared.length ? Array.from(new Set(f.compared.map((c) => (c === 'team' ? 'own' as const : c)))) : [], teamRates: {}, fewer: null,
   }
 }
 
 const DONE: Record<LearnedStepKey, (w: CoachWords) => string> = { doorToSet: (w) => `doors ended in ${low(w.sets)}`, setToSit: () => 'happened', sitToSale: () => 'signed', quoteToSale: () => 'approved' }
-/** "2 of 26 signed. Too few to be sure, but watch it." */
-export const watchLine = (s: NonNullable<CoachAnswer['watch']>, w: CoachWords): string => `${through(s.now)} ${DONE[s.key](w)}. Too few to be sure, but watch it.`
+/** "2 of 34 signed. Could be chance. Look again at 50." For whoever coaches them, never for them. */
+export const watchLine = (s: NonNullable<CoachAnswer['watch']>, w: CoachWords): string => `${through(s.now)} ${DONE[s.key](w)}. Could be chance. Look again at ${(Math.ceil((s.now.sample + 10) / 25) * 25).toLocaleString('en-US')}.`
+/** The first thing to do about it: look once, before anyone is told anything. */
+export function lookLine(key: LearnedStepKey, w: CoachWords, self: boolean): { title: string; say: string } {
+  if (key === 'sitToSale') return { title: 'Sit in on one', say: self ? `Ask to have someone sit in on one of your next ${low(w.visits)}.` : `Sit in on one of their next ${low(w.visits)}.` }
+  if (key === 'quoteToSale') return { title: 'Go through one quote', say: self ? 'Go through one of your last quotes with someone.' : 'Go through one of their last quotes together.' }
+  if (key === 'doorToSet') return { title: 'Knock together once', say: self ? 'Ask someone to knock with you for an hour.' : 'Knock with them for an hour.' }
+  return { title: 'Check one booking', say: `Make sure ${self ? 'your' : 'their'} next one is confirmed the day before.` }
+}
 
 /** "Matching the team is about 3 more sales a month (about $30,000), if the rest stays the same." Under one a month: "1 more sale every 3 months". */
 export function gainLine(s: CoachStep, w: CoachWords): string {
