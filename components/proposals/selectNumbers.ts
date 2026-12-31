@@ -6,6 +6,8 @@ import type { FocusEvent, MouseEvent } from 'react'
  * (iPhone Safari too), so it is selected again after the focus and after that tap. A second tap places the caret as usual.
  */
 const numberBox = (t: EventTarget | null): t is HTMLInputElement => t instanceof HTMLInputElement && (t.type === 'number' || t.inputMode === 'decimal')
+/** A box may add thousands commas when it is left and drop them when it is entered: the same number either way. */
+const same = (a: string, b: string) => a.replace(/,/g, '') === b.replace(/,/g, '')
 let tapped: { box: HTMLInputElement; was: string } | null = null
 
 export const selectNumbers = {
@@ -17,11 +19,11 @@ export const selectNumbers = {
     if (!numberBox(box)) return
     const was = box.value
     box.select()
-    setTimeout(() => { if (document.activeElement === box && box.value === was) box.select() }, 0)
+    setTimeout(() => { if (document.activeElement === box && same(box.value, was)) box.select() }, 0)
   },
   onClickCapture(e: MouseEvent) {
     // Never once something was typed: the click can arrive after the first key, and selecting then would eat it.
-    if (tapped && e.target === tapped.box && tapped.box.value === tapped.was) tapped.box.select()
+    if (tapped && e.target === tapped.box && same(tapped.box.value, tapped.was)) tapped.box.select()
     tapped = null
   },
 }

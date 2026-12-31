@@ -20,17 +20,23 @@ const LINES = [row('a', 'Architectural Installation', 'square', 28.63, 451.2), r
 let lines: Row[] = LINES
 let types: Row[] = []
 let saves: Row[] = []
+let extra: Row = {}
+let items: Row[] = []
+
+let ids = 0
+if (!crypto.randomUUID) Object.defineProperty(crypto, 'randomUUID', { value: () => `auto-${++ids}`, configurable: true }) // jsdom has none
 
 beforeEach(() => {
-  lines = LINES; types = []; saves = []
+  search = 'proposal_id=p1'
+  lines = LINES; types = []; saves = []; extra = {}; items = []
   ;(toast.undo as jest.Mock).mockClear()
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never
   window.scrollTo = (() => {}) as never
   jest.spyOn(console, 'log').mockImplementation(() => undefined)
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (init?.method) { saves.push(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({ proposal: { id: 'p1' } }) } }
-    const data = { role: 'admin', roofingTypes: types, pricebookItems: [], adders: [], priceLists: [], financingPrograms: [], salesTax: { enabled: false, rates: [], defaultRateIds: [] },
-      existingProposal: { proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_email: 'p@example.com', customer_phone: '7045550101', customer_address: '1 Main St', tax_rate: 0, total: 12917.86 }, lineItems: lines } }
+    const data = { role: 'admin', roofingTypes: types, pricebookItems: items, adders: [], priceLists: [], financingPrograms: [], salesTax: { enabled: false, rates: [], defaultRateIds: [] },
+      existingProposal: { proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_email: 'p@example.com', customer_phone: '7045550101', customer_address: '1 Main St', tax_rate: 0, total: 12917.86 }, lineItems: lines }, ...extra }
     return { ok: true, status: 200, json: async () => (String(url).includes('/api/proposals/builder') ? data : {}) }
   }) as never
 })
@@ -46,7 +52,7 @@ it('caps beside a priced roof say Included; the units sit with the quantities an
   await open()
   expect(totals()).toEqual(['$12,917.86', 'Included', 'Included'])
   expect(screen.getAllByTestId('qty-unit').map((u) => u.textContent)).toEqual(['sq', 'sq', 'sq'])
-  expect(screen.getByTestId('lines-total').textContent).toBe('Items subtotal$12,917.86')
+  expect(screen.getByTestId('lines-total').textContent).toContain('Items subtotal$12,917.86')
   tap(/^Step \d, Review/)
   expect(screen.queryByText(/have no price/)).toBeNull()
 })
@@ -54,7 +60,7 @@ it('caps beside a priced roof say Included; the units sit with the quantities an
 it('a $0 line that is not a cap, and caps with no priced roof, say No price', async () => {
   lines = [row('a', 'Architectural Installation', 'square', 28.63, 0), LINES[1], row('d', 'Vent', 'each', 1, 0)]
   await open()
-  expect(totals()).toEqual(['$0.00No price', '$0.00No price', '$0.00No price'])
+  expect(totals()).toEqual(['No price', 'No price', 'No price'])
 })
 
 it('the price book is mentioned only when nothing else can price the job, as one button to it', async () => {
@@ -84,4 +90,62 @@ it('remove then Undo saves exactly what an untouched quote saves; a second Undo 
   expect(after.lineItems).toEqual(before.lineItems)
   expect((after.proposal as Row).total).toBe((before.proposal as Row).total)
   expect((toast.dismiss as jest.Mock).mock.calls).toContainEqual([7])
+})
+
+it('an unticked optional roof line or one at 0 squares does not include the caps; a 0% line says No price like the count does', async () => {
+  for (const more of [{ is_optional: true, optional_default_on: false }, { quantity: 0 }]) {
+    lines = [{ ...LINES[0], ...more }, LINES[1], row('f', 'Fee', 'percent', 1, 0, { price_type: 'percentage' })]
+    await open()
+    expect(totals().slice(1)).toEqual(['No price', 'No price'])
+    cleanup()
+  }
+})
+
+it('after "Use it" on a newer measurement the old Undo is gone and cannot add a second cap', async () => {
+  extra = { newerMeasurement: { id: 'm2', total_squares: 30, ridges_lf: 120, hips_lf: 10 } }
+  await open()
+  tap('Remove Ridge Cap Shingles')
+  const undo = (toast.undo as jest.Mock).mock.calls[0][1]
+  ;(toast.dismiss as jest.Mock).mockClear()
+  tap('Use it')
+  expect((toast.dismiss as jest.Mock).mock.calls).toContainEqual([7])
+  await waitFor(() => expect(screen.getAllByText('Ridge Cap Shingles')).toHaveLength(1))
+  act(() => { undo() })
+  expect(screen.getAllByText('Ridge Cap Shingles')).toHaveLength(1)
+})
+
+it('the automatic small-order charge is a line, so the lists add up to the total', async () => {
+  items = [{ id: 'sod', name: 'Sod pallet', category: 'Sod', unit: 'pallet', unit_price: 200, is_adder: false, visibility: 'all', small_order: { belowQty: 5, price: 75, label: 'Small order charge' } }]
+  lines = [LINES[0], row('s', 'Sod pallet', 'pallet', 3, 200, { pricebook_item_id: 'sod', category: 'Sod' })]
+  await open()
+  await waitFor(() => expect(cards()).toHaveLength(3))
+  expect(cards()[2].textContent).toContain('Small order charge')
+  expect(screen.getByTestId('lines-total').textContent).toContain('Items subtotal$13,592.86')
+  expect(screen.getByTestId('builder-total').textContent).toContain('$13,592.86')
+})
+
+it('a number reads with commas until it is typed in, and what is saved is the number', async () => {
+  lines = [row('p', 'Pavers', 'sqft', 12000.55, 2, { category: 'General' })]
+  await open()
+  const box = screen.getByLabelText('Quantity of Pavers') as HTMLInputElement
+  expect(box.value).toBe('12,000.55')
+  fireEvent.focus(box)
+  expect(box.value).toBe('12000.55')
+  fireEvent.change(box, { target: { value: '13,500' } })
+  fireEvent.blur(box)
+  expect(box.value).toBe('13,500')
+  expect(((await save()).lineItems as Row[])[0].quantity).toBe(13500)
+})
+
+it('"No roof" with an empty price book still shows the way forward', async () => {
+  types = [{ id: 't1', name: 'Architectural', price_per_square: 451.2, is_default: true }]
+  search = 'opportunity_id=o1'
+  extra = { existingProposal: null, measurement: { id: 'm1', total_squares: 20, status: 'completed' }, opportunity: { id: 'o1', contact_name: 'Pat Lee', contact_email: 'p@example.com', contact_phone: '7045550101', address_text: '1 Main St' } }
+  render(<Builder />)
+  await screen.findByDisplayValue('Pat Lee')
+  tap(/^Step \d, Roofing Type/)
+  tap(/No roof on this quote/)
+  tap(/^Step \d, Items/)
+  expect(screen.getByTestId('no-price-items').textContent).toContain('No roof on this quote')
+  expect(screen.getByRole('button', { name: 'Go to Add-ons' })).toBeTruthy()
 })

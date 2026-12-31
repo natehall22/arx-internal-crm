@@ -3386,8 +3386,10 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
   // The add row ends clear of the fixed bar after each line.
   const gap = await page.evaluate(() => document.querySelector('[data-testid=page-bottom-bar]')!.getBoundingClientRect().top - document.querySelector('[data-testid=typed-line]')!.getBoundingClientRect().bottom)
   expect(gap).toBeGreaterThanOrEqual(15)
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click()
   await page.getByRole('button', { name: 'Move Haul away up' }).click()
   await expect(page.getByTestId('item-row').nth(1)).toContainText('Haul away')
+  await page.getByRole('button', { name: 'Done reordering' }).click()
   await expect(page.getByTestId('builder-total')).toContainText('$14,349.26') // 722.50 + 187.50 + 12,345.67, and 8.25% tax
   await page.getByRole('button', { name: 'Options for Clean-up' }).click()
   await page.getByTestId('chosen-lines').getByLabel('Taxable').locator('visible=true').uncheck()
@@ -3399,6 +3401,38 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
     await expectNoSidewaysScroll(page)
   }
 })
+
+// The Undo after a removal never sits on Total or Continue, so going on cannot put the line back.
+for (const width of [320, 375, 768]) {
+  test(`quote builder undo at ${width}px / the toast clears the bottom bar`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await mockApi(page)
+    await asLawnCompany(page)
+    await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+      role: 'admin', roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [], pricebookItems: [],
+      opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+    })))
+    await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+    await expect(page.getByPlaceholder('John Smith')).toHaveValue('Pat Lee')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    for (const [name, price] of [['Mulch', '40'], ['Retaining wall', '1000']]) {
+      await page.getByLabel('Line name').fill(name)
+      await page.getByLabel('Line quantity').fill('1')
+      await page.getByLabel('Line price').fill(price)
+      await page.getByLabel('Line name').press('Enter')
+    }
+    await page.getByRole('button', { name: 'Remove Retaining wall' }).click()
+    const toastBox = page.locator('[data-sonner-toast]').filter({ hasText: 'Removed: Retaining wall' })
+    await expect(toastBox).toBeVisible()
+    await page.waitForTimeout(600) // it slides in
+    const t = (await toastBox.boundingBox())!
+    const bar = (await page.getByTestId('page-bottom-bar').boundingBox())!
+    expect(t.y + t.height).toBeLessThanOrEqual(bar.y)
+    await page.getByRole('button', { name: /^Review/ }).click()
+    await expect(page.getByTestId('builder-total')).not.toContainText('1,0')
+    await expectNoSidewaysScroll(page)
+  })
+}
 
 // A box already showing a number is replaced by what is typed (120 was saved as 0.00120). Real taps and keys only.
 test('quote builder money boxes / typing replaces the number that is there', async ({ page }) => {
