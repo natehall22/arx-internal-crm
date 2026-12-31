@@ -17,7 +17,7 @@ import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/coaching/forecast/route'
 import { GET as TREND } from '@/app/api/coaching/trend/route'
 import { GET as GOALS, PUT as SAVE } from '@/app/api/coaching/goals/route'
-import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, type CoachForecast } from '@/lib/coaching-step'
+import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, watchLine, type CoachForecast } from '@/lib/coaching-step'
 import { workOn } from '@/lib/coaching-goal'
 import { learnFunnel, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
 import { lookBack, personFinishRefusal } from '@/lib/sold-outlook'
@@ -235,6 +235,14 @@ describe('what the card and the table work from', () => {
     as('ana')
     const own = await table()
     expect(own.members.map((m) => [m.id, m.workOn])).toEqual([['ana', undefined]])
+  })
+  it('this month is marked as not over, by month only; a finished quarter is all full', async () => {
+    db = seed(TEAM())
+    as('mgr')
+    const marks = async (lookback: string) => (await (await TREND(new NextRequest(`https://crm.example/api/coaching/trend?lookback=${lookback}`))).json()).team.buckets.map((b: Row) => !!b.soFar)
+    expect(await marks('3mo')).toEqual([false, false, true])
+    expect(await marks('prev_quarter')).toEqual([false, false, false])
+    expect(await marks('4w')).toEqual([false, false, false, false])
   })
   it('nobody signed in 20 or more sits', async () => {
     db = seed([work('ana', 'sid', 60, { from: 9, every: 2, sat: (i) => i % 2 === 0, sold: () => false })])
@@ -478,10 +486,23 @@ describe('the one step', () => {
     // 10 sits a month x 25 points = 2.5 sales; 20 booked x 30 points x 20% = 1.2.
     expect(s).toMatchObject({ key: 'sitToSale', against: 'team', gain: { of: 'sales' } })
     expect(s.gain.count).toBeCloseTo(2.5)
-    expect(`${stepTitle(s, W)}: ${stepLine(s, W)} ${gainLine(s, W)}`).toBe('Close rate: 20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days). The newest are left out: they are still being decided. Matching the team is about 2.5 more sales a month ($30,000), if the rest stays the same.')
+    expect(`${stepTitle(s, W)}: ${stepLine(s, W)} ${gainLine(s, W)}`).toBe('Close rate: 20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days). The newest are left out: they are still being decided. Matching the team is about 3 more sales a month ($30,000), if the rest stays the same.')
+    // No tenths of a sale, and no "0 more sales a month".
+    expect([0.4, 0.95, 1.4].map((count) => gainLine({ ...s, gain: { count, of: 'sales', dollars: null } }, W).split(', if')[0])).toEqual(['Matching the team is about 1 more sale every 3 months', 'Matching the team is about 1 more sale a month', 'Matching the team is about 1 more sale a month'])
+    expect(stepLine({ ...s, now: { value: 1 / 26, sample: 26, days: 90 } }, W)).toMatch(/^4% of sits end in a sale \(1 of 26/)
+  })
+  it('well behind the team with too few to be sure: said, never a step; a small gap says nothing', () => {
+    const at = (rate: number, sample: number) => coachStep({ ...base, steps: [step('sitToSale', rate, sample)], team: [step('sitToSale', 0.3, 60)] })
+    const two = at(2 / 26, 26)
+    expect(two.step).toBeNull()
+    expect(watchLine(two.watch!, W)).toBe('2 of 26 signed. Too few to be sure, but watch it.')
+    expect(at(1 / 40, 40)).toMatchObject({ step: { key: 'sitToSale' }, watch: null })
+    expect(at(6 / 26, 26).watch).toBeNull()
+    // Their own past alone is not the team.
+    expect(coachStep({ ...base, steps: [step('sitToSale', 2 / 26, 26, { before: { rate: 0.3, sample: 60 } as never })] }).watch).toBeNull()
   })
   it('a gap no bigger than chance is not a step, nor is being ahead; both were compared', () => {
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, ahead: null, compared: ['team'] })
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: ['team'] })
     // Clearly ahead is said as what goes well, by the same test.
     expect(coachStep({ ...base, steps: [step('sitToSale', 0.6, 60)], team: [step('sitToSale', 0.3, 100)] })).toMatchObject({ step: null, ahead: { key: 'sitToSale', against: 'team', now: { value: 0.6 }, then: { value: 0.3 } } })
   })
@@ -490,7 +511,7 @@ describe('the one step', () => {
     expect(noStepLine({ ...none, compared: [], thin: [{ key: 'setToSit', sample: 8 }] })).toBe('Too early to tell. Only 8 sets in the last year have a result saved; a rate takes 20.')
     expect(noStepLine({ ...none, compared: [], thin: [] })).toBe('There is no earlier rate and no team to compare with yet.')
     expect(noStepLine({ ...none, compared: ['team', 'past'], thin: [] })).toBe('Not clearly behind the team or their own past.')
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, ahead: null, compared: [] })
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, ahead: null, watch: null, compared: [] })
   })
   it('without a close rate the gain is said in sits, never made up in sales or dollars', () => {
     const s = coachStep({ ...base, steps: [step('setToSit', 0.4, 60), step('sitToSale', null, 9)], team: [step('setToSit', 0.8, 90)] }).step!
@@ -498,7 +519,7 @@ describe('the one step', () => {
   })
 
   /** Whole years of made-up work, everyone equally good: how often does a card still name a step? */
-  const play = (kind: 'closer' | 'setter', cards: number, weak = 1) => {
+  const play = (kind: 'closer' | 'setter', cards: number, weak = 1, what: 'step' | 'watch' = 'step') => {
     let seed0 = 7
     const rnd = () => { seed0 = (seed0 * 1664525 + 1013904223) % 4294967296; return seed0 / 4294967296 }
     let named = 0
@@ -520,7 +541,7 @@ describe('the one step', () => {
         }
       }
       const learn = (ids: string[]) => learnFunnel(creditedHistory(history, new Set(ids), kind, doors), NOW, []).steps
-      if (coachStep({ kind, steps: learn(['me']), team: learn(['a', 'b', 'c']), perMonth: { doorToSet: 300, setToSit: 12, sitToSale: 7 }, averageSale: null }).step) named++
+      if (coachStep({ kind, steps: learn(['me']), team: learn(['a', 'b', 'c']), perMonth: { doorToSet: 300, setToSit: 12, sitToSale: 7 }, averageSale: null })[what]) named++
     }
     return named / cards
   }
@@ -529,6 +550,8 @@ describe('the one step', () => {
     expect(closer).toBeLessThan(0.07)
     expect(setter).toBeLessThan(0.07)
     expect(play('setter', 200, 0.4)).toBeGreaterThan(0.8)
+    // Someone as good as the rest has "watch it" on the card about 1 time in 11: it is a fact beside the step, never the step.
+    expect(play('closer', 800, 1, 'watch')).toBeLessThan(0.11)
   })
 })
 

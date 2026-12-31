@@ -36,6 +36,7 @@ function client() {
 }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => client() }))
 
+import { PUT_BACK_LINE } from '@/lib/inside-sales-follow-up'
 import { GET as promote } from '@/app/api/cron/promote-insurance-follow-ups/route'
 import { HANDOFF_INSIDE_SALES_PIPELINE_PREFIX } from '@/lib/inside-sales-follow-up'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
@@ -94,8 +95,8 @@ describe('promote-insurance-follow-ups', () => {
     seed()
     for (const t of ['opportunities', 'inspection_status_updates', 'scheduled_appointments', 'activities'] as const) db.tables[t] = (db.tables[t] as Row[]).filter((r) => ['d0000', 'd0002', 'd0004'].includes(String(r.opportunity_id ?? r.id)))
     let done = false
-    // The staff list is the last read before the first move.
-    meanwhile = (t) => { if (t === 'users' && reads.scheduled_appointments && !done) { done = true; change() } }
+    // The booked visits (two reads for the deals moving, two for those retiring) are the last read before the first move; the fifth is the look just before it.
+    meanwhile = (t) => { if (t === 'scheduled_appointments' && reads.scheduled_appointments >= 5 && !done) { done = true; change() } }
   }
   const deal = (id: string) => (db.tables.opportunities as Row[]).find((o) => o.id === id)!
   const tally = async () => { const b = await (await run()).json(); return [b.promoted, b.retired] }
@@ -123,6 +124,62 @@ describe('promote-insurance-follow-ups', () => {
     expect(await tally()).toEqual([1, 1])
     expect(deal('d0000').pipeline_stage).toBeNull()
   })
+  /** Only d0002, seven unanswered calls a month ago, on the list. */
+  const onList = (more: Row = {}, change: () => void = () => {}) => {
+    small(change)
+    db.tables.opportunities = [{ ...deal('d0002'), ...more }]
+  }
+  const visit = (appointment_type: string, days: number): Row => ({ id: `v${appointment_type}`, org_id: ORG, opportunity_id: 'd0002', appointment_type, status: 'scheduled', scheduled_for: ago(-days) })
+  it.each(['inspection', 'close'])('a deal with an %s visit booked ahead is never taken off, though its stage and date say nothing of it', async (type) => {
+    // As app/api/inspections/reschedule leaves it: only the visit is new.
+    onList({ follow_up_at: ago(40) })
+    db.tables.scheduled_appointments = [visit(type, 3)]
+    expect(await tally()).toEqual([0, 0])
+    expect([deal('d0002').pipeline_stage, db.writes]).toEqual([HANDOFF_INSIDE_SALES_PIPELINE_PREFIX, []])
+    // Booked while the job was running.
+    onList({}, () => { db.tables.scheduled_appointments = [visit(type, 3)] })
+    expect(await tally()).toEqual([0, 0])
+    expect(db.writes).toEqual([])
+  })
+  it('a visit that passed this week waits for its result; one nobody ever answered months ago does not hold a deal for good', async () => {
+    for (const [days, retired] of [[-3, 0], [-250, 1]]) {
+      onList()
+      Object.assign(deal('d0002'), { inspection_outcome: 'insurance_follow_up', inspection_outcome_at: ago(300) })
+      db.tables.inspection_status_updates = []
+      db.tables.scheduled_appointments = [visit('inspection', days)]
+      expect([days, await tally()]).toEqual([days, [0, retired]])
+    }
+  })
+  it('put back by a person: old tries no longer count; six new ones and a quiet week take it off again', async () => {
+    const calls = (n: number, from: number) => Array.from({ length: n }, (_, k) => ({ id: `n${k}`, org_id: ORG, opportunity_id: 'd0002', type: 'call', created_at: ago(from + k * 0.1), deleted_at: null, contact_outcome: null }))
+    const back = (days: number, tries: Row[] = []) => {
+      onList({ follow_up_at: ago(days) })
+      const old = (db.tables.activities as Row[]).map((a) => ({ ...a, created_at: ago(60) }))
+      db.tables.activities = [...old, { id: 'pb0', org_id: ORG, opportunity_id: 'd0002', type: 'status_change', body: PUT_BACK_LINE, created_at: ago(90) }, { id: 'pb', org_id: ORG, opportunity_id: 'd0002', type: 'status_change', body: PUT_BACK_LINE, created_at: ago(days) }, ...tries]
+    }
+    for (const days of [8, 30]) { back(days); expect([days, await tally()]).toEqual([days, [0, 0]]) }
+    back(20, calls(5, 10)); expect(await tally()).toEqual([0, 0])
+    back(20, calls(6, 5)); expect(await tally()).toEqual([0, 0])
+    back(20, calls(6, 8)); expect(await tally()).toEqual([0, 1])
+    expect(db.writes[1].rows[0].body).toMatch(/^Taken off the inside sales list: no answer to 6 calls since it was put back\./)
+  })
+  it('an old follow-up date no longer holds a deal; a fresh one does; one stage change, one line, nothing sent', async () => {
+    small(() => {})
+    for (const [id, days] of [['d0002', 8]] as const) deal(id).follow_up_at = ago(days)
+    db.tables.opportunities = (db.tables.opportunities as Row[]).filter((o) => o.id === 'd0002')
+    ;(db.tables.opportunities as Row[]).push({ ...deal('d0002'), id: 'd0006', follow_up_at: ago(6) })
+    ;(db.tables.activities as Row[]).push(...(db.tables.activities as Row[]).map((a) => ({ ...a, id: `x${a.id}`, opportunity_id: 'd0006' })))
+    expect(await tally()).toEqual([0, 1])
+    expect([deal('d0002').pipeline_stage, deal('d0002').status, deal('d0006').pipeline_stage]).toEqual(['inside_sales_insurance_follow_up_unresponsive', 'open', HANDOFF_INSIDE_SALES_PIPELINE_PREFIX])
+    expect(db.writes.map((w) => [w.table, w.op])).toEqual([['opportunities', 'update'], ['activities', 'insert']])
+    expect(db.writes[1].rows[0].body).toMatch(/^Taken off the inside sales list: no answer to 7 calls\. The last try was 30 days ago and the follow-up date passed 8 days ago\./)
+  })
+  it.each([['before the storm', 25, 0], ['after the storm', 45, 1]])('a storm lead whose tries were %s', async (_what, stormDaysAgo, retired) => {
+    small(() => {})
+    db.tables.opportunities = [{ ...deal('d0002'), pipeline_stage: 'inside_sales_storm_follow_up' }]
+    db.tables.storm_opportunity_alerts = [{ id: 'z', org_id: ORG, opportunity_id: 'd0002', routed: true, created_at: ago(stormDaysAgo as number) }, { id: 'n', org_id: ORG, opportunity_id: 'd0002', routed: false, created_at: ago(1) }]
+    expect(await tally()).toEqual([0, retired])
+  })
   it('stops between two deals at its time limit, and the next run goes on', async () => {
     seed()
     const real = Date.now
@@ -143,8 +200,10 @@ describe('promote-insurance-follow-ups', () => {
     ['one part of the saved results by lead', { table: 'inspection_status_updates', column: 'lead_id', after: 3 }],
     ['the booked visits', { table: 'scheduled_appointments' }],
     ['the calls made', { table: 'activities' }],
+    ['the storms', { table: 'storm_opportunity_alerts' }],
   ])('a failed read of %s changes nothing and fails the run', async (_what, which) => {
     seed()
+    if (which.table === 'storm_opportunity_alerts') for (const o of db.tables.opportunities as Row[]) if (o.pipeline_stage) o.pipeline_stage = 'inside_sales_storm_follow_up'
     broken = which
     const said = jest.spyOn(console, 'error').mockImplementation(() => {})
     const res = await run()

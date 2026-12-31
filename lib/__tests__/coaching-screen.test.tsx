@@ -9,7 +9,7 @@ const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
 const rep = (id: string, name: string) => ({ id, name, role: 'rep', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
   kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0, doors: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
-  sold: null, thin: [], empty: false, ahead: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
+  sold: null, thin: [], empty: false, ahead: null, watch: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
 let put: { ok: boolean; body: Record<string, unknown> }
@@ -109,7 +109,7 @@ describe('one person’s month', () => {
     expect((await screen.findByTestId('coach-month')).textContent).toBe('1 sale so far this month, with 11 days left.')
     // The goal's working joins it once the form has loaded; the rate that is behind stays the one step.
     await waitFor(() => expect(screen.getByTestId('coach-step').textContent).toContain('December: 6 more sales takes'))
-    expect(screen.getByTestId('coach-say').textContent).toBe('20% of sits end in a sale. The rest of the team: 45%. Matching the team is about 2.5 more sales a month.')
+    expect(screen.getByTestId('coach-say').textContent).toBe('20% of sits end in a sale. The rest of the team: 45%. Sit in on their next two inspections and see where the sale stops.')
     // The working is closed until asked for, and the advice comes before the month and its counts.
     expect(screen.getByText('How this is worked out').closest('details')!.open).toBe(false)
     expect(screen.getByTestId('coach-step').compareDocumentPosition(screen.getByTestId('coach-month')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

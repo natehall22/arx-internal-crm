@@ -16,7 +16,7 @@ import { loadPeriodAdjustments, type PayrollAdjustment } from '@/lib/payroll-adj
 import { loadOpenDisputes } from '@/lib/payroll-disputes'
 import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, PLAN_READ_CONCURRENCY, type HourlyRosterRow, type PlanDayCache } from '@/lib/payroll-hours'
 import { mapLimit } from '@/lib/map-limit'
-import { planPayrollPeriod, type PlannedPayoutRow, type WaitingJob } from '@/lib/payroll-period-materialization'
+import { planPayrollPeriod, type PlannedPayoutRow, type PlanReads, type WaitingJob } from '@/lib/payroll-period-materialization'
 import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem, type RecoveryPlan } from '@/lib/payroll-advances'
 import { buildMultiStateWarnings, loadPayrollStates } from '@/lib/payroll-state-warnings'
 import { adjustmentPayTypeLabel, streetOf, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
@@ -578,14 +578,14 @@ async function loadStuckBonuses(admin: SupabaseClient, orgId: string, period: Pa
 }
 
 /** The week's commission rows: a draft week is planned (the one calculation Approve runs); an approved week reads its stored lines. */
-async function loadWeekRows(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, draft: boolean, now: Date) {
+async function loadWeekRows(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, draft: boolean, now: Date, reads?: PlanReads) {
   let rows: WeekInputs['rows'] = []
   let fullPlan: PayWeekFull['plan'] = null
   let waiting: WaitingJob[] = []
   let conflictJobIds: string[] = []
   let backlog = { jobs: 0, amount: 0, since: period.weekStart }
   if (draft) {
-    const plan = await planPayrollPeriod(admin, { orgId, periodId: period.id, includeWaiting: true, timeZone: period.clock.timeZone, lateFundingUntil: period.lateFundingUntil, now })
+    const plan = await planPayrollPeriod(admin, { orgId, periodId: period.id, includeWaiting: true, timeZone: period.clock.timeZone, lateFundingUntil: period.lateFundingUntil, now, reads })
     fullPlan = plan
     rows = plan.jobs.flatMap((j) => j.rows)
     // Lines already written to this still-open week (debris of an interrupted approval, or a reopened week) are part of what Approve
@@ -619,7 +619,7 @@ export async function loadPayWeek(admin: SupabaseClient, orgId: string, now: Dat
 }
 
 /** The week plus the plan and per-unit pay it was built from — what Approve commits, so preview and Approve share one read. */
-export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null, opts: { /** Only look: commission changes waiting to be written stay waiting. For a caller that shows another page. */ readOnly?: boolean } = {}): Promise<PayWeekFull> {
+export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null, opts: { /** Only look: commission changes waiting to be written stay waiting. For a caller that shows another page. */ readOnly?: boolean; /** Several weeks looked at in one request: what they have in common is read once (`newPlanReads`). Approve never passes it. */ reads?: PlanReads } = {}): Promise<PayWeekFull> {
   const schedule = await loadPayWeekSchedule(admin, orgId)
   // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
   const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
@@ -629,13 +629,13 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
 
   // Speed (2026-12-16): every read below only READS, and none needs the plan, so they run beside it instead of after it.
   // Each person's plan is read once per request and shared by the hours roster, per-unit pay, the minimum and the advance floor.
-  const planCache: PlanDayCache = new Map()
+  const planCache: PlanDayCache = opts.reads?.plans ?? new Map()
   const weekRef = { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }
   // Everyone active on any day of the week: read once, shared by the hours roster and per-unit pay.
   const weekPeopleP = loadWeekPeople(admin, orgId, weekRef)
   // Both halves are awaited together (Promise.all), so a failure in either is never left unhandled.
   const [{ rows, fullPlan, waiting, conflictJobIds, backlog }, [weekPeople, adjustmentsAll, hours, bonusRes, stuckBonuses, advances]] = await Promise.all([
-    loadWeekRows(admin, orgId, period, draft, now),
+    loadWeekRows(admin, orgId, period, draft, now, opts.reads),
     Promise.all([
       weekPeopleP,
       // Adjustments are read beside it so the one jobs read below also covers the jobs they are tied to (no second round trip).

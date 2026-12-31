@@ -24,3 +24,6 @@ it('a company that sells by quote: quotes sent and approved, never sets or sits'
   const one = coachingPersonSheet({ name: 'A', totals, quotes: 7, close: { rate: 0.4 }, buckets: [{ label: 'Oct', ...totals, quotes: 4 }] }, { company: 'Oak' })
   expect([one.columns.map((c) => c.label), one.rows, one.totals]).toEqual([['Period', 'Quotes sent', 'Sales', 'Approved'], [['Oct', 4, 3, null]], ['Total', 7, 3, 40]])
 })
+it('a month that is not over says so in the file', () => {
+  expect(coachingPersonSheet({ name: 'A', totals, buckets: [{ label: 'Dec 26', ...totals, soFar: true }] }, { company: 'Oak' }).rows[0][0]).toBe('Dec 26 so far')
+})

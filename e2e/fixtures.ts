@@ -465,7 +465,8 @@ export const PAY_YEAR = {
   year: 2026, thisYear: 2026, ready: true, limit: 2000,
   totals: [{ paidAs: 'w2', people: 2, amount: 48210.5 }, { paidAs: '1099', people: 3, amount: 1230684.25 }, { paidAs: 'owner', people: 1, amount: 9000 }, { paidAs: null, people: 1, amount: 640 }],
   outside: { unmatchedAmount: 410, byDayPaid: 1, unmatched: [{ id: 'x1', paidOn: '2026-08-28', jobId: 'j1', jobNumber: '26-0141', payee: 'Several people, as typed on the old sheet', amount: 300 }, { id: 'x2', paidOn: '2026-09-04', jobId: 'j2', jobNumber: '26-0144', payee: '', amount: 110 }] },
-  notApproved: [{ payDate: '2026-11-13', weekEnding: '2026-11-08', known: true }, { payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }],
+  // The weeks past payday come in their own request (PAY_YEAR_WEEKS).
+  notApproved: [], late: [{ payDate: '2026-11-13', weekEnding: '2026-11-08', known: false }, { payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }],
   outsideHidden: false,
   newYear: [{ payDate: '2026-01-02', countsIn: 2026, approved: true, checks: [{ name: 'Jordan Vale', amount: 980 }, { name: 'Riley Moss', amount: 420.5 }] }, { payDate: '2027-01-01', countsIn: 2027, approved: false, checks: [] }],
   liveUnits: { weeks: 3, amount: 85 },
@@ -477,6 +478,7 @@ export const PAY_YEAR = {
     { userId: 'u-sky', name: 'Sky Arden', paidAs: null, payroll: 640, outside: 0, paid: 640, extras: { count: 0, amount: 0, noValue: 0 }, w9: { onFile: false, onCrew: false }, limit: null },
   ],
 }
+export const PAY_YEAR_WEEKS = { year: 2026, weeks: [{ payDate: '2026-11-13', weekEnding: '2026-11-08', known: true }, { payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }] }
 
 /** The "Change who gets what" sheet for one job (fictional). */
 export const JOB_SPLIT = {

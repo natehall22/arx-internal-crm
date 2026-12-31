@@ -225,7 +225,7 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
   // Quotes are compared with the team's only where everyone sells by quote.
   const teamStep = quoteCompany && team.size >= MIN_TEAM && Array.from(team).filter((id) => teamQuotes.filter((q) => quoteOwner(q) === id).length >= MIN_EACH).length >= MIN_TEAM ? learnQuotes(quotesOf(team), now, []) : null
   const quoteAnswer = byQuote ? coachStep({ kind, steps: [quoteStep!], team: teamStep ? [teamStep] : [], perMonth: { quoteToSale: (quotesIn(cut, now.getTime()) / recentDays) * 30 }, averageSale: averageSaleNow }) : null
-  const { step, ahead, compared } = quoteAnswer ?? (judged && !noSits ? judged : { step: null, ahead: null, compared: [] as [] })
+  const { step, ahead, watch, compared } = quoteAnswer ?? (judged && !noSits ? judged : { step: null, ahead: null, watch: null, compared: [] as [] })
   const steps = byQuote ? [quoteStep!] : noSits ? [] : judged?.steps ?? []
   const known = [...funnel, ...(quoteStep ? [quoteStep] : [])]
   const doneSoFar = kind === 'setter' ? data.appts.filter((a) => countsAsInspectionSet(a) && a.canvasser_user_id === person.id).length : quoteCompany ? myQuotes.length : data.sits.filter(theirs).length
@@ -239,7 +239,7 @@ export function coachForecast(r: CoachRecords, person: Person, view: { others: r
     outlook: { likely: countEarned ? countOutlook.likely : null, high: countEarned ? countOutlook.high : null, bestStretch: countOutlook.bestStretch },
     best, oddSales, salesNoSit, salesCounted, noSits,
     sold: !dollars ? null : { soFar: outlook.soFar, likely: refusal ? null : outlook.likely, low: refusal ? null : outlook.low, high: refusal ? null : outlook.high, bestStretch: outlook.bestStretch, why: refusal, tested: refusal || !tested ? null : { months: tested.months, averageMiss: tested.averageMiss } },
-    step, ahead, compared, doneSoFar,
+    step, ahead, watch, compared, doneSoFar,
     teamRates: { ...judged?.team, ...(teamStep?.rate != null ? { quoteToSale: teamStep.rate } : {}) },
     unsaved: history && kind === 'closer' ? unsavedOf(history, person.id, at(today).getTime()) : 0,
     fewer,

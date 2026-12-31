@@ -3,9 +3,9 @@
  * typed. A rate clearly behind comes first, goal or not; else the first 20 (someone new); else one number they control, this week, from their own pace. The
  * chain back from the goal is `workBack` (Reports -> Forecast's own) and is shown only under "How this is worked out".
  */
-import { aVisit, fewerLine, gainLine, noStepLine, stepLine, stepTitle, type CoachForecast, type CoachRow, type CoachWords } from '@/lib/coaching-step'
+import { actionLine, aVisit, fewerLine, gainLine, noStepLine, ratePct, stepLine, stepTitle, watchLine, type CoachForecast, type CoachRow, type CoachWords } from '@/lib/coaching-step'
 import { workBack, type Rates, type StageKey } from '@/lib/forecast-plan'
-import { pct, plural, reachOf, usd } from '@/lib/forecast-words'
+import { plural, reachOf, usd } from '@/lib/forecast-words'
 
 /** What the goal form holds. The two rates are percents, typed over the person's own. */
 export type CoachingGoals = {
@@ -146,7 +146,7 @@ function goalOf(f: CoachForecast, g: CoachingGoals, commissionRate: number | nul
 }
 
 const visitOf = (w: CoachWords) => low(w.visits).replace(/s$/, '')
-const rateSaid = (r: Rate, name: string, your: string) => (r.from === 'typed' ? `the ${pct(r.value)} ${name} typed below${r.own === null ? '' : ` (${your} own is about ${pct(r.own)})`}` : r.from === 'team' ? `the team's ${pct(r.value)} ${name}` : `${your} ${pct(r.value)} ${name}`)
+const rateSaid = (r: Rate, name: string, your: string) => (r.from === 'typed' ? `the ${ratePct(r.value)} ${name} typed below${r.own === null ? '' : ` (${your} own is about ${ratePct(r.own)})`}` : r.from === 'team' ? `the team's ${ratePct(r.value)} ${name}` : `${your} ${ratePct(r.value)} ${name}`)
 
 /** The first milestone: the records a rate takes. */
 export const FIRST = 20
@@ -160,6 +160,8 @@ export type CoachCard = {
   say: string
   /** The goal's own row on the card. */
   goal: CoachRow | null
+  /** A rate that looks well behind with too few records to be sure: said, never the step. */
+  watch: string | null
   /** One true thing they do well, when there is one. */
   good: string | null
   /** How someone sells who does it without inspections, so nobody wonders why no sits are asked for. */
@@ -180,15 +182,15 @@ const noneYet = (f: Pick<CoachForecast, 'kind' | 'rates' | 'shape' | 'words'>): 
   return f.kind === 'closer' && r?.rate === 0 ? { count: r.sample, of: key === 'quoteToSale' ? 'quotes' : low(f.words.sits), key } : null
 }
 
-/** The table's "Work on" cell, from the same facts as the card. `rank` puts who needs help first: 0 = a rate behind, 1 = results to save, 2 = new, 3 = no clear gap, 4 = nothing on record. */
+/** The table's "Work on" cell, from the same facts as the card. `rank` puts who needs help first: 0 = a rate behind, 1 = results to save, 2 = new, 3 = no clear gap (or one with too few records to be sure: said, never a task), 4 = nothing on record. */
 export type WorkOn = { label: string; rank: number }
-export function workOn(f: Pick<CoachForecast, 'kind' | 'shape' | 'words' | 'rates' | 'step' | 'doneSoFar' | 'noSits' | 'unsaved' | 'empty'>): WorkOn {
+export function workOn(f: Pick<CoachForecast, 'kind' | 'shape' | 'words' | 'rates' | 'step' | 'watch' | 'doneSoFar' | 'noSits' | 'unsaved' | 'empty'>): WorkOn {
   const none = noneYet(f)
   if (none) return { label: `None of ${n(none.count)} ${none.of} ${none.key === 'quoteToSale' ? 'approved' : 'signed'} yet`, rank: 0 }
   if (f.step) return { label: stepTitle(f.step, f.words), rank: 0 }
   if (f.unsaved >= 10) return { label: `Save ${n(f.unsaved)} results`, rank: 1 }
   if (isNew(f)) return { label: `First ${FIRST} ${firstUnit(f)}: ${n(f.doneSoFar)} so far`, rank: f.empty ? 4 : 2 }
-  return { label: 'No clear gap', rank: 3 }
+  return { label: f.watch ? watchLine(f.watch, f.words) : 'No clear gap', rank: 3 }
 }
 
 export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionRate: number | null, self: boolean): CoachCard {
@@ -212,24 +214,24 @@ export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionR
     ...goal.work,
     ...(f.empty ? [] : [unitLately ? `Lately: ${unitLately} a week.` : `Lately: ${one((lately.sales / f.lately.days) * 30)} sales a month${f.lately.doors > 0 ? ` and ${n(Math.round(perWeek(f.lately.doors)))} doors a week` : ''}.`]), // roofing-ok: doors only where the company tracks them
     ...(top ? [`${self ? 'Your' : 'Their'} best month was ${topUnit} (${top.label}${topKey === 'sales' && top.doors ? `, with ${n(top.doors)} doors` : ''}).`] : []), // roofing-ok: as above
-    ...(f.step ? [stepLine(f.step, w), gainLine(f.step, w)] : none || how ? [] : [noStepLine(f, self)]),
+    ...(f.step ? [stepLine(f.step, w), gainLine(f.step, w)] : none || how ? [] : [f.watch ? stepLine({ ...f.watch, against: 'team', gain: { count: 0, of: 'sales', dollars: null } }, w) : noStepLine(f, self)]),
     fewerLine(f, self), odd,
   ].filter((x): x is string => !!x)
 
   // ── One true thing they do well, by the same test that names a step. ──
   const a = f.ahead
-  const good = a ? `Going well: ${stepLine({ ...a, gain: { count: 0, of: 'sales', dollars: null } }, w).split(' (')[0]}, against ${pct(a.then.value)} ${a.against === 'team' ? 'for the rest of the team' : 'before'}.`
+  const good = a ? `Going well: ${stepLine({ ...a, gain: { count: 0, of: 'sales', dollars: null } }, w).split(' (')[0]}, against ${ratePct(a.then.value, a.key)} ${a.against === 'team' ? 'for the rest of the team' : 'before'}.`
     : !setter && f.best.sales && f.month.counts.sales >= 2 && f.month.counts.sales > f.best.sales.count ? `Going well: ${n(f.month.counts.sales)} sales is ${your} best month in a year.` : null
   const save = f.unsaved >= 3 ? `Save the result for ${plural(f.unsaved, visitOf(w), low(w.visits))}.` : null
-  const card = (title: string | null, say: string): CoachCard => ({ title, say, goal: goal.row, how, good, save, work })
+  const card = (title: string | null, say: string): CoachCard => ({ title, say, goal: goal.row, how, watch: f.watch && !none ? watchLine(f.watch, w) : null, good, save, work })
 
   // 1. A rate that is clearly behind, or nothing signed at all. Always first, goal or not.
   if (none) {
     const team = f.teamRates[none.key]
     const did = none.key === 'quoteToSale' ? 'been approved' : 'signed'
-    return card(none.key === 'quoteToSale' ? 'Quotes approved' : 'Close rate', `None of ${n(none.count)} ${none.of} has ${did} yet.${team ? ` The rest of the team: ${pct(team)}.` : ''} Go through the last few ${self ? 'with your manager' : 'together'} before the next one.`)
+    return card(none.key === 'quoteToSale' ? 'Quotes approved' : 'Close rate', `None of ${n(none.count)} ${none.of} has ${did} yet.${team ? ` The rest of the team: ${ratePct(team)}.` : ''} ${actionLine(none.key, w, self)}`)
   }
-  if (f.step) return card(stepTitle(f.step, w), `${stepLine(f.step, w).split(' (')[0]}. ${f.step.against === 'team' ? 'The rest of the team' : 'Before that'}: ${pct(f.step.then.value)}. ${gainLine({ ...f.step, gain: { ...f.step.gain, dollars: null } }, w).replace(/, if the rest stays the same\.$/, '.')}`)
+  if (f.step) return card(stepTitle(f.step, w), `${stepLine(f.step, w).split(' (')[0]}. ${f.step.against === 'team' ? 'The rest of the team' : 'Before that'}: ${ratePct(f.step.then.value, f.step.key)}. ${actionLine(f.step.key, w, self)}`)
   if (goal.state === 'met') return card(null, goal.said!)
 
   // 2. Someone new: their first 20, counted from their first day, the newest included.

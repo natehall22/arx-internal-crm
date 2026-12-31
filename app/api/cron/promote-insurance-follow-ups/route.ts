@@ -10,13 +10,10 @@ import {
   isActiveInsideSalesQueueStage,
   isInsideSalesRoleLike,
   KNOCKBACK_PIPELINE_PREFIX,
+  PUT_BACK_LINE,
   STORM_PIPELINE_PREFIX,
 } from '@/lib/inside-sales-follow-up'
-import {
-  RETIRE_MIN_ATTEMPTS,
-  RETIRE_QUIET_DAYS,
-  shouldAutoRetire,
-} from '@/lib/inside-sales-priority'
+import { RETIRE_QUIET_DAYS, retiredLine, shouldAutoRetire, unansweredTries, type AttemptRow } from '@/lib/inside-sales-priority'
 import {
   getInspectionOutcomeConfig,
   mergeOrgInspectionOutcomesWithDefaults,
@@ -129,8 +126,11 @@ async function promoteForOrg(
     })
   }
 
-  /** Of these deals, the ones with a visit booked: a close visit still to come, or an inspection newer than the saved result. */
-  const waitingForVisit = async (deals: any[]): Promise<Set<string>> => {
+  /**
+   * Of these deals, the ones with a visit booked: a close visit still to come, or an inspection newer than the saved result. `since` = an
+   * inspection older than this no longer counts (one whose result nobody ever saved would hold a deal on the list for good).
+   */
+  const waitingForVisit = async (deals: any[], since = -Infinity): Promise<Set<string>> => {
     const ids: string[] = deals.map((o) => o.id)
     const [goingBack, inspections] = await Promise.all([
       comingCloseVisits(admin, orgId, ids),
@@ -147,7 +147,7 @@ async function promoteForOrg(
       ),
     ])
     const answeredAt = new Map(deals.map((o) => [o.id, Date.parse(o.inspection_outcome_at || '1970-01-01T00:00:00.000Z')]))
-    return new Set([...Array.from(goingBack.keys()), ...inspections.filter((v) => Date.parse(v.scheduled_for) > answeredAt.get(v.opportunity_id)!).map((v) => v.opportunity_id)])
+    return new Set([...Array.from(goingBack.keys()), ...inspections.filter((v) => Date.parse(v.scheduled_for) > Math.max(answeredAt.get(v.opportunity_id)!, since)).map((v) => v.opportunity_id)])
   }
   /** Writes only while the deal is as it was read: still open, same stage, same person, same follow-up. True when a row changed. */
   const moveIfUnchanged = async (deal: any, change: Record<string, unknown>): Promise<boolean> => {
@@ -161,20 +161,43 @@ async function promoteForOrg(
   const promotedIds = new Set<string>()
   const overdueIds: string[] = overdueOpportunities.map((o) => o.id)
   const retireIds: string[] = retireCandidates.map((o) => o.id)
-  const [visitBooked, attemptRows, staff] = await Promise.all([
-    waitingForVisit(overdueOpportunities),
-    selectIn<{ opportunity_id: string | null; created_at: string }>(retireIds, (chunk, from, to) =>
+  const stormIds: string[] = retireCandidates.filter((o) => o.followUpKind === 'storm').map((o) => o.id)
+  const [attemptRows, storms, putBacks, staff] = await Promise.all([
+    selectIn<AttemptRow & { opportunity_id: string }>(retireIds, (chunk, from, to) =>
       admin
         .from('activities')
-        .select('opportunity_id, type, created_at')
+        .select('opportunity_id, type, created_at, contact_outcome, body, spoke_with')
         .eq('org_id', orgId)
         .in('opportunity_id', chunk)
         .in('type', ['call', 'text'])
-        // Deleted rows aren't attempts, and a logged contact where we got through (lib/customer-contact.ts) means the
-        // customer is not unresponsive. Needs activities.contact_outcome (migration 202611100030).
+        // Deleted rows aren't attempts. Which rows count is `unansweredTries` (lib/inside-sales-priority.ts).
         .is('deleted_at', null)
-        .or('contact_outcome.is.null,contact_outcome.not.in.(reached,replied)')
         .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ),
+    // The storms that put a deal back in the queue: its tries from before that do not count against it.
+    selectIn<{ opportunity_id: string; created_at: string }>(stormIds, (chunk, from, to) =>
+      admin
+        .from('storm_opportunity_alerts')
+        .select('opportunity_id, created_at')
+        .eq('org_id', orgId)
+        .eq('routed', true)
+        .in('opportunity_id', chunk)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    ),
+    // Someone put it back on the list: tries from before that do not count either.
+    selectIn<{ opportunity_id: string; created_at: string }>(retireIds, (chunk, from, to) =>
+      admin
+        .from('activities')
+        .select('opportunity_id, created_at')
+        .eq('org_id', orgId)
+        .in('opportunity_id', chunk)
+        .eq('type', 'status_change')
+        .eq('body', PUT_BACK_LINE)
+        .order('created_at')
         .order('id')
         .range(from, to)
     ),
@@ -188,6 +211,22 @@ async function promoteForOrg(
         .range(from, to)
     ),
   ])
+  // Who the list lets go (`shouldAutoRetire`), worked out before the first write.
+  const triesByDeal = new Map<string, AttemptRow[]>()
+  for (const row of attemptRows) triesByDeal.set(row.opportunity_id, [...(triesByDeal.get(row.opportunity_id) ?? []), row])
+  // The newest of each: read oldest first.
+  const stormAt = new Map(storms.map((s) => [s.opportunity_id, s.created_at]))
+  const putBackAt = new Map(putBacks.map((s) => [s.opportunity_id, s.created_at]))
+  const toRetire = retireCandidates.flatMap((opportunity) => {
+    const [storm, back] = [stormAt.get(opportunity.id) ?? null, putBackAt.get(opportunity.id) ?? null]
+    const after = back && (!storm || Date.parse(back) > Date.parse(storm)) ? 'put_back' as const : storm ? 'storm' as const : null
+    const tries = unansweredTries(triesByDeal.get(opportunity.id) ?? [], after === 'put_back' ? back : storm)
+    return shouldAutoRetire({ attemptCount: tries.count, lastAttemptAt: tries.lastAt, followUpAt: opportunity.follow_up_at ?? null }) ? [{ opportunity, tries, after }] : []
+  })
+  // A visit still to come holds a deal on the list, and so does one that passed this week and waits for its result.
+  const weekAgo = Date.now() - RETIRE_QUIET_DAYS * 86_400_000
+  const [visitBooked, visitHolds] = await Promise.all([waitingForVisit(overdueOpportunities), waitingForVisit(toRetire.map((x) => x.opportunity), weekAgo)])
+
   for (const opportunity of overdueOpportunities) {
     if (visitBooked.has(opportunity.id)) continue
     if (outOfTime()) return
@@ -252,20 +291,9 @@ async function promoteForOrg(
     }
   }
 
-  // Auto-retire: 6+ logged attempts, quiet for 7+ days, no future follow-up → unresponsive.
-  // Never touches never-attempted leads.
-  if (retireCandidates.length > 0) {
-    const attemptsByOpportunityId = new Map<string, { count: number; lastAt: string | null }>()
-    for (const row of attemptRows) {
-      if (!row.opportunity_id) continue
-      const current = attemptsByOpportunityId.get(row.opportunity_id)
-      if (current) {
-        current.count += 1
-      } else {
-        attemptsByOpportunityId.set(row.opportunity_id, { count: 1, lastAt: row.created_at })
-      }
-    }
-
+  // Auto-retire (`shouldAutoRetire`): 6+ unanswered tries, 7+ quiet days, no follow-up date that still counts, no visit booked. Nothing is sent to anyone:
+  // one stage change and one history line. The deal stays open and its page has "Put back on the list".
+  if (toRetire.length > 0) {
     const RETIRED_STAGE_BY_KIND: Record<string, string> = {
       didnt_sit: `${DIDNT_SIT_PIPELINE_PREFIX}_unresponsive`,
       handoff: `${HANDOFF_INSIDE_SALES_PIPELINE_PREFIX}_unresponsive`,
@@ -273,25 +301,15 @@ async function promoteForOrg(
       storm: `${STORM_PIPELINE_PREFIX}_unresponsive`,
     }
 
-    for (const opportunity of retireCandidates) {
-      if (promotedIds.has(opportunity.id)) continue
-
-      const attempts = attemptsByOpportunityId.get(opportunity.id)
-      if (
-        !attempts ||
-        !shouldAutoRetire({
-          attemptCount: attempts.count,
-          lastAttemptAt: attempts.lastAt,
-          followUpAt: opportunity.follow_up_at ?? null,
-        })
-      ) {
-        continue
-      }
+    for (const { opportunity, tries, after } of toRetire) {
+      if (promotedIds.has(opportunity.id) || visitHolds.has(opportunity.id)) continue
 
       const retiredStage = RETIRED_STAGE_BY_KIND[opportunity.followUpKind]
       if (!retiredStage) continue
 
       if (outOfTime()) return
+      // Again, just before the move, as above: booking a visit need not change the deal itself.
+      if ((await waitingForVisit([opportunity], weekAgo)).size > 0) continue
       if (!(await moveIfUnchanged(opportunity, { pipeline_stage: retiredStage, follow_up_at: null }))) continue
 
       tally.retired += 1
@@ -301,7 +319,7 @@ async function promoteForOrg(
         lead_id: opportunity.lead_id,
         user_id: null,
         type: 'status_change',
-        body: `Auto-marked unresponsive: ${attempts.count} contact attempts with no response, none in the last ${RETIRE_QUIET_DAYS} days (threshold ${RETIRE_MIN_ATTEMPTS}).`,
+        body: retiredLine(tries, opportunity.follow_up_at ?? null, Date.now(), after),
       })
     }
   }

@@ -12,8 +12,8 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/cn'
 import { formatDate, formatMoney } from '@/lib/format'
-import { newYearWords, NOT_SET, PAID_AS_LABEL, PAID_AS_SHORT, type PaidAs } from '@/lib/paid-as'
-import type { PayYear, PayYearRow } from '@/lib/pay-year'
+import { newYearWords, NOT_SET, PAID_AS_LABEL, PAID_AS_SHORT, withLateWeeks, type PaidAs } from '@/lib/paid-as'
+import type { LateWeek, PayYear, PayYearRow } from '@/lib/pay-year'
 
 import { PaidAsDialog } from './PaidAsEditor'
 
@@ -29,6 +29,21 @@ export default function PayYearClient() {
   const [kind, setKind] = React.useState<Kind | null>(null)
   const [editing, setEditing] = React.useState<{ id: string; name: string } | null>(null)
   const asked = React.useRef(0)
+  /** The weeks past payday of one year: looked at in their own request, after the totals show. null = could not be worked out. */
+  const [late, setLate] = React.useState<{ year: number; weeks: LateWeek[] | null } | null>(null)
+  const lateYear = React.useRef<number | null>(null)
+
+  const checkWeeks = React.useCallback(async (y: number) => {
+    lateYear.current = y
+    setLate(null)
+    let weeks: LateWeek[] | null = null
+    try {
+      const r = await fetch(`${API}?year=${y}&part=weeks`, { cache: 'no-store' })
+      const b = await r.json()
+      if (r.ok && Array.isArray(b?.weeks)) weeks = b.weeks
+    } catch { /* shown as not worked out */ }
+    if (lateYear.current === y) setLate({ year: y, weeks })
+  }, [])
 
   const load = React.useCallback(async () => {
     const n = ++asked.current
@@ -39,10 +54,11 @@ export default function PayYearClient() {
       if (n !== asked.current) return
       if (!r.ok) throw new Error(b?.error || 'Could not add up the year')
       setData(b)
+      if (b.late?.length && lateYear.current !== b.year) void checkWeeks(b.year)
     } catch (e) {
       if (n === asked.current) setError((e as Error).message)
     }
-  }, [year])
+  }, [year, checkWeeks])
   React.useEffect(() => { setData(null); void load() }, [load])
 
   const head = (
@@ -87,7 +103,11 @@ export default function PayYearClient() {
           {rows.map((r) => <PersonRow key={`${r.userId}-${r.paidAs ?? ''}`} r={r} limit={data.limit} onOpen={data.ready ? () => setEditing({ id: r.userId, name: r.name }) : undefined} />)}
         </Card>
       )}
-      <NotCounted data={data} />
+      {data.late.length && late?.year !== data.year ? (
+        <Card role="status" className="p-3 text-ui-base text-ink">Checking unapproved weeks…</Card>
+      ) : null}
+      <NotCounted data={!data.late.length ? data : late?.year === data.year ? withLateWeeks(data, late.weeks) : data} />
+      {data.late.length && late?.year === data.year && !late.weeks ? <Button variant="secondary" size="sm" className="self-start" onClick={() => void checkWeeks(data.year)}>Check the weeks again</Button> : null}
       <ul className="flex list-disc flex-col gap-1 pl-5 text-ui-sm text-ink">
         {data.ready ? null : <li>W-2 and 1099 can be set here after one database update that is waiting for the owner to approve.</li>}
         <li>Only approved weeks count. Pay that was never entered in the CRM is not here.</li>

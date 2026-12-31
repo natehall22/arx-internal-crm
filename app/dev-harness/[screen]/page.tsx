@@ -1207,6 +1207,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <LaborReportClient defaultFrom="2026-09-29" defaultTo="2026-12-28" />
     case 'reports-coaching':
       return <CoachingClient currentUserId="u1" currentUserName="Jordan Reyes" currentUserRole="admin" isManager canReports canExport tabs={<ReportsTabs active="coaching" overview forecast coaching />} />
+    case 'reports-coaching-crews':
+      return <CoachingClient currentUserId="u1" currentUserName="Jordan Reyes" currentUserRole="admin" isManager canReports canExport crews initialView="crews" tabs={<ReportsTabs active="coaching" overview forecast coaching />} />
     case 'job-sheets':
       return <JobSheetsEditor initialSheet={HARNESS_RUN_SHEET as never} canEdit scope={null} coverage={{} as never} showOrder={false} />
     case 'bonuses':

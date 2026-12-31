@@ -160,6 +160,16 @@ export function isActiveInsideSalesQueueStage(stage: string | null | undefined):
   )
 }
 
+/** The history line of a put-back. The hourly job finds it by these words: tries from before it no longer count. */
+export const PUT_BACK_LINE = 'Put back on the inside sales list.'
+
+/** A deal the queue let go of (by hand or by the hourly job): the queue stage it goes back to, else null. */
+export function stageToPutBack(stage: string | null | undefined): string | null {
+  const pipelineStage = normalize(stage)
+  if (!pipelineStage.endsWith('_unresponsive') || !isResolvedInsideSalesPipelineStage(pipelineStage)) return null
+  return pipelineStage.slice(0, -'_unresponsive'.length)
+}
+
 /** Active, unresolved inside-sales queue stage (for storm mid-deal bypass). */
 export function isOnUnresolvedInsideSalesQueueStage(stage: string | null | undefined): boolean {
   const pipelineStage = normalize(stage)

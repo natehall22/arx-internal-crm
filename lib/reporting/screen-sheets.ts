@@ -11,12 +11,14 @@ const close = (c: Close) => (c?.rate == null ? null : Math.round(c.rate * 100))
 const number = (label: string) => ({ label, type: 'number' as const })
 const RATE = { label: 'Close rate, sits that sign', type: 'percent' as const }
 
+const period = (b: { label: string; soFar?: boolean }) => (b.soFar ? `${b.label} so far` : b.label)
+
 /** One person or group, period by period. A setter is counted by what they set and has no close rate; a closer by what was booked for them. */
-export function coachingPersonSheet(one: Row & { buckets: (Totals & { label: string; quotes?: number })[] }, head: { company: string; dates?: string }): ExportSheet {
+export function coachingPersonSheet(one: Row & { buckets: (Totals & { label: string; quotes?: number; soFar?: boolean })[] }, head: { company: string; dates?: string }): ExportSheet {
   const base = { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, ...head }
-  if (one.setter) return { ...base, columns: [{ label: 'Period' }, number('Set'), number('Sits'), number('Sales')], rows: one.buckets.map((b) => [b.label, b.sets, b.sits, b.sales]), totals: ['Total', one.totals.sets, one.totals.sits, one.totals.sales] }
-  if (one.quotes !== undefined) return { ...base, columns: [{ label: 'Period' }, number('Quotes sent'), number('Sales'), { label: 'Approved', type: 'percent' }], rows: one.buckets.map((b) => [b.label, b.quotes ?? 0, b.sales, null]), totals: ['Total', one.quotes, one.totals.sales, close(one.close)] }
-  return { ...base, columns: [{ label: 'Period' }, number('Booked'), number('Sits'), number('Sales'), RATE], rows: one.buckets.map((b) => [b.label, b.booked, b.sits, b.sales, null]), totals: ['Total', one.totals.booked, one.totals.sits, one.totals.sales, close(one.close)], notes: [CLOSE_RATE_NOTE] }
+  if (one.setter) return { ...base, columns: [{ label: 'Period' }, number('Set'), number('Sits'), number('Sales')], rows: one.buckets.map((b) => [period(b), b.sets, b.sits, b.sales]), totals: ['Total', one.totals.sets, one.totals.sits, one.totals.sales] }
+  if (one.quotes !== undefined) return { ...base, columns: [{ label: 'Period' }, number('Quotes sent'), number('Sales'), { label: 'Approved', type: 'percent' }], rows: one.buckets.map((b) => [period(b), b.quotes ?? 0, b.sales, null]), totals: ['Total', one.quotes, one.totals.sales, close(one.close)] }
+  return { ...base, columns: [{ label: 'Period' }, number('Booked'), number('Sits'), number('Sales'), RATE], rows: one.buckets.map((b) => [period(b), b.booked, b.sits, b.sales, null]), totals: ['Total', one.totals.booked, one.totals.sits, one.totals.sales, close(one.close)], notes: [CLOSE_RATE_NOTE] }
 }
 
 /** The people on screen, closers then setters. `all` = the route's own group totals, each record once: never the rows added up. */

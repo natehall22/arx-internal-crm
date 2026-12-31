@@ -1,4 +1,4 @@
-import { coachingSeries, type CoachingData } from '../coaching-trend'
+import { chartRows, coachingSeries, type CoachingData } from '../coaching-trend'
 
 const buckets = [
   { label: 'Oct', start: new Date('2026-10-01T04:00:00Z'), end: new Date('2026-11-01T03:59:59Z') },
@@ -49,4 +49,10 @@ describe('Team Coaching counts', () => {
     // The setter's region sees the sale even though the closer sits in another one.
     expect(coachingSeries([setter, other], data, buckets).totals.sales).toBe(1)
   })
+})
+
+it('the chart line ends at the last full month; this month is its own dot, said to be so far', () => {
+  const b = (label: string, sales: number, more = {}) => ({ label, sets: 0, booked: 4, sits: 2, sales, ...more })
+  expect(chartRows([b('Nov 26', 3), b('Dec 26', 1, { soFar: true })])).toEqual([{ label: 'Nov 26', sets: 0, booked: 4, sits: 2, sales: 3 }, { label: 'Dec 26 so far', setsSoFar: 0, bookedSoFar: 4, sitsSoFar: 2, salesSoFar: 1 }])
+  expect(chartRows([b('Oct 26', 3)])[0]).toHaveProperty('sales', 3)
 })

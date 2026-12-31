@@ -60,8 +60,10 @@ import OpportunityQueueSidebar from '@/components/opportunities/OpportunityQueue
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { assignedToLabel, canSetReferredBy, getPartnerAccess, type ReferralPartnerRow } from '@/lib/referral-partners'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
+import PutBackOnList from '@/components/opportunities/PutBackOnList'
 import {
   canViewInsideSalesFollowUp,
+  stageToPutBack,
   getInsideSalesCallability,
   getInsideSalesFollowUpKind,
   getInsideSalesFollowUpStatus,
@@ -1191,6 +1193,10 @@ export default async function OpportunityView({
             </div>
           </div>
         )}
+
+        {!['won', 'lost'].includes(String(opportunity.status).toLowerCase()) && stageToPutBack(opportunity.pipeline_stage) && canViewInsideSalesFollowUp(insideSalesAccessInput) ? (
+          <PutBackOnList opportunityId={params.id} />
+        ) : null}
 
         {hasInsideSalesFollowUp &&
           canViewInsideSalesQueue &&

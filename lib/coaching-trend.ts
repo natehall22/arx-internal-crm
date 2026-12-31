@@ -15,7 +15,7 @@ export type CoachingData = { appts: CoachingAppt[]; sits: CoachingCredit[]; sale
 
 /** `sets` = what they set; `booked` = what a person's sits come from (a setter's sets; for someone who closes, inspections booked for them). */
 export type CoachingCounts = { sets: number; booked: number; sits: number; sales: number }
-export type CoachingSeries = { buckets: Array<CoachingCounts & { label: string }>; totals: CoachingCounts }
+export type CoachingSeries = { buckets: Array<CoachingCounts & { label: string; /** This month: not over yet. */ soFar?: boolean }>; totals: CoachingCounts }
 
 /** The counts for a group of people (one person = their own row). `whole` = the company: every record, whoever is credited and whether they are still here. */
 export function coachingSeries(people: CoachingPerson[], data: CoachingData, buckets: CoachingBucket[], group: 'person' | 'team' | 'whole' = 'person'): CoachingSeries {
@@ -47,3 +47,7 @@ export function coachingSeries(people: CoachingPerson[], data: CoachingData, buc
   const totals = series.reduce((t, b) => ({ sets: t.sets + b.sets, booked: t.booked + b.booked, sits: t.sits + b.sits, sales: t.sales + b.sales }), { sets: 0, booked: 0, sits: 0, sales: 0 })
   return { buckets: series, totals }
 }
+
+/** The chart's rows. The line ends at the last full month; this month is its own dot, "so far": a part month beside full ones is no drop. */
+export const chartRows = (buckets: readonly (CoachingSeries['buckets'][number] & { quotes?: number })[]): Record<string, string | number>[] =>
+  buckets.map(({ soFar, label, ...b }) => (soFar ? { label: `${label} so far`, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [`${k}SoFar`, v])) } : { label, ...b }))

@@ -3,6 +3,8 @@ export const dynamic = 'force-dynamic'
 import { requireAuth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import CoachingClient from './CoachingClient'
+import { CrewsOnly } from '@/components/coaching/CrewsOnly'
+import { crewCoachingAccess } from '@/lib/crew-coaching-access'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessReportsFromPermissionNames, canExportReportsFromPermissionNames } from '@/lib/permissions'
@@ -15,10 +17,17 @@ import { createServiceClient } from '@/lib/supabase/service'
 
 const ALLOWED_ROLES: readonly string[] = COACHING_ROLES
 
-export default async function CoachingPage() {
+export default async function CoachingPage({ searchParams }: { searchParams?: { view?: string } }) {
   const { profile } = await requireAuth()
 
-  if (!ALLOWED_ROLES.includes(profile.role)) {
+  // Crews: nothing at all unless the company clocks its own crews. A failed read leaves the page as it was.
+  const crews = await crewCoachingAccess(createServiceClient(), profile).catch((e) => {
+    console.error('[coaching crews access]', e)
+    return null
+  })
+  // Whoever may open the labor report may see the crews, even without a coaching role.
+  const sales = ALLOWED_ROLES.includes(profile.role)
+  if (!sales && !(crews && !crews.only)) {
     redirect('/dashboard')
   }
   await requireOrgFeaturePage(profile.org_id, 'fullReports')
@@ -39,6 +48,9 @@ export default async function CoachingPage() {
     overview = false
   }
 
+  const tabs = <ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />
+  if (!sales) return <CrewsOnly tabs={tabs} />
+
   return (
     <CoachingClient
       currentUserId={profile.id}
@@ -47,7 +59,9 @@ export default async function CoachingPage() {
       isManager={isManager}
       canReports={overview}
       canExport={canExport}
-      tabs={<ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />}
+      tabs={tabs}
+      crews={!!crews}
+      initialView={crews && searchParams?.view === 'crews' ? 'crews' : 'sales'}
     />
   )
 }

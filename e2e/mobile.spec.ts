@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, WEEK_PAID_AS, PERSON_PAID_AS, PAY_YEAR, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, WEEK_PAID_AS, PERSON_PAID_AS, PAY_YEAR, PAY_YEAR_WEEKS, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER, HARNESS_ADMIN_INCENTIVES, HARNESS_HAND_OUT } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 import { PHONE_API } from './phone-fixtures'
+import { CREW_COACHING } from './crew-coaching-fixtures'
 
 /** The phone Customer File shows the newest two notes; "Earlier notes" opens the rest and the composer. A computer has both already. */
 async function openPhoneNotes(p: Page) {
@@ -3837,11 +3838,50 @@ test('reports forecast / a failed answer shows a message, not a blank page', asy
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
 })
 
+/** Team Coaching → Crews with made-up crews; light and dark, nothing off the side, 44px to tap. */
+async function openCrews(page: Page, crews: unknown) {
+  await mockApi(page)
+  await page.route('**/api/coaching/crews', (route) => route.fulfill(json({ crews })))
+  await page.goto('/dev-harness/reports-coaching-crews')
+}
+async function crewScreenFits(page: Page) {
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+    const small = await page.locator('main button:visible, main a:visible, main summary:visible').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.right > window.innerWidth + 0.5 }).map((e) => e.textContent))
+    expect(small, theme).toEqual([])
+    await expectNoSidewaysScroll(page)
+  }
+}
+test('team coaching / crews: the list, then one crew card in words, never a letter', async ({ page }) => {
+  await openCrews(page, CREW_COACHING.mowing)
+  await expect(page.getByText('Behind pace').first()).toBeVisible()
+  await crewScreenFits(page)
+  await page.getByRole('button', { name: /Mowing crew 2/ }).click()
+  await expect(page.getByTestId('crew-pace')).toContainText('About 28 expected for this size.')
+  await expect(page.getByTestId('crew-why')).toContainText('Same size lawns')
+  await expect(page.getByTestId('crew-step')).toContainText('Work on this')
+  // The same order as a person's card: what to do first, its working folded.
+  expect((await page.getByTestId('crew-step').boundingBox())!.y).toBeLessThan((await page.getByTestId('crew-pace').boundingBox())!.y)
+  await expect(page.getByTestId('crew-step').getByText('How this is worked out')).toBeVisible()
+  await expect(page.getByText(/^Expected time:/)).toBeHidden()
+  await crewScreenFits(page)
+})
+test('team coaching / crews: one soft wash crew opens on its card; a missing size says what to add', async ({ page }) => {
+  await openCrews(page, CREW_COACHING.washBigger)
+  await expect(page.getByTestId('crew-why')).toContainText('For their size this crew was right on pace.')
+  await expect(page.getByTestId('crew-step')).toContainText('Keep doing this')
+  await crewScreenFits(page)
+  await openCrews(page, CREW_COACHING.noSize)
+  await expect(page.getByTestId('crew-needs-size')).toContainText('add the lawn size to these')
+  await page.getByText('Show which').click()
+  await crewScreenFits(page)
+})
+
 const COACH_COUNTS = { sets: 0, booked: 6, sits: 4, sales: 1 }
-const COACH_REP = { id: 'r1', name: 'Alex Field', role: 'rep', close: { rate: 0.2, sample: 60, days: 180 }, workOn: { label: 'Close rate', rank: 0 }, totals: COACH_COUNTS, buckets: [{ label: 'Dec', ...COACH_COUNTS }], team_id: null, region_id: null, region_name: null }
+const COACH_REP = { id: 'r1', name: 'Alex Field', role: 'rep', close: { rate: 0.2, sample: 60, days: 180 }, workOn: { label: 'Close rate', rank: 0 }, totals: COACH_COUNTS, buckets: [{ label: 'Nov 26', sets: 0, booked: 14, sits: 9, sales: 3 }, { label: 'Dec 26', ...COACH_COUNTS, soFar: true }], team_id: null, region_id: null, region_name: null }
 const COACH_MONTH = {
   kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600000, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.7, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 3, high: 6, bestStretch: 6 }, best: { sits: { count: 24, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: COACH_COUNTS, quotes: 0, doors: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
-  sold: { soFar: 14200, likely: 31000, low: 14200, high: 52000, why: null, tested: { months: 6, averageMiss: 9400 } }, thin: [], empty: false, goal: null, ahead: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
+  sold: { soFar: 14200, likely: 31000, low: 14200, high: 52000, why: null, tested: { months: 6, averageMiss: 9400 } }, thin: [], empty: false, goal: null, ahead: null, watch: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: 30000 } },
 }
 async function openCoachedRep(page: Page, month: unknown, id = COACH_REP.id) {
@@ -3859,7 +3899,10 @@ test('team coaching / one closer: the month, the goal and the one step to coach'
   await expect(page.getByText('$31,000', { exact: true })).toBeVisible()
   await expect(page.getByText('4 to go, from the $96,000 income goal below, at $1,600 a sale')).toBeVisible()
   await expect(page.getByTestId('coach-step')).toContainText('Coach this: Close rate')
-  await expect(page.getByTestId('coach-say')).toHaveText('20% of sits end in a sale. The rest of the team: 45%. Matching the team is about 2.5 more sales a month.')
+  await expect(page.getByTestId('coach-say')).toHaveText('20% of sits end in a sale. The rest of the team: 45%. Sit in on their next two inspections and see where the sale stops.')
+  await expect(page.getByText('Dec 26 so far')).toBeVisible()
+  // The hints in the two rate boxes fit.
+  for (const box of await page.getByPlaceholder('Own rate').all()) expect(await box.evaluate((e: HTMLInputElement) => { const c = document.createElement('canvas').getContext('2d')!; const s = getComputedStyle(e); c.font = s.font; return c.measureText(e.placeholder).width + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) <= e.clientWidth })).toBe(true)
   // The working stays closed until asked for; the advice stands above the month.
   await expect(page.getByText('($30,000)')).toBeHidden()
   await page.getByText('How this is worked out').click()
@@ -4930,7 +4973,7 @@ async function paidAsApi(page: Page) {
   await mockApi(page)
   const sent: Array<{ method: string; body: Record<string, unknown> }> = []
   await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, paidAs: WEEK_PAID_AS })))
-  await page.route('**/api/admin/payroll/pay-year**', (r) => r.fulfill(json(PAY_YEAR)))
+  await page.route('**/api/admin/payroll/pay-year**', (r) => r.fulfill(json(r.request().url().includes('part=weeks') ? PAY_YEAR_WEEKS : PAY_YEAR)))
   await page.route('**/api/admin/payroll/paid-as**', (r) => {
     const m = r.request().method()
     if (m === 'GET') return r.fulfill(json(PERSON_PAID_AS))
@@ -4996,6 +5039,29 @@ test('paid as / the year: contractors first, seven figures fit, gifts stand apar
   await expectNoSidewaysScroll(page)
   await page.getByRole('button', { name: /^Not set/ }).click()
   await expect(page.getByText('Tap the name to set W-2 or 1099.')).toBeVisible()
+})
+
+test('paid as / the year: the totals show first, the weeks past payday fill in after, and a failed check says so', async ({ page }) => {
+  await paidAsApi(page)
+  let asks = 0
+  let answer: () => void = () => undefined
+  const held = new Promise<void>((go) => { answer = go })
+  await page.route('**/api/admin/payroll/pay-year?*part=weeks*', async (r) => {
+    if (++asks > 1) return r.fulfill(json(PAY_YEAR_WEEKS))
+    await held
+    return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+  })
+  await page.goto('/dev-harness/pay-year')
+  await expect(page.getByText('$2,000 or more: send a 1099')).toBeVisible()
+  await expect(page.getByText('Checking unapproved weeks…')).toBeVisible()
+  const card = page.getByRole('region', { name: 'Never approved' })
+  await expect(card).toHaveCount(0)
+  answer()
+  await expect(card.getByText('Could not work out if anything is owed')).toHaveCount(2)
+  await expect(page.getByText('Checking unapproved weeks…')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Check the weeks again' }).click()
+  await expect(card.getByText('Could not work out if anything is owed')).toHaveCount(1)
+  await expectNoSidewaysScroll(page)
 })
 
 test('paid as / My pay: a contractor reads how they are paid', async ({ page }) => {

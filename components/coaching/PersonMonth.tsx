@@ -61,9 +61,9 @@ export function PersonMonth({ userId, self, goals, commissionRate, kept }: { use
           </details>
         ) : null}
       </div>
-      {card.how || card.good || card.save ? (
+      {card.how || card.watch || card.good || card.save ? (
         <div className="mt-3 text-ui-base" data-testid="coach-more">
-          {[card.how, card.good, card.save].map((line) => (line ? <p key={line} className="m-0 mt-1 first:mt-0">{line}</p> : null))}
+          {[card.how, card.watch, card.good, card.save].map((line) => (line ? <p key={line} className="m-0 mt-1 first:mt-0">{line}</p> : null))}
         </div>
       ) : null}
       <h3 className="m-0 mt-4 text-ui-base font-semibold">{month.label}</h3>

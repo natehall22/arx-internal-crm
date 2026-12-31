@@ -2,9 +2,11 @@
 
 import { seriesColor } from '@/lib/color-code'
 import { CLOSE_RATE_NOTE, closeRateHint, closeRateText, type CloseRate } from '@/lib/coaching-rate'
-import type { CoachingSeries } from '@/lib/coaching-trend'
+import { chartRows, type CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals, WorkOn } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
+import { CrewCoaching } from '@/components/coaching/CrewCoaching'
+import { Segmented } from '@/components/ui/segmented'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
 import { ReportHeader } from '@/components/reports/ReportHeader'
@@ -70,6 +72,9 @@ function Dot({ color }: { color: number }) {
   return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(color) }} />
 }
 
+/** Something to work on, not "No clear gap" or a number to watch. */
+const isTask = (m: MemberTrend) => !!m.workOn && m.workOn.rank !== 3
+
 /** Who needs help first; then most sales (most set, for setters), the better rate, the name. */
 const byNeed = (a: MemberTrend, b: MemberTrend) =>
   (a.workOn?.rank ?? 9) - (b.workOn?.rank ?? 9) || (a.setter && b.setter ? b.totals.sets - a.totals.sets : b.totals.sales - a.totals.sales) || (b.close?.rate ?? -1) - (a.close?.rate ?? -1) || a.name.localeCompare(b.name)
@@ -110,12 +115,12 @@ function CoachTable({ label, rows, kind, under, onOpen }: {
                 </span>
                 {columns.map((c) => <span key={c.label} className="text-right tabular-nums"><span className="sr-only">{c.label} </span>{c.of(m)}</span>)}
                 {rate ? <span className="text-right font-semibold tabular-nums"><span className="sr-only">{rate} </span>{closeRateText(m.close)}</span> : null}
-                {work ? <span className="min-w-0 break-words pl-3"><span className="sr-only">Work on </span>{m.workOn?.label}</span> : null}
+                {work ? <span className="min-w-0 break-words pl-3">{isTask(m) ? <span className="sr-only">Work on </span> : null}{m.workOn?.label}</span> : null}
               </span>
               <span className="block sm:hidden">
                 <span className="block break-words font-semibold">{m.name}</span>
                 {under?.(m) ? <span className="block text-ui-sm capitalize">{under(m)}</span> : null}
-                {m.workOn ? <span className="block">Work on: {m.workOn.label}</span> : null}
+                {m.workOn ? <span className="block">{isTask(m) ? 'Work on: ' : ''}{m.workOn.label}</span> : null}
                 <span className="block text-ui-sm tabular-nums">{[...columns.map((c) => `${c.label} ${c.of(m)}`), ...(rate ? [`${rate} ${closeRateText(m.close)}`] : [])].join(' · ')}</span>
               </span>
             </button>
@@ -180,6 +185,8 @@ export default function CoachingClient({
   tabs = null,
   canReports = false,
   canExport = false,
+  crews = false,
+  initialView = 'sales',
 }: {
   currentUserId: string
   currentUserName: string
@@ -191,6 +198,9 @@ export default function CoachingClient({
   canReports?: boolean
   /** reports:export, as the report files ask. */
   canExport?: boolean
+  /** The company clocks its own crews and this person may see them: the Sales | Crews switch (server decides). */
+  crews?: boolean
+  initialView?: 'sales' | 'crews'
 }) {
   const company = useOrgBrandNames().name
   const [lookback, setLookback] = useState<Lookback>('3mo')
@@ -200,6 +210,9 @@ export default function CoachingClient({
   const [regions, setRegions] = useState<Record<string, CoachingSeries & { close?: CloseRate }>>({})
   const [loading, setLoading] = useState(true)
   const [selectedMember, setSelectedMember] = useState<MemberTrend | null>(null)
+  const [view, setView] = useState<'sales' | 'crews'>(initialView)
+  const onCrews = crews && view === 'crews'
+  const [openCrew, setOpenCrew] = useState<string | null>(null)
   /** Admin: filtered view for one region’s reps */
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null)
 
@@ -383,10 +396,12 @@ export default function CoachingClient({
     selectedRegionId && adminRegionSections.find(s => s.key === selectedRegionId)?.displayName
 
   const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
-  const drilled = !!(selectedMember || selectedRegionId)
+  const drilled = !onCrews && !!(selectedMember || selectedRegionId)
   /** A company that sells by quote is counted in quotes. */
   const quotes = members.some((m) => m.quotes !== undefined)
-  const chart = columnsFor(memberForCalc?.setter ? 'setters' : memberForCalc?.quotes !== undefined ? 'quotes' : 'closers')
+  /** Only what they do: someone who sells without inspections has no line of zeros for them. */
+  const noVisits = !!memberForCalc && !memberForCalc.totals.booked && !memberForCalc.totals.sits && memberForCalc.totals.sales > 0
+  const chart = columnsFor(memberForCalc?.setter ? 'setters' : memberForCalc?.quotes !== undefined ? 'quotes' : 'closers').filter((c) => !(noVisits && (c.label === 'Booked' || c.label === 'Sits')))
   // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
   const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
     const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
@@ -406,25 +421,32 @@ export default function CoachingClient({
       ) : null}
       {/* The same top as every report page; a person or region opened from the table is named. */}
       <ReportHeader
-        title={selectedMember
+        title={onCrews ? 'Reports' : selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID ? 'Team (combined)' : selectedMember.name
           : selectedRegionId ? regionDrillTitle || 'Region' : 'Reports'}
-        line={selectedMember
+        line={onCrews ? 'Each crew, judged by the size of its jobs.' : selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID
             ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
             : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
           : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Who needs help first, and what to work on.'}
         aside={canReports && !drilled ? <AllReportsButton /> : undefined}
-        tabs={tabs}
-        dates={
+        tabs={crews ? (
+          <>
+            {tabs}
+            <Segmented label="Coach" value={view} onChange={setView} items={[{ value: 'sales', label: 'Sales' }, { value: 'crews', label: 'Crews' }]} className="self-start" />
+          </>
+        ) : tabs}
+        dates={onCrews ? undefined :
           <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-full sm:w-52">
             {LOOKBACK_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
         }
-        exports={exportSheet ? { canExport, sheet: exportSheet } : undefined}
+        exports={exportSheet && !onCrews ? { canExport, sheet: exportSheet } : undefined}
       />
+
+      {onCrews ? <CrewCoaching openId={openCrew} onOpen={setOpenCrew} /> : <>
 
       {trendError && !loading ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -481,13 +503,14 @@ export default function CoachingClient({
               <div className="h-64 animate-pulse bg-gray-100 rounded-lg" />
             ) : (
               <ResponsiveContainer width="100%" height={280}>
-                <LineChart data={memberForCalc?.buckets ?? []} margin={{ top: 4, right: 16, bottom: 0, left: -16 }}>
+                <LineChart data={chartRows(memberForCalc?.buckets ?? [])} margin={{ top: 4, right: 44, bottom: 0, left: -16 }}>
                   <CartesianGrid strokeDasharray="3 3" className="[&_line]:stroke-surface-line" />
                   <XAxis dataKey="label" tick={{ fontSize: 13, fill: 'rgb(var(--p-t-ink, 44 44 42))' }} />
                   <YAxis tick={{ fontSize: 13, fill: 'rgb(var(--p-t-ink, 44 44 42))' }} allowDecimals={false} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span className="text-ink">{v}</span>} />
                   {chart.map((c) => <Line key={c.label} type="monotone" dataKey={CHART_KEY[c.label]} stroke={seriesColor(c.color)} strokeWidth={2} dot={{ r: 3 }} name={c.label} />)}
+                  {chart.map((c) => <Line key={`${c.label} so far`} dataKey={`${CHART_KEY[c.label]}SoFar`} stroke={seriesColor(c.color)} strokeWidth={2} dot={{ r: 5, fill: seriesColor(c.color) }} legendType="none" name={`${c.label} so far`} />)}
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -559,7 +582,7 @@ export default function CoachingClient({
                           type="number"
                           min={0} max={100}
                           value={goals.close_rate_override ?? ''}
-                          placeholder="Blank = own rate"
+                          placeholder="Own rate"
                           onChange={e => setGoals(g => ({ ...g, close_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         />
                       </div>
@@ -571,7 +594,7 @@ export default function CoachingClient({
                           type="number"
                           min={0} max={100}
                           value={goals.stick_rate_override ?? ''}
-                          placeholder="Blank = own rate"
+                          placeholder="Own rate"
                           onChange={e => setGoals(g => ({ ...g, stick_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         />
                       </div>
@@ -588,6 +611,7 @@ export default function CoachingClient({
           )}
         </>
       )}
+      </>}
     </PageShell>
   )
 }

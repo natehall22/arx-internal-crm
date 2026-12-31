@@ -8,7 +8,7 @@
  */
 import type { CoachingCounts } from '@/lib/coaching-trend'
 import { MIN_DOOR_SAMPLE, MIN_RATE_SAMPLE, realGap, type Credited, type ForecastHistory, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
-import { about, pct, plural, usd } from '@/lib/forecast-words'
+import { about, plural, usd } from '@/lib/forecast-words'
 
 export type CoachKind = 'setter' | 'closer'
 /** What a step ends in. A setter's work ends at a sit; a closer's at a sale. */
@@ -46,13 +46,15 @@ const STEPS_OF: Record<CoachKind, LearnedStepKey[]> = { setter: ['doorToSet', 's
  * behind at all (coaching-forecast.test.ts plays it out).
  */
 export const PERSON_BAR = 2.3
+/** "Looks well behind" the team: at most two thirds of its rate, and past the Forecast's usual bar (`realGap`). Between that and PERSON_BAR it is only said, as too few to be sure. */
+const WELL_BEHIND = 2 / 3
 /** The past must hold this many days for a count to be compared with it (half a quarter, as the Forecast's quarters). */
 export const MIN_PAST_DAYS = 45
 /** A "team" is at least this many other people, each with at least MIN_EACH records in the step. */
 export const MIN_TEAM = 2
 export const MIN_EACH = 5
 
-export type CoachAnswer = { step: CoachStep | null; /** The one they are clearly ahead in, by the same test. */ ahead: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
+export type CoachAnswer = { step: CoachStep | null; /** The one they are clearly ahead in, by the same test. */ ahead: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** A rate that looks well behind the team's, with too few records to be sure. A fact to say, never a step. Only when there is no step. */ watch: Pick<CoachStep, 'key' | 'now' | 'then'> | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
 
 export function coachStep(p: {
   kind: CoachKind
@@ -80,6 +82,7 @@ export function coachStep(p: {
   }
   const found: CoachStep[] = []
   const ahead: NonNullable<CoachAnswer['ahead']>[] = []
+  const watch: NonNullable<CoachAnswer['watch']>[] = []
   const compared = new Set<'team' | 'past'>()
   for (const s of p.steps) {
     if (!mine.includes(s.key) || s.rate === null) continue
@@ -88,7 +91,11 @@ export function coachStep(p: {
     const look = (against: 'team' | 'past', then: { rate: number; sample: number; days: number | null }) => {
       compared.add(against)
       if (then.rate < rate && realGap({ rate, sample: s.sample }, then, PERSON_BAR)) ahead.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days } })
-      if (then.rate <= rate || !realGap({ rate, sample: s.sample }, then, PERSON_BAR)) return
+      if (then.rate <= rate) return
+      if (!realGap({ rate, sample: s.sample }, then, PERSON_BAR)) {
+        if (against === 'team' && rate <= then.rate * WELL_BEHIND && realGap({ rate, sample: s.sample }, then)) watch.push({ key: s.key, now, then: { value: then.rate, sample: then.sample, days: then.days } })
+        return
+      }
       found.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days }, gain: gainFrom((p.perMonth[s.key] ?? 0) * (then.rate - rate), UNIT_AFTER[s.key]) })
     }
     const t = p.team.find((x) => x.key === s.key)
@@ -96,7 +103,8 @@ export function coachStep(p: {
     if (s.before) look('past', { ...s.before, days: null })
   }
   // Under a tenth of one a month is not worth naming.
-  return { step: found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null, ahead: ahead.sort((a, b) => b.now.value / b.then.value - a.now.value / a.then.value)[0] ?? null, compared: Array.from(compared) }
+  const step = found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null
+  return { step, watch: step ? null : watch.sort((a, b) => a.now.value / a.then.value - b.now.value / b.then.value)[0] ?? null, ahead: ahead.sort((a, b) => b.now.value / b.then.value - a.now.value / a.then.value)[0] ?? null, compared: Array.from(compared) }
 }
 
 /** Said as a fact, never as a step: a closer does not control what is booked for them. */
@@ -149,6 +157,7 @@ export type CoachForecast = {
   sold: { soFar: number; likely: number | null; low: number | null; high: number | null; bestStretch: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
   step: CoachStep | null
   ahead: CoachAnswer['ahead']
+  watch: CoachAnswer['watch']
   compared: CoachAnswer['compared']
   /** The rest of the team's own rates, only for a viewer who sees the team: what a plan uses while a person has none of their own. */
   teamRates: Partial<Record<LearnedStepKey, number>>
@@ -179,18 +188,35 @@ const TITLE: Record<CoachStep['key'], (w: CoachWords) => string> = {
 }
 export const stepTitle = (s: CoachStep, w: CoachWords): string => TITLE[s.key](w)
 const one = (v: number) => (v < 9.95 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v).toString())
+/** "4%", never "3.8%": a rate over a few dozen records is not known to a tenth. Doors keep one, since 2.4% and 1.6% are far apart there. */
+export const ratePct = (v: number, key?: LearnedStepKey): string => (key === 'doorToSet' && v < 0.1 ? `${(v * 100).toFixed(1).replace(/\.0$/, '')}%` : v > 0 && v < 0.005 ? 'under 1%' : `${Math.round(v * 100)}%`)
 const through = (r: { value: number; sample: number }) => `${Math.round(r.value * r.sample).toLocaleString('en-US')} of ${r.sample.toLocaleString('en-US')}`
 const window = (days: number | null) => (days ? `, last ${days} days` : '')
 
 /** "18% of sits end in a sale (9 of 50, last 180 days). The rest of the team: 31% (40 of 129). The newest are left out: they are still being decided." */
 export function stepLine(s: CoachStep, w: CoachWords): string {
-  return `${pct(s.now.value)} of ${STAGE_BEFORE[s.key](w)} ${BECOMES[s.key](w)} (${through(s.now)}${window(s.now.days)}). ${s.against === 'team' ? 'The rest of the team' : 'Before that'}: ${pct(s.then.value)} (${through(s.then)}${s.against === 'team' ? window(s.then.days) : ''}).${s.key === 'doorToSet' ? '' : ' The newest are left out: they are still being decided.'}`
+  return `${ratePct(s.now.value, s.key)} of ${STAGE_BEFORE[s.key](w)} ${BECOMES[s.key](w)} (${through(s.now)}${window(s.now.days)}). ${s.against === 'team' ? 'The rest of the team' : 'Before that'}: ${ratePct(s.then.value, s.key)} (${through(s.then)}${s.against === 'team' ? window(s.then.days) : ''}).${s.key === 'doorToSet' ? '' : ' The newest are left out: they are still being decided.'}`
 }
 
-/** "Matching the team is about 1.3 more sales a month (about $21,000), if the rest stays the same." */
+const DONE: Record<LearnedStepKey, (w: CoachWords) => string> = { doorToSet: (w) => `doors ended in ${low(w.sets)}`, setToSit: () => 'happened', sitToSale: () => 'signed', quoteToSale: () => 'approved' }
+/** "2 of 26 signed. Too few to be sure, but watch it." */
+export const watchLine = (s: NonNullable<CoachAnswer['watch']>, w: CoachWords): string => `${through(s.now)} ${DONE[s.key](w)}. Too few to be sure, but watch it.`
+
+/** "Matching the team is about 3 more sales a month (about $30,000), if the rest stays the same." Under one a month: "1 more sale every 3 months". */
 export function gainLine(s: CoachStep, w: CoachWords): string {
-  const what = s.gain.of === 'sales' ? (one(s.gain.count) === '1' ? 'more sale' : 'more sales') : `more ${low(s.gain.of === 'sets' ? w.sets : w.sits)}`
-  return `${s.against === 'team' ? 'Matching the team' : 'Getting back to that'} is about ${one(s.gain.count)} ${what} a month${s.gain.dollars === null ? '' : ` (${about(s.gain.dollars)})`}, if the rest stays the same.`
+  const count = Math.round(s.gain.count)
+  const every = Math.round(1 / s.gain.count)
+  const what = (n: number) => (s.gain.of === 'sales' ? plural(n, 'more sale', 'more sales') : `${n} more ${low(s.gain.of === 'sets' ? w.sets : w.sits)}`)
+  const many = count >= 1 && every <= 1 ? `${what(count)} a month` : `${what(1)} every ${plural(every, 'month')}`
+  return `${s.against === 'team' ? 'Matching the team' : 'Getting back to that'} is about ${many}${s.gain.dollars === null ? '' : ` (${about(s.gain.dollars)}${count >= 1 && every <= 1 ? '' : ' a month'})`}, if the rest stays the same.`
+}
+
+/** The one thing to do about a rate that is behind. For whoever coaches them; on their own page, for them. */
+export function actionLine(key: LearnedStepKey, w: CoachWords, self: boolean): string {
+  if (key === 'sitToSale') return self ? 'Ask to have someone sit in on your next two.' : `Sit in on their next two ${low(w.visits)} and see where the sale stops.`
+  if (key === 'quoteToSale') return self ? 'Ask someone to go through your last two unanswered quotes with you.' : 'Go through their last two unanswered quotes together.'
+  if (key === 'doorToSet') return self ? 'Ask someone to knock with you for an hour.' : 'Knock with them for an hour and see where it stops.'
+  return self ? 'Confirm each one the day before.' : 'Make sure each one is confirmed the day before.'
 }
 
 /** "an inspection", "an estimate visit". */

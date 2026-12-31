@@ -171,6 +171,7 @@ export async function GET(request: NextRequest) {
 
     const buckets = getBuckets(lookback)
     const overallStart = buckets[0].start
+    const byMonth = lookback !== '4w' && lookback !== '2mo'
     const overallEnd = buckets[buckets.length - 1].end
 
     // The close rate looks back a year whatever the period on screen (every period starts inside it); the sits of the period are cut from the same rows.
@@ -187,11 +188,12 @@ export async function GET(request: NextRequest) {
     const byQuotes = records?.shape === 'quotes'
     const series = (people: Member[], group: 'person' | 'team' | 'whole' = 'team') => {
       const counted = coachingSeries(people, data, buckets, group)
-      const base = { ...counted, close: matchedCloseRate(people, matched, now) }
+      // This month is not over: never drawn or read as a drop from the full ones before it. (Weeks here always end today.)
+      const base = { ...counted, buckets: counted.buckets.map((b, i) => (byMonth && buckets[i].end > now ? { ...b, soFar: true } : b)), close: matchedCloseRate(people, matched, now) }
       if (!records || !byQuotes) return base
       const { at, approved } = quotesSentBy(records, group === 'whole' ? null : people)
       const sent = buckets.map(b => at.filter(t => t >= b.start.getTime() && t <= b.end.getTime()).length)
-      return { ...base, close: approved, quotes: sent.reduce((n, v) => n + v, 0), buckets: counted.buckets.map((b, i) => ({ ...b, quotes: sent[i] })) }
+      return { ...base, close: approved, quotes: sent.reduce((n, v) => n + v, 0), buckets: base.buckets.map((b, i) => ({ ...b, quotes: sent[i] })) }
     }
 
     const result = memberDetails.map(member => {
