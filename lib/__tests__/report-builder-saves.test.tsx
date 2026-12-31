@@ -12,6 +12,8 @@ jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => 
 jest.mock('@/components/AddressAutocomplete', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/PhotoLightbox', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_York' }))
+let mockViewer = 'ana'
+jest.mock('@/lib/canvass-device', () => ({ pageViewerId: () => mockViewer }))
 jest.mock('@/lib/supabase/client', () => ({ uploadToSignedUrl: jest.fn() }))
 jest.mock('@/lib/inspection-report/image-client', () => ({ processFile: (f: File) => mockProcess(f), reencodeJpeg: jest.fn() }))
 jest.mock('@/lib/inspection-report/pending-store', () => ({
@@ -34,6 +36,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   localStorage.clear()
   mockPending = []
+  mockViewer = 'ana'
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ updated_at: BASE }) })) as never
   URL.createObjectURL = () => 'blob:x'
   URL.revokeObjectURL = () => {}
@@ -44,9 +47,9 @@ beforeEach(() => {
 it('rebuild is refused when a photo in the saved PDF is gone, even if others remain', async () => {
   show(withPhotos(['kept', 'cleaned']), BASE, ['kept'])
   await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
-  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo in this report is no longer stored.*have not changed/)
+  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo in this report can no longer be opened.*have not changed/)
   expect((global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/pdf'))).toEqual([])
-  expect(screen.queryByText('Clear missing entries')).toBeNull() // clearing would let the rebuild drop them
+  expect(screen.queryByRole('button', { name: /Clear .* missing/ })).toBeNull() // clearing would let the rebuild drop them
 })
 
 it('the first photo is uploading while the second is still being read', async () => {
@@ -61,9 +64,55 @@ it('the first photo is uploading while the second is still being read', async ()
 
 it('photos and words typed offline come back on their side with their caption', async () => {
   const typed = { ...withPhotos(['p1']), captions: { p1: 'Front slope, north end' } }
-  localStorage.setItem('arx-report-draft:r', JSON.stringify({ base: BASE, doc: typed, sent: [] }))
+  localStorage.setItem('arx-report-draft:ana:r:old', JSON.stringify({ baseDoc: seed, doc: typed, sent: [] }))
   mockPending = [{ photoId: 'p1', bytes: new Uint8Array([1]), width: 1, height: 1 }]
   show(seed, null)
   expect(await screen.findByDisplayValue('Front slope, north end')).toBeTruthy()
   expect(screen.queryByText(/Unsorted/)).toBeNull()
+})
+
+const patched = () => (global.fetch as jest.Mock).mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).doc as ReportDoc)
+
+it('another person on the same phone never gets, sends or clears these words', async () => {
+  const typed = { ...seed, cover: { ...seed.cover, note: 'Ana only' } }
+  localStorage.setItem('arx-report-draft:ana:r:old', JSON.stringify({ baseDoc: seed, doc: typed, sent: [] }))
+  mockViewer = 'ben'
+  show(seed, null)
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+  expect(screen.queryByDisplayValue('Ana only')).toBeNull()
+  expect(patched()).toEqual([])
+  expect(localStorage.getItem('arx-report-draft:ana:r:old')).toContain('Ana only')
+})
+
+it('words that lost to someone else are shown to copy, and kept until the person says so', async () => {
+  const mine = { ...seed, cover: { ...seed.cover, note: 'my note' } }
+  const theirs = { ...seed, cover: { ...seed.cover, note: 'their note' } }
+  localStorage.setItem('arx-report-draft:ana:r:old', JSON.stringify({ baseDoc: seed, doc: mine, sent: [] }))
+  show(theirs, null)
+  expect(await screen.findByDisplayValue('my note')).toBeTruthy()
+  expect(localStorage.getItem('arx-report-kept:ana:r')).toContain('my note')
+  fireEvent.click(screen.getByText('Done with these'))
+  expect(localStorage.getItem('arx-report-kept:ana:r')).toBeNull()
+})
+
+it('reordering or deleting a section cannot get round the rebuild block', async () => {
+  show(withPhotos(['a', 'cleaned', 'b']), BASE, ['a', 'b'])
+  fireEvent.click(screen.getAllByText('More…')[0])
+  fireEvent.click(screen.getByText('↓ Later'))
+  await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
+  expect(patched().pop()!.sections[1].photoIds).toEqual(['b', 'cleaned', 'a'])
+  fireEvent.click(screen.getAllByText('Edit')[1])
+  await act(async () => { fireEvent.click(screen.getByText('Delete', { selector: 'button.ml-auto.px-3' })) })
+  await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
+  expect(mockNotify.mock.calls.pop()?.[0]).toMatch(/1 photo in this report can no longer be opened/)
+})
+
+it('a photo added after the PDF that never uploaded can be cleared, and only that one', async () => {
+  const doc = { ...withPhotos(['a', 'lost', 'cleaned']), addedAfterPdf: { lost: BASE } }
+  show(doc, BASE, ['a'])
+  await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
+  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo added after the saved PDF has not uploaded/)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear 1 missing entry' }))
+  await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
+  expect(patched().pop()!.sections[1].photoIds).toEqual(['a', 'cleaned'])
 })

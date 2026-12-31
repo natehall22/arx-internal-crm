@@ -39,16 +39,36 @@ function tiffDate(t: Uint8Array): string | null {
   const first = dir(u32(4))
   const sub = first.get(0x8769)
   const exif = dir(sub === undefined ? 0 : u32(sub))
-  return text(exif.get(0x9003)) ?? text(exif.get(0x9004)) ?? text(first.get(0x0132))
+  // Only when the camera took it: tag 0x0132 is when the file was last changed, which is not the same thing.
+  return text(exif.get(0x9003)) ?? text(exif.get(0x9004))
 }
 
-/** A JPEG without its APP1 blocks (Exif and XMP, where GPS lives). Anything that is not a readable JPEG comes back as it was. */
-export function stripJpegMetadata<T extends Uint8Array>(b: T): T | Uint8Array {
+const join = (parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let at = 0
+  for (const p of parts) {
+    out.set(p, at)
+    at += p.length
+  }
+  return out
+}
+
+/**
+ * A JPEG or PNG without the blocks that can say where it was taken (Exif and XMP in a JPEG; eXIf and the text chunks in a PNG).
+ * Anything that is not a readable picture of those kinds comes back as it was.
+ */
+export function stripPhotoMetadata<T extends Uint8Array>(b: T): T | Uint8Array {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return stripPng(b)
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return b
   const keep: Uint8Array[] = [b.subarray(0, 2)]
   let i = 2
   let dropped = false
-  while (i + 4 <= b.length && b[i] === 0xff && b[i + 1] !== 0xda && b[i + 1] !== 0xd9) {
+  while (i + 4 <= b.length && b[i] === 0xff) {
+    if (b[i + 1] === 0xff) {
+      i++ // fill byte before a marker
+      continue
+    }
+    if (b[i + 1] === 0xda || b[i + 1] === 0xd9) break
     const end = i + 2 + ((b[i + 2] << 8) | b[i + 3])
     if (end < i + 4 || end > b.length) return b
     if (b[i + 1] === 0xe1) dropped = true
@@ -57,11 +77,22 @@ export function stripJpegMetadata<T extends Uint8Array>(b: T): T | Uint8Array {
   }
   if (!dropped) return b
   keep.push(b.subarray(i))
-  const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0))
-  let at = 0
-  for (const p of keep) {
-    out.set(p, at)
-    at += p.length
+  return join(keep)
+}
+
+function stripPng<T extends Uint8Array>(b: T): T | Uint8Array {
+  const keep: Uint8Array[] = [b.subarray(0, 8)]
+  let dropped = false
+  let i = 8
+  while (i + 12 <= b.length) {
+    const end = i + 12 + b[i] * 16777216 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]
+    if (end > b.length) return b
+    const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7])
+    if (['eXIf', 'tEXt', 'zTXt', 'iTXt'].includes(type)) dropped = true
+    else keep.push(b.subarray(i, end))
+    i = end
   }
-  return out
+  if (!dropped) return b
+  keep.push(b.subarray(i))
+  return join(keep)
 }

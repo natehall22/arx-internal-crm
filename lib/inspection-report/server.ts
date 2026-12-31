@@ -3,8 +3,6 @@ import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { User } from '@/lib/types/database'
 import { getOrgBrand, getUserPhone, type OrgBrand } from '@/lib/org-brand'
-import { formatDateLong } from '@/lib/format'
-import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { normalizeReportDoc, REPORT_BUCKET, ReportDoc, ReportPhotoMeta, seedReportDoc } from './types'
 
 type ReportProfile = Pick<User, 'id' | 'role' | 'org_id'> & { is_super_admin?: boolean | null; category_limit?: unknown }
@@ -164,7 +162,7 @@ export async function getOrCreateReport(
   }
   const { data: me } = await admin.from('users').select('full_name, phone').eq('id', userId).eq('org_id', orgId).maybeSingle()
 
-  const [brand, today] = await Promise.all([getOrgBrand(admin, orgId), orgTodayYmd(admin, orgId)])
+  const brand = await getOrgBrand(admin, orgId)
   const doc = seedReportDoc(
     {
       ownerName,
@@ -172,7 +170,6 @@ export async function getOrCreateReport(
       preparedBy: me?.full_name ? `${me.full_name}, ${brand.name}` : brand.name,
       // the report's rep (its creator, = created_by_user_id) — customers call the rep, else the company
       repPhone: me?.phone,
-      reportDate: formatDateLong(today),
     },
     brand
   )

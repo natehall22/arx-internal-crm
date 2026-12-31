@@ -12,6 +12,7 @@ import { clearMotionMemory } from '@/lib/count-motion'
 import { forgetCrewDataOnSignOut } from '@/lib/crew-sign-out'
 import { withTimeout } from '@/lib/host-handoff'
 import { markSessionChanged } from '@/lib/nav-cache'
+import { unsentReportCount } from '@/lib/inspection-report/autosave'
 import { listAllPendingPhotos } from '@/lib/inspection-report/pending-store'
 import { indexedDbPhotoStore } from '@/lib/job-photo-queue'
 
@@ -27,7 +28,7 @@ function queuedDoors(): QueuedDoor[] {
 const PHOTO_COUNT_MS = 1500
 
 /** What the person leaving has not sent yet. A phone whose photo storage can't be read counts no photos (never blocks sign-out). */
-export async function unsentOnThisPhone(): Promise<{ doors: number; photos: number }> {
+export async function unsentOnThisPhone(): Promise<{ doors: number; photos: number; reports?: number }> {
   const me = pageViewerId()
   const split = splitDoors(queuedDoors(), me ? { userId: me, orgId: null } : null)
   const count = async (read: () => Promise<number>) => (typeof indexedDB === 'undefined' ? 0 : withTimeout(read(), PHOTO_COUNT_MS).catch(() => 0))
@@ -35,16 +36,18 @@ export async function unsentOnThisPhone(): Promise<{ doors: number; photos: numb
     count(async () => (await indexedDbPhotoStore().list()).filter((p) => !p.owner || p.owner === me).length),
     count(async () => (await listAllPendingPhotos()).length),
   ])
-  return { doors: split.mine.length + split.unclaimed.length, photos: job + report }
+  const reports = me ? unsentReportCount(me) : 0
+  return { doors: split.mine.length + split.unclaimed.length, photos: job + report, ...(reports ? { reports } : {}) }
 }
 
 const many = (n: number, one: string) => `${n} unsent ${one}${n === 1 ? '' : 's'}`
 
 /** The words of the warning, or null when nothing is waiting. */
-export function signOutWarning(left: { doors: number; photos: number }): { title: string; description: string } | null {
-  const parts = [left.doors > 0 ? many(left.doors, 'door') : '', left.photos > 0 ? many(left.photos, 'photo') : ''].filter(Boolean)
+export function signOutWarning(left: { doors: number; photos: number; reports?: number }): { title: string; description: string } | null {
+  const reports = left.reports ?? 0
+  const parts = [left.doors > 0 ? many(left.doors, 'door') : '', left.photos > 0 ? many(left.photos, 'photo') : '', reports > 0 ? many(reports, 'report change') : ''].filter(Boolean)
   if (parts.length === 0) return null
-  const one = left.doors + left.photos === 1
+  const one = left.doors + left.photos + reports === 1
   return {
     title: `${parts.join(' and ')} on this phone`,
     description: `If you sign out, ${one ? 'it stays' : 'they stay'} on this phone and ${one ? 'sends' : 'send'} only when you sign in here again. To send now, stay signed in and open the app where you have signal.`,

@@ -8,8 +8,8 @@ import { normalizeReportDoc, type ReportDoc } from './types'
 export type SaveState = 'saved' | 'saving' | 'error'
 
 export interface ReportDraft {
-  /** The saved version the typing started from. */
-  base: string | null
+  /** The report as last saved when the typing started: what tells this person's changes from somebody else's. */
+  baseDoc: ReportDoc
   doc: ReportDoc
   /** Docs sent whose reply never came: the server may already hold one of them. */
   sent: ReportDoc[]
@@ -37,8 +37,6 @@ const stable = (v: unknown): string => {
 /** The same report, whatever order the database hands the keys back in. */
 export const sameReportDoc = (a: unknown, b: unknown): boolean => stable(normalizeReportDoc(a)) === stable(normalizeReportDoc(b))
 
-const sameInstant = (a: string | null, b: string | null) => (a && b ? Date.parse(a) === Date.parse(b) : a === b)
-
 export function createReportSaver(io: SaverIO, initial: { doc: ReportDoc; base: string | null }, wait = { debounce: 1200, retry: 5000 }) {
   let latest = initial.doc
   let saved = initial.doc
@@ -54,7 +52,7 @@ export function createReportSaver(io: SaverIO, initial: { doc: ReportDoc; base: 
     if (retry) clearTimeout(retry)
     debounce = retry = null
   }
-  const keep = () => io.persist({ base, doc: latest, sent: unsure })
+  const keep = () => io.persist({ baseDoc: saved, doc: latest, sent: unsure })
 
   const failed = () => {
     if (!alive) return
@@ -87,7 +85,7 @@ export function createReportSaver(io: SaverIO, initial: { doc: ReportDoc; base: 
         if (!ours) {
           alive = false
           clear()
-          io.persist(null)
+          keep() // the reloaded page merges these words into theirs
           return io.onConflict()
         }
         base = server.base
@@ -128,58 +126,141 @@ export function createReportSaver(io: SaverIO, initial: { doc: ReportDoc; base: 
   }
 }
 
-/**
- * What the phone's kept words mean for the report just loaded. Nobody else saved since (or what the server holds is our own unanswered
- * save) = the draft is the report. Somebody did = theirs stays, and only photos it has never heard of keep their side and words.
- * null = nothing to bring back.
- */
-export function recoverDraft(server: { doc: ReportDoc; base: string | null }, draft: ReportDraft | null, known: (photoId: string) => boolean): ReportDoc | null {
-  if (!draft?.doc?.sections || sameReportDoc(server.doc, draft.doc)) return null
-  if (sameInstant(draft.base, server.base) || draft.sent?.some((d) => sameReportDoc(server.doc, d))) return normalizeReportDoc(draft.doc)
-
-  const theirs = server.doc
-  const held = new Set([...theirs.sections.flatMap((s) => s.photoIds), ...theirs.unsorted])
-  const next: ReportDoc = {
-    ...theirs,
-    sections: theirs.sections.map((s) => ({ ...s, photoIds: [...s.photoIds] })),
-    captions: { ...theirs.captions },
-    rotations: { ...theirs.rotations },
-    takenAt: { ...theirs.takenAt },
-    unsorted: [...theirs.unsorted],
-  }
-  let brought = 0
-  const bring = (id: string, to: string[]) => {
-    if (held.has(id) || !known(id)) return
-    held.add(id)
-    to.push(id)
-    brought++
-    if (draft.doc.captions?.[id]) next.captions[id] = draft.doc.captions[id]
-    if (draft.doc.rotations?.[id]) next.rotations[id] = draft.doc.rotations[id]
-    if (draft.doc.takenAt?.[id]) next.takenAt![id] = draft.doc.takenAt[id]
-  }
-  for (const s of draft.doc.sections) {
-    const to = next.sections.find((x) => x.id === s.id)?.photoIds ?? next.unsorted
-    for (const id of s.photoIds) bring(id, to)
-  }
-  for (const id of draft.doc.unsorted ?? []) bring(id, next.unsorted)
-  return brought ? next : null
+/** Words of this person that could not be put back because somebody else changed the same thing: shown to copy. */
+export interface KeptWords {
+  label: string
+  words: string
 }
 
-const draftKey = (reportId: string) => `arx-report-draft:${reportId}`
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+const hasIds = (v: unknown): v is (Obj & { id: string })[] => Array.isArray(v) && v.every((x) => isObj(x) && typeof x.id === 'string')
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 
-export function readDraft(reportId: string): ReportDraft | null {
+/** What to call lost words; null = not words a person typed. */
+function wordsLabel(path: string[]): string | null {
+  const [top] = path
+  const key = path[path.length - 1]
+  if (['rotations', 'takenAt', 'flags', 'addedAfterPdf'].includes(top) || key === 'id' || key === 'heroPhotoId') return null
+  if (top === 'captions') return 'Words on a photo'
+  if (top === 'summary') return 'Summary page'
+  if (top === 'cover') return 'Cover page'
+  return 'Report'
+}
+
+/** Three-way: what only one side changed is taken; where both changed the same thing theirs stays and my words are listed. */
+function merge(base: unknown, mine: unknown, theirs: unknown, path: string[], kept: KeptWords[]): unknown {
+  if (stable(mine) === stable(base)) return theirs
+  if (stable(theirs) === stable(base) || stable(mine) === stable(theirs)) return mine
+  if (isObj(mine) && isObj(theirs)) {
+    const b = isObj(base) ? base : {}
+    const out: Obj = {}
+    for (const k of Array.from(new Set([...Object.keys(theirs), ...Object.keys(mine)]))) {
+      const v = merge(b[k], mine[k], theirs[k], [...path, k], kept)
+      if (v !== undefined) out[k] = v
+    }
+    return out
+  }
+  if (hasIds(mine) && hasIds(theirs)) {
+    const by = (list: unknown) => new Map((hasIds(list) ? list : []).map((x) => [x.id, x]))
+    const [b, m, t] = [by(base), by(mine), by(theirs)]
+    return Array.from(new Set([...Array.from(t.keys()), ...Array.from(m.keys())]))
+      .map((id) => merge(b.get(id), m.get(id), t.get(id), path, kept))
+      .filter((v) => v !== undefined)
+  }
+  if (isStrings(mine) && isStrings(theirs)) {
+    const b = isStrings(base) ? base : []
+    return [...theirs.filter((x) => mine.includes(x) || !b.includes(x)), ...mine.filter((x) => !b.includes(x) && !theirs.includes(x))]
+  }
+  const keep = (value: unknown, before: unknown, at: string[]) => {
+    const label = wordsLabel(at)
+    if (label && typeof value === 'string' && value.trim() && value !== before) kept.push({ label, words: value })
+  }
+  if (isObj(mine) && theirs === undefined) for (const [k, v] of Object.entries(mine)) keep(v, isObj(base) ? base[k] : undefined, [...path, k])
+  else keep(mine, base, path)
+  return theirs
+}
+
+/** photoId -> side id, or '' for "To sort". */
+function places(doc: ReportDoc): Map<string, string> {
+  const m = new Map<string, string>()
+  for (const id of doc.unsorted) m.set(id, '')
+  for (const s of doc.sections) for (const id of s.photoIds) m.set(id, s.id)
+  return m
+}
+
+/**
+ * What a draft kept on the phone adds to the report as it is now. Nothing of the other person's is written over, and nothing of
+ * this person's is dropped unsaid: what they alone changed comes back, the rest is listed in `kept`. null = nothing to bring back.
+ */
+export function recoverDraft(current: ReportDoc, draft: ReportDraft | null, known: (photoId: string) => boolean): { doc: ReportDoc; kept: KeptWords[] } | null {
+  if (!draft?.doc?.sections || !draft.baseDoc?.sections) return null
+  const theirs = normalizeReportDoc(current)
+  const mine = normalizeReportDoc(draft.doc)
+  if (sameReportDoc(theirs, mine)) return null
+  // A save of ours whose reply was lost: what the server holds is where our later typing started.
+  const base = normalizeReportDoc(draft.sent?.find((d) => sameReportDoc(theirs, d)) ?? draft.baseDoc)
+
+  const kept: KeptWords[] = []
+  const bare = (d: ReportDoc) => ({ ...d, unsorted: [], sections: d.sections.map((s) => ({ ...s, photoIds: [] as string[] })) })
+  const next = merge(bare(base), bare(mine), bare(theirs), [], kept) as ReportDoc
+
+  const [b, m, t] = [places(base), places(mine), places(theirs)]
+  const want = new Map<string, string>()
+  for (const id of Array.from(new Set([...Array.from(t.keys()), ...Array.from(m.keys())]))) {
+    const isNew = !b.has(id) && !t.has(id)
+    const place = isNew || (m.get(id) !== b.get(id) && t.get(id) === b.get(id)) ? m.get(id) : t.get(id)
+    if (place === undefined || (isNew && !known(id))) continue
+    want.set(id, next.sections.some((s) => s.id === place) ? place : '')
+  }
+  const listOf = (d: ReportDoc, side: string) => (side ? (d.sections.find((s) => s.id === side)?.photoIds ?? []) : d.unsorted)
+  const fill = (side: string) => {
+    const members = Array.from(want.keys()).filter((id) => want.get(id) === side)
+    // the order of whoever re-ordered this list
+    const lead = stable(listOf(theirs, side)) === stable(listOf(base, side)) ? listOf(mine, side) : listOf(theirs, side)
+    return [...lead.filter((id) => members.includes(id)), ...members.filter((id) => !lead.includes(id))]
+  }
+  next.sections = next.sections.map((s) => ({ ...s, photoIds: fill(s.id) }))
+  next.unsorted = fill('')
+
+  return sameReportDoc(next, theirs) && !kept.length ? null : { doc: next, kept }
+}
+
+/* Drafts belong to one person, one report and one tab, so nobody reads or clears anybody else's. */
+const DRAFT = 'arx-report-draft:'
+export const draftPrefix = (userId: string, reportId: string) => `${DRAFT}${userId}:${reportId}:`
+
+const keysStarting = (prefix: string): string[] => {
   try {
-    return JSON.parse(localStorage.getItem(draftKey(reportId)) ?? 'null') as ReportDraft | null
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(prefix))
+  } catch {
+    return []
+  }
+}
+const read = <T>(key: string): T | null => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
   } catch {
     return null
   }
 }
-
-export function writeDraft(reportId: string, draft: ReportDraft | null): void {
+const write = (key: string, value: unknown): void => {
   try {
-    if (draft) localStorage.setItem(draftKey(reportId), JSON.stringify(draft))
-    else localStorage.removeItem(draftKey(reportId))
+    if (value) localStorage.setItem(key, JSON.stringify(value))
+    else localStorage.removeItem(key)
   } catch {
     // storage full or blocked: the words are still on screen and still being saved
   }
 }
+
+export const readDrafts = (userId: string, reportId: string): { key: string; draft: ReportDraft | null }[] =>
+  keysStarting(draftPrefix(userId, reportId)).map((key) => ({ key, draft: read<ReportDraft>(key) }))
+export const writeDraft = (key: string, draft: ReportDraft | null): void => write(key, draft)
+
+/** Reports with changes of this person's still only on this phone (the sign-out warning). */
+export const unsentReportCount = (userId: string): number => new Set(keysStarting(`${DRAFT}${userId}:`).map((k) => k.slice(0, k.lastIndexOf(':')))).size
+
+// roofing-ok: a storage key, never shown
+const keptKey = (userId: string, reportId: string) => `arx-report-kept:${userId}:${reportId}`
+export const readKept = (userId: string, reportId: string): KeptWords[] => read<KeptWords[]>(keptKey(userId, reportId)) ?? []
+export const writeKept = (userId: string, reportId: string, kept: KeptWords[]): void => write(keptKey(userId, reportId), kept.length ? kept : null)

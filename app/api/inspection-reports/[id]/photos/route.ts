@@ -3,7 +3,7 @@ import { SNIFF_BYTES, sniffFileType, uploadContentAllowed } from '@/lib/file-sni
 import { requireAuthApi } from '@/lib/auth'
 import { settleFailedSave } from '@/lib/files/finalize-once'
 import { createServiceClient } from '@/lib/supabase/service'
-import { stripJpegMetadata } from '@/lib/inspection-report/photo-meta'
+import { stripPhotoMetadata } from '@/lib/inspection-report/photo-meta'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, MAX_REPORT_PHOTOS, PHOTO_SIGNED_URL_TTL, opportunityAccessResponse } from '@/lib/inspection-report/server'
 
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const { error: uploadError } = await admin.storage
       .from(REPORT_BUCKET)
       // Never keep where a photo was taken: the PDF carries these bytes to the customer and the carrier.
-      .upload(storagePath, Buffer.from(stripJpegMetadata(fileBuffer)), { contentType: content.mime, upsert: true })
+      .upload(storagePath, Buffer.from(stripPhotoMetadata(fileBuffer)), { contentType: content.mime, upsert: true })
     if (uploadError) {
       console.error('report photo upload error:', uploadError)
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 })

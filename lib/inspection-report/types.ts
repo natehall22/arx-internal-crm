@@ -75,6 +75,10 @@ export interface ReportDoc {
   unsorted: string[]
   /** photoId -> date taken, as the camera wrote it ("2026-12-31T10:22:05"). Never a place. */
   takenAt?: Record<string, string>
+  /** photoId -> the saved PDF (its build time) that already existed when the photo was added, so is certainly not in it. */
+  addedAfterPdf?: Record<string, string>
+  /** New reports: the summary page is dated with the day the PDF is built. */
+  dateOnBuild?: true
 }
 
 export interface ReportPhotoMeta {
@@ -100,8 +104,6 @@ export interface SeedPrefill {
   preparedBy?: string
   /** users.phone of the report's rep; blank → the company phone. */
   repPhone?: string | null
-  /** Already written out in the company's time zone, e.g. "December 31, 2026". */
-  reportDate?: string
 }
 
 /**
@@ -139,7 +141,7 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
         {
           id: uid(),
           heading: 'About this report',
-          body: `${brand.name} performed a roof inspection. This report holds the photos taken, grouped by side of the home.${prefill.reportDate ? ` Report date: ${prefill.reportDate}.` : ''}`,
+          body: `${brand.name} performed a roof inspection. This report holds the photos taken, grouped by side of the home.`,
         },
         { id: uid(), heading: '', body: '' },
       ],
@@ -147,6 +149,7 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
       requestItems: [{ id: uid(), subhead: '', body: '' }],
     },
     guide: { include: true },
+    dateOnBuild: true,
     sections: [
       { id: uid(), dividerTitle: 'OVERVIEW', dividerSubtitle: '', headerLabel: 'OVERVIEW', photoIds: [] },
       { id: uid(), dividerTitle: 'FRONT', dividerSubtitle: '', headerLabel: 'FRONT', photoIds: [] },
@@ -213,6 +216,8 @@ export function normalizeReportDoc(raw: unknown, prefill: SeedPrefill = {}, bran
     rotations: o.rotations && typeof o.rotations === 'object' ? o.rotations : {},
     unsorted: Array.isArray(o.unsorted) ? o.unsorted : [],
     takenAt: o.takenAt && typeof o.takenAt === 'object' ? o.takenAt : {},
+    ...(o.addedAfterPdf && typeof o.addedAfterPdf === 'object' ? { addedAfterPdf: o.addedAfterPdf } : {}),
+    ...(o.dateOnBuild ? { dateOnBuild: true as const } : {}),
   }
 }
 
@@ -276,13 +281,23 @@ export function photosInSavedPdf<P extends { id: string }>(
 /** A page left open on an older version sends a doc without the newer fields: what is saved stays. */
 export function keepUnsentFields(sent: object, next: ReportDoc, stored: unknown): ReportDoc {
   const before = (stored && typeof stored === 'object' ? stored : {}) as Partial<ReportDoc>
-  if (!('takenAt' in sent) && before.takenAt) return { ...next, takenAt: before.takenAt }
-  return next
+  const kept: ReportDoc = { ...next }
+  if (!('takenAt' in sent) && before.takenAt) kept.takenAt = before.takenAt
+  if (!('addedAfterPdf' in sent) && before.addedAfterPdf) kept.addedAfterPdf = before.addedAfterPdf
+  if (!('dateOnBuild' in sent) && before.dateOnBuild) kept.dateOnBuild = true
+  return kept
 }
 
 /** Photos the report places (in a section or on the cover) that are no longer there to draw. */
 export function goneFromReport(doc: ReportDoc, has: (photoId: string) => boolean): string[] {
-  const placed = new Set(doc.sections.flatMap((s) => s.photoIds))
+  // "Unsorted" counts too: deleting a section moves its photos there.
+  const placed = new Set([...doc.sections.flatMap((s) => s.photoIds), ...doc.unsorted])
   if (doc.cover.heroPhotoId) placed.add(doc.cover.heroPhotoId)
   return Array.from(placed).filter((id) => !has(id))
+}
+
+/** Of the photos that are gone, those that were never in this saved PDF (added after it): safe to clear, the PDF loses nothing. */
+export function neverInPdf(doc: ReportDoc, gone: readonly string[], pdfGeneratedAt: string): string[] {
+  const at = Date.parse(pdfGeneratedAt)
+  return gone.filter((id) => Date.parse(doc.addedAfterPdf?.[id] ?? '') === at)
 }

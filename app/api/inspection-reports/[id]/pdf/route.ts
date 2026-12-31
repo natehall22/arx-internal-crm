@@ -3,7 +3,7 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
-import { pdfVersionFolder, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
+import { pdfVersionFolder, type ReportDoc, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
@@ -122,13 +122,28 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       }
 
       const oldPath = report.pdf_storage_path
+      // The screen refuses a rebuild that would leave photos out; so does this, whatever page is asking. Counted against the saved
+      // report, never the photo rows (uploads may still be running).
+      if (oldPath && oldPath !== path) {
+        const saved = (report.doc ?? {}) as Partial<ReportDoc>
+        const cover = saved.cover?.heroPhotoId
+        const placed = (saved.sections ?? []).flatMap((s) => s?.photoIds ?? []).filter((id) => id !== cover).length
+        if ((photoCount ?? 0) < placed) {
+          await admin.storage.from(REPORT_BUCKET).remove([path]) // the refused file; the saved one is untouched
+          return NextResponse.json(
+            { error: `This PDF holds ${photoCount ?? 0} of the report's ${placed} photos, so the saved PDF was kept. Reload the report and build again` },
+            { status: 409 }
+          )
+        }
+      }
+      const generatedAt = new Date().toISOString()
       const { error } = await admin
         .from('inspection_reports')
         .update({
           pdf_storage_path: path,
           pdf_size_bytes: size,
           pdf_photo_count: photoCount,
-          pdf_generated_at: new Date().toISOString(),
+          pdf_generated_at: generatedAt,
           status: report.status === 'sent' ? 'sent' : 'ready',
           updated_at: new Date().toISOString(),
         })
@@ -143,7 +158,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       }
 
       const { data: signed } = await admin.storage.from(REPORT_BUCKET).createSignedUrl(path, 60 * 60)
-      return NextResponse.json({ ok: true, size, url: signed?.signedUrl ?? null })
+      return NextResponse.json({ ok: true, size, generated_at: generatedAt, url: signed?.signedUrl ?? null })
     }
 
     return NextResponse.json({ error: 'Unknown stage' }, { status: 400 })

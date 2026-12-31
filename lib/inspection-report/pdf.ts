@@ -100,6 +100,8 @@ interface Fonts {
   logo: PDFImage | null
   /** Company short name (org brand): the wordmark when there is no logo, and the guide's "- … included -". */
   shortName: string
+  /** The day this PDF is built, written out. */
+  reportDate?: string
 }
 
 function drawCentered(page: PDFPage, text: string, y: number, font: PDFFont, size: number, color: ReturnType<typeof rgb>) {
@@ -309,7 +311,8 @@ function drawSummary(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: Font
     const tw = fonts.reg.widthOfTextAtSize(S(sm.title.trim()), 22)
     page.drawRectangle({ x: 54, y: y - 10, width: Math.min(tw, 300), height: 2.5, color: C.gold })
   }
-  y -= 42
+  if (doc.dateOnBuild && fonts.reportDate) page.drawText(S(`Report date: ${fonts.reportDate}`), { x: 54, y: y - 26, size: 9.5, font: fonts.reg, color: C.body })
+  y -= doc.dateOnBuild && fonts.reportDate ? 54 : 42
   for (const b of sm.blocks || []) {
     if ((b.heading || '').trim()) {
       page.drawText(S(b.heading.trim()), { x: 54, y, size: 12.5, font: fonts.bold, color: dark })
@@ -593,6 +596,8 @@ export interface BuildPdfOptions {
   logoPng?: Uint8Array | null
   /** Company short name from the org brand (lib/org-brand). */
   companyShortName: string
+  /** The day of this build in the company's time zone, e.g. "December 31, 2026". */
+  reportDate?: string
   quality: number
   maxSide: number
 }
@@ -606,6 +611,7 @@ export async function buildReportPdf(opts: BuildPdfOptions): Promise<Uint8Array>
     obl: await doc.embedFont(StandardFonts.HelveticaOblique),
     logo: null,
     shortName: companyShortName,
+    reportDate: opts.reportDate,
   }
   if (logoPng) {
     try { fonts.logo = await doc.embedPng(logoPng) } catch { fonts.logo = null }

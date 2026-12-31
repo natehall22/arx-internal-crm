@@ -106,7 +106,7 @@ it('a new PDF replaces the old one while the originals are on file; after the cl
   expect(mockFiles.has(PDF)).toBe(false)
   seed()
   await run()
-  expect((await finalize(0)).status).toBe(200)
+  expect((await finalize(0)).status).toBe(409) // fewer photos than the report places
   expect(mockFiles.has(PDF)).toBe(true)
   // Two new photos after the cleanup: as many on file as the old PDF held, and still not the same ones.
   seed({}, ['p3', 'p4'])
@@ -120,4 +120,20 @@ it('the PDF is filed under the report version it was built from; a phone that se
   expect(await register(SAVED.replace('Z', '+00:00'))).toContain(`o/r/pdf/v${Date.parse(SAVED)}/`)
   expect(await register()).toMatch(/^o\/r\/pdf\/[0-9a-f]{8}_/)
   expect(await register('../../x')).toMatch(/^o\/r\/pdf\/[0-9a-f]{8}_/)
+})
+
+it('the server refuses a rebuild holding fewer photos than the saved report places, whatever the rows say', async () => {
+  seed({ pdf_generated_at: day(2), doc: doc(['p1', 'hero', 'p2'], { cover: { heroPhotoId: 'hero' } }) }) // cover not counted
+  const res = await finalize(1)
+  expect(res.status).toBe(409)
+  expect((await res.json()).error).toMatch(/holds 1 of the report's 2 photos/)
+  expect(mockFiles.has(PDF)).toBe(true)
+  expect(mockFiles.has('o/r/pdf/b.pdf')).toBe(false)
+  expect(mockDb.tables.inspection_reports[0].pdf_storage_path).toBe(PDF)
+  expect((await finalize(2)).status).toBe(200) // rows may lag (still uploading): only the saved doc counts
+})
+
+it('the first PDF of a report is not held to that', async () => {
+  seed({ pdf_storage_path: null, pdf_generated_at: null })
+  expect((await finalize(1)).status).toBe(200)
 })

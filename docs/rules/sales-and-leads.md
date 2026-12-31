@@ -73,3 +73,5 @@ Migration `202612300300_lead_doors.sql` (NOT applied; additive, server only; saf
 - **One save path: `lib/inspection-report/autosave.ts`.** "Saved" only when the server has the latest words; a lost reply is recognised by content (never reload over typing); unsaved words stay on the phone as a draft.
 - **Never rebuild a PDF with fewer of its photos.** When a placed or cover photo is gone, Rebuild is refused and the saved PDF and link stay (`goneFromReport`).
 - **The date taken is kept (`doc.takenAt`); the place never is** (redrawn on the phone, and `stripJpegMetadata` on upload).
+- **Words kept on the phone are never cleared before they are safe.** Drafts are per person, report and tab; a reload merges three ways (`recoverDraft`) and lists what lost to somebody else's change; the sign-out warning counts them.
+- **The rebuild block holds on the server too** (finalize refuses fewer photos than the saved report places). Only photos added after the saved PDF (`doc.addedAfterPdf`) may be cleared while a PDF exists.

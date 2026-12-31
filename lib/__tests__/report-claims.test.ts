@@ -1,15 +1,17 @@
 /** Roof report: a new report claims nothing nobody checked; the date taken is kept and the place never is; default sections have captions. */
 import { chipsForSection } from '@/lib/inspection-report/captions'
-import { readTakenAt, stripJpegMetadata } from '@/lib/inspection-report/photo-meta'
+import { readTakenAt, stripPhotoMetadata } from '@/lib/inspection-report/photo-meta'
 import { goneFromReport, keepUnsentFields, normalizeReportDoc, seedReportDoc } from '@/lib/inspection-report/types'
 import { buildReportPdf } from '@/lib/inspection-report/pdf'
 
-const seed = seedReportDoc({ reportDate: 'December 31, 2026' })
+const seed = seedReportDoc()
 
 it('a new report claims no damage, replacement, carrier review or adjuster', () => {
   const words = JSON.stringify([seed.cover.title, seed.cover.note, seed.summary])
   expect(words).not.toMatch(/hail|wind|crease|damage|replace|end of|service life|carrier|adjuster|claim|reinspection|granule|warrant/i)
-  expect(words).toContain('grouped by side of the home. Report date: December 31, 2026.')
+  expect(words).toContain('grouped by side of the home.')
+  expect(words).not.toContain('2026')
+  expect(seed.dateOnBuild).toBe(true) // dated by the PDF, on the day it is built
   // the findings box is there to write in, and empty
   expect(seed.summary.blocks[1]).toMatchObject({ heading: '', body: '' })
   expect(seed.summary.requestItems.map((i) => [i.subhead, i.body])).toEqual([['', '']])
@@ -45,11 +47,11 @@ function jpegWithExif(date: string) {
 it('reads the date taken, and strips the block that holds the place', () => {
   const file = jpegWithExif('2026:12:31 10:22:05')
   expect(readTakenAt(file)).toBe('2026-12-31T10:22:05')
-  expect(Array.from(stripJpegMetadata(file))).toEqual([0xff, 0xd8, 0xff, 0xdb, 0, 3, 7, 0xff, 0xda, 1, 2, 0x45])
-  expect(readTakenAt(stripJpegMetadata(file))).toBeNull()
+  expect(Array.from(stripPhotoMetadata(file))).toEqual([0xff, 0xd8, 0xff, 0xdb, 0, 3, 7, 0xff, 0xda, 1, 2, 0x45])
+  expect(readTakenAt(stripPhotoMetadata(file))).toBeNull()
   expect(readTakenAt(new Uint8Array([1, 0x45, 2]))).toBeNull()
   const plain = new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0])
-  expect(stripJpegMetadata(plain)).toBe(plain)
+  expect(stripPhotoMetadata(plain)).toBe(plain)
 })
 
 it('the date taken survives saving, also from a page that has never heard of it', () => {
@@ -62,7 +64,7 @@ it('the date taken survives saving, also from a page that has never heard of it'
 
 it('a placed or cover photo that is no longer there is named', () => {
   const doc = { ...seed, cover: { ...seed.cover, heroPhotoId: 'h' }, sections: [{ ...seed.sections[0], photoIds: ['a', 'h'] }], unsorted: ['u'] }
-  expect(goneFromReport(doc, (id) => id === 'h')).toEqual(['a'])
+  expect(goneFromReport(doc, (id) => id === 'h')).toEqual(['a', 'u']) // unsorted counts too
   expect(goneFromReport(doc, () => true)).toEqual([])
 })
 
@@ -72,4 +74,17 @@ it('ready-made captions show on every default section', () => {
     expect(chips).not.toContain('Documented condition')
     expect(chips.length).toBeGreaterThan(2)
   }
+})
+
+it('the place is stripped past fill bytes and from a PNG, and a file-changed date is not a date taken', () => {
+  const filled = new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xe1, 0, 4, 9, 9, 0xff, 0xda, 1])
+  expect(Array.from(stripPhotoMetadata(filled))).toEqual([0xff, 0xd8, 0xff, 0xda, 1])
+  const chunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...Array.from(type, (c) => c.charCodeAt(0)), ...data, 1, 2, 3, 4]
+  const sig = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]
+  const png = new Uint8Array([...sig, ...chunk('IHDR', [7]), ...chunk('eXIf', [8, 8]), ...chunk('iTXt', [9]), ...chunk('IEND', [])])
+  expect(Array.from(stripPhotoMetadata(png))).toEqual([...sig, ...chunk('IHDR', [7]), ...chunk('IEND', [])])
+
+  // IFD0 holds only DateTime (0x0132), no DateTimeOriginal
+  const t = [0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x32, 1, 2, 0, 20, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0, ...Array.from('2026:01:01 00:00:00\0', (c) => c.charCodeAt(0))]
+  expect(readTakenAt(new Uint8Array([0x45, 0x78, 0x69, 0x66, 0, 0, ...t]))).toBeNull()
 })

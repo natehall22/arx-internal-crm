@@ -17,11 +17,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 import {
   goneFromReport,
+  neverInPdf,
   ReportDoc,
   ReportSection,
   reportSlug,
 } from '@/lib/inspection-report/types'
-import { createReportSaver, readDraft, recoverDraft, type SaveState, writeDraft } from '@/lib/inspection-report/autosave'
+import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
+import { pageViewerId } from '@/lib/canvass-device'
 import { chipsForSection } from '@/lib/inspection-report/captions'
 import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/lib/inspection-report/pdf'
 import PhotoLightbox from '@/components/PhotoLightbox'
@@ -35,6 +37,8 @@ import {
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Button } from '@/components/ui'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
+import { formatDateLong } from '@/lib/format'
+import { todayYmd } from '@/lib/timezone'
 
 const GOLD = '#B0904E'
 const CHARCOAL = '#2B2A28'
@@ -85,6 +89,8 @@ export default function ReportBuilder(props: Props) {
   const [pdfInfo, setPdfInfo] = useState<{ generatedAt: string; sizeBytes: number | null } | null>(
     props.pdfGeneratedAt ? { generatedAt: props.pdfGeneratedAt, sizeBytes: props.pdfSizeBytes } : null
   )
+  const pdfAtRef = useRef(pdfInfo?.generatedAt ?? null)
+  pdfAtRef.current = pdfInfo?.generatedAt ?? null
   const [sentTo, setSentTo] = useState<string | null>(props.lastSentTo)
   const [sendOpen, setSendOpen] = useState(false)
   // The public link's token: "Turn off link" replaces it, and Copy link then copies the new one.
@@ -110,6 +116,10 @@ export default function ReportBuilder(props: Props) {
   }, [])
 
   // ---------------- autosave (the rules live in lib/inspection-report/autosave) ----------------
+  // Words kept on the phone are filed by person, report and tab.
+  const [me] = useState(() => pageViewerId() ?? 'anon')
+  const [draftKey] = useState(() => `${draftPrefix(me, props.reportId)}${Math.random().toString(36).slice(2, 10)}`)
+  const [keptWords, setKeptWords] = useState<KeptWords[]>([])
   const [saver] = useState(() =>
     createReportSaver(
       {
@@ -134,7 +144,7 @@ export default function ReportBuilder(props: Props) {
           leavingRef.current = true
           window.location.reload()
         },
-        persist: (draft) => writeDraft(props.reportId, draft),
+        persist: (draft) => writeDraft(draftKey, draft),
       },
       { doc: props.initialDoc, base: props.updatedAt }
     )
@@ -236,7 +246,7 @@ export default function ReportBuilder(props: Props) {
   // ---------------- crash recovery + reconciliation (runs once on mount) ----------------
   useEffect(() => {
     let cancelled = false
-    const kept = readDraft(props.reportId) // read now: the first keystroke writes over it
+    const drafts = readDrafts(me, props.reportId) // before anything is typed here
     ;(async () => {
       // 1) Restore photos that were captured but never uploaded (tab evicted mid-queue)
       const pending = await listPendingPhotos(props.reportId)
@@ -259,11 +269,20 @@ export default function ReportBuilder(props: Props) {
         setPhotos((m) => ({ ...restored, ...m }))
         setTimeout(() => void pumpUploads(), 100)
       }
-      // words and sides that never reached the server (typed offline, then the tab closed)
-      const untouched = docRef.current === props.initialDoc
-      const back = recoverDraft({ doc: docRef.current, base: untouched ? props.updatedAt : null }, kept, (id) => !!photosRef.current[id])
-      if (back) updateDoc(() => back)
-      else if (untouched) writeDraft(props.reportId, null)
+      // words and sides that never reached the server (typed offline, then the tab closed or the report changed elsewhere)
+      let next = docRef.current
+      const lost: KeptWords[] = readKept(me, props.reportId)
+      for (const { draft } of drafts) {
+        const back = recoverDraft(next, draft, (id) => !!photosRef.current[id])
+        if (!back) continue
+        next = back.doc
+        lost.push(...back.kept)
+      }
+      // what could not be put back is stored before any draft goes, and stays until the person has seen it
+      writeKept(me, props.reportId, lost)
+      setKeptWords(lost)
+      if (next !== docRef.current) updateDoc(() => next) // writes this tab's draft, holding what the others held
+      for (const { key } of drafts) if (key !== draftKey) writeDraft(key, null)
       // 2) Surface doc references whose photo is gone (lost before upload, or purged) —
       //    hiding them silently would let a rep think the report is complete when it isn't
       const known = new Set(Object.keys(photosRef.current))
@@ -351,6 +370,7 @@ export default function ReportBuilder(props: Props) {
               sections,
               captions: { ...d.captions, [id]: d.captions[id] || '' },
               takenAt: r.takenAt ? { ...d.takenAt, [id]: r.takenAt } : d.takenAt,
+              addedAfterPdf: pdfAtRef.current ? { ...d.addedAfterPdf, [id]: pdfAtRef.current } : d.addedAfterPdf,
               cover: d.cover.heroPhotoId ? d.cover : { ...d.cover, heroPhotoId: id },
             }
           })
@@ -400,8 +420,14 @@ export default function ReportBuilder(props: Props) {
         delete captions[pid]
         const rotations = { ...d.rotations }
         delete rotations[pid]
+        const takenAt = { ...d.takenAt }
+        delete takenAt[pid]
+        const addedAfterPdf = { ...d.addedAfterPdf }
+        delete addedAfterPdf[pid]
         return {
           ...d,
+          takenAt,
+          addedAfterPdf,
           sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => x !== pid) })),
           unsorted: d.unsorted.filter((x) => x !== pid),
           captions,
@@ -457,14 +483,11 @@ export default function ReportBuilder(props: Props) {
         ...d,
         sections: d.sections.map((s) => {
           if (s.id !== sectionId) return s
-          // reorder within the photos that actually render — swapping with a dead
-          // reference (lost/purged photo) would make the arrows appear broken
-          const arr = s.photoIds.filter((x) => photosRef.current[x])
-          const i = arr.indexOf(pid)
-          const j = i + dir
-          if (i < 0 || j < 0 || j >= arr.length) return s
-          ;[arr[i], arr[j]] = [arr[j], arr[i]]
-          return { ...s, photoIds: arr }
+          // step past only photos that render; the others (lost or cleaned up) keep their places and stay listed
+          const live = s.photoIds.filter((x) => photosRef.current[x])
+          const other = live[live.indexOf(pid) + dir]
+          if (live.indexOf(pid) < 0 || !other) return s
+          return { ...s, photoIds: s.photoIds.map((x) => (x === pid ? other : x === other ? pid : x)) }
         }),
       }))
     },
@@ -520,8 +543,16 @@ export default function ReportBuilder(props: Props) {
     // Rebuilding then would drop them from the saved PDF and the link already sent.
     const gone = goneFromReport(d, (id) => !!photosRef.current[id])
     if (pdfInfo && gone.length) {
+      setMissingIds(gone) // the banner offers to clear the ones that were never in the saved PDF
+      const fresh = neverInPdf(d, gone, pdfInfo.generatedAt).length
+      const stored = gone.length - fresh
+      const s = (n: number) => (n > 1 ? 's' : '')
       notify(
-        `${gone.length} photo${gone.length > 1 ? 's' : ''} in this report ${gone.length > 1 ? 'are' : 'is'} no longer stored, so rebuilding would leave ${gone.length > 1 ? 'them' : 'it'} out. Your saved PDF and its link have not changed. Use View, Share or Email.`
+        [
+          stored ? `${stored} photo${s(stored)} in this report can no longer be opened, so rebuilding would leave ${stored > 1 ? 'them' : 'it'} out.` : '',
+          fresh ? `${fresh} photo${s(fresh)} added after the saved PDF ${fresh > 1 ? 'have' : 'has'} not uploaded. Clear ${fresh > 1 ? 'them' : 'it'} at the top of the page to rebuild.` : '',
+          'Your saved PDF and its link have not changed.',
+        ].filter(Boolean).join(' ')
       )
       return
     }
@@ -559,6 +590,7 @@ export default function ReportBuilder(props: Props) {
           hasPhoto: (id) => !!photosRef.current[id],
           logoPng,
           companyShortName: props.companyShortName,
+          reportDate: formatDateLong(todayYmd(timeZone)),
           quality: t.q,
           maxSide: t.s,
           getPhotoJpeg: async (pid, quality, maxSide) => {
@@ -632,8 +664,8 @@ export default function ReportBuilder(props: Props) {
           contentType: 'application/pdf',
         })
       if (upErr) throw new Error(upErr.message)
-      await postStage({ stage: 'finalize', path, photo_count: embeddedCount })
-      setPdfInfo({ generatedAt: new Date().toISOString(), sizeBytes: bytes.length })
+      const done = await (await postStage({ stage: 'finalize', path, photo_count: embeddedCount })).json().catch(() => null)
+      setPdfInfo({ generatedAt: done?.generated_at ?? new Date().toISOString(), sizeBytes: bytes.length })
       setBusy(null)
 
       const mb = bytes.length / 1048576
@@ -717,6 +749,8 @@ export default function ReportBuilder(props: Props) {
     return bytes / 1048576
   }, [photos])
 
+  // With a saved PDF only photos that were never in it can be cleared; before one, any missing entry.
+  const clearable = pdfInfo ? neverInPdf(doc, missingIds, pdfInfo.generatedAt) : missingIds
   const input16 = { fontSize: 16 } as const // iOS: prevents zoom-on-focus
 
   // ---------------- render ----------------
@@ -766,27 +800,57 @@ export default function ReportBuilder(props: Props) {
             style={{ background: '#fdf3e3', border: '1px solid #e6a85a', color: '#7a4a12' }}
           >
             {missingIds.length} photo{missingIds.length > 1 ? 's' : ''} in this report{' '}
-            {missingIds.length > 1 ? 'are' : 'is'} no longer available (not uploaded before the app
-            closed, or archived after the PDF was saved).
-            {pdfInfo ? ' The saved PDF still has every photo it was built with.' : null}
-            {pdfInfo ? null : <button
+            {missingIds.length > 1 ? 'are' : 'is'} not available here (not uploaded yet, or archived after the PDF was saved).
+            {clearable.length ? (
+              <>
+                {' '}
+                {pdfInfo
+                  ? `${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} added after the saved PDF and never uploaded.`
+                  : ''}{' '}
+                If the phone that took {clearable.length > 1 ? 'them' : 'it'} still has {clearable.length > 1 ? 'them' : 'it'}, open the report there first.
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2 block"
+                  onClick={() => {
+                    const dead = new Set(clearable)
+                    updateDoc((d) => ({
+                      ...d,
+                      sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => !dead.has(x)) })),
+                      unsorted: d.unsorted.filter((x) => !dead.has(x)),
+                      cover: d.cover.heroPhotoId && dead.has(d.cover.heroPhotoId) ? { ...d.cover, heroPhotoId: null } : d.cover,
+                    }))
+                    setMissingIds((ids) => ids.filter((x) => !dead.has(x)))
+                  }}
+                >
+                  Clear {clearable.length} missing {clearable.length > 1 ? 'entries' : 'entry'}
+                </Button>
+              </>
+            ) : null}
+            {pdfInfo && clearable.length < missingIds.length ? ' The saved PDF still has every photo it was built with.' : null}
+          </div>
+        ) : null}
+
+        {keptWords.length ? (
+          <div role="alert" className="rounded-xl border border-amber-500 bg-amber-50 p-3 text-sm font-medium text-ink">
+            Someone else changed this report while your changes were waiting. Theirs is kept where you both changed the same words. Yours, to copy:
+            {keptWords.map((k, i) => (
+              <label key={i} className="mt-2 block">
+                <span className="block text-sm font-semibold text-ink">{k.label}</span>
+                <textarea readOnly rows={2} value={k.words} className="w-full rounded-md border border-gray-400 bg-white p-2 text-base text-ink" />
+              </label>
+            ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-2"
               onClick={() => {
-                const dead = new Set(missingIds)
-                updateDoc((d) => ({
-                  ...d,
-                  sections: d.sections.map((s) => ({
-                    ...s,
-                    photoIds: s.photoIds.filter((x) => !dead.has(x)),
-                  })),
-                  unsorted: d.unsorted.filter((x) => !dead.has(x)),
-                }))
-                setMissingIds([])
+                writeKept(me, props.reportId, [])
+                setKeptWords([])
               }}
-              className="ml-2 rounded-md px-2.5 py-1 text-xs font-bold"
-              style={{ border: '1px solid #e6a85a', color: '#7a4a12' }}
             >
-              Clear missing entries
-            </button>}
+              Done with these
+            </Button>
           </div>
         ) : null}
 
@@ -798,7 +862,7 @@ export default function ReportBuilder(props: Props) {
                 <strong>PDF ready</strong>
                 {pdfInfo.sizeBytes ? ` — ${(pdfInfo.sizeBytes / 1048576).toFixed(1)} MB` : ''}
                 {sentTo ? (
-                  <span className="block text-xs" style={{ color: '#8a8576' }}>
+                  <span className="block text-xs" style={{ color: '#55544f' }}>
                     Last sent to {sentTo}
                   </span>
                 ) : null}
@@ -1116,7 +1180,7 @@ export default function ReportBuilder(props: Props) {
                   />
                 </div>
               ))}
-              <div className="text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+              <div className="text-xs font-bold uppercase" style={{ color: '#55544f' }}>
                 Request box
               </div>
               <Field label="Request box title">
@@ -1189,7 +1253,7 @@ export default function ReportBuilder(props: Props) {
               Include
             </label>
           </div>
-          <div className="px-4 pb-3 text-xs" style={{ color: '#8a8576' }}>
+          <div className="px-4 pb-3 text-xs" style={{ color: '#55544f' }}>
             Two educational pages at the end of the PDF: questions to ask any roofer, shingle types
             &amp; impact ratings, red flags, and NC homeowner rights. Turn off for carrier-facing
             reinspection packets.
@@ -1310,7 +1374,7 @@ export default function ReportBuilder(props: Props) {
                           return { ...d, captions: { ...d.captions, [entry.id]: prev ? `${prev}; ${c}` : c } }
                         })
                       }
-                      className="rounded-full px-2.5 py-1 text-xs"
+                      className="min-h-[44px] rounded-full px-3 py-2 text-sm"
                       style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
                     >
                       {c}
@@ -1329,7 +1393,7 @@ export default function ReportBuilder(props: Props) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-bold uppercase tracking-wide" style={{ color: '#8a8576' }}>
+      <span className="mb-1 block text-xs font-bold uppercase tracking-wide" style={{ color: '#55544f' }}>
         {label}
       </span>
       {children}
@@ -1420,7 +1484,7 @@ function SectionCard(props: {
           <div className="truncate text-sm font-bold" style={{ color: DARKTEXT }}>
             {s.dividerTitle || '(untitled section)'}
           </div>
-          <div className="truncate text-xs" style={{ color: '#8a8576' }}>
+          <div className="truncate text-xs" style={{ color: '#55544f' }}>
             {livePhotoIds.length} photo{livePhotoIds.length !== 1 ? 's' : ''}
             {s.dividerSubtitle ? ` · ${s.dividerSubtitle}` : ''}
           </div>
@@ -1515,7 +1579,7 @@ function SectionCard(props: {
         {/* desktop only — dragging does not exist on the phones reps use in the field */}
         <p
           className="hidden text-center text-xs sm:block"
-          style={{ color: dragOver ? GOLD : '#8a8576' }}
+          style={{ color: dragOver ? GOLD : '#55544f' }}
         >
           {dragOver ? 'Drop to add photos' : 'or drag photos here'}
         </p>
@@ -1626,7 +1690,7 @@ function PhotoCard(props: {
               <button
                 key={c}
                 onClick={() => props.onCaption(caption ? `${caption}; ${c}` : c)}
-                className="rounded-full px-2.5 py-1 text-xs"
+                className="min-h-[44px] rounded-full px-3 py-2 text-sm"
                 style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
               >
                 {c}
@@ -1721,7 +1785,7 @@ function SendModal(props: {
         <div className="mb-3 text-base font-bold" style={{ color: DARKTEXT }}>
           Email the report
         </div>
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
           To
         </label>
         <input
@@ -1732,7 +1796,7 @@ function SendModal(props: {
           className="mb-3 w-full rounded-md border p-2.5"
           style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
         />
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#8a8576' }}>
+        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
           Note (optional)
         </label>
         <textarea
