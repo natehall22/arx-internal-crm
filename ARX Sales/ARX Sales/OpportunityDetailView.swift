@@ -56,18 +56,36 @@ struct OpportunityDetailView: View {
 
             // MARK: LiDAR Measurements
             Section {
-                if vm.isLoadingMeasurements {
+                if vm.measurementsUnavailable {
+                    Text("Measurements aren't available for your account.")
+                        .font(.subheadline).foregroundColor(AppTheme.mutedText)
+                } else if vm.isLoadingMeasurements && vm.measurements.isEmpty && vm.measurementsLoadError == nil {
                     HStack {
                         ProgressView()
                         Text("Loading measurements…")
                             .font(.subheadline).foregroundColor(AppTheme.mutedText)
                     }
-                } else if vm.measurements.isEmpty {
-                    Text("No measurements yet")
-                        .font(.subheadline).foregroundColor(AppTheme.mutedText)
                 } else {
-                    ForEach(vm.measurements) { m in
-                        MeasurementSummaryRow(measurement: m)
+                    if vm.measurements.isEmpty && vm.measurementsLoadError == nil {
+                        Text("No measurements yet")
+                            .font(.subheadline).foregroundColor(AppTheme.mutedText)
+                    } else {
+                        ForEach(vm.measurements) { m in
+                            MeasurementSummaryRow(measurement: m)
+                        }
+                    }
+                    if vm.measurementsLoadError != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Couldn't load measurements.")
+                                .font(.subheadline)
+                                .foregroundColor(AppTheme.errorText)
+                            Button("Retry") {
+                                Task { await vm.loadMeasurements() }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(theme.tint)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        }
                     }
                 }
             } header: {
@@ -343,6 +361,14 @@ struct ProposalDetailSheet: View {
     }
 }
 
+/// Rows whose `opportunity_id` matches this opportunity. Missing ids are dropped.
+func measurementsForOpportunity(_ rows: [SavedMeasurement], opportunityId: String) -> [SavedMeasurement] {
+    rows.filter { row in
+        guard let rowId = row.opportunity_id, !rowId.isEmpty else { return false }
+        return rowId.caseInsensitiveCompare(opportunityId) == .orderedSame
+    }
+}
+
 // MARK: - Detail ViewModel
 
 class OpportunityDetailVM: ObservableObject {
@@ -350,8 +376,11 @@ class OpportunityDetailVM: ObservableObject {
 
     @Published var measurements: [SavedMeasurement] = []
     @Published var proposals: [Proposal] = []
-    @Published var isLoadingMeasurements = false
+    @Published var isLoadingMeasurements = true
+    @Published var measurementsLoadError: String? = nil
+    @Published var measurementsUnavailable = false
     @Published var isLoadingProposals = false
+    private var measurementsLoadInFlight = false
 
     // Simplified next-step logic — mirrors the web app's computed state
     var nextStepLabel: String? {
@@ -372,14 +401,31 @@ class OpportunityDetailVM: ObservableObject {
 
     @MainActor
     func loadMeasurements() async {
-        isLoadingMeasurements = true
-        // Fetch measurements filtered to this opportunity
-        if let all = try? await APIClient.measurementList() {
-            // The list endpoint doesn't filter by opportunity yet — filter client-side
-            // TODO: add ?opportunity_id= param to the server route when needed
-            measurements = all
+        guard !measurementsLoadInFlight else { return }
+        measurementsLoadInFlight = true
+        defer { measurementsLoadInFlight = false }
+        if measurements.isEmpty {
+            measurementsLoadError = nil
+            isLoadingMeasurements = true
         }
-        isLoadingMeasurements = false
+        do {
+            let all = try await APIClient.measurementList()
+            measurements = measurementsForOpportunity(all, opportunityId: opportunityId)
+            measurementsLoadError = nil
+            measurementsUnavailable = false
+            isLoadingMeasurements = false
+        } catch is CancellationError {
+            return
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            return
+        } catch APIError.httpError(let code) where code == 403 || code == 404 {
+            measurementsUnavailable = true
+            measurementsLoadError = nil
+            isLoadingMeasurements = false
+        } catch {
+            measurementsLoadError = "Couldn't load measurements."
+            isLoadingMeasurements = false
+        }
     }
 
     @MainActor

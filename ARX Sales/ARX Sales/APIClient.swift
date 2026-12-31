@@ -1318,6 +1318,7 @@ struct SavedMeasurement: Decodable, Identifiable {
     let facet_count: Int?
     let status: String?
     let created_at: String?
+    let opportunity_id: String?
     let raw_data: RawDataField?
 
     struct RawDataField: Decodable {
