@@ -940,6 +940,12 @@ const SCREENS: Screen[] = [
   // Sisu Phase 2: the live contest board (names, ranks, counts; no dollars), the contests list + create form, the prize store.
   { name: 'sisu-contest', path: '/dev-harness/sisu-contest', ready: 'text=Standings', mock: async (p) => { await p.route('**/api/sisu/contests/c1', (route) => route.fulfill(json(HARNESS_SISU_CONTEST))) },
     states: [{ name: 'no-dollars', run: async (p) => { const t = await p.locator('main, body').first().innerText(); if (/\$\d/.test(t)) throw new Error('a rep board must never show dollars') } }] },
+  // The live stage with "Your race", a tie, the win screen and "My prize" (made-up people).
+  { name: 'sisu-contest-stage', path: '/dev-harness/sisu-look?page=contest&state=sales', ready: 'text=2 more sales to pass Luis', mock: prizeStoreMock },
+  { name: 'sisu-contest-tie', path: '/dev-harness/sisu-look?page=contest&state=tie', ready: 'text=Tied for 1st', mock: prizeStoreMock },
+  { name: 'sisu-win', path: '/dev-harness/sisu-look?page=win', ready: 'text=Share', mock: prizeStoreMock },
+  { name: 'sisu-my-prize', path: '/dev-harness/sisu-look?page=store', ready: 'text=My prize', mock: prizeStoreMock,
+    states: [{ name: 'chasing', run: async (p) => { await p.getByRole('button', { name: /Cooler backpack/ }).click(); await p.waitForSelector('text=160 to go >> visible=true') } }] },
   { name: 'sisu-contests', path: '/dev-harness/sisu-contests', ready: 'text=December season',
     states: [{ name: 'create-form', run: async (p) => { await p.getByRole('button', { name: 'New contest' }).click(); await p.getByRole('button', { name: /Team vs team/ }).click(); await p.waitForSelector('text=Teams (2 to 6) >> visible=true') } }] },
   { name: 'sisu-store', path: '/dev-harness/sisu-store', ready: 'text=Requested', mock: prizeStoreMock,

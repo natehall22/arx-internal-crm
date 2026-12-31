@@ -7,6 +7,7 @@ import { LeaderboardSection } from '@/app/sisu/IncentivesClient'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
+import WinScreen from '@/components/sisu/WinScreen'
 import { HARNESS_FACE, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, harnessSisuState } from '@/e2e/fixtures'
 import { lookStyle, type CompanyLook } from '@/lib/company-look'
 
@@ -32,6 +33,13 @@ function Leaderboard({ zero, bare }: { zero: boolean; bare: boolean }) {
   </>
 }
 
+/** A final result for the win screen: the sales contest, placed. */
+function harnessWin() {
+  const { board } = harnessSisuState('sales')
+  const rows = (board.rows as Array<Record<string, unknown>>).map((r, i) => ({ ...r, place: i < 3 ? i + 1 : null }))
+  return { ...board, phase: 'settled', rows, rewards: [{ place: 1, label: 'Travel mug' }], prize: { name: 'Travel mug', imageUrl: '/harness-photos/tumbler.jpg' } }
+}
+
 export default function SisuLook({ page = 'contest', state = 'live', colors }: { page?: string; state?: string; colors?: string }) {
   const style = colors && LOOKS[colors] ? (lookStyle(LOOKS[colors]) as CSSProperties) : undefined
   const frame = page === 'contests' || page === 'board' ? 'max-w-7xl' : 'max-w-5xl'
@@ -42,6 +50,8 @@ export default function SisuLook({ page = 'contest', state = 'live', colors }: {
           <ContestBoardClient contestId="c1" initial={(state === 'bare' ? harnessSisuState('nophoto', { prizePhoto: false }) : harnessSisuState(state)) as unknown as ComponentProps<typeof ContestBoardClient>['initial']} />
         ) : page === 'contests' ? (
           <ContestsClient initial={(state === 'empty' ? { ...HARNESS_SISU_CONTESTS, contests: [] } : HARNESS_SISU_CONTESTS) as unknown as ComponentProps<typeof ContestsClient>['initial']} />
+        ) : page === 'win' ? (
+          <WinScreen initial={harnessWin() as unknown as ComponentProps<typeof WinScreen>['initial']} />
         ) : page === 'board' ? (
           <Leaderboard zero={state === 'zero'} bare={state === 'bare'} />
         ) : (

@@ -158,11 +158,11 @@ export function Versus({ sides, unit, onTap }: { sides: Person[]; unit: Unit; on
 // ─── Rows ──────────────────────────────────────────────────────────────────────
 
 /** One line of a board: place, face, name, how far they moved if they did, and the number. */
-export function RankRow({ person, detail, up, onTap, showRank = true, arrow }: { person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean; /** A chevron, for a row that opens something. */ arrow?: boolean }) {
+export function RankRow({ person, detail, up, onTap, showRank = true, arrow, ring }: { /** A metal ring around the face (second and third). */ ring?: Ring; person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean; /** A chevron, for a row that opens something. */ arrow?: boolean }) {
   const inner = (
     <>
       {showRank ? <span className="w-7 shrink-0 text-center text-base font-semibold tabular-nums text-ink">{person.rank}</span> : null}
-      <SisuFace name={person.name} photo={person.photo} />
+      <SisuFace name={person.name} photo={person.photo} ring={ring} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-base font-semibold leading-snug text-ink">{person.isMe ? `${person.name} (you)` : person.name}</span>
         {person.note ? <span className="block text-sm text-ink">{person.note}</span> : null}

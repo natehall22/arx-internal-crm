@@ -17,7 +17,7 @@ import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 
-export type SisuRouteContext = { admin: SupabaseClient; orgId: string; actor: ContestActor & { role: string | null }; available: boolean; customRoleId: string | null }
+export type SisuRouteContext = { admin: SupabaseClient; orgId: string; actor: ContestActor & { role: string | null }; available: boolean; customRoleId: string | null; /** Inside a support session (HQ acting as this person). */ support: boolean; uiPrefs: unknown }
 
 /** The refusal for a sub-only login (role `sub`, not a super admin), or null. Every Sisu route that shows staff names, numbers or photos asks this. */
 export const refuseSubLogin = (profile: { role: string | null; is_super_admin?: boolean | null }): NextResponse | null =>
@@ -26,8 +26,11 @@ export const refuseSubLogin = (profile: { role: string | null; is_super_admin?: 
 /** `contests: false` = this route does not need to know whether contests are set up (one read less; `available` is then false). */
 export async function sisuRouteAuth(opts: { contests?: boolean } = {}): Promise<SisuRouteContext | NextResponse> {
   let profile: { id: string; org_id: string | null; role: string | null; is_super_admin?: boolean | null; active?: boolean | null; custom_role_id?: string | null }
+  let support = false
   try {
-    ;({ profile } = (await requireAuthApi()) as unknown as { profile: typeof profile })
+    const auth = (await requireAuthApi()) as unknown as { profile: typeof profile & { ui_prefs?: unknown }; support?: unknown }
+    profile = auth.profile
+    support = Boolean(auth.support)
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
@@ -38,7 +41,7 @@ export async function sisuRouteAuth(opts: { contests?: boolean } = {}): Promise<
   if (off) return off
   const admin = createServiceClient()
   const actor = { id: profile.id, role: profile.role, is_super_admin: profile.is_super_admin ?? null, active: profile.active ?? null }
-  return { admin, orgId: profile.org_id, actor, available: opts.contests !== false && (await contestsAvailable(admin, profile.org_id)), customRoleId: profile.custom_role_id ?? null }
+  return { admin, orgId: profile.org_id, actor, available: opts.contests !== false && (await contestsAvailable(admin, profile.org_id)), customRoleId: profile.custom_role_id ?? null, support, uiPrefs: (profile as { ui_prefs?: unknown }).ui_prefs ?? null }
 }
 
 /** JSON body, or {} when it is not JSON. */

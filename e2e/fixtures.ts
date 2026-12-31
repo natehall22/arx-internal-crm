@@ -1781,6 +1781,15 @@ export function harnessSisuState(state: string, opts: { banner?: string; prizePh
   if (state === 'finished') Object.assign(board, { ...over, phase: 'settled', canCancel: false, rows: live.map((r, i) => ({ ...r, place: i < 3 ? i + 1 : null })), myReward: null })
   if (state === 'nowinner') Object.assign(board, { ...over, phase: 'settled', canCancel: false, rows: zero })
   if (state === 'cancelled') Object.assign(board, { phase: 'cancelled', rows: [], canCancel: false })
+  // Counted on sales, with the newest gain: the viewer at 7 behind Luis at 8.
+  if (state === 'sales') {
+    const names = ['Marcus Reed', 'Dana Kim', 'Tyler Brooks', 'Luis Moreno', 'Riley Morgan', 'Kate Hollingsworth-Vandermeer']
+    Object.assign(board, {
+      name: 'Spring Sign-Up', metric: 'sales', metricLabel: 'Sales', valueLabel: 'Sales', endsAt: at(49),
+      rows: rows([14, 12, 11, 8, 7, 5], [1, 2, 3, 4, 5, 6], (i) => ({ name: names[i] })),
+      latest: { name: 'Dana', did: 'sold a job', at: at(-2 / 60) },
+    })
+  }
   return { available: true, board }
 }
 export const HARNESS_SISU_CONTESTS = {

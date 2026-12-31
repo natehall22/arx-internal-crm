@@ -843,3 +843,10 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .sisu-floor { -webkit-box-reflect: below 2px linear-gradient(transparent 68%, rgba(0, 0, 0, 0.3)); }
 .sisu-shelf { scrollbar-width: none; }
 .sisu-shelf::-webkit-scrollbar { display: none; }
+/* "Your race", "My prize" and the win screen: one gold bar, a dark and a light track, one pass of light. */
+.sisu-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 78%, #000), var(--theme-sisu-accent, #e6c877) 60%, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 55%, #fff)); background-color: var(--theme-sisu-accent, #e6c877); }
+.sisu-track { background: rgba(255, 255, 255, 0.18); }
+.sisu-track-light { background: rgba(20, 26, 43, 0.12); }
+@keyframes sisu-sweep-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.sisu-sweep-once { animation: sisu-sweep-in 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) 0.15s both; }
+@media (prefers-reduced-motion: reduce) { .sisu-sweep-once { animation: none; } }

@@ -76,28 +76,30 @@ describe('every contest state', () => {
     expect(text()).toContain('New Year Bash')
     expect(text()).not.toMatch(/\blast\b|\$\d/i)
   })
-  it('live: countdown, top three, the next step', () => {
+  it('live: countdown, the leader, your race', () => {
     draw('live')
     expect(screen.getByRole('timer')).toBeTruthy()
-    expect(within(screen.getByRole('list', { name: 'Top three' })).getAllByRole('listitem')).toHaveLength(3)
-    expect(screen.getByRole('status').textContent).toContain('ties Chris for 4th')
+    expect(screen.getByRole('region', { name: 'Leader' }).textContent).toContain('Marcus R.')
+    expect(screen.getByRole('status').textContent).toContain('to pass Chris')
   })
   it('everyone at 0 and not started: nobody crowned, no bars', () => {
     for (const s of ['zero', 'upcoming']) {
       draw(s)
-      expect(screen.queryByRole('list', { name: 'Top three' })).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Leader' })).toBeNull()
       expect(document.querySelector('.look-bar-fill')).toBeNull()
       cleanup()
     }
   })
-  it('a tie for first wears two gold rings', () => {
+  it('a tie for first shows both as leaders, each in the gold ring', () => {
     draw('tie')
-    expect(within(screen.getByRole('list', { name: 'Top three' })).getAllByLabelText('Place 1')).toHaveLength(2)
+    const leader = screen.getByRole('region', { name: 'Leader' })
+    expect(leader.querySelectorAll('.sisu-brushed')).toHaveLength(2)
+    expect(leader.textContent).toContain('Tied for 1st')
   })
   it('two people: equal sides, no podium', () => {
     draw('two')
     expect(text()).toContain('VS')
-    expect(screen.queryByRole('list', { name: 'Top three' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Leader' })).toBeNull()
   })
   it('a season shows its weekly heats and nothing else does', () => {
     draw('season')
@@ -114,7 +116,7 @@ describe('every contest state', () => {
   it('ended: being checked, no crown; finished: the winner; nobody scored: no winner; cancelled: says so', () => {
     draw('ended')
     expect(text()).toContain('Results being checked')
-    expect(screen.queryByRole('list', { name: 'Top three' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Leader' })).toBeNull()
     cleanup()
     draw('finished')
     expect(screen.getByRole('heading', { name: 'Marcus wins' })).toBeTruthy()

@@ -22,7 +22,7 @@ import { loadPersonPhotos, photoHref, safePhotoUrl, STORE_ITEM_PHOTO } from '@/l
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
-import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, getContactDispositionIdSet, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
 import { laneForPerson, loadCustomRoleNames, rankReps, type RankMetric } from '@/lib/reporting/rankings'
 import {
   CASH_ASK_OFFICE,
@@ -54,6 +54,7 @@ import {
   type TeamStanding,
 } from '@/lib/sisu-contest-rules'
 import { sendSisuNotice } from '@/lib/sisu-heats'
+import { latestGain, type LiveGain } from '@/lib/sisu-live'
 import { bannerFor, type BannerKey } from '@/lib/sisu-look'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -277,7 +278,7 @@ async function loadEntrants(admin: SupabaseClient, orgId: string, contestIds: st
 }
 
 /** Each entrant's count in the contest window, from `rankReps` (the board's own numbers), plus the sales behind it. */
-export async function computeStandings(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date): Promise<Standing[]> {
+export async function computeStandings(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date, live?: LiveSink): Promise<Standing[]> {
   const start = new Date(contest.starts_at)
   const end = new Date(contest.ends_at)
   const base = entrants.map((e) => ({ userId: e.user_id, name: names.get(e.user_id) ?? 'Unknown', value: 0, teamManagerId: e.team_manager_id, saleIds: [] as string[] }))
@@ -302,7 +303,17 @@ export async function computeStandings(admin: SupabaseClient, contest: ContestRo
     now,
   })
   const value = new Map((ranked.all ?? []).map((r) => [r.user_id, r.primary_metric]))
+  if (live) live.gain = latestGain(rows, ranked.all ?? [], contest.metric, contest.metric === 'contacts' ? await loadContactIds(admin, contest.org_id) : new Set(), names, now)
   return base.map((b) => ({ ...b, value: value.get(b.userId) ?? 0, saleIds: contest.metric === 'sales' ? saleOpportunityIds(rows, new Set([b.userId])) : [] }))
+}
+
+/** Filled with the newest gain while the board is counted (live pages only). */
+type LiveSink = { gain: LiveGain | null }
+
+/** Which door results are a contact, for the live line only: unreadable = the default list. */
+async function loadContactIds(admin: SupabaseClient, orgId: string): Promise<Set<string>> {
+  const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  return getContactDispositionIdSet((data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions as never)
 }
 
 /** A season's weekly contests. A failed read throws: "no weeks" would settle the season early or without its points. */
@@ -313,10 +324,10 @@ async function loadSeasonWeeks(admin: SupabaseClient, orgId: string, seasonId: s
 }
 
 /** Season: points from the settled weekly heats (their places) and the season total of the metric. */
-async function seasonRows(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date) {
+async function seasonRows(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date, live?: LiveSink) {
   const settledIds = (await loadSeasonWeeks(admin, contest.org_id, contest.id)).filter((k) => k.status === 'settled').map((k) => k.id)
   const weekly = await loadEntrants(admin, contest.org_id, settledIds)
-  const totals = await computeStandings(admin, contest, entrants, names, now)
+  const totals = await computeStandings(admin, contest, entrants, names, now, live)
   return totals.map((t) => ({
     userId: t.userId,
     name: t.name,
@@ -326,11 +337,11 @@ async function seasonRows(admin: SupabaseClient, contest: ContestRow, entrants: 
   }))
 }
 
-async function awardsFor(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date): Promise<Award[]> {
+async function awardsFor(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], names: Map<string, string>, now: Date, live?: LiveSink): Promise<Award[]> {
   const rewards = readRewards(contest.rewards)
   const keepSales = contest.metric === 'sales'
-  if (contest.format === 'season') return placeSeason(await seasonRows(admin, contest, entrants, names, now), rewards, { keepSales })
-  const standings = await computeStandings(admin, contest, entrants, names, now)
+  if (contest.format === 'season') return placeSeason(await seasonRows(admin, contest, entrants, names, now, live), rewards, { keepSales })
+  const standings = await computeStandings(admin, contest, entrants, names, now, live)
   if (contest.format === 'team') return placeTeams(standings, rewards, teamNamesOf(entrants, names), { keepSales })
   const awards = placeIndividual(standings, rewards, { keepSales })
   // A season's weekly heat places its top three (season points) even though it carries no rewards of its own.
@@ -371,6 +382,8 @@ export type ContestBoard = {
   parent: { id: string; name: string } | null
   canCancel: boolean
   asOf: string
+  /** Live only: the newest gain in the last 24 hours (first name, what, when), or null. */
+  latest?: LiveGain | null
   /** The company's zone: every time on the page is shown in it. */
   timeZone: string
 }
@@ -430,6 +443,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
 
   let rows: BoardRow[]
   let teams: TeamStanding[] | null = null
+  const live: LiveSink = { gain: null }
   if (contest.placed_at) {
     // Final: the stored result (late activity never moves a settled board).
     rows = entrants
@@ -439,7 +453,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
   } else if (phase === 'cancelled') {
     rows = []
   } else {
-    const awards = await awardsFor(admin, contest, entrants, comp.names, now)
+    const awards = await awardsFor(admin, contest, entrants, comp.names, now, phase === 'live' ? live : undefined)
     const team = new Map(entrants.map((e) => [e.user_id, e.team_manager_id]))
     rows = awards
       .map((a) => ({ userId: a.userId, name: comp.names.get(a.userId) ?? 'Unknown', rank: a.rank, value: a.value, place: null, isMe: a.userId === viewer.id, team: team.get(a.userId) ? `${comp.names.get(team.get(a.userId) as string) ?? 'Team'}'s team` : null }))
@@ -484,6 +498,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     parent,
     canCancel: contest.status === 'open' && !contest.parent_id && (admins || (contest.created_by === viewer.id && now.getTime() < Date.parse(contest.ends_at))),
     asOf: now.toISOString(),
+    latest: live.gain,
     timeZone: await loadOrgTimeZone(admin, orgId),
   }
 }
