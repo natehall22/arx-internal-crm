@@ -1,0 +1,29 @@
+/**
+ * The colors of what leaves the building for a report (PDF, share page, email): the original company's charcoal and gold, else the
+ * company's own color (the one on its invoices). Never one company's colors on another's report.
+ */
+import { contrast, mix, paperColorOf } from '@/lib/company-look'
+
+export interface ReportColors {
+  /** Cover and header bands. */
+  dark: string
+  /** The panel on the cover. */
+  box: string
+  /** Rules, bars and small words ON the dark band. */
+  accent: string
+  /** Big words on the dark band. */
+  cream: string
+  /** Pale fill behind a boxed note on a white page. */
+  fill: string
+  /** Small headings on a white or pale page. */
+  accentInk: string
+}
+
+export const ORIGINAL_COLORS: ReportColors = { dark: '#2B2A28', box: '#34332F', accent: '#B0904E', cream: '#F4ECDC', fill: '#F1E9D7', accentInk: '#B0904E' }
+
+export function reportColors(settings: unknown, original: boolean | undefined): ReportColors {
+  if (original) return ORIGINAL_COLORS
+  let dark = paperColorOf(settings)
+  for (let i = 0; i < 20 && contrast(dark, '#ffffff') < 7; i++) dark = mix(dark, '#000000', 0.12)
+  return { dark, box: mix(dark, '#ffffff', 0.1), accent: mix(dark, '#ffffff', 0.72), cream: '#ffffff', fill: mix(dark, '#ffffff', 0.93), accentInk: dark }
+}

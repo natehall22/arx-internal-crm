@@ -7,17 +7,23 @@
  * Runs in the browser (builder) and would run in Node unchanged.
  */
 import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb } from 'pdf-lib'
-import type { ReportDoc, ReportSection } from './types'
+import { bodyPhotoIds, isCompact, type ReportDoc, type ReportSection } from './types'
+import { ORIGINAL_COLORS, type ReportColors } from './colors'
 
 const HEX = (h: string) =>
   rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255)
 
+/** The company colors of the report being built (set by buildReportPdf; see ./colors). */
+const paint = (c: ReportColors) => ({
+  charcoal: HEX(c.dark.slice(1)),
+  infobox: HEX(c.box.slice(1)),
+  gold: HEX(c.accent.slice(1)),
+  goldInk: HEX(c.accentInk.slice(1)),
+  cream: HEX(c.cream.slice(1)),
+  creamfill: HEX(c.fill.slice(1)),
+})
 const C = {
-  charcoal: HEX('2B2A28'),
-  infobox: HEX('34332F'),
-  gold: HEX('B0904E'),
-  cream: HEX('F4ECDC'),
-  creamfill: HEX('F1E9D7'),
+  ...paint(ORIGINAL_COLORS),
   body: HEX('333333'),
   footer: HEX('8A8A8A'),
   rule: HEX('D9D2C3'),
@@ -298,6 +304,42 @@ function drawPhotoPage(
   }
 }
 
+/** The other photos, three across, each with its number, side and words (a row is as tall as its longest words). */
+function drawAppendix(
+  doc: PDFDocument,
+  rdoc: ReportDoc,
+  photos: { img: PDFImage; section: string; caption: string }[],
+  pageNo: number,
+  fonts: Fonts
+): number {
+  const COLS = 3, W = 160, H = 120, GAP = 12, TOP = 716, BOTTOM = 68, LINE = 10
+  let page: PDFPage | null = null
+  let y = TOP
+  for (let i = 0; i < photos.length; i += COLS) {
+    const row = photos.slice(i, i + COLS).map((p) => ({ ...p, lines: wrapText(p.caption, fonts.reg, 8, W).slice(0, 50) }))
+    const height = H + 16 + Math.max(...row.map((p) => p.lines.length)) * LINE + GAP
+    if (!page || y - height < BOTTOM) {
+      page = doc.addPage([PW, PH])
+      pageNo++
+      drawInnerHeader(page, rdoc, 'APPENDIX - ALL OTHER PHOTOS', fonts)
+      drawInnerFooter(page, rdoc, pageNo, fonts)
+      y = TOP
+    }
+    for (let k = 0; k < row.length; k++) {
+      const p = row[k]
+      const x = 54 + k * (W + GAP)
+      const scale = Math.min(W / p.img.width, H / p.img.height)
+      const w = p.img.width * scale
+      const h = p.img.height * scale
+      page.drawImage(p.img, { x: x + (W - w) / 2, y: y - H + (H - h) / 2, width: w, height: h })
+      page.drawText(S(`A${i + k + 1}  ${p.section}`), { x, y: y - H - 11, size: 8, font: fonts.bold, color: C.charcoal })
+      p.lines.forEach((ln, n) => page!.drawText(ln, { x, y: y - H - 22 - n * LINE, size: 8, font: fonts.reg, color: C.body }))
+    }
+    y -= height
+  }
+  return pageNo
+}
+
 function drawSummary(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: Fonts) {
   const sm = doc.summary
   page.drawRectangle({ x: 0, y: 0, width: PW, height: PH, color: C.white })
@@ -346,7 +388,7 @@ function drawSummary(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: Font
     }
     items.forEach((it, i) => {
       if ((it.subhead || '').trim()) {
-        page.drawText(S(it.subhead.trim()), { x: 78, y: yy, size: 10, font: fonts.bold, color: C.gold })
+        page.drawText(S(it.subhead.trim()), { x: 78, y: yy, size: 10, font: fonts.bold, color: C.goldInk })
         yy -= 14
       }
       for (const ln of itemLines[i]) {
@@ -521,7 +563,7 @@ function drawGuidePage1(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: F
   y -= 17
   const DESC_X = 180
   for (const c of GUIDE_SYSTEM) {
-    page.drawText(S(c.name), { x: 54, y, size: 9.5, font: fonts.bold, color: C.gold })
+    page.drawText(S(c.name), { x: 54, y, size: 9.5, font: fonts.bold, color: C.goldInk })
     const descLines = wrapText(c.desc, fonts.reg, 9.5, 558 - DESC_X)
     for (const ln of descLines) {
       page.drawText(S(ln), { x: DESC_X, y, size: 9.5, font: fonts.reg, color: C.body })
@@ -542,7 +584,7 @@ function drawGuidePage2(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: F
   page.drawText(S('Shingle types, in plain terms:'), { x: 54, y, size: 10.5, font: fonts.bold, color: dark })
   y -= 18
   for (const t of GUIDE_SHINGLE_TYPES) {
-    page.drawText(S(t.label), { x: 54, y, size: 10, font: fonts.bold, color: C.gold })
+    page.drawText(S(t.label), { x: 54, y, size: 10, font: fonts.bold, color: C.goldInk })
     y -= 13
     for (const ln of wrapText(t.body, fonts.reg, 9.5, 504)) {
       page.drawText(S(ln), { x: 54, y, size: 9.5, font: fonts.reg, color: C.body })
@@ -573,15 +615,9 @@ function drawGuidePage2(page: PDFPage, doc: ReportDoc, pageNum: number, fonts: F
   }
 }
 
-/** Ordered photo ids in the final document (section order, hero excluded). */
+/** Every photo the pages after the cover hold, in section order (full pages and appendix alike). */
 export function orderedPhotoIds(doc: ReportDoc, hasPhoto: (id: string) => boolean): string[] {
-  const ids: string[] = []
-  for (const s of doc.sections) {
-    for (const pid of s.photoIds) {
-      if (pid !== doc.cover.heroPhotoId && hasPhoto(pid)) ids.push(pid)
-    }
-  }
-  return ids
+  return bodyPhotoIds(doc).filter(hasPhoto)
 }
 
 export interface BuildPdfOptions {
@@ -598,12 +634,15 @@ export interface BuildPdfOptions {
   companyShortName: string
   /** The day of this build in the company's time zone, e.g. "December 31, 2026". */
   reportDate?: string
+  /** The company's colors (./colors); absent = the original company's. */
+  colors?: ReportColors
   quality: number
   maxSide: number
 }
 
 export async function buildReportPdf(opts: BuildPdfOptions): Promise<Uint8Array> {
   const { doc: rdoc, getPhotoJpeg, hasPhoto, logoPng, quality, maxSide, companyShortName } = opts
+  Object.assign(C, paint(opts.colors ?? ORIGINAL_COLORS))
   const doc = await PDFDocument.create()
   const fonts: Fonts = {
     reg: await doc.embedFont(StandardFonts.Helvetica),
@@ -648,22 +687,36 @@ export async function buildReportPdf(opts: BuildPdfOptions): Promise<Uint8Array>
   for (const pid of embeddable) {
     if (await getEmbed(pid)) total++
   }
+  const compact = isCompact(rdoc)
+  // Starred photos get their own page; with stars set, the others are shown small at the back.
+  const starred = new Set(embeddable.filter((pid) => rdoc.starred?.includes(pid)))
+  const small = (pid: string) => starred.size > 0 && !starred.has(pid)
+  if (starred.size) total = embeddable.filter((pid) => starred.has(pid) && embedCache[pid]).length
+  const appendix: { img: PDFImage; section: string; caption: string }[] = []
   let globalIndex = 0
   for (const s of rdoc.sections) {
-    const sectionIds = s.photoIds.filter((pid) => pid !== rdoc.cover.heroPhotoId && hasPhoto(pid))
-    const sectionCount = sectionIds.filter((pid) => embedCache[pid]).length
-    const dividerPage = doc.addPage([PW, PH])
-    pageNo++
-    drawDivider(dividerPage, rdoc, s, sectionCount, fonts)
+    const sectionIds = s.photoIds.filter((pid) => (compact || pid !== rdoc.cover.heroPhotoId) && hasPhoto(pid))
+    if (!compact) {
+      const sectionCount = sectionIds.filter((pid) => embedCache[pid]).length
+      const dividerPage = doc.addPage([PW, PH])
+      pageNo++
+      drawDivider(dividerPage, rdoc, s, sectionCount, fonts)
+    }
     for (const pid of sectionIds) {
       const img = await getEmbed(pid)
       if (!img) continue
+      if (small(pid)) {
+        appendix.push({ img, section: s.dividerTitle, caption: rdoc.captions[pid] || '' })
+        continue
+      }
       globalIndex++
       pageNo++
       const pg = doc.addPage([PW, PH])
       drawPhotoPage(pg, rdoc, img, s, globalIndex, total, rdoc.captions[pid] || '', pageNo, fonts)
     }
   }
+
+  pageNo = drawAppendix(doc, rdoc, appendix, pageNo, fonts)
 
   // Homeowner's Guide appendix — defaults ON; older docs without `guide` include it too.
   if (rdoc.guide?.include !== false) {

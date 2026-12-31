@@ -10,7 +10,11 @@ let mockPending: unknown[] = []
 jest.mock('@/components/ui/toast', () => ({ toast: (m: string) => mockNotify(m) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 jest.mock('@/components/AddressAutocomplete', () => ({ __esModule: true, default: () => null }))
-jest.mock('@/components/PhotoLightbox', () => ({ __esModule: true, default: () => null }))
+// the viewer shows its footer for the open photo, which is all these tests need of it
+jest.mock('@/components/PhotoLightbox', () => ({
+  __esModule: true,
+  default: (p: { open: boolean; index: number; photos: { id: string }[]; footer: (e: { id: string }) => React.ReactNode }) => (p.open ? <div>{p.footer(p.photos[p.index])}</div> : null),
+}))
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_York' }))
 let mockViewer = 'ana'
 jest.mock('@/lib/canvass-device', () => ({ pageViewerId: () => mockViewer }))
@@ -58,7 +62,8 @@ it('the first photo is uploading while the second is still being read', async ()
     .mockImplementationOnce(() => new Promise(() => {}))
   const { container } = show(seed, null)
   const input = container.querySelector('input[type=file][multiple]') as HTMLInputElement
-  await act(async () => { fireEvent.change(input, { target: { files: [new File(['a'], 'a.jpg'), new File(['b'], 'b.jpg')] } }) })
+  expect(input).toBeTruthy()
+  await act(async () => { fireEvent.change(input, { target: { files: [new File(['a'], 'a.jpg', { type: 'image/jpeg' }), new File(['b'], 'b.jpg', { type: 'image/jpeg' })] } }) })
   await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1))
 })
 
@@ -67,8 +72,15 @@ it('photos and words typed offline come back on their side with their caption', 
   localStorage.setItem('arx-report-draft:ana:r:old', JSON.stringify({ baseDoc: seed, doc: typed, sent: [] }))
   mockPending = [{ photoId: 'p1', bytes: new Uint8Array([1]), width: 1, height: 1 }]
   show(seed, null)
-  expect(await screen.findByDisplayValue('Front slope, north end')).toBeTruthy()
-  expect(screen.queryByText(/Unsorted/)).toBeNull()
+  await waitFor(() => expect(screen.getByTestId('photo-count').textContent).toBe('1 photo: all sorted'))
+  await waitFor(
+    () => {
+      const saved = (global.fetch as jest.Mock).mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).doc)
+      expect(saved[saved.length - 1]?.captions.p1).toBe('Front slope, north end')
+      expect(saved[saved.length - 1]?.sections[1].photoIds).toEqual(['p1'])
+    },
+    { timeout: 4000 }
+  )
 })
 
 const patched = () => (global.fetch as jest.Mock).mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).doc as ReportDoc)
@@ -95,14 +107,14 @@ it('words that lost to someone else are shown to copy, and kept until the person
   expect(localStorage.getItem('arx-report-kept:ana:r')).toBeNull()
 })
 
-it('reordering or deleting a section cannot get round the rebuild block', async () => {
+it('reordering or deleting a side cannot get round the rebuild block', async () => {
   show(withPhotos(['a', 'cleaned', 'b']), BASE, ['a', 'b'])
-  fireEvent.click(screen.getAllByText('More…')[0])
-  fireEvent.click(screen.getByText('↓ Later'))
+  fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }))
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[1].photoIds).toEqual(['b', 'cleaned', 'a'])
-  fireEvent.click(screen.getAllByText('Edit')[1])
-  await act(async () => { fireEvent.click(screen.getByText('Delete', { selector: 'button.ml-auto.px-3' })) })
+  fireEvent.click(screen.getByRole('button', { name: 'Front options' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete this side' })) })
   await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
   expect(mockNotify.mock.calls.pop()?.[0]).toMatch(/1 photo in this report can no longer be opened/)
 })

@@ -148,7 +148,7 @@ const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 function wordsLabel(path: string[]): string | null {
   const [top] = path
   const key = path[path.length - 1]
-  if (['rotations', 'takenAt', 'flags', 'addedAfterPdf'].includes(top) || key === 'id' || key === 'heroPhotoId') return null
+  if (['rotations', 'takenAt', 'flags', 'addedAfterPdf', 'starred', 'layout'].includes(top) || key === 'id' || key === 'heroPhotoId') return null
   if (top === 'captions') return 'Words on a photo'
   if (top === 'summary') return 'Summary page'
   if (top === 'cover') return 'Cover page'

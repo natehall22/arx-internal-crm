@@ -30,6 +30,8 @@ type PhotoLightboxProps = {
    * rep can look at a full-size photo and describe it without closing the viewer.
    */
   footer?: (entry: PhotoLightboxEntry, index: number) => ReactNode
+  /** Room the picture may take (CSS length); a tall footer needs it smaller. */
+  imageMaxHeight?: string
 }
 
 /**
@@ -44,6 +46,7 @@ export default function PhotoLightbox({
   onClose,
   onIndexChange,
   footer,
+  imageMaxHeight = '78vh',
 }: PhotoLightboxProps) {
   const wrapCount = photos.length
   const safeIndex = wrapCount > 0 ? Math.min(Math.max(0, index), wrapCount - 1) : 0
@@ -198,8 +201,8 @@ export default function PhotoLightbox({
                 transform: rot ? `rotate(${rot}deg)` : undefined,
                 // rotate() spins about the centre without refitting, so a quarter turn
                 // has to be bounded by the *opposite* axis or it overflows the frame
-                maxHeight: quarterTurn ? 'min(78vw, 920px)' : 'min(78vh, 920px)',
-                maxWidth: quarterTurn ? 'min(78vh, 920px)' : '100%',
+                maxHeight: quarterTurn ? 'min(78vw, 920px)' : `min(${imageMaxHeight}, 920px)`,
+                maxWidth: quarterTurn ? `min(${imageMaxHeight}, 920px)` : '100%',
               }}
               draggable={false}
             />
