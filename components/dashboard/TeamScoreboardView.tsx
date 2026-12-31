@@ -358,7 +358,7 @@ export default function TeamScoreboardView({
                         </p>
                         <p className="text-sm text-gray-700">
                           Close %{' '}
-                          <span className="text-gray-600">({periodLabel})</span>
+                          <span className="text-gray-600">(up to a year)</span>
                         </p>
                       </div>
                       <div>
@@ -404,7 +404,7 @@ export default function TeamScoreboardView({
                       <th className="px-4 py-3 text-center text-sm font-medium text-gray-700">
                         Close %
                         <span className="block font-normal normal-case text-gray-600">
-                          ({periodLabel})
+                          (up to a year)
                         </span>
                       </th>
                       <th

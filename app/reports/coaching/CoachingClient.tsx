@@ -1,7 +1,7 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
-import { CLOSE_RATE_NOTE, closeRateText, type CloseRate } from '@/lib/coaching-rate'
+import { CLOSE_RATE_NOTE, closeRateHint, closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import type { CoachingSeries } from '@/lib/coaching-trend'
 import type { CoachingGoals, WorkOn } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
@@ -134,7 +134,7 @@ function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; 
     <div>
       <StatTiles compact big tiles={[
         ...columnsFor(quotes ? 'quotes' : 'closers').map((c) => ({ key: c.label, label: c.label, value: c.of(total) })),
-        { key: 'close', label: quotes ? 'Approved' : 'Close rate', value: closeRateText(close), hint: close?.rate == null ? `Takes 20 ${quotes ? 'quotes' : 'sits'} to say` : `${Math.round(close.rate * close.sample)} of ${close.sample} ${quotes ? 'quotes approved' : 'sits signed'}, ${close.days ? `last ${close.days} days` : 'last year'}`, keepHint: true },
+        { key: 'close', label: quotes ? 'Approved' : 'Close rate', value: closeRateText(close), hint: quotes ? closeRateHint(close, 'quotes', 'approved') : closeRateHint(close), keepHint: true },
       ]} />
       <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
     </div>

@@ -14,6 +14,8 @@ import { classicTickers } from '@/lib/dashboard-tickers'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getContactDispositionIdSet } from '@/lib/sales-metrics'
 import { fetchPeriodMetricRows, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { dashboardCloseRate, loadCloseRates } from '@/lib/coaching-data'
+import { isDashboardPersonalKpiOrgWide } from '@/lib/dashboard-personal-kpi-scope'
 import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
 import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { isOrgSuperuserRoleSlug, isRepLikeCustomerRecordRole } from '@/lib/permissions'
@@ -270,6 +272,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       endIso: weekEnd.toISOString(),
     })
   )
+  const closeRatesPromise = loadCloseRates(createServiceClient(), profile.org_id)
   const prevPeriodRowsPromise = timePromise.then(({ prevWeek }) =>
     fetchPeriodMetricRows(createServiceClient(), {
       orgId: profile.org_id,
@@ -413,6 +416,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     goals: { doors_knocked: 100, inspections: 20, sales: 5 },
   }
 
+  const closeRateOf = await closeRatesPromise
   const contactDispositionIdSet = getContactDispositionIdSet(
     (orgSettings as { canvass_dispositions?: any[] } | null | undefined)?.canvass_dispositions
   )
@@ -433,7 +437,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       timeZone: orgTimeZone,
       roster: 'everyone',
       rows: periodRows,
-    })
+    }),
+    closeRateOf
   )
     : null
   // Setter stats only exist for door-knocking companies: otherwise setter rows are neither built nor sent to the browser.
@@ -451,10 +456,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     ? summarizePeriodRows(prevPeriodRows, isAdmin ? null : visibleIds, { setterLane: isSetterLikeRole(profile.role), contactDispositionIdSet })
     : null
 
-  // Close rate = sales / sits for the selected period
-  const closeRate = sitsThisWeek > 0
-    ? parseFloat((salesThisWeek / sitsThisWeek * 100).toFixed(1))
-    : null
+  // Team Coaching's own rate, sit by sit; it looks back up to a year, whatever the period. The same people as /api/dashboard/personal-stats.
+  const close = await dashboardCloseRate(createServiceClient(), profile, isDashboardPersonalKpiOrgWide(profile.role), closeRatesPromise)
 
   // Efficiency = sales / appointments on closer's calendar in the selected period
   const appointmentsOnCalendar = mine.calendar
@@ -486,7 +489,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     totalProjects: totalProjectsCount || 0,
     activeProjects: activeProjectsCount || 0,
     // Weekly stats
-    closeRate,
+    ...close,
     efficiency,
     doorsKnockedThisWeek: doorsKnocked,
     contactsThisWeek: contacts,

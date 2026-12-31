@@ -296,6 +296,8 @@ interface DashboardClientProps {
     totalProjects: number
     activeProjects: number
     closeRate: number | null
+    /** What it rests on: "12 of 64 signed, last 180 days". */
+    closeRateHint?: string
     efficiency: number | null
     doorsKnockedThisWeek: number
     contactsThisWeek: number
@@ -471,6 +473,7 @@ export default function DashboardClient({
     sits: stats.sitsThisWeek,
     sales: stats.salesThisWeek,
     closeRate: stats.closeRate,
+    closeRateHint: stats.closeRateHint,
     efficiency: stats.efficiency,
   })
   const [loadingPersonalStats, setLoadingPersonalStats] = useState(false)
@@ -836,7 +839,7 @@ export default function DashboardClient({
             </div>
             <div
               className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100"
-              title="Close rate = your attributed sales ÷ sits (inspection outcomes that count as sits) in this period."
+              title="Close rate = of the visits old enough to judge, how many signed. The same number as Team Coaching: it looks back up to a year."
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
@@ -851,7 +854,7 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-ink mt-1 sm:mt-2">{personalStats.closeRateHint}</p>
             </div>
             <div
               className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100"

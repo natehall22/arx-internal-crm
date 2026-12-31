@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getDateRangeForTimeFrame, getCustomDateRange } from '@/lib/date-ranges'
+import { dashboardCloseRate, loadCloseRates } from '@/lib/coaching-data'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { isDashboardPersonalKpiOrgWide } from '@/lib/dashboard-personal-kpi-scope'
 import { getContactDispositionIdSet } from '@/lib/sales-metrics'
@@ -45,18 +46,17 @@ export async function GET(request: NextRequest) {
 
     // Everything below comes from the reporting views — the same rows the Dashboard page, the leaderboard
     // and /reports use — so the number cannot change between first paint and this refetch.
-    const rows = await fetchPeriodMetricRows(supabase, {
+    const [rows, close] = await Promise.all([fetchPeriodMetricRows(supabase, {
       orgId: profile.org_id,
       startIso: start.toISOString(),
       endIso: end.toISOString(),
-    })
+    }), dashboardCloseRate(supabase, profile, orgWideKpis, loadCloseRates(supabase, profile.org_id))])
     const stats = summarizePeriodRows(rows, orgWideKpis ? null : new Set([profile.id]), {
       setterLane: isSetter,
       contactDispositionIdSet,
     })
     const { doors: doorsKnocked, contacts, inspectionsSet, sits, sales, calendar: apptCount } = stats
 
-    const closeRate = sits > 0 ? parseFloat(((sales / sits) * 100).toFixed(1)) : null
     const efficiency = apptCount > 0 ? parseFloat(((sales / apptCount) * 100).toFixed(1)) : null
 
     return NextResponse.json({
@@ -65,7 +65,8 @@ export async function GET(request: NextRequest) {
       inspectionsSet,
       sits,
       sales,
-      closeRate,
+      // Team Coaching's own rate, sit by sit; it looks back up to a year, whatever the period.
+      ...close,
       efficiency,
     })
   } catch (error) {

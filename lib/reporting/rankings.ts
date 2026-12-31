@@ -266,14 +266,15 @@ export type TeamStatRow = {
   rankChange: number | null
 }
 
-/** The dashboard Team scoreboard's shape, from the one ranking (the card itself is unchanged). */
-export function teamScoreboard(ranked: Rankings): {
+/** The dashboard Team scoreboard's shape, from the one ranking. `closeRateOf` = Team Coaching's close rate (`loadCloseRates`), never the period's sales over its sits. */
+export function teamScoreboard(ranked: Rankings, closeRateOf: (people: { id: string; setter: boolean }[]) => { rate: number | null } | null): {
   teamMemberStats: TeamStatRow[]
   setterStats: TeamStatRow[]
   closerStats: TeamStatRow[]
   distinctDealCounts: { sitOpportunitiesInPeriod: number; saleOpportunitiesInPeriod: number }
 } {
   const pct = (n: number, d: number) => (d > 0 ? ((n / d) * 100).toFixed(0) : '—')
+  const closeText = (c: { rate: number | null } | null) => (c?.rate == null ? '—' : String(Math.round(c.rate * 100)))
   const row = (r: RankedRow): TeamStatRow => ({
     id: r.user_id,
     name: r.full_name,
@@ -285,7 +286,7 @@ export function teamScoreboard(ranked: Rankings): {
     inspectionsReceived: r.inspectionsReceived,
     sits: r.sat,
     sales: r.sales,
-    closeRate: pct(r.sales, r.sat),
+    closeRate: closeText(closeRateOf([{ id: r.user_id, setter: r.lane === 'setters' }])),
     efficiency: pct(r.sales, r.calendar),
     previousRank: r.previous_rank,
     rankChange: r.rank_change,

@@ -4,10 +4,12 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import type { CoachingAppt, CoachingData } from '@/lib/coaching-trend'
+import type { CoachingAppt, CoachingData, CoachingPerson } from '@/lib/coaching-trend'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import type { ForecastHistory, HistorySit } from '@/lib/goals-forecast'
-import { fetchSignedContracts, saleOf, sitOf } from '@/lib/goals-scorecard'
+import { withLanes } from '@/lib/coaching-access'
+import { closeRateHint, matchedCloseRate, type CloseRate } from '@/lib/coaching-rate'
+import { fetchSignedContracts, saleOf, sitOf, sitOutcomesOf } from '@/lib/goals-scorecard'
 import { chunks } from '@/lib/id-chunks'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
 import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
@@ -24,6 +26,29 @@ export async function loadSitsAndSales(admin: SupabaseClient, orgId: string, sit
     fetchSignedContracts(admin, orgId, fromIso, toIso),
   ])
   return { sits: sits.map(sitOf), sales: sales.filter((c) => !isChangeOrderSaleRow(c)).map(saleOf) }
+}
+
+/**
+ * The Dashboard's close rates (its own tile and the Team scoreboard): Team Coaching's rate for these people, null = the company. One read
+ * for all of them. A read that fails gives no rate (a dash), never the Dashboard's end.
+ */
+export async function loadCloseRates(admin: SupabaseClient, orgId: string, now = new Date()): Promise<(people: readonly CoachingPerson[] | null) => CloseRate | null> {
+  try {
+    const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    if (error) throw error
+    const history = await loadSitsAndSales(admin, orgId, sitOutcomesOf(data?.settings), new Date(now.getTime() - 365 * 86_400_000).toISOString(), now.toISOString())
+    return (people) => matchedCloseRate(people, history, now)
+  } catch (e) {
+    console.error('Close rates could not be read:', e instanceof Error ? e.message : e)
+    return () => null
+  }
+}
+
+/** The Dashboard's own close rate tile: the company's for an owner or admin, else this person's, as a setter or a closer by the boards' rule. */
+export async function dashboardCloseRate(admin: SupabaseClient, me: { id: string; org_id: string; role: string; custom_role_id?: string | null }, companyWide: boolean, rates: ReturnType<typeof loadCloseRates>): Promise<{ closeRate: number | null; closeRateHint: string }> {
+  const [of, people] = await Promise.all([rates, companyWide ? null : withLanes(admin, me.org_id, [{ id: me.id, role: me.role, custom_role_id: me.custom_role_id }])])
+  const close = of(people)
+  return { closeRate: close?.rate == null ? null : Math.round(close.rate * 100), closeRateHint: closeRateHint(close, '') }
 }
 
 /** Everything in the range, past the database's 1,000-row stop, in a fixed order. A read that fails throws: never a 0. `sits` = already read, covering the range. */

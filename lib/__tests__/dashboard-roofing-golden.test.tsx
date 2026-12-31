@@ -3,6 +3,7 @@
  * Golden: the roofing dashboard (an org with no industry profile, or the roofing one) renders byte-for-byte what it
  * rendered before the dashboard became an ordered list of cards. The snapshots in __snapshots__/ were recorded from
  * origin/main ebad31a (before cards) and must not change: a change here is a change to ARX's screen.
+ * 2026-12-31 (Nathan, coaching audit point 8): only the close rate changed: its number is Team Coaching's, so its line says what it rests on, not the period.
  */
 import { renderToStaticMarkup } from 'react-dom/server'
 
