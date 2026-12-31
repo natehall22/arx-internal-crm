@@ -335,7 +335,7 @@ export default function ReportBuilder(props: Props) {
 
   // A file dropped anywhere else on the page lands in "To sort" (the browser would otherwise open it and leave the report).
   useEffect(() => {
-    const catchDrop = (e: DragEvent) => {
+    const catchDrop = (e: globalThis.DragEvent) => {
       if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return
       e.preventDefault()
       if (e.type === 'drop') addFiles(e.dataTransfer.files, TO_SORT)
@@ -1057,6 +1057,11 @@ export default function ReportBuilder(props: Props) {
                       ]}
                     />
                   </div>
+                  {stars ? (
+                    <Button variant="ghost" size="sm" className="mt-1 !px-0 underline" onClick={() => select(ids.filter((id) => starred.has(id)))}>
+                      Select the {stars} starred
+                    </Button>
+                  ) : null}
                   {ids.length ? <div className="mt-2">{grid(ids, true, 'sm:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6')}</div> : null}
                 </Card>
               )
