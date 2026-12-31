@@ -237,7 +237,7 @@ it('well behind with too few to be sure: whoever coaches them looks once, with w
   const watch = { key: 'sitToSale' as const, against: 'team' as const, now: { value: 2 / 34, sample: 34, days: 90 }, then: { value: 0.3, sample: 60, days: 90 } }
   for (const g of [{}, { annual_income_goal: null }]) {
     const c = card({ watch }, g, false)
-    expect([c.title, c.say, workOn(c).note, c.rank]).toEqual(['Sit in on one', 'Sit in on one of their next inspections. 2 of 34 signed. Could be chance. Look again at 50.', '2 of 34 signed. Could be chance. Look again at 50.', 3])
+    expect([c.title, c.say, workOn(c).note, c.rank]).toEqual(['Sit in on one', 'Sit in on one of their next inspections. 2 of 34 signed. Could be chance. Look again at 50.', '2 of 34 signed. Could be chance. Look again at 50.', 2])
     expect(c.work.join(' ')).toContain('6% of sits end in a sale (2 of 34, last 90 days). The rest of the team: 30%')
   }
   // The rep is sent nothing of it.

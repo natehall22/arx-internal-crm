@@ -170,7 +170,7 @@ export type CoachCard = {
   title: string
   /** A thing to do ("Coach this: …"); false = how it stands ("On track"). */
   task: boolean
-  /** Who needs help first: 0 a rate behind, 1 results to save, 2 someone new, 3 a number for this week, 4 nothing to fix, 5 nothing on record. */
+  /** Who needs help first: 0 a rate behind, 1 results to save, 2 someone new or worth one look, 3 a number for this week, 4 nothing to fix, 5 nothing on record. */
   rank: number
   /** The one next step, in a sentence or two. */
   say: string
@@ -263,7 +263,7 @@ export function coachCard(f: CoachForecast, g: CoachingGoals | null, commissionR
   }
   if (f.step) return card(stepTitle(f.step, w), 0, `${rateSays(f.step)}.${f.step.against === 'own' ? '' : ` ${f.step.against === 'team' ? 'The rest of the team' : 'Before that'}: ${ratePct(f.step.then.value, f.step.key)}.`} ${actionLine(f.step.key, w, self)}`)
   // Looks well behind, too few to be sure: look once. Only whoever coaches them is told why (`withoutTeam` takes it out for the rep).
-  if (f.watch) { const look = lookLine(f.watch.key, w, self); return card(look.title, 3, `${look.say} ${watchLine(f.watch, w)}`) }
+  if (f.watch) { const look = lookLine(f.watch.key, w, self); return card(look.title, 2, `${look.say} ${watchLine(f.watch, w)}`) }
   // 2. No close rate yet, and results that would give one were never saved.
   if (f.unsaved >= SAVE_FIRST && f.rates.sitToSale?.rate == null) return card(`Save ${n(f.unsaved)} results`, 1, `${n(f.unsaved)} ${low(w.visits)} of the last 60 days have no result saved. ${self ? 'Your' : 'Their'} close rate starts with them.`, { save: null })
   if (goal.state === 'met') return card('Goal reached', 4, goal.said!)
