@@ -20,7 +20,7 @@ it('one person: a closer\'s and a setter\'s periods', () => {
 })
 it('a company that sells by quote: quotes sent and approved, never sets or sits', () => {
   const team = coachingTeamSheet([{ name: 'A', totals, quotes: 7, close: { rate: 0.4 } }], { totals, quotes: 9, close: { rate: 0.3 } }, head)
-  expect([team.columns.map((c) => c.label), team.rows, team.totals]).toEqual([['Name', 'Work', 'Quotes sent', 'Sales', 'Approved', 'Work on'], [['A', 'Closer', 7, 3, 40, '']], ['Team', '', 9, 3, 30, '']])
+  expect([team.columns.map((c) => c.label), team.rows, team.totals]).toEqual([['Name', 'Work', 'Quotes sent', 'Sales', 'Approved', 'Work on'], [['A', 'Sales', 7, 3, 40, '']], ['Team', '', 9, 3, 30, '']])
   const one = coachingPersonSheet({ name: 'A', totals, quotes: 7, close: { rate: 0.4 }, buckets: [{ label: 'Oct', ...totals, quotes: 4 }] }, { company: 'Oak' })
   expect([one.columns.map((c) => c.label), one.rows, one.totals]).toEqual([['Period', 'Quotes sent', 'Sales', 'Approved'], [['Oct', 4, 3, null]], ['Total', 7, 3, 40]])
 })

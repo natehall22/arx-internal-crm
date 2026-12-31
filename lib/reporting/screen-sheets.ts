@@ -26,7 +26,8 @@ export function coachingTeamSheet(people: Row[], all: Omit<Row, 'name'> | null, 
   return {
     file: 'team-coaching', ...head,
     columns: [{ label: 'Name' }, { label: 'Work' }, number(byQuotes ? 'Quotes sent' : 'Booked or set'), ...(byQuotes ? [] : [number('Sits')]), number('Sales'), byQuotes ? { label: 'Approved', type: 'percent' } : RATE, { label: 'Work on' }],
-    rows: [...people.filter((p) => !p.setter), ...people.filter((p) => p.setter)].map((p) => [p.name, p.setter ? 'Setter' : 'Closer', ...line(p, p.setter ? null : close(p.close)), p.workOn?.label ?? '']),
+    // A setter only where someone sets for others; at a company that quotes, everyone else is Sales.
+    rows: [...people.filter((p) => !p.setter), ...people.filter((p) => p.setter)].map((p) => [p.name, p.setter ? 'Setter' : byQuotes ? 'Sales' : 'Closer', ...line(p, p.setter ? null : close(p.close)), p.workOn?.label ?? '']), // roofing-ok: see above
     totals: all ? ['Team', '', ...line(all, close(all.close)), ''] : null,
     notes: byQuotes ? [] : [CLOSE_RATE_NOTE],
   }

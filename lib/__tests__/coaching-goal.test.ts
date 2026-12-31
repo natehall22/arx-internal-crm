@@ -170,7 +170,9 @@ it('sells without inspections and too few quotes: planned in sales, never in sit
   expect([c.title, c.say, c.how]).toEqual(['Sales', 'Lately: 1.7 sales a month. Your best month was 4 sales (May). Aim for that first.', 'Most of your sales come without an inspection, so this plan counts sales.'])
   expect(c.work).toEqual(['January: 11 sales, about 2.6 a week.', 'Lately: 1.7 sales a month.', 'Your best month was 4 sales (May).'])
   expect([c.say, ...c.work].join(' ')).not.toMatch(/\bsits?\b|%|Type|doors/)
-  const other = card(SELF_GEN, {}, false)
+  // A manager's page has the team's rates: they are rates for sits, so this plan never borrows them.
+  const other = card({ ...SELF_GEN, teamRates: { sitToSale: 0.3, setToSit: 0.8 } }, {}, false)
+  expect(other.work).toEqual(['January: 11 sales, about 2.6 a week.', 'Lately: 1.7 sales a month.', 'Their best month was 4 sales (May).'])
   expect([other.say, other.how, ...other.work].join(' ')).not.toMatch(/\byour?\b/i)
 })
 it('with doors on record the week\'s number is doors, as counted, never turned into sales', () => {

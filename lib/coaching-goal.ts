@@ -86,7 +86,8 @@ function goalOf(f: CoachForecast, g: CoachingGoals, commissionRate: number | nul
   const sales = f.goal?.sales ? Math.max(f.goal.sales, forDollars ?? 0) : dollars ? forDollars : income?.sales ?? null
   if (sales === null && !dollars) return { ...none, work: f.sisuGoal ? [] : ['Add an income goal, deal value and commission rate below to see what the goal takes.'] }
 
-  const close = rateOf(f, byQuote ? 'quoteToSale' : 'sitToSale', g.close_rate_override)
+  // Sold without sits: no rate at all, not even the team's, which is a rate for sits.
+  const close = inUnits === 'sales' ? null : rateOf(f, byQuote ? 'quoteToSale' : 'sitToSale', g.close_rate_override)
   const show = byQuote ? null : rateOf(f, 'setToSit', g.stick_rate_override)
   const rates: Rates = byQuote ? { quoteToSale: close?.value } : { sitToSale: close?.value, setToSit: show?.value }
   const stage = (from: number, at: Rates, key: StageKey) => workBack({ shape: byQuote ? 'quotes' : 'field', dollars: from, averageSale: 1, rates: at, workdays: 0 }).find((x) => x.stage === key)?.total ?? null

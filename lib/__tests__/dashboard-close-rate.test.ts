@@ -44,7 +44,7 @@ it.each([['ana', false], ['boss', true]])('%s: the tile, the scoreboard and Team
   const page = await get(coaching as typeof personal, 'coaching/trend?lookback=4w')
   const same = all ? page.team : page.members[0]
   expect(Math.round(same.close.rate * 100)).toBe(mine.closeRate)
-  const board = await get(teamStats, 'dashboard/team-stats?timeframe=year')
+  const board = await get(teamStats as typeof personal, 'dashboard/team-stats?timeframe=year')
   expect(board.closerStats.find((r: Row) => r.id === 'ana').closeRate).toBe(String(mine.closeRate))
 })
 it('under 20 sits there is no rate, and it says so', async () => {

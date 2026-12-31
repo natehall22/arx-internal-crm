@@ -96,7 +96,7 @@ function CoachTable({ label, rows, kind, under, onOpen }: {
         <span>{label}</span>
         {columns.map((c) => <span key={c.label} className="text-right"><Dot color={c.color} />{c.label}</span>)}
         {rate ? <span className="text-right">{rate}</span> : null}
-        {work ? <span>Work on</span> : null}
+        {work ? <span className="pl-3">Work on</span> : null}
       </div>
       <h2 className="m-0 px-4 pt-3 text-ui-base font-semibold text-ink sm:sr-only">{label}</h2>
       <ol aria-label={label} className="m-0 list-none p-0">
@@ -110,7 +110,7 @@ function CoachTable({ label, rows, kind, under, onOpen }: {
                 </span>
                 {columns.map((c) => <span key={c.label} className="text-right tabular-nums"><span className="sr-only">{c.label} </span>{c.of(m)}</span>)}
                 {rate ? <span className="text-right font-semibold tabular-nums"><span className="sr-only">{rate} </span>{closeRateText(m.close)}</span> : null}
-                {work ? <span className="min-w-0 break-words"><span className="sr-only">Work on </span>{m.workOn?.label}</span> : null}
+                {work ? <span className="min-w-0 break-words pl-3"><span className="sr-only">Work on </span>{m.workOn?.label}</span> : null}
               </span>
               <span className="block sm:hidden">
                 <span className="block break-words font-semibold">{m.name}</span>
@@ -453,8 +453,8 @@ export default function CoachingClient({
                 onOpen={(m) => setSelectedRegionId(m.id.slice(REGION_COMBINED_PREFIX.length))}
               />
             ) : null}
-            <CoachTable label={quotes ? 'People' : 'Closers'} kind={quotes ? 'quotes' : 'closers'} rows={membersInRegionView.filter((m) => !m.setter)} under={under} onOpen={setSelectedMember} />
-            <CoachTable label="Setters" kind="setters" rows={membersInRegionView.filter((m) => m.setter)} under={under} onOpen={setSelectedMember} />
+            <CoachTable label={quotes ? 'People' : 'Closers'} kind={quotes ? 'quotes' : 'closers'} rows={membersInRegionView.filter((m) => !m.setter)} under={under} onOpen={setSelectedMember} />{/* roofing-ok: closers only where the company inspects */}
+            <CoachTable label="Setters" kind="setters" rows={membersInRegionView.filter((m) => m.setter)} under={under} onOpen={setSelectedMember} />{/* roofing-ok: shown only when someone sets for others */}
           </div>
         )
       )}
