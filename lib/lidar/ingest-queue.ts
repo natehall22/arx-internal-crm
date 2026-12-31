@@ -88,6 +88,11 @@ export async function completeTile(
   if (error) throw error
 }
 
+/** A tile that will not fix itself soon ends the run red: just found gone (never claimed again), or out of tries. */
+export function tileFailureIsRed(attempts: number, message: string): boolean {
+  return GONE_MESSAGE.test(message) || attempts >= MAX_TILE_ATTEMPTS
+}
+
 export async function failTile(db: SupabaseClient, id: string, message: string) {
   await db
     .from('lidar_tiles')
@@ -122,6 +127,8 @@ const DOWNLOAD_PARTS = 4
 const DOWNLOAD_ATTEMPTS = 4
 /** Longer than this and a tile download gives up instead of sitting on the job's time. */
 export const USGS_MAX_HOLD_MS = 10 * 60 * 1000
+/** No Retry-After wait may end later than this after the worker started: the GitHub job is cut off at 75 minutes. */
+const NO_WAITING_AFTER = Date.now() + 60 * 60 * 1000
 let usgsHoldUntil = 0
 export const usgsHeldMs = () => Math.max(0, usgsHoldUntil - Date.now())
 type Sleep = (ms: number) => Promise<void>
@@ -130,7 +137,7 @@ const realSleep: Sleep = (ms) => new Promise((res) => setTimeout(res, ms))
 async function askUsgs<T>(url: string, init: RequestInit, wanted: number, read: (r: Response) => Promise<T> | T, sleep: Sleep): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const held = usgsHeldMs()
-    if (held > USGS_MAX_HOLD_MS) throw new UsgsError('USGS asked us to wait too long', false)
+    if (held > USGS_MAX_HOLD_MS || (held && Date.now() + held > NO_WAITING_AFTER)) throw new UsgsError('USGS asked us to wait too long', false)
     if (held) await sleep(held)
     try {
       const r = await fetch(url, init)
@@ -197,7 +204,10 @@ const INDEX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const INDEX_REQUEST_TIMEOUT_MS = 75_000
 /** All index downloading in one run; the cron route's limit is 300 s. */
 const INDEX_BUDGET_MS = 200_000
-/** The first try is short, so counties that hang do not use up the run before the others are asked. */
+/**
+ * First tries are short, so counties that hang do not use up the run before the others are asked. The first county
+ * of the run gets the full time, so a slow server still lets every run save at least one.
+ */
 const INDEX_FIRST_TIMEOUT_MS = 30_000
 /** Wait before the 2nd, 3rd and 4th try of the indexes that failed. */
 const INDEX_RETRY_WAITS_MS = [5_000, 15_000, 30_000]
@@ -299,7 +309,8 @@ async function loadIndexes(
       if (wait > 0) await sleep(wait)
       asked = true
       try {
-        const tiles = await fetchTiles(ds, Math.min(round ? INDEX_REQUEST_TIMEOUT_MS : INDEX_FIRST_TIMEOUT_MS, deadline - now()))
+        const short = !round && ds !== queue[0]
+        const tiles = await fetchTiles(ds, Math.min(short ? INDEX_FIRST_TIMEOUT_MS : INDEX_REQUEST_TIMEOUT_MS, deadline - now()))
         // Never a real answer for a county: keep it out of the 30-day copy and ask again.
         if (!tiles.length) throw new UsgsError('index came back empty', true)
         out.tiles.set(ds.workunit, tiles)

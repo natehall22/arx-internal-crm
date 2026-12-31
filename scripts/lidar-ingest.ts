@@ -26,7 +26,7 @@ import {
   downloadWithRanges,
   DEFAULT_MAX_NEW_TILES,
   failTile,
-  MAX_TILE_ATTEMPTS,
+  tileFailureIsRed,
   USGS_MAX_HOLD_MS,
   usgsHeldMs,
   planLidarTiles,
@@ -170,10 +170,11 @@ async function run() {
         await processTile(queue, claimed.tile, claimed.signedUrl)
       } catch (e: any) {
         console.error(`✗ ${claimed.tile.tile_name}: ${e?.message ?? e}`)
-        await queue.fail(claimed.tile, String(e?.message ?? e)).catch(() => {})
-        if (claimed.tile.attempts >= MAX_TILE_ATTEMPTS) {
+        const message = String(e?.message ?? e)
+        await queue.fail(claimed.tile, message).catch(() => {})
+        if (tileFailureIsRed(claimed.tile.attempts, message)) {
           process.exitCode = 1
-          console.error(`::error::Tile ${claimed.tile.tile_name} failed ${claimed.tile.attempts} times; it gets one more try a day`)
+          console.error(`::error::Tile ${claimed.tile.tile_name} failed (${message}), try ${claimed.tile.attempts}`)
         }
       }
     }

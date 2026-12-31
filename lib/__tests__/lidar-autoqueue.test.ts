@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { claimNextTile, downloadWithRanges, failTile, GONE_TILE_ATTEMPTS, LEAD_WINDOW_DAYS, loadVpc, planLidarTiles, planRowsForDataset, readPlanPoints, type IndexCache, type PlanPoint, type VpcTile } from '@/lib/lidar/ingest-queue'
+import { claimNextTile, downloadWithRanges, failTile, tileFailureIsRed, GONE_TILE_ATTEMPTS, LEAD_WINDOW_DAYS, loadVpc, planLidarTiles, planRowsForDataset, readPlanPoints, type IndexCache, type PlanPoint, type VpcTile } from '@/lib/lidar/ingest-queue'
 import { NC_LIDAR_DATASETS } from '@/lib/lidar/sources'
 import { droppedSectionsNotice, lidarBadgeNote } from '@/components/roof-measure/load-notices'
 
@@ -342,6 +342,23 @@ describe('county indexes that hang, come back empty or have no tile', () => {
     expect(rows.has(`${MECK.workunit}/A`)).toBe(true)
   })
 
+  it('indexes that all take 32 s are all saved after enough runs', async () => {
+    let at = 1_000_000_000_000
+    const w = world([])
+    const slow = async (_ds: any, timeoutMs: number) => {
+      at += Math.min(timeoutMs, 32_000)
+      if (timeoutMs < 32_000) throw new Error('timeout')
+      return [elsewhere]
+    }
+    const everywhere = NC_LIDAR_DATASETS.map((d) => ({ lat: (d.bbox[1] + d.bbox[3]) / 2, lng: (d.bbox[0] + d.bbox[2]) / 2 }))
+    const { db } = fakeDb()
+    for (let run = 0; run < 24; run++) {
+      await planLidarTiles(db, { ...w.opts, now: () => at, sleep: async (ms) => void (at += ms), loadTiles: slow, readPoints: only(everywhere) })
+      at += 3_600_000
+    }
+    expect(w.store.size).toBe(NC_LIDAR_DATASETS.length)
+  })
+
   it('counties with a deal are asked before counties with only leads', async () => {
     const w = world([])
     const { db } = fakeDb()
@@ -397,6 +414,12 @@ describe('tile queue and downloads', () => {
     await failTile(db, 'x', 'upload HTTP 404')
     await failTile(db, 'x', 'USGS HTTP 429')
     expect(seen.patches.map((p) => p.attempts)).toEqual([GONE_TILE_ATTEMPTS, undefined, undefined])
+  })
+
+  it('a tile just found gone ends the run red; an early ordinary failure does not', () => {
+    expect(tileFailureIsRed(1, 'USGS HTTP 404')).toBe(true)
+    expect(tileFailureIsRed(1, 'USGS HTTP 429')).toBe(false)
+    expect(tileFailureIsRed(3, 'USGS HTTP 429')).toBe(true)
   })
 
   it('retries the size request, waits as told, and asks for 4 ranges at most', async () => {
