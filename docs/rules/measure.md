@@ -66,6 +66,12 @@ Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover rep
   public repo). The runner never holds the service key: it claims/completes through
   `/api/cron/lidar-ingest` (CRON_SECRET) and uploads to a one-time signed URL. Needs repo variable
   `LIDAR_INGEST_URL`. Queue logic lives once in `lib/lidar/ingest-queue.ts` for both workers.
+  **Loading rules (2026-12-31):** the planner reads EVERY deal, measurement and lead (no recent window), so an address
+  stays wanted until a tile covers it. County tile indexes are downloaded one at a time (Retry-After honoured, spaced
+  retries) and copied into the bucket under `_index/` (refreshed after 30 days), so a normal hour asks USGS for no index.
+  A wanted address that could not be planned ends the GitHub run red (county names only: logs are public). A tile that
+  used up its 3 tries gets one more each day. The measure badge says "laser data not loaded yet" when Satellite was used
+  for that reason.
 
 - **Geometry:** `lib/lidar/roof-planes.ts` — RANSAC planes over 7 fixed seeds, medoid run (one run's
   lines swing ±20% with the random samples); 0.5 m label grid in the house's own frame; lines typed in

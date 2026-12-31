@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decodeTilePoints, type TilePoints } from './tile-store'
 import { US_SURVEY_FOOT_M, wgs84ToNcFt } from './nc-state-plane'
-import { LIDAR_BUILDINGS_BUCKET } from './sources'
+import { LIDAR_BUILDINGS_BUCKET, NC_LIDAR_DATASETS } from './sources'
 import type { LocalPoint } from './roof-planes'
 
 export type BuildingPointsResult =
@@ -37,15 +37,11 @@ async function tileXyz(admin: SupabaseClient, path: string, id: string) {
   return xyz
 }
 
-export async function loadBuildingPointsNear(
-  admin: SupabaseClient,
-  lat: number,
-  lng: number,
-  radiusM = 35
-): Promise<BuildingPointsResult> {
+/** The tile rows that touch the search box around a point. */
+async function tilesNear(admin: SupabaseClient, lat: number, lng: number, radiusM: number) {
   const dLat = radiusM * DEG_LAT_PER_M
   const dLng = dLat / Math.cos((lat * Math.PI) / 180)
-  const { data: tiles, error } = await admin
+  const { data, error } = await admin
     .from('lidar_tiles')
     .select('id, status, storage_path, collected_end')
     .lte('min_lat', lat + dLat)
@@ -53,7 +49,23 @@ export async function loadBuildingPointsNear(
     .lte('min_lng', lng + dLng)
     .gte('max_lng', lng - dLng)
   if (error) throw error
-  const all = tiles ?? []
+  return data ?? []
+}
+
+/** True when this address is in a county we measure from laser data but its tiles are not loaded yet. */
+export async function laserTilesWaiting(admin: SupabaseClient, lat: number, lng: number): Promise<boolean> {
+  if (!NC_LIDAR_DATASETS.some((d) => d.bbox[0] <= lng && lng <= d.bbox[2] && d.bbox[1] <= lat && lat <= d.bbox[3])) return false
+  const tiles = await tilesNear(admin, lat, lng, 35)
+  return tiles.length === 0 || tiles.some((t) => t.status !== 'ready')
+}
+
+export async function loadBuildingPointsNear(
+  admin: SupabaseClient,
+  lat: number,
+  lng: number,
+  radiusM = 35
+): Promise<BuildingPointsResult> {
+  const all = await tilesNear(admin, lat, lng, radiusM)
   if (all.length === 0) return { status: 'no_coverage', points: [], collectedEnd: null, tiles: [] }
   // Every tile touching the search box must be ready, or a house on a tile seam comes back half-measured.
   if (all.some((t) => t.status !== 'ready' || !t.storage_path)) {

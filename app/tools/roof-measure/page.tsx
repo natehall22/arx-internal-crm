@@ -94,6 +94,8 @@ interface Point {
 }
 
 type LidarAvailability = {
+  /** Our own laser tiles for this address are not loaded yet. */
+  tilesWaiting?: boolean
   available: boolean
   selected: {
     collectStart: string | null
@@ -4972,8 +4974,8 @@ export default function RoofMeasurePage() {
                     {lidarAvailability?.selected?.collectEnd
                       ? ` · ${lidarAvailability.selected.collectEnd.slice(0, 4)}`
                       : ''}
-                    <span className="block text-gray-400 max-lg:hidden">{lidarBadgeNote(lastLoadWasLidar).long}</span>
-                    <span className="hidden max-lg:block text-gray-300">{lidarBadgeNote(lastLoadWasLidar).short}</span>
+                    <span className="block text-gray-400 max-lg:hidden">{lidarBadgeNote(lastLoadWasLidar, lidarAvailability?.tilesWaiting).long}</span>
+                    <span className="hidden max-lg:block text-gray-300">{lidarBadgeNote(lastLoadWasLidar, lidarAvailability?.tilesWaiting).short}</span>
                   </>
                 )}
               </div>

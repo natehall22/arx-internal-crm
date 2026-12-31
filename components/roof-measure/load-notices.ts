@@ -3,9 +3,13 @@
  * it only words what the last load already did.
  */
 
-/** The small lidar badge's second line. `lastLoadWasLidar`: null = nothing loaded yet in this session. */
-export function lidarBadgeNote(lastLoadWasLidar: boolean | null): { long: string; short: string } {
+/**
+ * The small lidar badge's second line. `lastLoadWasLidar`: null = nothing loaded yet in this session.
+ * `tilesWaiting`: this address's laser tiles are not loaded yet, so say why Satellite was used.
+ */
+export function lidarBadgeNote(lastLoadWasLidar: boolean | null, tilesWaiting = false): { long: string; short: string } {
   if (lastLoadWasLidar === true) return { long: 'Lidar used', short: 'Lidar used' }
+  if (lastLoadWasLidar === false && tilesWaiting) return { long: 'Satellite used: laser data not loaded yet', short: 'Satellite, laser not loaded yet' }
   if (lastLoadWasLidar === false) return { long: 'Satellite used', short: 'Satellite' }
   return { long: 'Reference only — not applied', short: 'Ref only' }
 }

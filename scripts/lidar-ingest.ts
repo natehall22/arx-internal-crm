@@ -3,7 +3,7 @@
  * the `lidar-buildings` bucket and marks `lidar_tiles` ready. Runs on any machine with
  * the service key in .env.local (bootstrapped on Nathan's Mac; no paid compute).
  *
- *   npm run lidar:ingest -- plan [--counties Cabarrus,Rowan] [--all-tiles] [--since-days N]
+ *   npm run lidar:ingest -- plan [--counties Cabarrus,Rowan] [--all-tiles]
  *       Queue tiles (the same planner the hourly cron runs). Default: only tiles holding an opportunity, measurement or lead,
  *       prioritised so tiles with real jobs go first.
  *   npm run lidar:ingest -- run [--limit 50] [--concurrency 3]
@@ -25,8 +25,8 @@ import {
   createTileUploadTarget,
   downloadWithRanges,
   DEFAULT_MAX_NEW_TILES,
-  DEFAULT_RECENT_DAYS,
   failTile,
+  MAX_TILE_ATTEMPTS,
   planLidarTiles,
   type LidarTileRow,
 } from '../lib/lidar/ingest-queue'
@@ -55,27 +55,26 @@ const has = (name: string) => args.includes(`--${name}`)
 
 async function plan() {
   const wanted = flag('counties')?.split(',').map((s) => s.trim())
-  const sinceDays = flag('since-days')
   const res = await planLidarTiles(serviceDb(), {
     counties: wanted,
     allTiles: has('all-tiles'),
-    since: sinceDays ? new Date(Date.now() - Number(sinceDays) * 86_400_000) : undefined,
   })
   for (const c of res.perCounty) console.log(`${c.county}: ${c.tiles} tiles, ${c.wanted} wanted, ${c.queued} newly queued`)
   console.log(`queued ${res.queued}`)
+  for (const w of res.warnings) console.log(`note: ${w}`)
   if (res.errors.length) throw new Error(res.errors.join('; '))
 }
 
 /** Where tiles come from and go to: straight to the DB (service key) or via the cron endpoint. */
 type Queue = {
-  plan(catchUp: boolean): Promise<{ queued: number; deferred: number; errors: string[] }>
+  plan(): Promise<{ queued: number; deferred: number; errors: string[]; warnings?: string[] }>
   claim(): Promise<{ tile: LidarTileRow; signedUrl: string } | null>
   complete(tile: LidarTileRow, stats: { totalPoints: number; buildingPoints: number; storedBytes: number; storagePath: string }): Promise<void>
   fail(tile: LidarTileRow, message: string): Promise<void>
 }
 
 const localQueue: Queue = {
-  plan: (catchUp) => planLidarTiles(serviceDb(), { since: catchUp ? undefined : new Date(Date.now() - DEFAULT_RECENT_DAYS * 86_400_000), maxNewTiles: DEFAULT_MAX_NEW_TILES }),
+  plan: () => planLidarTiles(serviceDb(), { maxNewTiles: DEFAULT_MAX_NEW_TILES }),
   async claim() {
     const tile = await claimNextTile(serviceDb())
     if (!tile) return null
@@ -100,8 +99,8 @@ function remoteQueue(endpoint: string): Queue {
     return json
   }
   return {
-    async plan(catchUp) {
-      return call({ action: 'plan', catchUp })
+    async plan() {
+      return call({ action: 'plan' })
     },
     async claim() {
       const res = await call({ action: 'claim' })
@@ -139,13 +138,20 @@ async function run() {
   // Stop taking new tiles after this long so a CI job ends cleanly inside its time limit.
   const deadline = Date.now() + Number(flag('minutes') || Infinity) * 60_000
   const queue = remote ? remoteQueue(remote) : localQueue
-  // Queue tiles for new deals first, so this run (or the next) can pick them up. Never blocks ingest.
+  // Queue tiles for new deals first, so this run (or the next) can pick them up. Never blocks ingest,
+  // but a wanted address that could not be planned ends the run red.
   if (remote || has('plan-first')) {
     try {
-      const p = await queue.plan(has('catch-up'))
-      console.log(`planned: ${p.queued} new tiles queued, ${p.deferred} deferred${p.errors.length ? `, errors: ${p.errors.join('; ')}` : ''}`)
+      const p = await queue.plan()
+      console.log(`planned: ${p.queued} new tiles queued, ${p.deferred} deferred`)
+      for (const w of p.warnings ?? []) console.log(`note: ${w}`)
+      if (p.errors.length) {
+        process.exitCode = 1
+        console.error(`::error::Laser tiles not planned (retried next run): ${p.errors.join('; ')}`)
+      }
     } catch (e: any) {
-      console.error(`plan failed (continuing): ${e?.message ?? e}`)
+      process.exitCode = 1
+      console.error(`::error::plan failed (continuing): ${e?.message ?? e}`)
     }
   }
   let done = 0
@@ -159,6 +165,10 @@ async function run() {
       } catch (e: any) {
         console.error(`✗ ${claimed.tile.tile_name}: ${e?.message ?? e}`)
         await queue.fail(claimed.tile, String(e?.message ?? e)).catch(() => {})
+        if (claimed.tile.attempts >= MAX_TILE_ATTEMPTS) {
+          process.exitCode = 1
+          console.error(`::error::Tile ${claimed.tile.tile_name} failed ${claimed.tile.attempts} times; it gets one more try a day`)
+        }
       }
     }
   }))
