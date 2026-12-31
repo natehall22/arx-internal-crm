@@ -36,12 +36,12 @@ const seed = () => ({
 let n = 1000
 const makeDb = (over: object = {}) => createFakeDb({ ...seed(), ...over } as never, { idFactory: () => id(n++), unique: { hq_accounts: [{ name: 'org', cols: ['org_id'] }, { name: 'request', cols: ['request_id'] }] } })
 /** What the database fills in by itself and the fake does not: `created_at`, and a blank in every column left out. */
-const BLANK = Object.fromEntries('org_id request_id start_date price_cents contact_name contact_email contact_phone moved_on set_up_on trained_on first_bill_on already_on ended_on'.split(' ').map((c) => [c, null]))
+const BLANK = Object.fromEntries('org_id request_id start_date price_cents contact_name contact_email contact_phone moved_on set_up_on trained_on first_bill_on already_on ended_on back_on'.split(' ').map((c) => [c, null]))
 function client(db: ReturnType<typeof makeDb>): SupabaseClient {
   const real = db.client as unknown as SupabaseClient
   return new Proxy(real, { get: (t, k) => (k !== 'from' ? Reflect.get(t, k) : (table: string) => {
     const q = t.from(table)
-    if (table.startsWith('hq_')) { const insert = q.insert.bind(q); q.insert = ((row: object) => insert({ ...(table === 'hq_accounts' ? BLANK : {}), created_at: NOW.toISOString(), ...row } as never)) as never }
+    if (table.startsWith('hq_')) { const insert = q.insert.bind(q); q.insert = ((row: object) => insert({ ...(table === 'hq_accounts' ? BLANK : table === 'hq_notes' ? { version: 1 } : {}), created_at: NOW.toISOString(), ...row } as never)) as never }
     return q
   }) }) as SupabaseClient
 }
@@ -96,7 +96,7 @@ describe('what HQ writes', () => {
     expect(await saveCard(admin, by, PRECISION, { price: '399', start_date: '2027-01-04', moved_on: '2027-01-02' }, NOW)).toMatchObject({ ok: true })
     expect(await addNote(admin, by, ARX, { id: id(50), kind: 'ask', body: 'A bigger font', happened_on: '2027-02-09' }, NOW)).toEqual({ ok: true })
     expect(await setAskDone(admin, by, ARX, id(50), true, NOW)).toEqual({ ok: true })
-    expect(await correctNote(admin, by, ARX, { id: id(50), change_id: id(51), was: { body: 'A bigger font', happened_on: '2027-02-09' }, body: 'A bigger font on the day sheet', happened_on: '2027-02-08' }, NOW)).toEqual({ ok: true })
+    expect(await correctNote(admin, by, ARX, { id: id(50), change_id: id(51), version: 1, body: 'A bigger font on the day sheet', happened_on: '2027-02-08' }, NOW)).toEqual({ ok: true })
     expect(await saveCard(admin, by, ARX, { ended_on: '2027-02-10' }, NOW)).toMatchObject({ ok: true })
     expect(await saveCard(admin, by, ARX, { orgId: null }, NOW)).toMatchObject({ ok: true })
     expect(await addRequest(admin, 'by_hand', { id: id(60), name: 'Sam Lee', company: 'Lee Lawn', phone: '555-0100' })).toEqual({ ok: true })
@@ -142,7 +142,7 @@ describe('what HQ writes', () => {
     expect(await closeRequest(admin, by, id(60), NOW)).toMatchObject({ status: 409 })
   })
   it('tied to the wrong CRM: untied and tied again, by whichever address the page had', async () => {
-    const db = makeDb({ hq_accounts: [{ id: id(70), org_id: null, request_id: id(60), name: 'Lee Lawn', price_cents: 39900, start_date: null, contact_name: null, contact_email: null, contact_phone: null, moved_on: null, set_up_on: null, trained_on: null, first_bill_on: null, already_on: null, ended_on: null, created_at: NOW.toISOString() }] })
+    const db = makeDb({ hq_accounts: [{ id: id(70), org_id: null, request_id: id(60), name: 'Lee Lawn', price_cents: 39900, start_date: null, contact_name: null, contact_email: null, contact_phone: null, moved_on: null, set_up_on: null, trained_on: null, first_bill_on: null, already_on: null, ended_on: null, back_on: null, created_at: NOW.toISOString() }] })
     const admin = client(db)
     const card = () => db.tables.hq_accounts.find((a) => a.id === id(70))!
     expect(await saveCard(admin, by, id(70), { orgId: ARX }, NOW)).toEqual({ ok: true, key: id(70) })
@@ -176,13 +176,42 @@ describe('what HQ writes', () => {
     expect([ended.flags, ended.html.includes('Past customers (1)'), ended.html.includes('Customers (1)')]).toEqual([0, true, true])
     expect(db.tables.orgs).toEqual(seed().orgs)
     await saveCard(admin, by, PRECISION, { ended_on: null }, NOW)
+    // The same day: a wrong tap, and everything is as it was, the late call included.
     expect(await home()).toEqual(before)
+    expect(db.tables.hq_accounts[0].back_on).toBeNull()
+    // A month later: they really came back, and their calls start afresh.
+    await saveCard(admin, by, PRECISION, { ended_on: '2027-02-10' }, NOW)
+    await saveCard(admin, by, PRECISION, { ended_on: null }, new Date('2027-07-20T17:00:00Z'))
+    expect(db.tables.hq_accounts[0]).toMatchObject({ ended_on: null, back_on: '2027-07-20' })
+    const again = (await loadCustomers(admin, new Date('2027-07-20T17:00:00Z'))).customers.find((x) => x.name === 'Precision')!
+    expect([again.nextCallOn, again.flags.some((f) => f.kind === 'call')]).toEqual(['2027-08-20', false])
+  })
+  it('a very long note is corrected without its words in the web address; a tab opened before that is refused', async () => {
+    const db = makeDb()
+    const real = client(db)
+    const filters: unknown[] = []
+    const admin = new Proxy(real, { get: (t, k) => (k !== 'from' ? Reflect.get(t, k) : (table: string) => {
+      const q = t.from(table)
+      const update = q.update.bind(q)
+      q.update = ((row: never) => { const u = update(row); const eq = u.eq.bind(u); u.eq = ((c: never, v: never) => { filters.push(v); return eq(c, v) }) as never; return u }) as never
+      return q
+    }) }) as SupabaseClient
+    const long = '“It’s fine” 👍 '.repeat(250)
+    await addNote(admin, by, ARX, { id: id(90), kind: 'note', body: long, happened_on: '2027-02-08' }, NOW)
+    const fix = { id: id(90), change_id: id(91), version: 1, body: `${long}!`, happened_on: '2027-02-08' }
+    expect(await correctNote(admin, by, ARX, fix, NOW)).toEqual({ ok: true })
+    expect(filters.length).toBeGreaterThan(0)
+    expect(Math.max(...filters.map((f) => String(f).length))).toBeLessThan(40)
+    expect(db.tables.hq_notes[0]).toMatchObject({ body: `${long}!`, version: 2 })
+    expect(await correctNote(admin, by, ARX, { ...fix, change_id: id(92), body: 'From the old tab' }, NOW)).toMatchObject({ status: 409 })
+    expect(await correctNote(admin, by, ARX, { ...fix, change_id: id(92), version: undefined, body: 'No version' }, NOW)).toMatchObject({ status: 409 })
+    expect(db.tables.hq_notes).toHaveLength(2)
   })
   it('a corrected note keeps its old words, once; a stale screen and a change line are refused', async () => {
     const db = makeDb()
     const admin = client(db)
     await addNote(admin, by, ARX, { id: id(80), kind: 'call', body: 'Old words', happened_on: '2027-02-08' }, NOW)
-    const fix = { id: id(80), change_id: id(81), was: { body: 'Old words', happened_on: '2027-02-08' }, body: 'New words', happened_on: '2027-02-07' }
+    const fix = { id: id(80), change_id: id(81), version: 1, body: 'New words', happened_on: '2027-02-07' }
     expect([await correctNote(admin, by, ARX, fix, NOW), await correctNote(admin, by, ARX, fix, NOW)]).toEqual([{ ok: true }, { ok: true }])
     expect(db.tables.hq_notes.map((x) => [x.kind, x.body, x.happened_on])).toEqual([['call', 'New words', '2027-02-07'], ['change', 'Corrected the check-in call. Before, on Feb 8, 2027: Old words', '2027-02-10']])
     expect(await correctNote(admin, by, ARX, { ...fix, change_id: id(82), body: 'Other' }, NOW)).toMatchObject({ status: 409 })

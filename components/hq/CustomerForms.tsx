@@ -140,17 +140,25 @@ export function EndCustomer({ cardKey, name, endedOn, today, locked }: { cardKey
   )
 }
 
+/** As tall as the words in it, when it opens and while typing: the sheet scrolls, never the box. */
+function fitToWords(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.style.height = 'auto'
+  // Plus the border, which scrollHeight leaves out.
+  el.style.height = `${el.scrollHeight + 2}px`
+}
+
 /** Put a note's day or words right. The old words stay in the history. */
-export function CorrectNote({ customerKey, note, today }: { customerKey: string; note: { id: string; body: string; happened_on: string }; today: string }) {
+export function CorrectNote({ customerKey, note, today }: { customerKey: string; note: { id: string; body: string; happened_on: string; version: number }; today: string }) {
   const router = useRouter()
-  // What was on screen when it was opened, and one id for this correction: a second try never writes the history twice.
-  const [open, setOpen] = useState<{ changeId: string; was: { body: string; happened_on: string } } | null>(null)
+  // The version on screen when it was opened, and one id for this correction: a second try never writes the history twice.
+  const [open, setOpen] = useState<{ changeId: string; version: number } | null>(null)
   const [body, setBody] = useState('')
   const [day, setDay] = useState('')
   async function save(): Promise<string | null> {
     if (!open) return null
     try {
-      const res = await fetch(`${api(customerKey)}/notes`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: note.id, change_id: open.changeId, was: open.was, body, happened_on: day }) })
+      const res = await fetch(`${api(customerKey)}/notes`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: note.id, change_id: open.changeId, version: open.version, body, happened_on: day }) })
       if (res.status === 401) window.location.assign('/hq/login')
       if (!res.ok) return String(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not save. Try again.')
       router.refresh()
@@ -161,11 +169,11 @@ export function CorrectNote({ customerKey, note, today }: { customerKey: string;
   }
   return (
     <>
-      <Button variant="ghost" size="sm" aria-label="Correct this" onClick={() => { const was = { body: note.body, happened_on: note.happened_on }; setBody(was.body); setDay(was.happened_on); setOpen({ changeId: crypto.randomUUID(), was }) }}>Edit</Button>
+      <Button variant="ghost" size="sm" aria-label="Correct this" onClick={() => { setBody(note.body); setDay(note.happened_on); setOpen({ changeId: crypto.randomUUID(), version: note.version }) }}>Edit</Button>
       {open ? (
         <Sheet title="Put it right" save={save} onClose={() => setOpen(null)}>
           <Field label="Day">{(p) => <Input {...p} type="date" max={today} value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
-          <Field label="What was said">{(p) => <Textarea {...p} value={body} maxLength={4000} onChange={(e) => setBody(e.target.value)} />}</Field>
+          <Field label="What was said">{(p) => <Textarea {...p} ref={fitToWords} className="resize-none overflow-hidden" value={body} maxLength={4000} onChange={(e) => { setBody(e.target.value); fitToWords(e.target) }} />}</Field>
         </Sheet>
       ) : null}
     </>

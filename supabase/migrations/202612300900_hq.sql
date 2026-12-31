@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS public.hq_accounts (
   already_on date NULL,
   -- No longer a customer since this day. HQ's own mark: it changes nothing at the company, and clearing it brings the card back.
   ended_on date NULL,
+  -- The day they came back after that: check-in calls count from here again.
+  back_on date NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by text NOT NULL
 );
@@ -66,6 +68,8 @@ CREATE TABLE IF NOT EXISTS public.hq_notes (
   kind text NOT NULL CHECK (kind IN ('call', 'note', 'ask', 'change')),
   body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4500),
   happened_on date NOT NULL,
+  -- Goes up with each correction, so a screen opened before it cannot save over it.
+  version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by text NOT NULL,
   -- Only for 'ask': when we were done with it.

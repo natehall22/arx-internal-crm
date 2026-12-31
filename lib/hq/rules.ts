@@ -21,7 +21,7 @@ export type Flag = { kind: 'call' | 'bill' | 'setup' | 'quiet'; text: string }
 
 export type CustomerState = {
   /** null = no HQ card yet (a company nobody has filled in here). */
-  card: { startDate: string | null; steps: SetupDays; madeOn: string; lastCallOn: string | null; /** Was already running when the card was made. */ alreadyOn: string | null; /** No longer a customer since. */ endedOn: string | null } | null
+  card: { startDate: string | null; steps: SetupDays; madeOn: string; lastCallOn: string | null; /** Was already running when the card was made. */ alreadyOn: string | null; /** No longer a customer since. */ endedOn: string | null; /** Came back on, after having left. */ backOn: string | null } | null
   /** null = their CRM is not made yet. */
   usage: { people: number; peopleLately: number; lastUsedOn: string | null } | null
 }
@@ -31,11 +31,11 @@ export const daysBetween = (from: string, to: string): number => Math.round((Dat
 /**
  * The next check-in call: a month after the last one (or after the start date) for the first 12 months, then three months. A call before
  * the start date does not move it. Calls that fell due before the card was made are nobody's debt: the first one counted is the first due
- * on or after that day. No start date = none planned.
+ * on or after that day. For someone who left and came back it counts from the day they came back. No start date = none planned.
  */
-export function nextCallOn(startDate: string | null, lastCallOn: string | null, madeOn: string): string | null {
+export function nextCallOn(startDate: string | null, lastCallOn: string | null, madeOn: string, backOn: string | null = null): string | null {
   if (!startDate) return null
-  const from = lastCallOn && lastCallOn > startDate ? lastCallOn : startDate
+  const from = [lastCallOn, backOn].reduce<string>((last, d) => (d && d > last ? d : last), startDate)
   const quarterlyFrom = addMonthsYmd(startDate, 12)
   let next = from
   // Always counted from `from`, so the 31st stays the 31st after a short month.
@@ -65,7 +65,7 @@ export function flagsFor(state: CustomerState, today: string): Flag[] {
   const step = card ? openStep(card.steps, card.alreadyOn) : null
   const started = !!card?.startDate && card.startDate <= today
   if (card) {
-    const call = nextCallOn(card.startDate, card.lastCallOn, card.madeOn)
+    const call = nextCallOn(card.startDate, card.lastCallOn, card.madeOn, card.backOn)
     if (call && call <= today) out.push({ kind: 'call', text: call === today ? 'Check-in call today' : `Check-in call is ${days(daysBetween(call, today))} late` })
     if (step?.key === 'first_bill_on') {
       // Only the bill is left: it waits for the start date, then it is due.
@@ -73,7 +73,7 @@ export function flagsFor(state: CustomerState, today: string): Flag[] {
     } else if (step && started) {
       out.push({ kind: 'setup', text: `Already started, still to do: ${step.label.toLowerCase()}` })
     } else if (step) {
-      const lastMove = SETUP_STEPS.reduce((last, s) => { const d = card.steps[s.key]; return d && d > last ? d : last }, card.madeOn)
+      const lastMove = SETUP_STEPS.reduce((last, s) => { const d = card.steps[s.key]; return d && d > last ? d : last }, card.backOn && card.backOn > card.madeOn ? card.backOn : card.madeOn)
       const still = daysBetween(lastMove, today)
       if (still >= STUCK_DAYS) out.push({ kind: 'setup', text: `Setup has not moved for ${days(still)}: ${step.label.toLowerCase()}` })
     }

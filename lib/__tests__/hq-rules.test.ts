@@ -3,7 +3,7 @@ import { flagsFor, isDay, nextCallOn, parsePrice, priceLabel, setupLabel, type C
 const none: SetupDays = { moved_on: null, set_up_on: null, trained_on: null, first_bill_on: null }
 const done: SetupDays = { moved_on: '2026-12-20', set_up_on: '2026-12-22', trained_on: '2026-12-29', first_bill_on: '2027-01-04' }
 /** `lately` follows the last day used unless a test says otherwise, as the counts do. */
-const state = (card: Partial<NonNullable<CustomerState['card']>> | null, lastUsedOn: string | null = '2027-01-10', people = 3, peopleLately = 0): CustomerState => ({ card: card && { startDate: '2027-01-04', steps: done, madeOn: '2026-12-15', lastCallOn: null, alreadyOn: null, endedOn: null, ...card }, usage: { people, peopleLately, lastUsedOn } })
+const state = (card: Partial<NonNullable<CustomerState['card']>> | null, lastUsedOn: string | null = '2027-01-10', people = 3, peopleLately = 0): CustomerState => ({ card: card && { startDate: '2027-01-04', steps: done, madeOn: '2026-12-15', lastCallOn: null, alreadyOn: null, endedOn: null, backOn: null, ...card }, usage: { people, peopleLately, lastUsedOn } })
 const kinds = (s: CustomerState, today: string) => flagsFor(s, today).map((f) => f.kind)
 
 describe('the next check-in call', () => {
@@ -62,6 +62,14 @@ describe('what needs us', () => {
   it('started, and nobody was ever added', () => {
     expect(flagsFor(state({}, null, 0), '2027-01-04')).toEqual([{ kind: 'quiet', text: 'Nobody has been added to their CRM yet' }])
     expect(kinds(state({ steps: { ...done, first_bill_on: null } }, null, 0), '2027-01-03')).not.toContain('quiet')
+  })
+  it('left and came back: calls and setup count from the day they came back, not from the last call', () => {
+    const back = { startDate: '2026-01-04', lastCallOn: '2026-09-10', backOn: '2027-02-10' }
+    expect(flagsFor(state(back, '2027-02-10', 3, 3), '2027-02-10')).toEqual([])
+    expect(nextCallOn('2026-01-04', '2026-09-10', '2025-12-15', '2027-02-10')).toBe('2027-05-10') // past its first year: quarterly
+    expect(nextCallOn('2026-09-04', '2026-09-10', '2026-08-15', '2027-02-10')).toBe('2027-03-10')
+    expect(nextCallOn('2026-09-04', '2027-02-20', '2026-08-15', '2027-02-10')).toBe('2027-03-20') // a call since then leads again
+    expect(kinds(state({ ...back, startDate: null, steps: { ...done, first_bill_on: null, trained_on: null } }, '2027-02-10', 3, 3), '2027-02-11')).toEqual([])
   })
   it('no longer a customer: nothing is said about them, whatever is late', () => {
     expect(flagsFor(state({ endedOn: '2027-01-20', steps: none }, null, 0), '2027-06-01')).toEqual([])

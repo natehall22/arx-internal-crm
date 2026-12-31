@@ -53,7 +53,7 @@ function CustomerCard({ c }: { c: HqCustomer }) {
             </div>
             <span className="flex flex-wrap gap-1.5">
               {c.flags.map((f) => <Badge key={f.kind} tone={FLAG_LOOK[f.kind].tone}>{FLAG_LOOK[f.kind].label}</Badge>)}
-              {c.flags.length === 0 && c.account?.start_date && c.facts ? <Badge tone="success">All good</Badge> : null}
+              {c.flags.length > 0 || !c.account ? null : c.setup !== 'Done' ? <Badge tone="info">Setting up</Badge> : c.account.start_date && c.facts ? <Badge tone="success">All good</Badge> : null}
               {c.openAsks > 0 ? <Badge tone="info">{c.openAsks} asked for</Badge> : null}
             </span>
           </div>

@@ -28,12 +28,13 @@ export type HqAccount = SetupDays & {
   contact_phone: string | null
   already_on: string | null
   ended_on: string | null
+  back_on: string | null
   created_at: string
 }
-export type HqNote = { id: string; account_id: string; kind: 'call' | 'note' | 'ask' | 'change'; body: string; happened_on: string; created_at: string; created_by: string; done_at: string | null; done_by: string | null }
+export type HqNote = { id: string; account_id: string; kind: 'call' | 'note' | 'ask' | 'change'; body: string; happened_on: string; version: number; created_at: string; created_by: string; done_at: string | null; done_by: string | null }
 export type HqRequest = { id: string; source: 'website' | 'by_hand'; name: string; company: string; email: string | null; phone: string | null; details: string | null; created_at: string }
 
-const ACCOUNT_COLUMNS = 'id, org_id, name, start_date, price_cents, contact_name, contact_email, contact_phone, moved_on, set_up_on, trained_on, first_bill_on, already_on, ended_on, created_at'
+const ACCOUNT_COLUMNS = 'id, org_id, name, start_date, price_cents, contact_name, contact_email, contact_phone, moved_on, set_up_on, trained_on, first_bill_on, already_on, ended_on, back_on, created_at'
 
 export type Refused = { ok: false; status: number; error: string }
 type Done<T = object> = ({ ok: true } & T) | Refused
@@ -86,10 +87,10 @@ export async function loadCustomers(admin: SupabaseClient, now: Date = new Date(
     const lastCallOn = a ? lastCall.get(a.id) ?? null : null
     const madeOn = a ? ymdInZone(new Date(a.created_at), DEFAULT_TIMEZONE) : ''
     const state = {
-      card: a ? { startDate: a.start_date, steps: a, madeOn, lastCallOn, alreadyOn: a.already_on, endedOn: a.ended_on } : null,
+      card: a ? { startDate: a.start_date, steps: a, madeOn, lastCallOn, alreadyOn: a.already_on, endedOn: a.ended_on, backOn: a.back_on } : null,
       usage: f ? { people: f.people, peopleLately: f.peopleLately, lastUsedOn: f.lastUsedAt ? ymdInZone(new Date(f.lastUsedAt), DEFAULT_TIMEZONE) : null } : null,
     }
-    return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: ready ? setupLabel(state) : 'Not set up yet', lastCallOn, nextCallOn: a && !a.ended_on ? nextCallOn(a.start_date, lastCallOn, madeOn) : null, openAsks: a ? asks.get(a.id) ?? 0 : 0, flags: flagsFor(state, today) }
+    return { key: f?.orgId ?? a!.id, name: f?.name ?? a!.name, facts: f, account: a, setup: ready ? setupLabel(state) : 'Not set up yet', lastCallOn, nextCallOn: a && !a.ended_on ? nextCallOn(a.start_date, lastCallOn, madeOn, a.back_on) : null, openAsks: a ? asks.get(a.id) ?? 0 : 0, flags: flagsFor(state, today) }
   }
   const byOrg = new Map(accounts.filter((a) => a.org_id).map((a) => [a.org_id as string, a]))
   const known = new Set(facts.map((f) => f.orgId))
@@ -99,7 +100,7 @@ export async function loadCustomers(admin: SupabaseClient, now: Date = new Date(
 }
 
 export async function loadNotes(admin: SupabaseClient, accountId: string): Promise<HqNote[]> {
-  const { data, error } = await admin.from('hq_notes').select('id, account_id, kind, body, happened_on, created_at, created_by, done_at, done_by').eq('account_id', accountId).order('happened_on', { ascending: false }).order('created_at', { ascending: false }).limit(300)
+  const { data, error } = await admin.from('hq_notes').select('id, account_id, kind, body, happened_on, version, created_at, created_by, done_at, done_by').eq('account_id', accountId).order('happened_on', { ascending: false }).order('created_at', { ascending: false }).limit(300)
   if (error && !isMissingTable(error)) throw new Error(`hq notes: ${error.message}`)
   return (data as HqNote[] | null) ?? []
 }
@@ -191,6 +192,8 @@ export async function saveCard(admin: SupabaseClient, by: HqPerson, key: unknown
   if (changed.length === 0 && !relink) return { ok: true, key: account.id }
   const patch: Record<string, unknown> = Object.fromEntries(changed.map((w) => [w.column, w.value]))
   if (relink) patch.org_id = company?.orgId ?? null
+  // Coming back starts their calls afresh. Taken back the same day it was only a wrong tap, and everything is as it was.
+  if (patch.ended_on === null && account.ended_on !== hqToday(now)) patch.back_on = hqToday(now)
   // org-scope-ok: HQ's own card, by its id
   const saving = admin.from('hq_accounts').update(patch).eq('id', account.id)
   // A link is changed only from what was just read, so two people at once can't undo each other unseen.
@@ -230,12 +233,11 @@ export async function addNote(admin: SupabaseClient, by: HqPerson, key: unknown,
 const NOTE_NAME = { call: 'the check-in call', note: 'the note', ask: 'what they asked for' } as const
 
 /**
- * Put a note's day or words right. `was` is what the person saw when they opened it: if somebody changed it since, nothing is saved. The old
+ * Put a note's day or words right. `version` is the one the person had open: if somebody corrected it since, nothing is saved. The old
  * words go into the history FIRST (`change_id`, one per opened form, so a second try adds no second line), and only then are they replaced.
  */
 export async function correctNote(admin: SupabaseClient, by: HqPerson, key: unknown, input: Record<string, unknown>, now: Date = new Date()): Promise<Done> {
   const { id, change_id: changeId, happened_on: on } = input
-  const was = (input.was ?? {}) as { body?: unknown; happened_on?: unknown }
   if (!isId(id) || !isId(changeId)) return no(400, 'Invalid request')
   const body = text(input.body, 4000)
   if (!body) return no(400, body === undefined ? 'That is too long' : 'Write something first')
@@ -243,15 +245,15 @@ export async function correctNote(admin: SupabaseClient, by: HqPerson, key: unkn
   if (on > hqToday(now)) return no(400, 'That day has not come yet')
   const card = await cardFor(admin, by, key, false)
   if (!card.ok) return card
-  const { data, error } = await admin.from('hq_notes').select('id, kind, body, happened_on').eq('id', id).eq('account_id', card.account.id).maybeSingle()
+  const { data, error } = await admin.from('hq_notes').select('id, kind, body, happened_on, version').eq('id', id).eq('account_id', card.account.id).maybeSingle()
   if (error) return dbRefusal('note not readable', error)
-  const note = data as Pick<HqNote, 'id' | 'kind' | 'body' | 'happened_on'> | null
+  const note = data as Pick<HqNote, 'id' | 'kind' | 'body' | 'happened_on' | 'version'> | null
   if (!note || note.kind === 'change') return no(404, 'Not found')
   if (note.body === body && note.happened_on === on) return { ok: true }
-  if (note.body !== was.body || note.happened_on !== was.happened_on) return no(409, 'Somebody changed this a moment ago. Open the page again.')
+  if (note.version !== input.version) return no(409, 'Somebody changed this a moment ago. Open the page again.')
   const kept = await admin.from('hq_notes').insert({ id: changeId, account_id: card.account.id, kind: 'change', body: `Corrected ${NOTE_NAME[note.kind]}. Before, on ${dayLabel(note.happened_on)}: ${note.body}`, happened_on: hqToday(now), created_by: by.name })
   if (kept.error && kept.error.code !== '23505') return dbRefusal('old words not kept', kept.error)
-  const saved = await admin.from('hq_notes').update({ body, happened_on: on }).eq('id', id).eq('account_id', card.account.id).eq('body', note.body).eq('happened_on', note.happened_on).select('id')
+  const saved = await admin.from('hq_notes').update({ body, happened_on: on, version: note.version + 1 }).eq('id', id).eq('account_id', card.account.id).eq('version', note.version).select('id')
   if (saved.error) return dbRefusal('note not corrected', saved.error)
   return saved.data?.length ? { ok: true } : no(409, 'Somebody changed this a moment ago. Open the page again.')
 }
