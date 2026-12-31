@@ -10,7 +10,8 @@ import { BoardColumns, type BoardColumn } from '@/components/ui/board'
 import { TradeChip, TradeDot } from '@/components/ui/trade-chip'
 import { useState } from 'react'
 
-import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
+import { COLLECT_STAGE_SOFT_CLASS, alertClass, statusClass, type StatusKey } from '@/lib/color-code'
+import { useBoxColors } from '@/components/ui/box-symbol'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
@@ -463,6 +464,9 @@ export function WorkList({
 }) {
   // The table's own order (date or price); off = most urgent first, as the board.
   const [sort, setSort] = useState<{ by: 'date' | 'price'; down: boolean } | null>(null)
+  // Category colors on: the To collect stage is orange.
+  const softColors = useBoxColors()
+  const stageBar = (key: WorkGroupKey) => (softColors && key === 'to_collect' ? COLLECT_STAGE_SOFT_CLASS : statusClass(STAGE_STATUS[key]).solid)
   const sorted = (jobs: OpsBoardJob[]) => {
     if (!sort || view !== 'list') return jobs
     const key = (j: OpsBoardJob) => (sort.by === 'date' ? (j.scheduled_date ?? '') : Number(j.sale_amount ?? 0))
@@ -505,7 +509,7 @@ export function WorkList({
         label: stageLabel(g),
         emptyLine: EMPTY_LINE[g.key],
         note: STAGE_NOTE[g.key],
-        color: statusClass(STAGE_STATUS[g.key]).solid,
+        color: stageBar(g.key),
         count: g.jobs.length,
         total: shownTotal(g),
         fold: g.key === 'done' ? { open: doneOpen, onToggle: onDoneToggle, note: doneNote(doneOlder) } : undefined,
@@ -517,7 +521,7 @@ export function WorkList({
   const layout = view === 'board' ? 'card' : 'row'
   const heading = (g: WorkGroup<OpsBoardJob>) => (
     <>
-      <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', statusClass(STAGE_STATUS[g.key]).solid)} />
+      <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', stageBar(g.key))} />
       {stageLabel(g)}
       <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{g.jobs.length}</span>
       {shownTotal(g) ? <span data-testid="column-total" className="text-ui-sm font-medium tabular-nums">{shownTotal(g)}</span> : null}

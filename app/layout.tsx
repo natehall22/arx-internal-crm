@@ -20,7 +20,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
 import { loadRequestOrgBootstrap } from '@/lib/org-bootstrap-server'
-import { loadRequestColorVars, loadRequestLookStyle, loadRequestViewerId } from '@/lib/company-look-server'
+import { loadRequestColorVars, loadRequestLookStyle, loadRequestViewerId, loadRequestSoftColors } from '@/lib/company-look-server'
+import { BoxColorsProvider } from '@/components/ui/box-symbol'
 import { themeScript } from '@/lib/theme-mode'
 
 /** Inter, served from this app (no other host), so Windows and Android draw the same design as a Mac. */
@@ -112,7 +113,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [orgBootstrap, lookVars, viewerId, colorVars] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle(), loadRequestViewerId(), loadRequestColorVars()])
+  const [orgBootstrap, lookVars, viewerId, colorVars, softColors] = await Promise.all([loadRequestOrgBootstrap(), loadRequestLookStyle(), loadRequestViewerId(), loadRequestColorVars(), loadRequestSoftColors()])
   const htmlVars = { ...lookVars, ...colorVars }
   const beforePaint = themeScript(viewerId)
   // A light-sidebar look (Pearl & Sage) has its own shapes and font (lib/company-look.ts, app/globals.css).
@@ -121,7 +122,7 @@ export default async function RootLayout({
     // The company's look (lib/company-look.ts): CSS variables for the signed-in company, server-rendered (no flash). Plain = none.
     <html lang="en" data-look={Object.keys(lookVars).length > 0 ? 'themed' : undefined} style={Object.keys(htmlVars).length > 0 ? (htmlVars as React.CSSProperties) : undefined}
       // The person's theme is set on <html> before the first paint (lib/theme-mode.ts), so React must accept the attribute.
-      data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} suppressHydrationWarning>
+      data-uid={viewerId ?? undefined} data-look-shape={softShape ? 'soft' : undefined} data-box-colors={softColors ? 'soft' : undefined} suppressHydrationWarning>
       <head>
         {beforePaint && <script dangerouslySetInnerHTML={{ __html: beforePaint }} />}
         <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -132,6 +133,7 @@ export default async function RootLayout({
       <body className={`${inter.variable} overscroll-none`}>
         <SupportBanner />
         <OrgBootstrapProvider value={orgBootstrap}>
+        <BoxColorsProvider on={softColors}>
         {children}
         <ServiceWorkerRegistration />
         <InAppHistoryTracker />
@@ -144,6 +146,7 @@ export default async function RootLayout({
           <SetterFeedbackPrompt />
           <DailyWelcome />
         </SessionOnly>
+        </BoxColorsProvider>
         </OrgBootstrapProvider>
       </body>
     </html>

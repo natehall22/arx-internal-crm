@@ -22,22 +22,25 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
   const [draft, setDraft] = useState<CompanyLook>(initial)
   const [saving, setSaving] = useState(false)
   const colors = { ...CUSTOM_DEFAULTS, ...Object.fromEntries(COLOR_FIELDS.map((f) => [f.key, draft[f.key]]).filter(([, v]) => v)) } as Record<'primary' | 'accent' | 'card', string>
-  const shown: CompanyLook = draft.preset === 'custom' ? { preset: 'custom', primary: colors.primary, accent: colors.accent, card: colors.card } : { preset: draft.preset }
+  // Category colors with symbols: only a look that draws tints can have them.
+  const softColors = draft.preset !== 'plain' && draft.softColors === true
+  const shown: CompanyLook = { ...(draft.preset === 'custom' ? { preset: 'custom' as const, primary: colors.primary, accent: colors.accent, card: colors.card } : { preset: draft.preset }), ...(softColors ? { softColors: true } : {}) }
   const asked = lookColors(shown)
   const used = themeVars(shown)
   const adjusted = asked && used ? { card: used.card !== asked.card.toLowerCase(), chip: used.primary !== asked.primary.toLowerCase() } : null
-  const savedShown: CompanyLook = saved.preset === 'custom' ? { preset: 'custom', primary: saved.primary ?? CUSTOM_DEFAULTS.primary, accent: saved.accent ?? CUSTOM_DEFAULTS.accent, card: saved.card ?? CUSTOM_DEFAULTS.card } : { preset: saved.preset }
+  const savedShown: CompanyLook = { ...(saved.preset === 'custom' ? { preset: 'custom' as const, primary: saved.primary ?? CUSTOM_DEFAULTS.primary, accent: saved.accent ?? CUSTOM_DEFAULTS.accent, card: saved.card ?? CUSTOM_DEFAULTS.card } : { preset: saved.preset }), ...(saved.preset !== 'plain' && saved.softColors ? { softColors: true } : {}) }
   const dirty = JSON.stringify(shown) !== JSON.stringify(savedShown)
   const themed = shown.preset !== 'plain'
 
   async function save() {
     setSaving(true)
-    const body = { type: 'look', ...shown }
+    // Sent only when it changed, so saving a look alone never writes the switch.
+    const body = { type: 'look', ...shown, ...(softColors !== (saved.softColors === true) ? { softColors } : {}) }
     const res = await fetch('/api/admin/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     setSaving(false)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return toast.error(data.error || 'Could not save')
-    setSaved({ ...saved, ...shown })
+    setSaved({ ...saved, ...shown, softColors })
     toast.success('Saved. Reload a page to see it.')
   }
 
@@ -110,6 +113,13 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
           </div>
           {adjusted?.card ? <p className="text-ui-sm text-ink">Your card color was lightened so text stays dark and easy to read.</p> : null}
           {adjusted?.chip ? <p className="text-ui-sm text-ink">Your main color was darkened so button text stays readable.</p> : null}
+
+          {draft.preset !== 'plain' ? (
+            <label className="flex min-h-tap cursor-pointer items-start gap-3 text-ui-base text-ink">
+              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={softColors} onChange={(e) => setDraft({ ...draft, softColors: e.target.checked })} />
+              <span><span className="font-semibold">Category colors with symbols</span><span className="block text-ui-sm">Each box takes the color and symbol of what it is about, and the job list on a phone gets a shorter layout.</span></span>
+            </label>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-3">
             <Button className="min-h-tap" loading={saving} disabled={!dirty} onClick={() => void save()}>Save look</Button>

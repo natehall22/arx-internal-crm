@@ -123,6 +123,10 @@ export const statusColor = (key: StatusKey, part: Part = 'solid') => hueColor(ST
 /** Plain light hex, only for places CSS variables cannot reach (map marker images, PDFs, email). */
 export const statusHex = (key: StatusKey, part: Part = 'solid') => HUES[STATUSES[key].hue].light[part]
 
+/** With category colors on (lib/company-look.ts `softColorsOn`), the To collect stage is orange, as money owed is. */
+export const COLLECT_STAGE_SOFT = '#c2742b'
+export const COLLECT_STAGE_SOFT_CLASS = 'bg-[#c2742b]'
+
 /* Chart series -------------------------------------------------------------------------------------------------------------- */
 
 export const SERIES_HUES: readonly Hue[] = ['gold', 'blue', 'sage', 'lavender', 'clay', 'teal', 'rose', 'slate']
