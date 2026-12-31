@@ -18,6 +18,7 @@ import { GET } from '@/app/api/coaching/forecast/route'
 import { GET as TREND } from '@/app/api/coaching/trend/route'
 import { GET as GOALS, PUT as SAVE } from '@/app/api/coaching/goals/route'
 import { coachStep, creditedHistory, fewerLine, fewerThanTeam, finishRow, gainLine, monthLine, noStepLine, stepLine, stepTitle, type CoachForecast } from '@/lib/coaching-step'
+import { workOn } from '@/lib/coaching-goal'
 import { learnFunnel, type ForecastHistory, type LearnedStep } from '@/lib/goals-forecast'
 import { lookBack, personFinishRefusal } from '@/lib/sold-outlook'
 
@@ -171,6 +172,89 @@ describe('whose records', () => {
     as('mgr')
     const { body } = await ask('sid')
     expect(body.step).toMatchObject({ key: 'setToSit', against: 'team', gain: { of: 'sits', dollars: null } })
+  })
+})
+
+describe('what the card and the table work from', () => {
+  const table = async () => (await (await TREND(new NextRequest('https://crm.example/api/coaching/trend?lookback=3mo'))).json()) as { shape: string; members: (Row & { workOn?: { label: string; rank: number } })[]; team: Row }
+  it('the team\'s own rates are sent only to someone who sees the team', async () => {
+    db = seed(TEAM())
+    as('mgr')
+    // Ben and Dee sign 4 in 10.
+    expect((await ask('ana')).body.teamRates.sitToSale).toBeCloseTo(0.4, 1)
+    as('ana')
+    expect((await ask('ana')).body.teamRates).toEqual({})
+  })
+  it('a setter\'s goal is worked back with what the team\'s closers sign, not with their own closer\'s rate; phone setters are setters', async () => {
+    db = seed(TEAM(), { custom_roles: [{ id: 'cr', org_id: 'o1', name: 'inside_sales', display_name: 'Inside Sales' }], users: USERS.map((u) => (u.id === 'sid' ? { ...u, role: 'rep', custom_role_id: 'cr' } : u)) })
+    as('mgr')
+    const { body } = await ask('sid')
+    expect(body.kind).toBe('setter')
+    expect(body.teamRates.sitToSale).toBeCloseTo(0.3, 1) // Ana, Ben and Dee together
+    expect((await table()).members.find((m) => m.id === 'sid')!.setter).toBe(true)
+  })
+  it('a setter\'s weekly goal in Sisu is read for the day', async () => {
+    const goal = (id: string, n: number, from: string, to: string | null) => ({ id, org_id: 'o1', user_id: 'sid', weekly_inspections_target: n, weekly_sales_target: null, weekly_revenue_target: null, effective_from: from, effective_to: to })
+    db = seed(TEAM(), { user_incentive_goals: [goal('g1', 5, '2026-01-01', '2026-11-30'), goal('g2', 8, '2026-12-01', null)] })
+    as('mgr')
+    expect((await ask('sid')).body).toMatchObject({ setsPerWeek: 8, sisuGoal: true, goal: null })
+    expect((await ask('ana')).body).toMatchObject({ setsPerWeek: null, sisuGoal: false })
+  })
+  it('a closer is not coached on no-shows a setter booked, only on their own', async () => {
+    const late = (setter: string) => [work('ana', setter, 90, { from: 9, every: 2, sat: (i) => i % 10 < 3, sold: (i) => i % 10 === 0 }), work('ben', 'ben', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: (i) => i % 10 === 0 }), work('dee', 'dee', 90, { from: 9, every: 2, sat: (i) => i % 10 < 7, sold: (i) => i % 10 === 0 })]
+    as('mgr')
+    db = seed(late('sid'))
+    expect((await ask('ana')).body.step).toBeNull()
+    db = seed(late('ana'))
+    expect((await ask('ana')).body.step).toMatchObject({ key: 'setToSit', against: 'team' })
+  })
+  it('the first 20 are counted from the first day, the newest included; visits with no result saved are counted once they are over', async () => {
+    const recent = work('ana', 'sid', 9, { from: 1, every: 1, sat: () => true, sold: () => false })
+    const open = work('ana', 'sid', 6, { from: 12, every: 2, sat: () => false, sold: () => false })
+    open.opportunities.forEach((o) => { o.inspection_outcome = null; o.inspection_outcome_at = null })
+    const today = work('ana', 'sue', 1, { from: 0.1, every: 1, sat: () => false, sold: () => false })
+    today.opportunities[0].inspection_outcome = null
+    db = seed([recent, open, today])
+    as('mgr')
+    const { body } = await ask('ana')
+    expect([body.doneSoFar, body.unsaved]).toEqual([9, 6])
+    expect(body.rates.sitToSale!.rate).toBeNull()
+  })
+  it('the table says for everyone what their own card says, and puts who needs help first', async () => {
+    db = seed(TEAM())
+    for (const viewer of ['mgr', 'admin']) {
+      as(viewer)
+      const { members, shape } = await table()
+      expect(shape).toBe('field')
+      for (const m of members) expect([m.id, m.workOn]).toEqual([m.id, workOn((await ask(m.id as string)).body)])
+      expect(members.find((m) => m.id === 'ana')!.workOn).toEqual({ label: 'Close rate', rank: 0 })
+      expect(members.find((m) => m.id === 'mgr')!.workOn).toEqual({ label: 'First 20 sits: 0 so far', rank: 4 })
+      expect(JSON.stringify(members)).not.toMatch(/dollars|\$/)
+    }
+    // Someone who sees only themselves gets their numbers and no table advice made from others.
+    as('ana')
+    const own = await table()
+    expect(own.members.map((m) => [m.id, m.workOn])).toEqual([['ana', undefined]])
+  })
+  it('nobody signed in 20 or more sits', async () => {
+    db = seed([work('ana', 'sid', 60, { from: 9, every: 2, sat: (i) => i % 2 === 0, sold: () => false })])
+    as('mgr')
+    const { body } = await ask('ana')
+    expect(body.rates.sitToSale!.rate).toBe(0)
+    expect(workOn(body)).toEqual({ label: `None of ${body.rates.sitToSale!.sample} sits signed yet`, rank: 0 })
+  })
+  it('a company that sells by quote: the table counts quotes sent and how many get approved, for a person and the company', async () => {
+    // Cal sent 30, 12 of them approved; Ana sent 3; someone who has left sent 5.
+    const q = (who: string, i: number, yes: boolean) => ({ id: `q-${who}-${i}`, org_id: 'o1', opportunity_id: `d-${who}-${i}`, status: yes ? 'accepted' : 'sent', sent_at: iso(40 + i), accepted_at: yes ? iso(38 + i) : null, created_by: null })
+    const proposals = [...Array.from({ length: 30 }, (_, i) => q('cal', i, i < 12)), ...Array.from({ length: 3 }, (_, i) => q('ana', i, false)), ...Array.from({ length: 5 }, (_, i) => q('gone', i, false))]
+    db = seed([], { orgs: [{ id: 'o1', timezone: 'America/New_York', plan_entitlements: null, settings: { profile: { id: 'lawn_landscape', version: 6 } } }], proposals, opportunities: proposals.map((x) => ({ id: x.opportunity_id, org_id: 'o1', owner_user_id: x.id.split('-')[1], created_at: x.sent_at, inspection_outcome: null, inspection_outcome_at: null })) })
+    as('admin')
+    const body = await table()
+    const cal = body.members.find((m) => m.id === 'cal')!
+    expect(body.shape).toBe('quotes')
+    expect(cal).toMatchObject({ quotes: 30, close: { rate: 0.4, sample: 30 } })
+    expect(body.team).toMatchObject({ quotes: 38, close: { sample: 38 } })
+    expect(cal.workOn).toEqual(workOn((await ask('cal')).body))
   })
 })
 
@@ -397,15 +481,16 @@ describe('the one step', () => {
     expect(`${stepTitle(s, W)}: ${stepLine(s, W)} ${gainLine(s, W)}`).toBe('Close rate: 20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days). The newest are left out: they are still being decided. Matching the team is about 2.5 more sales a month ($30,000), if the rest stays the same.')
   })
   it('a gap no bigger than chance is not a step, nor is being ahead; both were compared', () => {
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, compared: ['team'] })
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.6, 60)], team: [step('sitToSale', 0.3, 100)] }).step).toBeNull()
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.3, 25)], team: [step('sitToSale', 0.36, 40)] })).toEqual({ step: null, ahead: null, compared: ['team'] })
+    // Clearly ahead is said as what goes well, by the same test.
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.6, 60)], team: [step('sitToSale', 0.3, 100)] })).toMatchObject({ step: null, ahead: { key: 'sitToSale', against: 'team', now: { value: 0.6 }, then: { value: 0.3 } } })
   })
   it('nothing compared is "too early", never "fine"', () => {
     const none = { step: null, words: W, empty: false }
     expect(noStepLine({ ...none, compared: [], thin: [{ key: 'setToSit', sample: 8 }] })).toBe('Too early to tell. Only 8 sets in the last year have a result saved; a rate takes 20.')
-    expect(noStepLine({ ...none, compared: [], thin: [] })).toBe('Too early to tell. There is no earlier rate and no team to compare with yet.')
+    expect(noStepLine({ ...none, compared: [], thin: [] })).toBe('There is no earlier rate and no team to compare with yet.')
     expect(noStepLine({ ...none, compared: ['team', 'past'], thin: [] })).toBe('Not clearly behind the team or their own past.')
-    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, compared: [] })
+    expect(coachStep({ ...base, steps: [step('sitToSale', 0.1, 40)] })).toEqual({ step: null, ahead: null, compared: [] })
   })
   it('without a close rate the gain is said in sits, never made up in sales or dollars', () => {
     const s = coachStep({ ...base, steps: [step('setToSit', 0.4, 60), step('sitToSale', null, 9)], team: [step('setToSit', 0.8, 90)] }).step!

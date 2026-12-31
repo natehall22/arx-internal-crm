@@ -3,7 +3,7 @@
 import { seriesColor } from '@/lib/color-code'
 import { CLOSE_RATE_NOTE, closeRateText, type CloseRate } from '@/lib/coaching-rate'
 import type { CoachingSeries } from '@/lib/coaching-trend'
-import type { CoachingGoals } from '@/lib/coaching-goal'
+import type { CoachingGoals, WorkOn } from '@/lib/coaching-goal'
 import { PersonMonth, type KeptMonth } from '@/components/coaching/PersonMonth'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,11 @@ type Lookback = '4w' | '2mo' | '3mo' | '6mo' | '12mo' | 'ytd' | 'prev_quarter'
 type MemberTrend = CoachingSeries & {
   /** Matched sit by sit (lib/coaching-rate.ts); not of the period on screen. */
   close?: CloseRate
+  /** Sets inspections for others (the boards' own rule): counted by what they set, with no close rate. */
+  setter?: boolean
+  /** Quotes sent, at a company that sells by quote; `close` is then how many get approved. */
+  quotes?: number
+  workOn?: WorkOn
   id: string
   name: string
   role: string
@@ -50,56 +55,68 @@ const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
   { value: 'prev_quarter', label: 'Last quarter' },
 ]
 
+/** The counts a row shows, in order: a setter's by what they set, a closer's by what was booked for them, a company's that quotes by its quotes. */
+type Column = { label: string; of: (m: MemberTrend) => number; color: number }
+const SITS: Column = { label: 'Sits', of: (m) => m.totals.sits, color: 1 }
+const SALES: Column = { label: 'Sales', of: (m) => m.totals.sales, color: 2 }
+const columnsFor = (kind: 'closers' | 'setters' | 'quotes'): Column[] =>
+  kind === 'setters' ? [{ label: 'Set', of: (m) => m.totals.sets, color: 0 }, SITS]
+    : kind === 'quotes' ? [{ label: 'Quotes sent', of: (m) => m.quotes ?? 0, color: 0 }, SALES]
+    : [{ label: 'Booked', of: (m) => m.totals.booked, color: 0 }, SITS, SALES]
+/** Each column's name in a period's own counts, for the chart. */
+const CHART_KEY: Record<string, string> = { Set: 'sets', Booked: 'booked', 'Quotes sent': 'quotes', Sits: 'sits', Sales: 'sales' }
 /** One color per measure, the chart's own, as a dot: the words and numbers stay black. */
-const MEASURE = { Sales: 2, Sits: 1, Sets: 0 } as const
-function Dot({ of }: { of: keyof typeof MEASURE }) {
-  return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(MEASURE[of]) }} />
+function Dot({ color }: { color: number }) {
+  return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(color) }} />
 }
 
-/** Most sales first; a tie goes to the better close rate, then the name. */
-const byRank = (a: MemberTrend, b: MemberTrend) =>
-  b.totals.sales - a.totals.sales || (b.close?.rate ?? -1) - (a.close?.rate ?? -1) || a.name.localeCompare(b.name)
+/** Who needs help first; then most sales (most set, for setters), the better rate, the name. */
+const byNeed = (a: MemberTrend, b: MemberTrend) =>
+  (a.workOn?.rank ?? 9) - (b.workOn?.rank ?? 9) || (a.setter && b.setter ? b.totals.sets - a.totals.sets : b.totals.sales - a.totals.sales) || (b.close?.rate ?? -1) - (a.close?.rate ?? -1) || a.name.localeCompare(b.name)
 
-const COLUMNS = 'sm:grid-cols-[2rem_minmax(0,1fr)_repeat(3,4.5rem)_6rem]'
 /**
- * The ONE ranked table (reps, and regions for an admin): every row opens that record. One line per row from 640px; on a phone
- * the name over its counts, with the close rate on the right.
+ * The ONE table (closers, setters, and regions for an admin): every row opens that record. One line per row from 640px; on a phone
+ * the name over its counts and what to work on, with the rate on the right.
  */
-function RankTable({ label, first, rows, under, onOpen }: {
+function CoachTable({ label, rows, kind, under, onOpen }: {
   label: string
-  first: string
   rows: MemberTrend[]
+  kind: 'closers' | 'setters' | 'quotes'
   under?: (m: MemberTrend) => string
   onOpen: (m: MemberTrend) => void
 }) {
-  const ranked = [...rows].sort(byRank)
+  if (!rows.length) return null
+  const columns = columnsFor(kind)
+  const rate = kind === 'setters' ? null : kind === 'quotes' ? 'Approved' : 'Close rate'
+  const work = rows.some((m) => m.workOn)
+  const grid = { gridTemplateColumns: `minmax(0,1.3fr) repeat(${columns.length + (rate ? 1 : 0)}, 6rem)${work ? ' minmax(0,1fr)' : ''}` }
   return (
     <Card className="overflow-hidden">
-      <div aria-hidden="true" className={`hidden gap-x-3 border-b border-surface-line px-4 py-2 text-ui-sm font-semibold text-ink sm:grid ${COLUMNS}`}>
-        <span />
-        <span>{first}</span>
-        {(['Sets', 'Sits', 'Sales'] as const).map((of) => <span key={of} className="whitespace-nowrap text-right"><Dot of={of} />{of}</span>)}
-        <span className="text-right">Close rate<span className="block font-normal">sits that sign</span></span>
+      <div aria-hidden="true" style={grid} className="hidden gap-x-3 border-b border-surface-line px-4 py-2 text-ui-sm font-semibold text-ink sm:grid">
+        <span>{label}</span>
+        {columns.map((c) => <span key={c.label} className="text-right"><Dot color={c.color} />{c.label}</span>)}
+        {rate ? <span className="text-right">{rate}</span> : null}
+        {work ? <span>Work on</span> : null}
       </div>
+      <h2 className="m-0 px-4 pt-3 text-ui-base font-semibold text-ink sm:sr-only">{label}</h2>
       <ol aria-label={label} className="m-0 list-none p-0">
-        {ranked.map((m, i) => (
+        {[...rows].sort(byNeed).map((m) => (
           <li key={m.id} className="border-b border-surface-line last:border-b-0">
-            <button
-              type="button"
-              onClick={() => onOpen(m)}
-              className={`grid min-h-[64px] w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-left text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:min-h-[52px] ${COLUMNS}`}
-            >
-              <span className="tabular-nums">{i + 1}</span>
-              <span className="min-w-0">
+            <button type="button" onClick={() => onOpen(m)} className="block min-h-[64px] w-full px-4 py-2 text-left text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:min-h-[52px]">
+              <span className="hidden items-center gap-x-3 sm:grid" style={grid}>
+                <span className="min-w-0">
+                  <span className="block break-words font-semibold">{m.name}</span>
+                  {under?.(m) ? <span className="block text-ui-sm capitalize">{under(m)}</span> : null}
+                </span>
+                {columns.map((c) => <span key={c.label} className="text-right tabular-nums"><span className="sr-only">{c.label} </span>{c.of(m)}</span>)}
+                {rate ? <span className="text-right font-semibold tabular-nums"><span className="sr-only">{rate} </span>{closeRateText(m.close)}</span> : null}
+                {work ? <span className="min-w-0 break-words"><span className="sr-only">Work on </span>{m.workOn?.label}</span> : null}
+              </span>
+              <span className="block sm:hidden">
                 <span className="block break-words font-semibold">{m.name}</span>
                 {under?.(m) ? <span className="block text-ui-sm capitalize">{under(m)}</span> : null}
-                <span className="block text-ui-sm tabular-nums sm:hidden">Sets {m.totals.sets} · Sits {m.totals.sits} · Sales {m.totals.sales}</span>
-              </span>
-              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sets </span>{m.totals.sets}</span>
-              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sits </span>{m.totals.sits}</span>
-              <span className="hidden text-right font-bold tabular-nums sm:block"><span className="sr-only">Sales </span>{m.totals.sales}</span>
-              <span className="text-right tabular-nums">
-                <span className="block whitespace-nowrap font-semibold">{closeRateText(m.close)}<span className="font-normal sm:sr-only"> close</span></span>
+                {m.workOn ? <span className="block">Work on: {m.workOn.label}</span> : null}
+                <span className="block text-ui-sm tabular-nums">{[...columns.map((c) => `${c.label} ${c.of(m)}`), ...(rate ? [`${rate} ${closeRateText(m.close)}`] : [])].join(' · ')}</span>
               </span>
             </button>
           </li>
@@ -109,17 +126,15 @@ function RankTable({ label, first, rows, under, onOpen }: {
   )
 }
 
-/** A group's totals as number tiles, with its close rate, and the way into its trend chart. */
+/** A group's totals as number tiles, with its rate, and the way into its trend chart. */
 function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; onOpen: () => void }) {
-  const { sets, sits, sales } = total.totals
   const { close } = total
+  const quotes = total.quotes !== undefined
   return (
     <div>
       <StatTiles compact big tiles={[
-        { key: 'sets', label: 'Sets', value: sets },
-        { key: 'sits', label: 'Sits', value: sits },
-        { key: 'sales', label: 'Sales', value: sales },
-        { key: 'close', label: 'Close rate', value: closeRateText(close), hint: close?.rate == null ? 'Takes 20 sits to say' : `${Math.round(close.rate * close.sample)} of ${close.sample} sits signed, ${close.days ? `last ${close.days} days` : 'last year'}`, keepHint: true },
+        ...columnsFor(quotes ? 'quotes' : 'closers').map((c) => ({ key: c.label, label: c.label, value: c.of(total) })),
+        { key: 'close', label: quotes ? 'Approved' : 'Close rate', value: closeRateText(close), hint: close?.rate == null ? `Takes 20 ${quotes ? 'quotes' : 'sits'} to say` : `${Math.round(close.rate * close.sample)} of ${close.sample} ${quotes ? 'quotes approved' : 'sits signed'}, ${close.days ? `last ${close.days} days` : 'last year'}`, keepHint: true },
       ]} />
       <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
     </div>
@@ -369,12 +384,15 @@ export default function CoachingClient({
 
   const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
   const drilled = !!(selectedMember || selectedRegionId)
+  /** A company that sells by quote is counted in quotes. */
+  const quotes = members.some((m) => m.quotes !== undefined)
+  const chart = columnsFor(memberForCalc?.setter ? 'setters' : memberForCalc?.quotes !== undefined ? 'quotes' : 'closers')
   // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
   const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
     const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
     const one = selectedMember ?? (isManager ? null : members[0])
     if (one) return coachingPersonSheet(one, head)
-    const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byRank)
+    const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byNeed)
     const all = selectedRegionId ? regionDrillCombined : teamCombined
     return coachingTeamSheet(reps, all, { ...head, title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching' })
   }
@@ -395,7 +413,7 @@ export default function CoachingClient({
           ? selectedMember.id === TEAM_COMBINED_ID
             ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
             : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Sets, sits and sales, and who needs help.'}
+          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Who needs help first, and what to work on.'}
         aside={canReports && !drilled ? <AllReportsButton /> : undefined}
         tabs={tabs}
         dates={
@@ -426,16 +444,17 @@ export default function CoachingClient({
             {selectedRegionId
               ? regionDrillCombined && <TeamTiles total={regionDrillCombined} open="See the region’s trend" onOpen={() => setSelectedMember(regionDrillCombined)} />
               : teamCombined && <TeamTiles total={teamCombined} open={isRegionalManager ? 'See the region’s trend' : 'See the team’s trend'} onOpen={() => setSelectedMember(teamCombined)} />}
-            <p className="text-ui-sm text-ink">{CLOSE_RATE_NOTE}</p>
+            {quotes ? null : <p className="text-ui-sm text-ink">{CLOSE_RATE_NOTE}</p>}
             {showAdminRegionCards && !selectedRegionId ? (
-              <RankTable
+              <CoachTable
                 label="Regions"
-                first="Region"
+                kind={quotes ? 'quotes' : 'closers'}
                 rows={adminRegionSections.flatMap(sec => (sec.combined ? [{ ...sec.combined, name: sec.displayName }] : []))}
                 onOpen={(m) => setSelectedRegionId(m.id.slice(REGION_COMBINED_PREFIX.length))}
               />
             ) : null}
-            <RankTable label="Reps" first="Rep" rows={selectedRegionId ? membersInRegionView : members} under={under} onOpen={setSelectedMember} />
+            <CoachTable label={quotes ? 'People' : 'Closers'} kind={quotes ? 'quotes' : 'closers'} rows={membersInRegionView.filter((m) => !m.setter)} under={under} onOpen={setSelectedMember} />
+            <CoachTable label="Setters" kind="setters" rows={membersInRegionView.filter((m) => m.setter)} under={under} onOpen={setSelectedMember} />
           </div>
         )
       )}
@@ -468,9 +487,7 @@ export default function CoachingClient({
                   <YAxis tick={{ fontSize: 13, fill: 'rgb(var(--p-t-ink, 44 44 42))' }} allowDecimals={false} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span className="text-ink">{v}</span>} />
-                  <Line type="monotone" dataKey="sets" stroke={seriesColor(0)} strokeWidth={2} dot={{ r: 3 }} name="Sets" />
-                  <Line type="monotone" dataKey="sits" stroke={seriesColor(1)} strokeWidth={2} dot={{ r: 3 }} name="Sits" />
-                  <Line type="monotone" dataKey="sales" stroke={seriesColor(2)} strokeWidth={2} dot={{ r: 3 }} name="Sales" />
+                  {chart.map((c) => <Line key={c.label} type="monotone" dataKey={CHART_KEY[c.label]} stroke={seriesColor(c.color)} strokeWidth={2} dot={{ r: 3 }} name={c.label} />)}
                 </LineChart>
               </ResponsiveContainer>
             )}

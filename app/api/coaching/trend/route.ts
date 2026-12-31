@@ -11,6 +11,8 @@ import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
+import { coachForecast, loadCoachRecords, quotesSentBy } from '@/lib/coaching-forecast'
+import { workOn } from '@/lib/coaching-goal'
 import { matchedCloseRate } from '@/lib/coaching-rate'
 import { coachingSeries } from '@/lib/coaching-trend'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
@@ -174,12 +176,23 @@ export async function GET(request: NextRequest) {
     // The close rate looks back a year whatever the period on screen (every period starts inside it); the sits of the period are cut from the same rows.
     const now = new Date()
     const yearAgo = new Date(now.getTime() - 365 * 86_400_000)
-    const history = loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
     // Someone who coaches everyone sees the company's own totals: every inspection, also one set by someone who has left.
     const whole = manages && people === null
-    const [data, matched] = await Promise.all([loadCoachingData(supabase, profile.org_id, whole ? null : memberDetails.map(m => m.id), history.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), history])
     type Member = CoachedMember & { setter: boolean }
-    const series = (people: Member[], group: 'person' | 'team' | 'whole' = 'team') => ({ ...coachingSeries(people, data, buckets, group), close: matchedCloseRate(people, matched, now) })
+    // A manager's table says what each person should work on, from the very records and rules their card uses.
+    const records = manages ? await loadCoachRecords(supabase, profile.org_id, memberDetails, [], now, whole) : null
+    const ownRead = records ? null : loadSitsAndSales(supabase, profile.org_id, sitOutcomeIdSet, yearAgo.toISOString(), now.toISOString())
+    const [data, matched] = records ? [records.data, records.matched] : await Promise.all([loadCoachingData(supabase, profile.org_id, memberDetails.map(m => m.id), ownRead!.then(h => h.sits), overallStart.toISOString(), overallEnd.toISOString()), ownRead!])
+    // A company that sells by quote is counted in quotes.
+    const byQuotes = records?.shape === 'quotes'
+    const series = (people: Member[], group: 'person' | 'team' | 'whole' = 'team') => {
+      const counted = coachingSeries(people, data, buckets, group)
+      const base = { ...counted, close: matchedCloseRate(people, matched, now) }
+      if (!records || !byQuotes) return base
+      const { at, approved } = quotesSentBy(records, group === 'whole' ? null : people)
+      const sent = buckets.map(b => at.filter(t => t >= b.start.getTime() && t <= b.end.getTime()).length)
+      return { ...base, close: approved, quotes: sent.reduce((n, v) => n + v, 0), buckets: counted.buckets.map((b, i) => ({ ...b, quotes: sent[i] })) }
+    }
 
     const result = memberDetails.map(member => {
       const tid = member.team_id
@@ -190,6 +203,8 @@ export async function GET(request: NextRequest) {
         role: member.role,
         setter: member.setter,
         ...series([member], 'person'),
+        // Never a dollar: the table shows none.
+        ...(records ? { workOn: workOn(coachForecast(records, member, { others: memberDetails, dollars: false })) } : {}),
         team_id: tid ?? null,
         region_id: rid,
         region_name: rid ? regionNames[rid] ?? null : null,
@@ -215,6 +230,7 @@ export async function GET(request: NextRequest) {
       lookback,
       bucketCount: buckets.length,
       viewerRegion,
+      shape: byQuotes ? 'quotes' : 'field',
     })
   } catch (error) {
     console.error('[coaching/trend]', error)

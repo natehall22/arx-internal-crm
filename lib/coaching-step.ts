@@ -52,7 +52,7 @@ export const MIN_PAST_DAYS = 45
 export const MIN_TEAM = 2
 export const MIN_EACH = 5
 
-export type CoachAnswer = { step: CoachStep | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
+export type CoachAnswer = { step: CoachStep | null; /** The one they are clearly ahead in, by the same test. */ ahead: Pick<CoachStep, 'key' | 'against' | 'now' | 'then'> | null; /** What was really compared. Empty = nothing could be, so nothing may be called fine. */ compared: ('team' | 'past')[] }
 
 export function coachStep(p: {
   kind: CoachKind
@@ -79,6 +79,7 @@ export function coachStep(p: {
     return { count: n, of, dollars: of === 'sales' && p.averageSale !== null ? n * p.averageSale : null }
   }
   const found: CoachStep[] = []
+  const ahead: NonNullable<CoachAnswer['ahead']>[] = []
   const compared = new Set<'team' | 'past'>()
   for (const s of p.steps) {
     if (!mine.includes(s.key) || s.rate === null) continue
@@ -86,6 +87,7 @@ export function coachStep(p: {
     const now = { value: rate, sample: s.sample, days: s.days }
     const look = (against: 'team' | 'past', then: { rate: number; sample: number; days: number | null }) => {
       compared.add(against)
+      if (then.rate < rate && realGap({ rate, sample: s.sample }, then, PERSON_BAR)) ahead.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days } })
       if (then.rate <= rate || !realGap({ rate, sample: s.sample }, then, PERSON_BAR)) return
       found.push({ key: s.key, against, now, then: { value: then.rate, sample: then.sample, days: then.days }, gain: gainFrom((p.perMonth[s.key] ?? 0) * (then.rate - rate), UNIT_AFTER[s.key]) })
     }
@@ -94,7 +96,7 @@ export function coachStep(p: {
     if (s.before) look('past', { ...s.before, days: null })
   }
   // Under a tenth of one a month is not worth naming.
-  return { step: found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null, compared: Array.from(compared) }
+  return { step: found.filter((f) => f.gain.count >= 0.1).sort((a, b) => b.gain.count - a.gain.count)[0] ?? null, ahead: ahead.sort((a, b) => b.now.value / b.then.value - a.now.value / a.then.value)[0] ?? null, compared: Array.from(compared) }
 }
 
 /** Said as a fact, never as a step: a closer does not control what is booked for them. */
@@ -146,7 +148,14 @@ export type CoachForecast = {
   /** null = this viewer sees no dollars here. `likely` null = `why` says it. */
   sold: { soFar: number; likely: number | null; low: number | null; high: number | null; bestStretch: number | null; why: 'few_sales' | 'short_history' | 'too_far' | 'untested' | 'no_better' | null; tested: { months: number; averageMiss: number } | null } | null
   step: CoachStep | null
+  ahead: CoachAnswer['ahead']
   compared: CoachAnswer['compared']
+  /** The rest of the team's own rates, only for a viewer who sees the team: what a plan uses while a person has none of their own. */
+  teamRates: Partial<Record<LearnedStepKey, number>>
+  /** What they have done since their first record (a year at most), the newest included: sits (a setter's sets, a quotes rep's quotes). */
+  doneSoFar: number
+  /** Visits of theirs that are over with no result saved. */
+  unsaved: number
   fewer: FewerFact | null
   /** Rates this person has too few records for: what there is, and what it takes. */
   thin: { key: LearnedStepKey; sample: number }[]
@@ -158,6 +167,8 @@ export type CoachForecast = {
   goal: { sales: number | null; dollars: number | null } | null
   /** They have a goal in Sisu, also when this viewer may not see it (a goal in dollars). */
   sisuGoal: boolean
+  /** A setter's Sisu goal in effect today, a week. */
+  setsPerWeek: number | null
 }
 
 const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
@@ -199,7 +210,7 @@ export function noStepLine(f: Pick<CoachForecast, 'step' | 'compared' | 'thin' |
   if (f.empty) return 'Nothing recorded in the last year, so there is nothing to coach from yet.'
   if (f.noSits && !f.compared.length) return `Most of ${self ? 'your' : 'their'} sales come without ${aVisit(f.words)}, so there is no close rate to compare.`
   const short = f.thin.length ? ` ${thinLine(f.thin[f.thin.length - 1], f.words)}` : ''
-  if (!f.compared.length) return `Too early to tell.${short || ' There is no earlier rate and no team to compare with yet.'}`
+  if (!f.compared.length) return f.thin.length ? `Too early to tell.${short}` : 'There is no earlier rate and no team to compare with yet.'
   return `Not clearly behind ${f.compared.map((c) => (c === 'team' ? 'the team' : self ? 'your own past' : 'their own past')).join(' or ')}.${short}`
 }
 

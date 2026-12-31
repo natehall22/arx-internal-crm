@@ -1,15 +1,15 @@
 /** Team Coaching on screen: a failed load or save is said, never "Saved!" or a 0; one person's form never starts from another's numbers. */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 jest.mock('@/components/Nav', () => function Stub() { return null })
 jest.mock('recharts', () => new Proxy({}, { get: () => () => null }))
 import CoachingClient from '@/app/reports/coaching/CoachingClient'
 
 const counts = { sets: 4, booked: 4, sits: 2, sales: 1 }
-const rep = (id: string, name: string) => ({ id, name, role: 'rep', trend: 'flat', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
+const rep = (id: string, name: string) => ({ id, name, role: 'rep', close: { rate: 0.19, sample: 64, days: 180 }, totals: counts, buckets: [{ label: 'Dec', ...counts }] })
 const MONTH = {
-  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
-  sold: null, thin: [], empty: false,
+  kind: 'closer', shape: 'field', words: { sets: 'Sets', sits: 'Sits', visits: 'Inspections' }, compared: ['team'], fewer: null, freshForMs: 600_000, goal: null, next: { label: 'January 2027', workdays: 21 }, rates: { setToSit: { rate: 0.75, sample: 40 }, sitToSale: { rate: 0.2, sample: 30 } }, outlook: { likely: 2, high: 4, bestStretch: 5 }, best: { sits: { count: 12, label: 'June' } }, oddSales: { noResult: 0, earlier: 0 }, salesNoSit: 0, month: { label: 'December 2026', daysLeft: 11, workdays: 9, counts: { sets: 0, booked: 6, sits: 4, sales: 1 }, quotes: 0, doors: 0 }, lately: { days: 90, counts: { sets: 0, booked: 40, sits: 30, sales: 6 }, quotes: 0, doors: 0 },
+  sold: null, thin: [], empty: false, ahead: null, teamRates: {}, doneSoFar: 30, unsaved: 0, noSits: false, salesCounted: 6, sisuGoal: false, setsPerWeek: null,
   step: { key: 'sitToSale', against: 'team', now: { value: 0.2, sample: 30, days: 90 }, then: { value: 0.45, sample: 100, days: 90 }, gain: { count: 2.5, of: 'sales', dollars: null } },
 }
 let put: { ok: boolean; body: Record<string, unknown> }
@@ -107,8 +107,12 @@ describe('one person’s month', () => {
     show()
     await open(/Ana/)
     expect((await screen.findByTestId('coach-month')).textContent).toBe('1 sale so far this month, with 11 days left.')
-    // The goal (7 sales) is far off, and fixing the close rate alone closes half of what is missing: that is the one step.
-    await waitFor(() => expect(screen.getByTestId('coach-step').textContent).toContain('the biggest gap to the goal of 7 sales a month'))
+    // The goal's working joins it once the form has loaded; the rate that is behind stays the one step.
+    await waitFor(() => expect(screen.getByTestId('coach-step').textContent).toContain('December: 6 more sales takes'))
+    expect(screen.getByTestId('coach-say').textContent).toBe('20% of sits end in a sale. The rest of the team: 45%. Matching the team is about 2.5 more sales a month.')
+    // The working is closed until asked for, and the advice comes before the month and its counts.
+    expect(screen.getByText('How this is worked out').closest('details')!.open).toBe(false)
+    expect(screen.getByTestId('coach-step').compareDocumentPosition(screen.getByTestId('coach-month')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const step = screen.getByTestId('coach-step').textContent
     expect(step).toContain('Coach this: Close rate')
     expect(step).toContain('20% of sits end in a sale (6 of 30, last 90 days). The rest of the team: 45% (45 of 100, last 90 days).')
@@ -169,7 +173,30 @@ it('the table and the team tile show the matched close rate, never sales over si
   // Equal sales: the better close rate is first, and "too few to say" is last.
   expect(rows.map((x) => x.textContent!.match(/Ana|Ben/)![0])).toEqual(['Ana', 'Ben'])
   expect(rows[0].textContent).toContain('19%')
-  expect(rows[1].textContent).toContain('— close')
+  expect(rows[1].textContent).toContain('Close rate —')
   expect(screen.getByText('12 of 64 sits signed, last 180 days')).toBeTruthy()
   expect(document.body.textContent).not.toContain('50% close')
+})
+
+it('closers and setters apart, who needs help first, and what to work on; a setter has no close rate', async () => {
+  const row = (id: string, name: string, sales: number, label: string, rank: number, more = {}) => ({ ...rep(id, name), totals: { ...counts, sets: 9, booked: 7, sales }, workOn: { label, rank }, ...more })
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [row('a', 'Top Seller', 9, 'No clear gap', 3), row('b', 'New Hire', 0, 'First 20 sits: 3 so far', 2), row('c', 'Needs Help', 1, 'Close rate', 0), row('d', 'Sam Setter', 2, 'No clear gap', 3, { setter: true })], team: rep('t', 'Team'), regions: {} }) })) as never
+  show()
+  const names = async (label: string) => within(await screen.findByRole('list', { name: label })).getAllByRole('button').map((x) => x.textContent!)
+  const closers = await names('Closers')
+  expect(closers.map((x) => x.match(/Top Seller|New Hire|Needs Help/)![0])).toEqual(['Needs Help', 'New Hire', 'Top Seller'])
+  expect(closers[0]).toContain('Work on: Close rate')
+  expect(closers[0]).toContain('Booked 7')
+  const [setter] = await names('Setters')
+  expect(setter).toContain('Set 9')
+  expect(setter).not.toMatch(/Close rate|Booked|Sales/)
+})
+it('a company that sells by quote gets quotes columns, never booked or sits', async () => {
+  const quoted = (id: string, name: string) => ({ ...rep(id, name), quotes: 12, close: { rate: 0.4, sample: 50, days: 180 }, workOn: { label: 'Quotes approved', rank: 0 } })
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ members: [quoted('a', 'Ana')], team: quoted('t', 'Team'), regions: {}, shape: 'quotes' }) })) as never
+  show()
+  const list = await screen.findByRole('list', { name: 'People' })
+  expect(list.textContent).toContain('Quotes sent 12 · Sales 1 · Approved 40%')
+  expect(screen.getByText('20 of 50 quotes approved, last 180 days')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/Booked|Sits|Close rate/)
 })
