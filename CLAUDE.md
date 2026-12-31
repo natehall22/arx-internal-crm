@@ -107,7 +107,7 @@ is wasted work. Most of the value is in steps 1 and 2 — do not skip ahead to 3
 |---|---|
 | `docs/rules/process.md` | `scripts/gates.sh`, `.githooks/`, `.github/workflows/`, pushing or merging to main, review depth, model choice |
 | `docs/rules/known-redundancy.md` | adding any helper / list / loader / SQL mirror; any file it names (KR-1 … KR-70) |
-| `docs/rules/multi-company.md` | `lib/auth.ts`, `middleware.ts`, `lib/company-host.ts`, `lib/org-*.ts`, `lib/supabase/org-db.ts`, industry profiles, `lib/org-features.ts`, `lib/org-settings.ts`, `lib/support/`, `/support`, seeds, demo company, any `.from()` on a company table, any brand / zone / address / host literal |
+| `docs/rules/multi-company.md` | `lib/auth.ts`, `middleware.ts`, `lib/company-host.ts`, `lib/org-*.ts`, `lib/supabase/org-db.ts`, industry profiles, `lib/org-features.ts`, `lib/org-settings.ts`, `lib/support/`, `/support`, HQ (`lib/hq/`, `app/hq/`), seeds, demo company, any `.from()` on a company table, any brand / zone / address / host literal |
 | `docs/rules/access-and-permissions.md` | roles, permissions, field roles, `reports:financials`, RLS / storage policies, files bucket, work categories and category limits |
 | `docs/rules/money-and-invoicing.md` | commission base, collection, sales tax, invoices (job and no-job), hourly billing, Stripe, receipts, statements, QuickBooks |
 | `docs/rules/payroll.md` | `app/admin/payroll/`, `lib/payroll-*`, pay plans / comp plans, crew incentives, `lib/crm-email-from.ts` |

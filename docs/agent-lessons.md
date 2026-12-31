@@ -24,6 +24,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-31 · A helper that turns a failed read into "no" is right at a door and wrong on a screen: HQ said "Off" and "never been in" during a blip. Where an answer is shown, tell "could not be read" apart, and test each read failing.
+- 2026-12-31 · A tracker switched on for something already running invents old debt (a check-in 121 days late, setup "stuck"). Count from the day the record was made, give one tap for "already done", and test a record that is years old on its first day.
+- 2026-12-31 · Every link or status a person sets by hand needs its way back in the same change: tie / untie, ended / back. After an undo, tap it again from the old address: it must not make a new record.
 - 2026-12-30 · A changed scroll position does not mean the person moved: the page's own scrollers move it too. Before adding such a rule to a shared scroller, run a full page load where another one scrolls first.
 - 2026-12-30 · During a Next navigation the new page draws while `window.location` still holds the old address: never start state from it (a tile link came up unfiltered and wrote the old filters back). Build what was asked, not an extra beside it.
 - 2026-12-30 · A new "Fix it" key that no Needs you row carries is checked only when the address asks for it, or every other link rings its spots and fails with its read.

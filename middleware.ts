@@ -16,6 +16,7 @@ import {
   type ResolvedLookups,
 } from '@/lib/company-host'
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
+import { hqMiddleware, notHqHere } from '@/lib/hq/middleware'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
 import { crossSiteWriteRefusal } from '@/lib/csrf-origin'
 import {
@@ -27,6 +28,10 @@ import {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  // The product owners' own address (lib/hq/): answered whole over there. null on every other address, and everywhere while HQ is off.
+  const hq = await hqMiddleware(request)
+  if (hq) return hq
 
   // Company web address (<company>.<APP_BASE_DOMAIN>): a name that is no company gets a 404 on EVERY page and
   // API — public or not — so it can never show another company's login; a failed lookup is 503 with
@@ -47,7 +52,8 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ error: refusal }, { status: 403, headers: { 'cache-control': 'no-store' } })
     }
   }
-  const pass = () => NextResponse.next({ request: { headers: gate.requestHeaders } })
+  // HQ's own paths are pages nobody has here: the app's ordinary "not found", as for any other made-up path.
+  const pass = () => notHqHere(request, gate.requestHeaders) ?? NextResponse.next({ request: { headers: gate.requestHeaders } })
 
   // API routes handle their own auth (no HTML redirects to API calls). A cookie-carrying write from another host is refused
   // first (lib/csrf-origin.ts: sibling company addresses share a "site", so SameSite=Lax alone does not stop them).

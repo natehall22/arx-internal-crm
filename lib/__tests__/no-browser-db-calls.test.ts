@@ -48,6 +48,7 @@ const lineOf = (text: string, index: number) => text.slice(0, index).split('\n')
  * it must never be imported by client code (the import test below also checks the helpers).
  */
 const SERVER_CLIENT_FILES = new Map<string, string>([
+  ['lib/hq/access.ts', 'HQ sign-in check, server only'],
   ['lib/auth.ts', 'session check (requireAuth / requireAuthApi), server only'],
   ['lib/supabase-api-request-auth.ts', 'bearer-token check for API callers, server only'],
   ['lib/supabase/active-session.ts', 'session lookup, server only'],

@@ -2,7 +2,7 @@
 
 Old address: `arx-internal-crm.vercel.app`. New: `arxhome.arxcapitol.com` (the company address; the bare `arxcapitol.com` is refused once `APP_BASE_DOMAIN` is set), later `<company>.arxcapitol.com` per company.
 
-**Addresses (Nathan, 2026-11-12):** ARX Roofing is `arxhome.arxcapitol.com` (`orgs.subdomain = 'arxhome'`). `arx.arxcapitol.com` is reserved for managing CRM customers (migration 202611230090 + `RESERVED_SUBDOMAINS`).
+**Addresses (Nathan, 2026-11-12):** ARX Roofing is `arxhome.arxcapitol.com` (`orgs.subdomain = 'arxhome'`). Managing CRM customers is `hq.arxcapitol.com` (HQ, `lib/hq/`; Nathan, 2026-12-31, renamed from `arx.arxcapitol.com`; migration 202612300900, not applied, + `RESERVED_SUBDOMAINS`). `arx` stays reserved so no company can take it (202611230090). Both already reach the app and answer "This address is not in use"; `hq` keeps doing so until HQ is switched on.
 The old address keeps **serving** (no redirect) for the whole overlap.
 
 ## What the code does now (branch `feat/app-domain-cutover`)

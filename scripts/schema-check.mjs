@@ -21,6 +21,9 @@ const ts = createRequire(import.meta.url)('typescript')
 const S = JSON.parse(readFileSync(join(ROOT, 'scripts/schema-check/snapshot.json'), 'utf8'))
 /** 'table' or 'table.column' → why it is allowed to be missing from the snapshot. */
 const PENDING = {
+  hq_accounts: 'migration 202612300900 (HQ) waits for the owner; lib/hq/store.ts answers "not set up yet" without it',
+  hq_notes: 'migration 202612300900 (HQ) waits for the owner; lib/hq/store.ts answers "not set up yet" without it',
+  hq_people_requests: 'migration 202612300900 (HQ) waits for the owner; lib/hq/store.ts answers "not set up yet" without it',
   job_funding_payers: 'live (migration 202612290100); only here until snapshot.json is refreshed',
   job_funding_lines: 'live (migration 202612290100); only here until snapshot.json is refreshed',
   'job_invoices.funding_line_id': 'live (migration 202612290100); only here until snapshot.json is refreshed',

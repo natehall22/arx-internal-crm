@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
+import { isHqPath } from '@/lib/hq/path'
 import { isPublicPath } from '@/lib/public-paths'
 
 /**
@@ -14,6 +15,7 @@ import { isPublicPath } from '@/lib/public-paths'
  */
 export default function SessionOnly({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  if (isPublicPath(pathname)) return null
+  // HQ's pages are no company's: none of these belong there.
+  if (isPublicPath(pathname) || isHqPath(pathname)) return null
   return <>{children}</>
 }

@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import HarnessLook from '../HarnessLook'
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
@@ -2094,7 +2095,6 @@ function harnessPeople(n: number) {
   return Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: n === 1 ? names[0] : names[i % names.length], phone: i % 4 === 3 ? null : `(704) 555-${String(100 + i).padStart(4, '0')}`, email: i % 3 === 2 ? null : `person${i}@example.com`, address_text: i % 7 === 6 ? null : `${100 + i * 7} Union Street South, Concord NC`, bought: i % 3 !== 2, owes_cents: i % 4 === 0 ? 184000 + i * 1000 : undefined, created_at: i % 5 === 0 ? '2026-10-12T00:00:00Z' : '2026-08-02T00:00:00Z' }))
 }
 
-/** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
 /** ?needs= edge states of "Needs you" on the whole page: none | one | many | ops (the ops audience). */
 function needsEdge(kind: string) {
   const full = HARNESS_NEEDS_YOU as unknown as React.ComponentProps<typeof NeedsYouList>['report']
@@ -2104,24 +2104,6 @@ function needsEdge(kind: string) {
       : kind === 'many' ? { ...full, count: 30, jobs: Array.from({ length: 24 }, (_, i) => ({ ...full.jobs[i % full.jobs.length], jobId: `j${i}`, jobNumber: `26-${String(100 + i).padStart(4, '0')}`, addressText: i % 3 ? full.jobs[i % full.jobs.length].addressText : '12450 Northwest Brookshire Boulevard Extension Building C Suite 1400, Huntersville NC 28078' })), appointments: Array.from({ length: 14 }, (_, i) => ({ ...full.appointments[0], appointmentId: `a${i}` })) }
         : full
   return { needsYou: report, needsYouAudience: kind === 'ops' ? ('ops' as const) : ('owner' as const) }
-}
-
-function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
-  useEffect(() => {
-    const el = document.documentElement
-    const vars = lookStyle({ preset })
-    for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
-    el.dataset.look = 'themed'
-    // The root layout's rule (app/layout.tsx): a look with a light menu gets the soft shape.
-    if (vars['--theme-nav-surface' as keyof typeof vars] === 'light') el.dataset.lookShape = 'soft'
-    return () => {
-      delete el.dataset.lookShape
-      for (const k of Object.keys(vars)) el.style.removeProperty(k)
-      delete el.dataset.look
-      delete el.dataset.lookShape
-    }
-  }, [preset])
-  return null
 }
 
 const HARNESS_AI_PRICE_LINES = [

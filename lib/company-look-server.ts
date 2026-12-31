@@ -1,9 +1,10 @@
 import { cookies } from 'next/headers'
 
 import { unverifiedTokenSubject } from '@/lib/auth'
-import { getRequestHostFence } from '@/lib/company-host-server'
+import { currentRequestCompanyInput, getRequestHostFence } from '@/lib/company-host-server'
 import { categoryColorVars } from '@/lib/color-code'
-import { lookStyle, readCompanyLook, settingsOfRow } from '@/lib/company-look'
+import { DEFAULT_LOOK_PRESET, lookStyle, readCompanyLook, settingsOfRow } from '@/lib/company-look'
+import { isHqHost } from '@/lib/hq/host'
 import { perRequest } from '@/lib/per-request'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -38,7 +39,11 @@ async function loadOrgSettings(admin: ReturnType<typeof createServiceClient>, or
  * cookie's user id is read WITHOUT checking the signature (`unverifiedTokenSubject`). That is safe only because the answer
  * is a handful of colors: no data, no access. Every page still checks the session itself.
  */
-export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, string>> => lookStyle(readCompanyLook(await loadRequestOrgSettings())))
+export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, string>> => {
+  // HQ is no company's address (lib/hq/): it wears the CRM's own look, the one a new company starts with.
+  if (isHqHost(currentRequestCompanyInput().host)) return lookStyle({ preset: DEFAULT_LOOK_PRESET })
+  return lookStyle(readCompanyLook(await loadRequestOrgSettings()))
+})
 
 /** The company's picked trade / category colors as CSS variables (lib/color-code.ts), from the same settings read. */
 export const loadRequestColorVars = perRequest(async (): Promise<Record<string, string>> => categoryColorVars(await loadRequestOrgSettings()))

@@ -72,6 +72,8 @@ it('no customer or crew surface can reach the product artwork: its users are thi
     'app/reset-password/page.tsx', 'app/support/page.tsx',
     'app/page.tsx', 'app/trial/layout.tsx', 'components/landing/front/FrontPage.tsx', 'components/landing/front/WalkthroughForm.tsx',
     'app/terms/page.tsx', 'app/privacy/page.tsx',
+    // HQ: the product owners' own address (lib/hq/), "not found" on every company's.
+    'app/hq/layout.tsx', 'components/hq/HqShell.tsx', 'components/hq/SignIn.tsx',
   ]
   const uses = /brand\/capitol|ProductLogo|PRODUCT_LOGO|PRODUCT_ICONS|productPageIcons/
   const walk = (dir: string): string[] =>
