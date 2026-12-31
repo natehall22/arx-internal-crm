@@ -16,6 +16,9 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { resolveProductionJobFinancials } from '@/lib/resolve-production-job-sale-from-project'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadTodaysJobIds, onBoard } from '@/lib/today-crews'
+import { loadRequestSoftColors } from '@/lib/company-look-server'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 
 function roundMoney(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100
@@ -300,13 +303,20 @@ export async function GET(request: Request) {
 
     // `?catch_up=1`: the board's refresh; attached only when the company has it on. `catch_up_failed` / `payments_failed` let the board
     // show the same notices as its first render (and keep the figures it had).
+    // `?today=1`: the board's refresh with category colors on also re-counts "Today's jobs". Read beside the board; only with the
+    // switch on; a failed read leaves the field out.
+    const todayRead: Promise<string[] | null> = searchParams.get('today') === '1'
+      ? loadRequestSoftColors().then(async (on) => (on ? loadTodaysJobIds(adminClient, profile.org_id, await loadOrgTimeZone(adminClient, profile.org_id)) : null)).catch(() => null)
+      : Promise.resolve(null)
     const board = await loadOpsBoardJobs(adminClient, profile, listAccess, {
       catchUp: searchParams.get('catch_up') === '1',
       order: 'newest',
       only: { id, status: status === 'all' ? null : status, crewId: crew_id, dateFrom: date_from, dateTo: date_to },
     })
     if (board.loadFailed) return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
-    return NextResponse.json({ jobs: board.jobs, ...(board.catchUp?.failed ? { catch_up_failed: true } : {}), ...(board.paymentsFailed ? { payments_failed: true } : {}) })
+    const allToday = await todayRead
+    const todayIds = allToday ? onBoard(allToday, board.jobs) : null
+    return NextResponse.json({ jobs: board.jobs, ...(todayIds ? { today_job_ids: todayIds } : {}), ...(board.catchUp?.failed ? { catch_up_failed: true } : {}), ...(board.paymentsFailed ? { payments_failed: true } : {}) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs:', error)

@@ -9,7 +9,8 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { CountTo, countPre, useCountMotion } from '@/components/ui/count-to'
 import { cn } from '@/lib/cn'
-import { hueColor, seriesColor } from '@/lib/color-code'
+import { COLLECT_STAGE_SOFT, hueColor, seriesColor } from '@/lib/color-code'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
 import type { ChartData, ChartSegment } from '@/lib/dashboard-cards'
 
 /**
@@ -174,7 +175,11 @@ function DrillSheet({ chart, segment, onClose }: { chart: ChartData; segment: Ch
   )
 }
 
-export default function ChartCard({ chart }: { chart: ChartData }) {
+export default function ChartCard({ chart: given }: { chart: ChartData }) {
+  const soft = useBoxColors()
+  const progress = given.chart === 'progress'
+  // Category colors on: the To collect stage is orange here too.
+  const chart = soft && progress ? { ...given, segments: given.segments.map((s) => (s.id === 'to_collect' ? { ...s, color: COLLECT_STAGE_SOFT } : s)) } : given
   const params = useSearchParams()
   const openId = openSegmentOf(params?.get('open') ?? null, chart.key)
   const open = openId ? [...chart.segments, ...(chart.finished ? [chart.finished] : [])].find((s) => s.id === openId && s.count > 0) ?? null : null
@@ -188,9 +193,9 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
   }
 
   return (
-    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} data-tint={chart.chart === 'progress' ? 'eucalyptus' : 'none'} aria-label={chart.label}>
+    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} data-tint={progress ? 'eucalyptus' : 'none'} data-tint-big={soft && progress ? '' : undefined} aria-label={chart.label}>
       <div className="mb-3">
-        <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink"><Named meaning={progress ? 'progress' : null}>{chart.label}</Named></h2>
         <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>
         {chart.filterNote ? <p className="mt-1 text-ui-sm font-medium text-ink" data-filter-note>{chart.filterNote}</p> : null}
       </div>

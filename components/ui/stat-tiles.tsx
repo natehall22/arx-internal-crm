@@ -1,3 +1,5 @@
+'use client'
+
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
@@ -9,7 +11,8 @@ import { computeStatChange } from '@/lib/stat-change'
 import { hueColor } from '@/lib/color-code'
 import { openInPanel } from '@/components/ui/side-panel'
 import { LateWords } from '@/components/ui/late-words'
-import { TINT_ORDER, boxTint, type TintName } from '@/lib/company-look'
+import { TINT_ORDER, boxMeaning, boxTint, type Meaning, type TintName } from '@/lib/company-look'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
 type StatTileBase = {
@@ -81,7 +84,11 @@ function Bullet({ share, target }: { share: number; target: number }) {
 const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
 
 /** A tile's box color: said, else what it means, else its turn. */
-const tileTint = (t: StatTile, i: number): TintName => t.tint ?? boxTint(t.label, t.value, t.tone) ?? TINT_ORDER[i % TINT_ORDER.length]
+const tileTint = (t: StatTile, i: number, soft: boolean): TintName => t.tint ?? boxTint(t.label, t.value, t.tone, soft) ?? (soft ? 'stone' : TINT_ORDER[i % TINT_ORDER.length])
+
+/** The symbol before a tile's name (category colors on). Zero late is calm: the same symbol, no red. */
+const tileMeaning = (t: StatTile): Meaning | null => boxMeaning(t.label, t.value, t.tone, true)
+const calmTile = (t: StatTile) => /^\$?0(\.0+)?%?$/.test(String(t.value))
 
 /** A filter tile is a button; one with an `href` is also a real link (open in a new tab, copy), and a plain click filters in place. */
 function TileControl({ tile: t, className, children }: { tile: StatTile; className: string; children: ReactNode }) {
@@ -126,6 +133,7 @@ const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) 
  * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
  */
 function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[]; className?: string; fill?: boolean; phoneGrid?: boolean }) {
+  const soft = useBoxColors()
   const long = hasLongValue(tiles)
   // Under 1400px a tile can be 8rem: the row takes the size at which its longest amount fits.
   const chars = amountChars(tiles)
@@ -134,10 +142,10 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
     <div className="stat-wrap">
     <div data-testid="filter-tiles" data-extra={tiles.some((t) => t.extra) || undefined} data-count={tiles.length} className={cn('filter-row -mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
-        <div key={t.key ?? `${i}-${t.label}`} data-tint={tileTint(t, i)} style={{ '--phone-order': t.phoneOrder ?? i, ...rowSize } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'filter-extra lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
+        <div key={t.key ?? `${i}-${t.label}`} data-tint={tileTint(t, i, soft)} style={{ '--phone-order': t.phoneOrder ?? i, ...rowSize } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'filter-extra lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
-            {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
-            <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
+            {t.icon && !t.extra && !soft ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
+            <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && !soft && 'min-[1400px]:pr-7')}><Named meaning={tileMeaning(t)} calm={calmTile(t)}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</Named></span>
             <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', phoneGrid && chars > 0 && 'max-sm:!text-[length:min(1.25rem,var(--row-size))]', long && 'min-[1400px]:max-2xl:!text-[1.375rem]', chars > 0 && 'lg:max-[1399px]:!text-[length:var(--row-size)]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
             {t.hint || t.selected ? <span className={cn('w-full text-ui-sm lg:block', t.keepHint ? 'block break-words' : 'hidden truncate', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
@@ -162,6 +170,7 @@ const PHONE_ROW = 'max-sm:relative max-sm:[&>*]:relative max-sm:-mx-4 max-sm:fle
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
 export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false, big = false }: { /** With `compact`: a report's totals, in taller tiles with a big number. */ big?: boolean; /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
+  const soft = useBoxColors()
   // Four filter boxes are a full two by two on a phone, never a row cut at the edge.
   if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid || (tiles.length === 4 && !tiles.some((t) => t.extra))} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
@@ -202,10 +211,10 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
           </>
         )
         const body = home ? (
-          <div data-tint={tileTint(t, i)} className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
+          <div data-tint={tileTint(t, i, soft)} className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <p className="home-label min-w-0">{label}</p>
-              {t.icon ? <HomeIcon name={t.icon} /> : null}
+              <p className="home-label min-w-0"><Named meaning={tileMeaning(t)} calm={calmTile(t)}>{label}</Named></p>
+              {t.icon && !soft ? <HomeIcon name={t.icon} /> : null}
             </div>
             {t.empty ? (
               <>
@@ -226,8 +235,8 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
             )}
           </div>
         ) : (
-          <div data-tint={tileTint(t, i)} className={cn('look-stat', dense ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : big ? 'h-full min-h-24 rounded-card border border-surface-line bg-surface px-4 py-3' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} style={big ? ({ '--ui-value-size': '2rem' } as React.CSSProperties) : undefined} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
-            <p className="look-stat-label text-ui-sm font-medium text-ink">{t.label}</p>
+          <div data-tint={tileTint(t, i, soft)} className={cn('look-stat', dense ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : big ? 'h-full min-h-24 rounded-card border border-surface-line bg-surface px-4 py-3' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} style={big ? ({ '--ui-value-size': '2rem' } as React.CSSProperties) : undefined} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
+            <p className="look-stat-label text-ui-sm font-medium text-ink"><Named meaning={tileMeaning(t)} calm={calmTile(t)}>{t.label}</Named></p>
             {t.empty ? <p className={cn('mt-1 text-pretty font-medium text-ink', big ? 'text-ui-lg' : 'text-ui-base')}>{t.empty.text}</p> : fitted(<p className={cn(dense ? 'break-words text-ui-lg font-semibold tabular-nums' : cn('mt-1 text-ui-value tabular-nums', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words'), VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
             {changeLine}
             {extras}

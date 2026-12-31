@@ -30,7 +30,19 @@ export const LOOK_PRESET_LABELS: Record<LookPreset, string> = {
   custom: 'Your colors',
 }
 
-export type CompanyLook = { preset: LookPreset; primary?: string; accent?: string; card?: string }
+export type CompanyLook = {
+  preset: LookPreset
+  primary?: string
+  accent?: string
+  card?: string
+  /** "Category colors with symbols" (owner-only, Settings → Look). Stored only when a company turned it on; `softColorsOn` is the one reader. */
+  softColors?: boolean
+}
+
+/** Category colors with symbols are drawn: the company switched them on and its look draws tints (Plain draws none). */
+export function softColorsOn(look: CompanyLook): boolean {
+  return look.softColors === true && look.preset !== 'plain'
+}
 
 /** Plain screens vs screens drawn with the company's look (the `theme-*` classes). */
 export type UiTone = 'plain' | 'themed'
@@ -586,43 +598,136 @@ function guardVars(base: ThemeVars, wanted: Partial<ThemeVars>): ThemeVars {
 // themselves. Plain sets no tint variables, so nothing draws; customer, crew and print pages are never tinted.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** [start, end, border], light and dark (the owner picked this strength, 2026-12-29). 135deg, the start nearly the card's own white. */
+/**
+ * [start, end, border], light and dark, 135deg. `light` / `dark` = the very faint tints every company has (the owner picked that
+ * strength, 2026-12-29). `soft` = the category colors a company may switch on (2026-12-31, `softColorsOn`): a stronger color for a
+ * small box, `big` (about half) for a card with a list or a chart. A name with no `light` exists only when switched on.
+ */
 export const TINTS = {
-  sage: { light: ['#fbfdf9', '#edf5eb', '#dce8d8'], dark: ['#1d2622', '#243129', '#2c3a33'] },
-  blue: { light: ['#fafcfe', '#eaf2f8', '#d8e5ed'], dark: ['#1d262e', '#22313d', '#2b3945'] },
-  rose: { light: ['#fffbfc', '#f9ebed', '#eedadd'], dark: ['#272227', '#30262b', '#382d33'] },
-  gold: { light: ['#fefdf9', '#f7f0e0', '#e8dfc9'], dark: ['#272722', '#302e24', '#39372a'] },
-  eucalyptus: { light: ['#fafdfc', '#e9f3ef', '#d7e6df'], dark: ['#1d2828', '#23332f', '#2c3c38'] },
+  // mint when switched on: paid or done.
+  sage: {
+    light: ['#fbfdf9', '#edf5eb', '#dce8d8'], dark: ['#1d2622', '#243129', '#2c3a33'],
+    soft: { light: ['#f6fcf8', '#d9f5e4', '#c1e1ce'], big: ['#f9fdfb', '#e8f9ef', '#cbe6d7'], dark: ['#1c2a23', '#213d2e', '#305541'], bigDark: ['#1c2825', '#1f332a', '#2b473a'] },
+  },
+  // sky: booked and today.
+  blue: {
+    light: ['#fafcfe', '#eaf2f8', '#d8e5ed'], dark: ['#1d262e', '#22313d', '#2b3945'],
+    soft: { light: ['#f5faff', '#d9ebff', '#c1d6ed'], big: ['#fafcff', '#e8f3ff', '#ccdef0'], dark: ['#1c2733', '#21364d', '#2f4a66'], bigDark: ['#1c262f', '#1f2e3d', '#2c3f52'] },
+  },
+  // pink: late or stuck.
+  rose: {
+    light: ['#fffbfc', '#f9ebed', '#eedadd'], dark: ['#272227', '#30262b', '#382d33'],
+    soft: { light: ['#fff7f8', '#fbdde2', '#ebc7cd'], big: ['#fffafb', '#fdebee', '#eecfd4'], dark: ['#2e2328', '#42272f', '#5e3841'], bigDark: ['#2a2328', '#38272d', '#4b323a'] },
+  },
+  // butter: needs a date or waiting on someone.
+  gold: {
+    light: ['#fefdf9', '#f7f0e0', '#e8dfc9'], dark: ['#272722', '#302e24', '#39372a'],
+    soft: { light: ['#fffcf0', '#fff4c4', '#ede0a8'], big: ['#fffef8', '#fff8dc', '#ede3bc'], dark: ['#2a281e', '#3b3620', '#564e2c'], bigDark: ['#262620', '#312e22', '#46412c'] },
+  },
+  // turquoise: work in progress.
+  eucalyptus: {
+    light: ['#fafdfc', '#e9f3ef', '#d7e6df'], dark: ['#1d2828', '#23332f', '#2c3c38'],
+    soft: { light: ['#f4fcfc', '#d3f3f2', '#badfde'], big: ['#f9fdfd', '#e4f7f6', '#c6e3e2'], dark: ['#1b2a2a', '#1d3d3c', '#2c5654'], bigDark: ['#1b2829', '#1c3333', '#29474a'] },
+  },
+  // No meaning: the same either way.
   stone: { light: ['#fcfcfa', '#f2f0eb', '#e5e1d9'], dark: ['#242625', '#2b2c2a', '#313331'] },
+  // Switched on only. Money owed, and contract / billed / profit totals.
+  apricot: {
+    soft: { light: ['#fff9f2', '#ffe9ca', '#edd3b0'], big: ['#fffcf8', '#fff2e1', '#eddcc4'], dark: ['#2c251e', '#43311f', '#5f452b'], bigDark: ['#282420', '#362b21', '#4a3a2b'] },
+  },
+  lavender: {
+    soft: { light: ['#f9f7ff', '#e9deff', '#d3c7ed'], big: ['#fcfbff', '#f1eaff', '#dbd2ee'], dark: ['#27253a', '#352f52', '#4b4373'], bigDark: ['#25252f', '#2d2a41', '#3e3a57'] },
+  },
 } as const
 export type TintName = keyof typeof TINTS
+type Stops = readonly [string, string, string]
+type TintRow = { light?: Stops; dark?: Stops; soft?: { light: Stops; big: Stops; dark: Stops; bigDark: Stops } }
+const tintRows = () => Object.entries(TINTS) as Array<[TintName, TintRow]>
 /** Where a box has no meaning of its own, neighbors take these in turn. Never rose or green: those two mean something. */
 export const TINT_ORDER: readonly TintName[] = ['blue', 'stone']
 
-/** A color's steady meaning, read from a box's name. null = none (the box takes its turn in `TINT_ORDER`). Whole words only. */
-export function tintFor(label: string): TintName | null {
-  // A total that only PARTLY may be late ("Unpaid and overdue") is money waiting: the late part is marked inside (LateWords).
-  if (/\bunpaid\b/i.test(label)) return 'gold'
-  if (/\b(overdue|late|stuck|needs you|missed|skipped|failed|at risk|past due)\b/i.test(label)) return 'rose'
-  if (/\b(not (yet )?(billed|paid|collected)|unbilled|balance|owed?|to bill|to schedule|to collect|waiting|pending|not contacted|on hold(?! or)|not assigned|no date)\b/i.test(label)) return 'gold'
-  if (/\b(in progress|production progress)\b/i.test(label)) return 'eucalyptus'
-  // Not money received and not a finished thing: never green.
-  if (/\b(profit|margin)\b/i.test(label)) return 'stone'
-  if (/\b(collected|paid|done)\b/i.test(label)) return 'sage'
-  if (/\b(sold|sales|revenue|schedul\w*|booked|billed|visits?|appointments?|jobs?|projects?|crews?|week(ly)?|today|active|installations?)\b/i.test(label)) return 'blue'
+/** What a box is about: its color, and (switched on) the symbol before its name (components/ui/box-symbol.tsx). */
+export type Meaning = 'booked' | 'today' | 'progress' | 'done' | 'waiting' | 'owed' | 'contract' | 'sales' | 'profit' | 'late' | 'other'
+/** `classic` = the faint tints every company has; `soft` = the category colors. */
+export const MEANING_TINT: Record<Meaning, { classic: TintName | null; soft: TintName }> = {
+  booked: { classic: 'blue', soft: 'blue' },
+  today: { classic: 'blue', soft: 'blue' },
+  progress: { classic: 'eucalyptus', soft: 'eucalyptus' },
+  done: { classic: 'sage', soft: 'sage' },
+  waiting: { classic: 'gold', soft: 'gold' },
+  owed: { classic: 'gold', soft: 'apricot' },
+  contract: { classic: null, soft: 'lavender' },
+  sales: { classic: 'blue', soft: 'lavender' },
+  profit: { classic: 'stone', soft: 'lavender' },
+  late: { classic: 'rose', soft: 'rose' },
+  // Named, but says nothing about money or a stage ("Jobs", "New this week"): the faint tint it always had, plain when switched on.
+  other: { classic: 'blue', soft: 'stone' },
+}
+
+/** Words only the category colors read (walked against the app's real labels, 2026-12-31); the faint tints read them as before. */
+function softMeaning(label: string): Meaning | null {
+  // Hours someone was paid for are not money in.
+  if (/\bpaid (hours|time)\b/i.test(label)) return 'other'
+  if (/\bowes\b/i.test(label)) return 'owed'
+  // Owed or late outranks "done" and "drafts": the ordinary rules decide those.
+  if (/\b(unpaid|overdue|late|stuck|past due)\b/i.test(label)) return null
+  if (/\b(needs (scheduling|booking|feedback|a look|a date)|no crew|unassigned|not (yet )?(contacted|scheduled|signed|in payroll)|drafts?|awaiting|due soon)\b/i.test(label)) return 'waiting'
+  if (/\bneeds attention\b/i.test(label)) return 'late'
+  if (/\boutstanding\b/i.test(label)) return 'owed'
+  // A comparison ("Won vs lost") is neither.
+  if (!/\bvs\b/i.test(label) && /\b(won|accepted|approved(?!, not)|completed?|finished|signed)\b/i.test(label) && !/\b(not|profit|margin)\b/i.test(label)) return 'done'
   return null
 }
 
+/** A box's meaning, read from its name. null = none. Whole words only. `soft` = category colors are on. */
+export function meaningFor(label: string, soft = false): Meaning | null {
+  const own = soft ? softMeaning(label) : null
+  if (own) return own
+  // A total that only PARTLY may be late ("Unpaid and overdue") is money waiting: the late part is marked inside (LateWords).
+  if (/\bunpaid\b/i.test(label)) return 'owed'
+  if (/\b(overdue|late|stuck|needs you|missed|skipped|failed|at risk|past due)\b/i.test(label)) return 'late'
+  if (/\b(not (yet )?(billed|paid|collected)|unbilled|balance|owed?|to bill|to schedule|to collect|waiting|pending|not contacted|on hold(?! or)|not assigned|no date)\b/i.test(label)) {
+    return /\b(balance|owed?|to collect|not (yet )?(paid|collected))\b/i.test(label) ? 'owed' : 'waiting'
+  }
+  if (/\b(in progress|production progress)\b/i.test(label)) return 'progress'
+  // Not money received and not a finished thing: never green.
+  if (/\b(profit|margin)\b/i.test(label)) return 'profit'
+  if (/\b(collected|paid|done)\b/i.test(label)) return 'done'
+  if (/\b(sold|sales|revenue|billed)\b/i.test(label)) return 'sales'
+  if (/\btoday\b/i.test(label)) return 'today'
+  if (/\b(schedul\w*|booked|visits?|appointments?|installations?)\b/i.test(label)) return 'booked'
+  if (/\b(jobs?|projects?|crews?|week(ly)?|active)\b/i.test(label)) return 'other'
+  if (/\bcontract\b/i.test(label)) return 'contract'
+  return null
+}
+
+/** A color's steady meaning, read from a box's name. null = none (the box takes its turn in `TINT_ORDER`). */
+export function tintFor(label: string, soft = false): TintName | null {
+  const meaning = meaningFor(label, soft)
+  return meaning ? MEANING_TINT[meaning][soft ? 'soft' : 'classic'] : null
+}
+
 /**
- * A box's color from its name, its tone and its number together. A warning tone beats the name; a number that could not be
- * read (null) is stone; nothing late or wrong (zero) is never pink.
+ * A box's meaning from its name, its tone and its number together. A warning tone beats the name; a negative profit is wrong.
+ * null = none, or a number that could not be read.
  */
-export function boxTint(label: string, value?: unknown, tone?: 'neutral' | 'good' | 'warn' | 'bad'): TintName | null {
-  if (value === null) return 'stone'
-  const named = tintFor(label)
+export function boxMeaning(label: string, value?: unknown, tone?: 'neutral' | 'good' | 'warn' | 'bad', soft = false): Meaning | null {
+  if (value === null) return null
+  const named = meaningFor(label, soft)
   const unpaid = /\bunpaid\b/i.test(label)
-  let tint: TintName | null = !unpaid && tone === 'bad' ? 'rose' : !unpaid && tone === 'warn' ? 'gold' : named ?? (tone === 'good' ? 'sage' : null)
-  if (/\b(profit|margin)\b/i.test(label) && /^\s*[-−(]/.test(String(value))) tint = 'rose'
+  if (/\b(profit|margin)\b/i.test(label) && /^\s*[-−(]/.test(String(value))) return 'late'
+  if (!unpaid && tone === 'bad') return 'late'
+  if (!unpaid && tone === 'warn') return named === 'owed' ? 'owed' : 'waiting'
+  return (named === 'other' && soft && tone === 'good' ? 'done' : named) ?? (tone === 'good' ? 'done' : null)
+}
+
+/** A box's color: a number that could not be read is stone; nothing late or wrong (zero) is never pink. */
+export function boxTint(label: string, value?: unknown, tone?: 'neutral' | 'good' | 'warn' | 'bad', soft = false): TintName | null {
+  if (value === null) return 'stone'
+  const meaning = boxMeaning(label, value, tone, soft)
+  let tint = meaning ? MEANING_TINT[meaning][soft ? 'soft' : 'classic'] : null
+  // The faint tints have no contract color: a good number there is still green.
+  if (!tint && tone === 'good') tint = 'sage'
   return tint === 'rose' && /^\$?0(\.0+)?%?$/.test(String(value)) ? 'stone' : tint
 }
 
@@ -631,13 +736,17 @@ const ACCENT_TEXT = { light: '#6a6119', dark: '#e5bb78' }
 const RED_TEXT = '#b42318'
 const DARK_RED_TEXT = ['#fca5a5', '#f09e9a']
 
-/** `--tint-<name>-a|b|line` and their `-dark` twins. Every surface is held to 4.5:1 against the look's small gray, accent and red text. */
-export function tintVars(muted: string, accent = ACCENT_TEXT, red = RED_TEXT): Record<string, string> {
+/**
+ * `--tint-<name>-a|b|line` and their `-dark` twins. Every surface is held to 4.5:1 against the look's small gray, accent and red
+ * text. `soft` (category colors on) draws those colors instead, adds `--tint-<name>-big-*`, and is passed the dark ink as `muted`
+ * (small gray words are drawn in ink there, see `tintRules`).
+ */
+export function tintVars(muted: string, accent = ACCENT_TEXT, red = RED_TEXT, soft = false): Record<string, string> {
   const lightText = [muted, accent.light, red]
   const darkText = [DARK_MUTED, accent.dark, ...DARK_RED_TEXT]
   const reads = (inks: string[], surface: string) => inks.every((ink) => contrast(ink, surface) >= MIN_CHIP_CONTRAST)
   const out: Record<string, string> = {}
-  for (const [name, { light, dark }] of Object.entries(TINTS)) {
+  const add = (key: string, light: Stops, dark: Stops) => {
     ;(['a', 'b', 'line'] as const).forEach((part, i) => {
       let l: string = light[i]
       let d: string = dark[i]
@@ -645,9 +754,15 @@ export function tintVars(muted: string, accent = ACCENT_TEXT, red = RED_TEXT): R
         for (let n = 0; n < 40 && !reads(lightText, l); n++) l = mix(l, WHITE, 0.1)
         for (let n = 0; n < 40 && !reads(darkText, d); n++) d = mix(d, DARK_PANEL, 0.1)
       }
-      out[`--tint-${name}-${part}`] = l
-      out[`--tint-${name}-${part}-dark`] = d
+      out[`--tint-${key}-${part}`] = l
+      out[`--tint-${key}-${part}-dark`] = d
     })
+  }
+  for (const [name, row] of tintRows()) {
+    if (soft && row.soft) {
+      add(name, row.soft.light, row.soft.dark)
+      add(`${name}-big`, row.soft.big, row.soft.bigDark)
+    } else if (row.light && row.dark) add(name, row.light, row.dark)
   }
   return out
 }
@@ -670,18 +785,35 @@ export function tintRules(): Record<string, unknown> {
   const reading = 'table, input:not([type="checkbox"], [type="radio"]), textarea, select, [role="table"], canvas, li:nth-of-type(7)'
   const auto = `${root} :is(.look-card, .look-stat, .home-card, ${shape}):not(${skip}):not(:has(${reading})):not(:nth-child(n+7)):not(:has(~ :nth-child(7)))`
   const use = (name: TintName) => ({ '--tint-a': `var(--tint-${name}-a)`, '--tint-b': `var(--tint-${name}-b)`, '--tint-line': `var(--tint-${name}-line)` })
+  const names = Object.keys(TINTS) as TintName[]
   const rules: Record<string, Record<string, string>> = {}
   TINT_ORDER.forEach((name, i) => { rules[i === 0 ? auto : `${auto}:nth-child(${TINT_ORDER.length}n+${i + 1})`] = use(name) })
-  for (const name of Object.keys(TINTS) as TintName[]) rules[`${root} [data-tint="${name}"]`] = use(name)
+  for (const name of names) rules[`${root} [data-tint="${name}"]`] = use(name)
+  // Category colors on (<html data-box-colors="soft">): a big box takes the half-strength color, a box with no meaning of its
+  // own stays neutral (sky means booked there), and small gray words inside a colored box are drawn in the app's dark text.
+  const soft = `${root}[data-box-colors="soft"]`
+  for (const name of names) rules[`${root} [data-tint="${name}"][data-tint-big]`] = { '--tint-a': `var(--tint-${name}-big-a, var(--tint-${name}-a))`, '--tint-b': `var(--tint-${name}-big-b, var(--tint-${name}-b))`, '--tint-line': `var(--tint-${name}-big-line, var(--tint-${name}-line))` }
+  TINT_ORDER.forEach((_, i) => { rules[`${i === 0 ? auto : `${auto}:nth-child(${TINT_ORDER.length}n+${i + 1})`}`.replace(root, soft)] = use('stone') })
+  rules[`${soft} [data-tint]:not([data-tint="none"]) :is(.text-ink-muted, .text-gray-500, .text-gray-600, .text-gray-700)`] = { color: 'rgb(var(--p-t-ink, 44 44 42)) !important' }
   // Border without !important: a selected tile's accent edge (!border-accent) still wins.
   rules[`${root} [data-tint]:not([data-tint="none"]), ${auto}`] = { background: 'linear-gradient(135deg, var(--tint-a), var(--tint-b)) !important', 'border-color': 'var(--tint-line)' }
   const dark: Record<string, string> = {}
-  for (const name of Object.keys(TINTS)) for (const part of ['a', 'b', 'line']) dark[`--tint-${name}-${part}`] = `var(--tint-${name}-${part}-dark) !important`
+  for (const name of Object.keys(TINTS)) for (const part of ['a', 'b', 'line', 'big-a', 'big-b', 'big-line']) dark[`--tint-${name}-${part}`] = `var(--tint-${name}-${part}-dark) !important`
   rules[':root[data-theme="dark"][data-look="themed"]'] = dark
   // A `.keep-light` box stays light inside a dark page (lib/theme-tokens.ts), tints included.
   const light: Record<string, string> = {}
-  for (const [name, t] of Object.entries(TINTS)) (['a', 'b', 'line'] as const).forEach((part, i) => { light[`--tint-${name}-${part}`] = `${t.light[i]} !important` })
+  const softLight: Record<string, string> = {}
+  for (const [name, row] of tintRows()) {
+    (['a', 'b', 'line'] as const).forEach((part, i) => {
+      if (row.light) light[`--tint-${name}-${part}`] = `${row.light[i]} !important`
+      if (row.soft) {
+        softLight[`--tint-${name}-${part}`] = `${row.soft.light[i]} !important`
+        softLight[`--tint-${name}-big-${part}`] = `${row.soft.big[i]} !important`
+      }
+    })
+  }
   rules[':root[data-theme="dark"][data-look="themed"] .keep-light'] = light
+  rules[':root[data-theme="dark"][data-look="themed"][data-box-colors="soft"] .keep-light'] = softLight
   return { '@media screen': rules }
 }
 
@@ -691,7 +823,8 @@ export function lookStyle(look: CompanyLook): Record<string, string> {
   if (!v) return {}
   // Small gray text on a tint: Pearl & Sage's own muted, else Tailwind's gray-500, the palest the app writes with.
   const muted = look.preset === 'pearl_sage' ? PEARL_SAGE.muted : '#6b7280'
-  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT), ...lookColors(look)?.palette }
+  const soft = softColorsOn(look)
+  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(soft ? INK : muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT, soft), ...lookColors(look)?.palette }
 }
 
 /** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
@@ -851,6 +984,7 @@ export function readCompanyLook(settings: unknown): CompanyLook {
   const preset = unchosen ? DEFAULT_LOOK_PRESET : (LOOK_PRESETS as readonly string[]).includes(String(l.preset)) ? (l.preset as LookPreset) : 'plain'
   const out: CompanyLook = { preset }
   for (const k of ['primary', 'accent', 'card'] as const) if (isHexColor(l[k])) out[k] = (l[k] as string).toLowerCase()
+  if (l.softColors === true) out.softColors = true
   return out
 }
 
@@ -863,15 +997,19 @@ export function uiToneOf(settings: unknown): UiTone {
   return readCompanyLook(settings).preset === 'plain' ? 'plain' : 'themed'
 }
 
-/** A save from the Look card: `{ preset, primary?, accent?, card? }` → the keys to merge at ['look'], or why not. */
-export function parseLookPatch(body: unknown): { set: Record<string, string> } | { error: string } {
+/** A save from the Look card: `{ preset, primary?, accent?, card?, softColors? }` → the keys to merge at ['look'], or why not. */
+export function parseLookPatch(body: unknown): { set: Record<string, string | boolean> } | { error: string } {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   if (!(LOOK_PRESETS as readonly string[]).includes(String(b.preset))) return { error: 'Pick a look' }
-  const set: Record<string, string> = { preset: b.preset as string }
+  const set: Record<string, string | boolean> = { preset: b.preset as string }
   for (const k of ['primary', 'accent', 'card'] as const) {
     if (b[k] === undefined) continue
     if (!isHexColor(b[k])) return { error: `${k} must be a color like #1a2b3c` }
     set[k] = (b[k] as string).toLowerCase()
+  }
+  if (b.softColors !== undefined) {
+    if (typeof b.softColors !== 'boolean') return { error: 'softColors must be on or off' }
+    set.softColors = b.softColors
   }
   return { set }
 }

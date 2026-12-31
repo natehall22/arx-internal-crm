@@ -98,7 +98,7 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
         </PanelFact>
         {ownerName !== undefined ? <PanelFact label="Owner" empty={!ownerName}>{ownerName ?? 'No owner'}</PanelFact> : null}
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
-        {job.roll_count ? <PanelFact label="Rolled"><MoveHistory key={job.id} jobId={job.id} rolls={job.roll_count} /></PanelFact> : null}
+        {job.roll_count ? <PanelFact label="Rolled"><MoveHistory key={job.id} jobId={job.id} rolls={job.roll_count} late /></PanelFact> : null}
         {job.sale_amount ? <PanelFact label="Price">{formatMoney(job.sale_amount)}</PanelFact> : null}
       </div>
       <AddressFact address={job.address_text} lat={job.lat} lng={job.lng} />

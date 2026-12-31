@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { unverifiedTokenSubject } from '@/lib/auth'
 import { currentRequestCompanyInput, getRequestHostFence } from '@/lib/company-host-server'
 import { categoryColorVars } from '@/lib/color-code'
-import { DEFAULT_LOOK_PRESET, lookStyle, readCompanyLook, settingsOfRow } from '@/lib/company-look'
+import { DEFAULT_LOOK_PRESET, lookStyle, readCompanyLook, settingsOfRow, softColorsOn } from '@/lib/company-look'
 import { isHqHost } from '@/lib/hq/host'
 import { perRequest } from '@/lib/per-request'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
@@ -43,6 +43,12 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
   // HQ is no company's address (lib/hq/): it wears the CRM's own look, the one a new company starts with.
   if (isHqHost(currentRequestCompanyInput().host)) return lookStyle({ preset: DEFAULT_LOOK_PRESET })
   return lookStyle(readCompanyLook(await loadRequestOrgSettings()))
+})
+
+/** Category colors with symbols are on for the signed-in company (same settings read). False on any failed read. */
+export const loadRequestSoftColors = perRequest(async (): Promise<boolean> => {
+  if (isHqHost(currentRequestCompanyInput().host)) return false
+  return softColorsOn(readCompanyLook(await loadRequestOrgSettings()))
 })
 
 /** The company's picked trade / category colors as CSS variables (lib/color-code.ts), from the same settings read. */

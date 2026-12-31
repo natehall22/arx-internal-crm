@@ -110,9 +110,8 @@ it('"Rolled 4×" in the header', async () => {
 it('the history lists the counted rolls first, then the rest; a failed read says so', async () => {
   const row = (id: string, counted: boolean) => ({ id, counted, from: '2026-12-28', to: '2026-12-29', reason: null, kind: counted ? 'roll' : 'move', by: null, at: '2026-12-28T12:00:00Z' })
   let ok = false
-  global.fetch = jest.fn(async (url: string) => (String(url).includes('effective-permissions') ? { ok: true, status: 200, json: async () => ({ flags: { features: { ...roofing.features, servicePlans: true, lateRolls: true } } }) } : { ok, json: async () => ({ moves: [row('a', false), row('b', true)], cut: false }) })) as never
-  render(<MoveHistory jobId="j1" rolls={1} />)
-  await settle()
+  global.fetch = jest.fn(async () => ({ ok, json: async () => ({ moves: [row('a', false), row('b', true)], cut: false }) })) as never
+  render(<MoveHistory jobId="j1" rolls={1} late />)
   const pill = screen.getByRole('button', { name: 'Rolled 1×' })
   await act(async () => { fireEvent.click(pill) })
   expect(screen.getByTestId('move-history').textContent).toContain('Couldn’t load')

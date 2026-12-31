@@ -14,6 +14,8 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { propertyMapHref } from '@/lib/properties'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
+import { MEANING_TINT, meaningFor, type Meaning } from '@/lib/company-look'
 import { createPanelGuard, panelUrl, parsePanelState, type PanelGuard, type PanelState } from '@/lib/side-panel'
 
 const askDiscard = () =>
@@ -308,14 +310,26 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
 }
 
 /** A fact's box color, the same on every record: when and who does it blue, money in green, money still owed gold (rose once late), the person stone (gold while nobody has it). The address stays white. */
-function factTint(label: string, empty?: boolean): string {
+function factTint(label: string, empty?: boolean, soft = false): string {
   if (/\baddress\b/i.test(label)) return 'none'
   if (empty && /\b(owner|closer|crew|scheduled|date)\b/i.test(label)) return 'gold'
   if (/\b(crew|schedul\w*|date|appointment|visit|next)\b/i.test(label)) return 'blue'
   if (/\b(late|overdue)\b/i.test(label)) return 'rose'
+  // Category colors on: money owed and contract totals have colors of their own.
+  const meaning = soft ? meaningFor(label, true) : null
+  if (meaning) return MEANING_TINT[meaning].soft
   if (/\b(balance|owed?|due)\b/i.test(label)) return 'gold'
   if (/\b(paid|collected)\b/i.test(label)) return 'sage'
   return 'stone'
+}
+
+/** The symbol before a fact's name (category colors on): its name's meaning, else what its color says. */
+const COLOR_MEANING: Record<string, Meaning> = { blue: 'booked', gold: 'waiting', rose: 'late', sage: 'done' }
+function factMeaning(label: string, tint: string): Meaning | null {
+  if (tint === 'none') return null
+  if (tint === 'rose') return 'late'
+  const named = meaningFor(label, true)
+  return (named && named !== 'other' ? named : null) ?? COLOR_MEANING[tint] ?? null
 }
 
 /**
@@ -324,10 +338,11 @@ function factTint(label: string, empty?: boolean): string {
  */
 export function PanelFact({ label, children, empty, action, onSelect, href, tint: forced }: { label: string; children?: React.ReactNode; empty?: boolean; /** Only when the label cannot say it (nothing is owed). */ tint?: string; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void; /** The whole tile is a link to the page or section that holds this fact. */ href?: string }) {
   const box = 'look-plain panel-tile min-w-0 text-ink'
-  const tint = forced ?? factTint(label, empty)
+  const soft = useBoxColors()
+  const tint = forced ?? factTint(label, empty, soft)
   const body = (
     <>
-      <div className="text-ui-sm text-ink-muted">{label}</div>
+      <div className="text-ui-sm text-ink-muted"><Named meaning={soft ? factMeaning(label, tint) : null}>{label}</Named></div>
       {children ? <div className={`mt-1 break-words ${empty ? 'text-ink-muted' : 'font-medium'}`}>{children}</div> : null}
     </>
   )

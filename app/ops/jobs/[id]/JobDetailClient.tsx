@@ -1874,7 +1874,7 @@ export default function JobDetailClient({
 
   const statusChips = (
     <>
-                {jobRolls > 0 ? <MoveHistory key={jobRolls} jobId={job.id} rolls={jobRolls} panel={rollPanel} /> : null}
+                {jobRolls > 0 ? <MoveHistory key={jobRolls} jobId={job.id} rolls={jobRolls} panel={rollPanel} late={orgFeatures.lateRolls} /> : null}
                 {materialsWaiting && materialsState.key === 'not_ordered' ? <Badge tone="warning">Materials not ordered</Badge> : null}
                 {job.priority && job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>

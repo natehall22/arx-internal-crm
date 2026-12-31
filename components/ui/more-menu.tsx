@@ -13,7 +13,12 @@ const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base f
 
 /** True on a phone-width screen. Server render and first paint say false (the dropdown); the effect corrects it. */
 export function usePhone(): boolean {
-  const [phone, setPhone] = React.useState(false)
+  return usePhoneKnown() === true
+}
+
+/** The same answer, saying null until the browser has given one (for a screen that must not draw one layout then swap). */
+export function usePhoneKnown(): boolean | null {
+  const [phone, setPhone] = React.useState<boolean | null>(null)
   React.useEffect(() => {
     const q = window.matchMedia('(max-width: 639px)')
     const sync = () => setPhone(q.matches)

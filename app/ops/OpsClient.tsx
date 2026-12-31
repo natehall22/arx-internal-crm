@@ -21,7 +21,9 @@ import { toast } from '@/components/ui/toast'
 import { PageShell } from '@/components/ui/page-shell'
 import { PageHeader } from '@/components/ui/page-header'
 import { Button } from '@/components/ui/button'
-import { MoreMenu } from '@/components/ui/more-menu'
+import { MoreMenu, usePhoneKnown } from '@/components/ui/more-menu'
+import { useBoxColors } from '@/components/ui/box-symbol'
+import { ProjectsPhoneTop, type PhoneBox } from '@/components/ops/ProjectsPhoneTop'
 import { Chip, FilterBar } from '@/components/ui/filter-bar'
 import { Segmented } from '@/components/ui/segmented'
 import { MiniBars } from '@/components/ui/mini-bars'
@@ -42,9 +44,16 @@ function matchesCategoryFilter(job: OpsBoardJob, filter: string): boolean {
   return filter === 'none' ? !job.effective_category : job.effective_category === filter
 }
 
+/** Category colors on, before the screen width is known: a phone waits (nothing is shown there), a computer draws as usual. */
+function HiddenUntilWidthKnown({ when, children }: { when: boolean; children: React.ReactNode }) {
+  return when ? <div className="contents max-sm:invisible" data-testid="width-unknown">{children}</div> : <>{children}</>
+}
+
 interface OpsClientProps {
   initialJobs: OpsBoardJob[]
   orgId: string
+  /** Jobs on today by the Today page's rule (category colors on only); null / left out = not read. */
+  initialTodayJobIds?: string[] | null
   canViewProfitability: boolean
   /** `reports:financials`: company totals (the Pipeline Value tile). Decided on the server. */
   canViewCompanyTotals?: boolean
@@ -104,6 +113,7 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
 
 export default function OpsClient({
   initialJobs,
+  initialTodayJobIds = null,
   orgId,
   canViewProfitability: canViewJobFinancialsProp,
   canViewCompanyTotals = false,
@@ -132,6 +142,13 @@ export default function OpsClient({
   const words = { job: terms.job.toLowerCase(), jobs: terms.jobs.toLowerCase() }
   const [paymentsFailed, setPaymentsFailed] = useState(initialPaymentsFailed)
   const orgFeatures = useOrgFeatures()
+  // Category colors with symbols (one company switch): adds the phone layout below. Off = this page as it was.
+  const softColors = useBoxColors()
+  // null until the browser says: the list is not shown on a phone before then, so it never swaps long cards for short ones.
+  const phoneKnown = usePhoneKnown()
+  const phone = phoneKnown === true
+  const [todayIds, setTodayIds] = useState<string[] | null>(initialTodayJobIds)
+  const [todayOnly, setTodayOnly] = useState(false)
   const catchUpOn = catchUp?.enabled === true
   // Same notice as the first render when a refresh couldn't build the lines.
   const [catchUpFailed, setCatchUpFailed] = useState(catchUp?.failed === true)
@@ -167,9 +184,11 @@ export default function OpsClient({
   const clock = useMemo(() => workClock(new Date(), timeZone, weekStartDay), [timeZone, weekStartDay])
 
   const loadData = useCallback(async () => {
-    const response = await fetch(catchUpOn ? '/api/ops/jobs?catch_up=1' : '/api/ops/jobs')
+    const query = [catchUpOn ? 'catch_up=1' : '', softColors ? 'today=1' : ''].filter(Boolean).join('&')
+    const response = await fetch(query ? `/api/ops/jobs?${query}` : '/api/ops/jobs')
     if (!response.ok) return false
-    const { jobs: jobsData, catch_up_failed: refreshFailed, payments_failed: moneyFailed } = await response.json()
+    const { jobs: jobsData, catch_up_failed: refreshFailed, payments_failed: moneyFailed, today_job_ids: todayNow } = await response.json()
+    if (todayNow) setTodayIds(todayNow)
     setPaymentsFailed(moneyFailed === true)
     if (catchUpOn) setCatchUpFailed(refreshFailed === true)
 
@@ -179,7 +198,7 @@ export default function OpsClient({
       return ((jobsData || []) as OpsBoardJob[]).map((j) => ({ ...(before.get(j.id) ?? {}), ...j }) as OpsBoardJob)
     })
     return true
-  }, [catchUpOn])
+  }, [catchUpOn, softColors])
 
   const canViewProfitability = canViewJobFinancialsProp && canViewCompanyTotals
 
@@ -262,7 +281,8 @@ export default function OpsClient({
 
   const gapIds = costFilter ? new Set(profitJobs.filter((j) => j.state === costFilter).map((j) => j.id)) : null
   const inGap = <T extends { id: string }>(list: T[]) => (gapIds ? list.filter((j) => gapIds.has(j.id)) : list)
-  const listed = inGap(chipped)
+  const inToday = <T extends { id: string }>(list: T[]) => (todayOnly && todayIds ? list.filter((j) => todayIds.includes(j.id)) : list)
+  const listed = inToday(inGap(chipped))
   // The tiles count what the list can show, the cost filter included; the header's own figures and its two counts do not move.
   const tileGroups = gapIds ? groupWorkJobs(inGap(filtered), materialsOn) : headerGroups
 
@@ -334,7 +354,8 @@ export default function OpsClient({
 
   const listCtx: WorkListContext = {
     homeState,
-    filtering: searching || costFilter !== null || mineOnly || holdOnly || stuckOnly || when !== 'all',
+    filtering: searching || costFilter !== null || mineOnly || holdOnly || stuckOnly || todayOnly || when !== 'all',
+    ...(softColors && phone ? { phoneCards: true } : {}),
     clock,
     targets: workBoardTargets,
     owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
@@ -359,10 +380,10 @@ export default function OpsClient({
   }, [])
   const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all', filterRolled !== 'all'].filter(Boolean).length
 
-  const filtering = filterCount > 0 || costFilter !== null || stuckOnly || stage !== null || searchQuery !== ''
+  const filtering = filterCount > 0 || costFilter !== null || stuckOnly || todayOnly || stage !== null || searchQuery !== ''
   // The tiles count every filter but each other, so tapping one never zeroes the rest.
   const inStage = (key: WorkGroupKey) => tileGroups.find((g) => g.key === key)!.jobs
-  const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); jump(stage === key ? null : key) }
+  const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); setTodayOnly(false); jump(stage === key ? null : key) }
   const stuckCount = tileGroups.reduce((n, g) => n + g.jobs.filter((j) => isStuck(j as never, g.key, clock, workBoardTargets)).length, 0)
   const dueCents = canViewCompanyTotals ? inStage('to_collect').reduce((sum, j) => sum + outstandingCents(boardJobCollection(j)), 0) : 0
   const stageTile = (key: WorkGroupKey, label: string, hint: string, icon: string): StatTile => ({ key, label, hint, icon, value: inStage(key).length, onClick: pickStage(key), selected: stage === key })
@@ -385,6 +406,7 @@ export default function OpsClient({
       onPick={(k) => {
         const off = when === k && stage === 'scheduled'
         setStuckOnly(false)
+        setTodayOnly(false)
         setWhen(off ? 'all' : (k as WhenKey))
         jump(off ? null : 'scheduled')
       }}
@@ -395,7 +417,7 @@ export default function OpsClient({
     inStage('to_schedule').length || stage === 'to_schedule' ? { ...stageTile('to_schedule', 'To schedule', 'Sold, no date', 'schedule'), tone: 'warn' as const } : null,
     weeks.length || stage === 'scheduled' ? { ...stageTile('scheduled', 'Scheduled', 'Booked jobs', 'appointments'), extra: bars.length > 1 ? weekBars : undefined } : null,
     inStage('in_progress').length || stage === 'in_progress' ? stageTile('in_progress', 'In progress', 'Under way', 'jobs') : null,
-    stuckCount || stuckOnly ? { key: 'stuck', label: 'Stuck', hint: 'Needs you', icon: 'stuck', value: stuckCount, tone: 'bad' as const, onClick: () => { jump(null); setStuckOnly((v) => !v) }, selected: stuckOnly } : null,
+    stuckCount || stuckOnly ? { key: 'stuck', label: 'Stuck', hint: 'Needs you', icon: 'stuck', value: stuckCount, tone: 'bad' as const, onClick: () => { jump(null); setTodayOnly(false); setStuckOnly((v) => !v) }, selected: stuckOnly } : null,
     collectCount || stage === 'to_collect'
       ? dueCents > 0
         ? { key: 'to_collect', label: 'To collect', hint: `Balance on ${collectCount} finished`, keepHint: true, icon: 'money', money: true as const, value: `$${Math.round(dueCents / 100).toLocaleString('en-US')}`, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
@@ -425,7 +447,7 @@ export default function OpsClient({
   const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage && !doneOpen ? 0 : g.jobs.length), 0)
   const onlyInDone = searchQuery.trim() !== '' && !stage && groups.every((g) => g.key === 'done' || g.jobs.length === 0) && groups.some((g) => g.key === 'done' && g.jobs.length > 0)
   useEffect(() => { if (onlyInDone) setDoneOpen(true) }, [onlyInDone, searchQuery])
-  const clearFilters = () => { setCostFilter(null); setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all'); setFilterRolled('all') }
+  const clearFilters = () => { setCostFilter(null); setTodayOnly(false); setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all'); setFilterRolled('all') }
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
   useEffect(() => {
@@ -433,24 +455,41 @@ export default function OpsClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return (
-    <PageShell width="list" nav={!focus} className="!gap-3 lg:!pt-4">
-      <JobPanel
-        canEditJobs={canEditJobs}
-        canEditCustomer={canEditCustomer}
-        jobId={panel.id}
-        job={panelJob}
-        tab={panel.tab}
-        onTabChange={panel.setTab}
-        onClose={panel.close}
-        guard={panel.guard}
-        ownerName={panelOwnerId ? ([...people, ...(jobOwners.others ?? [])].find((p) => p.id === panelOwnerId)?.name ?? 'Former user') : null}
-        canViewCosts={canViewJobFinancialsProp && orgFeatures.jobCosts}
-        canViewBilling={canViewJobBilling}
-        checklists={checklists}
-      />
-      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); void loadData().catch(() => false).then((ok) => { if (!ok) toast('Booked. Refresh to see it.') }) }} /> : null}
-
+  // Category colors on, phone: six boxes over the same stages and filters as the computer's tiles.
+  const phoneOnlyWrap = 'max-sm:hidden sm:contents'
+  const todayCount = todayIds === null ? null : tileGroups.reduce((n, g) => n + g.jobs.filter((j) => todayIds.includes(j.id)).length, 0)
+  const stageBox = (key: WorkGroupKey, label: string, meaning: PhoneBox['meaning']): PhoneBox => ({ key, label, meaning, value: inStage(key).length, selected: stage === key, onPick: pickStage(key) })
+  // Without company totals the box is the count, as the computer's tile is.
+  const collectUnknown = paymentsFailed && canViewCompanyTotals
+  const phoneBoxes: PhoneBox[] = !softColors || loadFailed || jobs.length === 0 ? [] : [
+    { key: 'stuck', label: 'Stuck', meaning: 'late', value: stuckCount, selected: stuckOnly, onPick: () => { jump(null); setTodayOnly(false); setStuckOnly((v) => !v) } },
+    stageBox('to_schedule', 'To schedule', 'waiting'),
+    {
+      key: 'today', label: `Today's ${words.jobs}`, meaning: 'today', value: todayCount, selected: todayOnly,
+      onPick: () => {
+        // Today's read failed: filtering on it would hide everything, so the tap reads again.
+        if (todayIds === null) return void loadData().catch(() => false)
+        const on = !todayOnly
+        setStuckOnly(false)
+        jump(null)
+        setTodayOnly(on)
+        // A job finished today sits under Done: open it so the count and the list agree.
+        if (on && tileGroups.find((g) => g.key === 'done')!.jobs.some((j) => todayIds?.includes(j.id))) setDoneOpen(true)
+      },
+    },
+    stageBox('in_progress', 'In progress', 'progress'),
+    stageBox('scheduled', 'Scheduled', 'booked'),
+    // What is owed is company money: without it `dueCents` is 0 and the box counts the jobs.
+    { ...stageBox('to_collect', 'To collect', 'owed'), ...(collectUnknown ? { value: null } : dueCents > 0 ? { value: dueCents, money: true } : {}) },
+  ]
+  const jobsWord = (n: number) => (n === 1 ? words.job : words.jobs)
+  const pickGap = (gap: 'no_costs' | 'no_price') => () => { setStuckOnly(false); setTodayOnly(false); jump(null); setCostFilter((v) => (v === gap ? null : gap)) }
+  const missing = [
+    { key: 'no_costs', count: withoutCosts, words: 'missing costs', selected: costFilter === 'no_costs', onPick: pickGap('no_costs') },
+    { key: 'no_price', count: withoutPrice, words: 'missing price', selected: costFilter === 'no_price', onPick: pickGap('no_price') },
+  ].filter((m) => m.count > 0)
+  const moreMenu = <MoreMenu phoneIcon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />
+  const header = (
         <PageHeader
           title={terms.jobs}
           className="pb-0"
@@ -460,7 +499,7 @@ export default function OpsClient({
                 <p data-testid="money-line" className="flex flex-wrap items-center gap-x-4 text-ui-base text-ink">
                   <span>{openCount} open {openCount === 1 ? words.job : words.jobs}</span>
                   {money.map((m) => (m.gap ? (
-                    <button key={m.label} type="button" aria-pressed={costFilter === m.gap} onClick={() => { setStuckOnly(false); jump(null); setCostFilter((v) => (v === m.gap ? null : m.gap!)) }} className="inline-flex min-h-tap items-center gap-1 rounded-ui text-left underline underline-offset-4">
+                    <button key={m.label} type="button" aria-pressed={costFilter === m.gap} onClick={() => { setStuckOnly(false); setTodayOnly(false); jump(null); setCostFilter((v) => (v === m.gap ? null : m.gap!)) }} className="inline-flex min-h-tap items-center gap-1 rounded-ui text-left underline underline-offset-4">
                       {m.label} <span className="font-semibold tabular-nums">{m.value}</span>
                     </button>
                   ) : <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>))}
@@ -497,8 +536,44 @@ export default function OpsClient({
             </>
           }
           // Crews & subs is not in the menu. Points at subs, not crews: the in-house crew path is retired.
-          more={<MoreMenu phoneIcon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
+          more={moreMenu}
         />
+  )
+
+  return (
+    <PageShell width="list" nav={!focus} className="!gap-3 lg:!pt-4">
+
+      <JobPanel
+        canEditJobs={canEditJobs}
+        canEditCustomer={canEditCustomer}
+        jobId={panel.id}
+        job={panelJob}
+        tab={panel.tab}
+        onTabChange={panel.setTab}
+        onClose={panel.close}
+        guard={panel.guard}
+        ownerName={panelOwnerId ? ([...people, ...(jobOwners.others ?? [])].find((p) => p.id === panelOwnerId)?.name ?? 'Former user') : null}
+        canViewCosts={canViewJobFinancialsProp && orgFeatures.jobCosts}
+        canViewBilling={canViewJobBilling}
+        checklists={checklists}
+      />
+      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); void loadData().catch(() => false).then((ok) => { if (!ok) toast('Booked. Refresh to see it.') }) }} /> : null}
+
+        {softColors ? (
+          <>
+            <ProjectsPhoneTop
+              heading={!loadFailed && jobs.length > 0 ? `${openCount} open ${jobsWord(openCount)}` : terms.jobs}
+              totalsLabel={`${terms.job} totals`}
+              totals={money.filter((m) => !m.gap)}
+              more={<>{focus ? <Button variant="secondary" size="icon" aria-label="Exit focus" onClick={() => setFocus(false)}><X aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} /></Button> : null}{moreMenu}</>}
+              boxes={phoneBoxes}
+              missing={missing}
+            />
+            {phone && paymentsFailed && !loadFailed ? <p role="status" className="text-ui-sm text-amber-900">Payments couldn&apos;t load. Refresh to try again.</p> : null}
+            {phone && catchUpFailed ? <p role="status" className="text-ui-sm text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
+            <div className={phoneOnlyWrap}>{header}</div>
+          </>
+        ) : header}
 
         {loadFailed ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-ui-base text-ink">
@@ -517,7 +592,7 @@ export default function OpsClient({
             ]}
           />
         ) : null}
-        {tiles.length > 0 ? <StatTiles tiles={tiles} /> : null}
+        {tiles.length === 0 ? null : softColors ? <div className={phoneOnlyWrap}><StatTiles tiles={tiles} /></div> : <StatTiles tiles={tiles} />}
 
         {/* The search box stays in reach while the list scrolls; on a phone the other filters sit behind "Filters" beside it. */}
         {jobs.length > 0 ? (
@@ -592,7 +667,7 @@ export default function OpsClient({
             <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
           </p>
         ) : null}
-        {jobs.length > 0 ? <WorkList stuck={stuckTop} view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || costFilter || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
+        {jobs.length > 0 ? <HiddenUntilWidthKnown when={softColors && phoneKnown === null}><WorkList stuck={stuckTop} view={softColors && phone ? 'board' : view} only={stage} groups={groups} onClearFilters={filterCount > 0 || costFilter || searching || stuckOnly || todayOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /></HiddenUntilWidthKnown> : null}
 
         {cancelledJobs.length > 0 && (
           <details>

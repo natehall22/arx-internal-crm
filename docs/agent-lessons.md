@@ -590,4 +590,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-31 · Before reusing a rate for another kind of company, check what its records hold there: quotes at a contract company are marked approved but hardly ever sent, so "approved of sent" read 90%.
 - 2026-12-31 · A new fallback reaches old branches: letting a plan use the team's rate when a person has none also gave it to someone who sells without inspections, and the card said a pace of doors was "enough". After adding a fallback, test every case written for "there is none", with the fallback present.
 - 2026-12-31 · "10 or more missing results" was right on made-up data and wrong live: they were ten months old. A count that becomes someone's first task needs an age limit, and a look at how old the real rows are.
+- 2026-12-31 · A second list of ids sent beside a filtered list must be cut to that list: "today's job ids" skipped the closer's own-records rule, and was sent with the feature off. Test as a closer, and with the switch off.
+- 2026-12-31 · A filter fed by a read that can fail must not filter when it failed ("—" that emptied the board when tapped). Render the failed state and tap it.
+- 2026-12-31 · Matching screens by their label words: grep the real labels and test those exact strings ("Owes (office)" slipped past `owed?`), and test a label carrying two words ("Drafts overdue").
+- 2026-12-31 · A new icon or decoration in a shared part reaches paper too: give it `print:hidden` and test it.
 - 2026-12-31 · A rule that reads a date change also reads its Undo. Run every Undo through the rule in both directions (later then back, earlier then back), plus past → past; an Undo that goes later looked like a roll and added one to the job.
+- 2026-12-31 · When a feature goes behind a switch, compare every shared helper's callers with main while it is OFF: a widened `canRollTrade` changed a second route nobody had gated.

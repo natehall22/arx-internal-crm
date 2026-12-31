@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
 import { CrewRows, NextWorkLink } from '@/components/today/TodaysCrews'
+import { Named, useBoxColors } from '@/components/ui/box-symbol'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -79,6 +80,7 @@ function CrewRangeRows({ crews }: { crews: CrewRangeRow[] }) {
  * Today comes with the page; a longer range loads when picked (GET /api/today/pulse). Every number is computed on the server.
  */
 export function OperationsPulse({ data }: { data: PulseData }) {
+  const soft = useBoxColors()
   const [range, setRange] = useState<TodayRange>('today')
   const [loaded, setLoaded] = useState<Partial<Record<PulseRange, PulseRangeData>>>({})
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
@@ -111,9 +113,9 @@ export function OperationsPulse({ data }: { data: PulseData }) {
 
   return (
     <section aria-label={data.label}>
-      <Card data-tint="eucalyptus" className="p-4 sm:p-5">
+      <Card data-tint="eucalyptus" data-tint-big={soft ? '' : undefined} className="p-4 sm:p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-ui-lg font-semibold text-ink">{data.label}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink"><Named meaning="progress">{data.label}</Named></h2>
         <Link href="/ops/schedule" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Full calendar</Link>
       </div>
       <div className="overflow-x-auto pb-1">

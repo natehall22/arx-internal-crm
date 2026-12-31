@@ -354,7 +354,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                     {t.calendar_sync_error && (
                       <p className="mt-0.5 text-sm font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
-                    {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
+                    {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" late={rollToday !== null} /> : null}
                   </div>
                 </div>
 

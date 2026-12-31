@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { formatDate } from '@/lib/format'
 import { ROLL_REASON_LABELS, rolledLabel, type MoveHistoryEntry } from '@/lib/work-order-rolls'
 
@@ -47,10 +46,9 @@ function Rows({ moves }: { moves: MoveHistoryEntry[] }) {
  * "Rolled 3×" — tap to see the rolls it counts, then every other date change, of one work order or of all of a job's crews
  * (`jobId`). `panel` = where the list opens when not right under the pill (the job header: below the address). Staff screens.
  */
-export default function MoveHistory({ workOrderId, jobId, rolls, className = '', panel }: { workOrderId?: string; jobId?: string; rolls: number; className?: string; panel?: HTMLElement | null }) {
+export default function MoveHistory({ workOrderId, jobId, rolls, className = '', panel, late = false }: { workOrderId?: string; jobId?: string; rolls: number; className?: string; panel?: HTMLElement | null; /** The company's `lateRolls` switch, as the server read it. */ late?: boolean }) {
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<History | 'failed' | null>(null)
-  const lateRolls = useOrgFeatures().lateRolls
   const label = rolledLabel(rolls)
   if (!label) return null
   async function toggle() {
@@ -66,7 +64,7 @@ export default function MoveHistory({ workOrderId, jobId, rolls, className = '',
   const loaded = history && history !== 'failed' ? history : null
   const counted = loaded?.moves.filter((m) => m.counted) ?? []
   const others = loaded?.moves.filter((m) => !m.counted) ?? []
-  if (!lateRolls) {
+  if (!late) {
     return (
       <span className={className}>
         <button type="button" onClick={() => void toggle()} aria-expanded={open} className="inline-flex min-h-[44px] items-center rounded-full bg-[#ffedd5] px-3 text-sm font-semibold text-[#7c2d12]">
