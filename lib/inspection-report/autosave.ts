@@ -119,6 +119,13 @@ export function createReportSaver(io: SaverIO, initial: { doc: ReportDoc; base: 
       debounce = setTimeout(() => void flush(), wait.debounce)
     },
     flush,
+    /** A change the server has already made to the saved report: carried here so a later save does not undo it. */
+    absorb(fn: (doc: ReportDoc) => ReportDoc): ReportDoc {
+      const wasSaved = latest === saved
+      latest = fn(latest)
+      saved = wasSaved ? latest : fn(saved)
+      return latest
+    },
     /** The saved version that holds exactly this doc; null = the server does not have it yet. */
     savedVersion: (doc: ReportDoc) => (saved === doc ? base : null),
     start() { alive = true },
@@ -209,7 +216,9 @@ export function recoverDraft(current: ReportDoc, draft: ReportDraft | null, know
   const want = new Map<string, string>()
   for (const id of Array.from(new Set([...Array.from(t.keys()), ...Array.from(m.keys())]))) {
     const isNew = !b.has(id) && !t.has(id)
-    const place = isNew || (m.get(id) !== b.get(id) && t.get(id) === b.get(id)) ? m.get(id) : t.get(id)
+    // Photos upload before the report saves, so another screen may have filed one of mine under "To sort": that is not a choice of theirs.
+    const myAdd = !b.has(id) && m.has(id) && !t.get(id)
+    const place = myAdd || (m.get(id) !== b.get(id) && t.get(id) === b.get(id)) ? m.get(id) : t.get(id)
     if (place === undefined || (isNew && !known(id))) continue
     want.set(id, next.sections.some((s) => s.id === place) ? place : '')
   }

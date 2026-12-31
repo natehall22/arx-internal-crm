@@ -144,6 +144,12 @@ describe('words kept on the phone, after the tab closed or the report changed el
     expect(recoverDraft(normalizeReportDoc(mine), draft, has)).toBeNull()
   })
 
+  it('my new photo that another screen filed under "To sort" before my save landed goes to my side', () => {
+    const got = recoverDraft({ ...start, unsorted: ['new'] }, { baseDoc: start, doc: side(start, 1, ['new']), sent: [] }, has)!
+    expect(got.doc.sections[1].photoIds).toEqual(['new'])
+    expect(got.doc.unsorted).toEqual([])
+  })
+
   it('a save of ours whose reply was lost is where later typing started', () => {
     const later = typed('one two')
     const got = recoverDraft(typed('one'), { baseDoc: start, doc: later, sent: [typed('one')] }, has)!

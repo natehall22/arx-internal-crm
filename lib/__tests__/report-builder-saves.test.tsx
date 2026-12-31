@@ -47,7 +47,7 @@ beforeEach(() => {
 it('rebuild is refused when a photo in the saved PDF is gone, even if others remain', async () => {
   show(withPhotos(['kept', 'cleaned']), BASE, ['kept'])
   await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
-  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo in this report can no longer be opened.*have not changed/)
+  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo in this report can no longer be opened.*have not changed\. Use View, Share or Email/)
   expect((global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).includes('/pdf'))).toEqual([])
   expect(screen.queryByRole('button', { name: /Clear .* missing/ })).toBeNull() // clearing would let the rebuild drop them
 })
@@ -111,7 +111,7 @@ it('a photo added after the PDF that never uploaded can be cleared, and only tha
   const doc = { ...withPhotos(['a', 'lost', 'cleaned']), addedAfterPdf: { lost: BASE } }
   show(doc, BASE, ['a'])
   await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
-  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo added after the saved PDF has not uploaded/)
+  expect(mockNotify.mock.calls[0][0]).toMatch(/1 photo that is not in the saved PDF has not uploaded/)
   fireEvent.click(screen.getByRole('button', { name: 'Clear 1 missing entry' }))
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[1].photoIds).toEqual(['a', 'cleaned'])

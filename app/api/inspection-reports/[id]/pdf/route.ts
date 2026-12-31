@@ -3,7 +3,7 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
-import { pdfVersionFolder, type ReportDoc, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS } from '@/lib/inspection-report/types'
+import { pdfVersionFolder, type ReportDoc, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS, stampLeftOut } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
@@ -150,6 +150,19 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         .eq('id', report.id)
         .eq('org_id', profile.org_id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+      // Photos of the report that this PDF does not hold. doc_updated_at stays: the PDF's version folder must still match it, or its
+      // originals are never cleaned up. Somebody saving at this moment keeps their report as it is.
+      const leftOut: string[] = Array.isArray(body?.left_out) ? body.left_out.filter((id: unknown) => typeof id === 'string').slice(0, 1000) : []
+      if (leftOut.length && report.doc) {
+        const stamp = admin
+          .from('inspection_reports')
+          .update({ doc: stampLeftOut(report.doc as ReportDoc, leftOut, generatedAt) })
+          .eq('id', report.id)
+          .eq('org_id', profile.org_id)
+        const { error: stampError } = await (report.doc_updated_at ? stamp.eq('doc_updated_at', report.doc_updated_at) : stamp.is('doc_updated_at', null))
+        if (stampError) console.error('inspection-report pdf left-out stamp:', stampError.message) // the PDF itself is saved
+      }
 
       // Once originals can have been cleaned up, the old PDF may be the only copy of its photos: it stays in storage.
       const originalsSafe = Date.parse(report.pdf_generated_at ?? '') > Date.now() - (REPORT_PHOTO_RETENTION_DAYS - 1) * 86_400_000

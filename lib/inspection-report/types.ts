@@ -296,6 +296,11 @@ export function goneFromReport(doc: ReportDoc, has: (photoId: string) => boolean
   return Array.from(placed).filter((id) => !has(id))
 }
 
+/** A saved PDF does not hold these: noted against its build time, so one that is later gone can be cleared. */
+export function stampLeftOut<D extends Partial<ReportDoc>>(doc: D, leftOut: readonly string[], pdfGeneratedAt: string): D {
+  return { ...doc, addedAfterPdf: { ...doc.addedAfterPdf, ...Object.fromEntries(leftOut.map((id) => [id, pdfGeneratedAt])) } }
+}
+
 /** Of the photos that are gone, those that were never in this saved PDF (added after it): safe to clear, the PDF loses nothing. */
 export function neverInPdf(doc: ReportDoc, gone: readonly string[], pdfGeneratedAt: string): string[] {
   const at = Date.parse(pdfGeneratedAt)

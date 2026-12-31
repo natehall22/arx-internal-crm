@@ -137,3 +137,13 @@ it('the first PDF of a report is not held to that', async () => {
   seed({ pdf_storage_path: null, pdf_generated_at: null })
   expect((await finalize(1)).status).toBe(200)
 })
+
+it('photos left out of a new PDF are noted against its time, and the saved version stays the one the PDF was built from', async () => {
+  seed({ pdf_storage_path: null, pdf_generated_at: null, doc: doc(['p1', 'p2'], { unsorted: ['lost'] }) })
+  mockFiles.add('o/r/pdf/b.pdf')
+  const res = await pdf(new NextRequest('https://crm.example/api', { method: 'POST', body: JSON.stringify({ stage: 'finalize', path: 'o/r/pdf/b.pdf', photo_count: 2, left_out: ['lost'] }) }), { params: { id: 'r' } })
+  const { generated_at } = await res.json()
+  const saved = mockDb.tables.inspection_reports[0] as { doc: { addedAfterPdf: object }; doc_updated_at: string }
+  expect(saved.doc.addedAfterPdf).toEqual({ lost: generated_at })
+  expect(saved.doc_updated_at).toBe(SAVED)
+})

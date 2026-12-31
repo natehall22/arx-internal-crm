@@ -21,6 +21,7 @@ import {
   ReportDoc,
   ReportSection,
   reportSlug,
+  stampLeftOut,
 } from '@/lib/inspection-report/types'
 import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
 import { pageViewerId } from '@/lib/canvass-device'
@@ -550,8 +551,8 @@ export default function ReportBuilder(props: Props) {
       notify(
         [
           stored ? `${stored} photo${s(stored)} in this report can no longer be opened, so rebuilding would leave ${stored > 1 ? 'them' : 'it'} out.` : '',
-          fresh ? `${fresh} photo${s(fresh)} added after the saved PDF ${fresh > 1 ? 'have' : 'has'} not uploaded. Clear ${fresh > 1 ? 'them' : 'it'} at the top of the page to rebuild.` : '',
-          'Your saved PDF and its link have not changed.',
+          fresh ? `${fresh} photo${s(fresh)} that ${fresh > 1 ? 'are' : 'is'} not in the saved PDF ${fresh > 1 ? 'have' : 'has'} not uploaded. Clear ${fresh > 1 ? 'them' : 'it'} at the top of the page to rebuild.` : '',
+          'Your saved PDF and its link have not changed. Use View, Share or Email.',
         ].filter(Boolean).join(' ')
       )
       return
@@ -664,8 +665,17 @@ export default function ReportBuilder(props: Props) {
           contentType: 'application/pdf',
         })
       if (upErr) throw new Error(upErr.message)
-      const done = await (await postStage({ stage: 'finalize', path, photo_count: embeddedCount })).json().catch(() => null)
-      setPdfInfo({ generatedAt: done?.generated_at ?? new Date().toISOString(), sizeBytes: bytes.length })
+      const loaded = (id: string) => !!photosRef.current[id] && !failedPhotoIds.has(id)
+      const inPdf = new Set(orderedPhotoIds(d, loaded))
+      if (d.cover.heroPhotoId && loaded(d.cover.heroPhotoId)) inPdf.add(d.cover.heroPhotoId)
+      const leftOut = goneFromReport(docRef.current, (id) => inPdf.has(id))
+      const done = await (await postStage({ stage: 'finalize', path, photo_count: embeddedCount, left_out: leftOut })).json().catch(() => null)
+      const generatedAt: string = done?.generated_at ?? new Date().toISOString()
+      if (leftOut.length) {
+        docRef.current = saver.absorb((doc) => stampLeftOut(doc, leftOut, generatedAt))
+        setDoc(docRef.current)
+      }
+      setPdfInfo({ generatedAt, sizeBytes: bytes.length })
       setBusy(null)
 
       const mb = bytes.length / 1048576
@@ -805,7 +815,7 @@ export default function ReportBuilder(props: Props) {
               <>
                 {' '}
                 {pdfInfo
-                  ? `${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} added after the saved PDF and never uploaded.`
+                  ? `${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} not in the saved PDF and never uploaded.`
                   : ''}{' '}
                 If the phone that took {clearable.length > 1 ? 'them' : 'it'} still has {clearable.length > 1 ? 'them' : 'it'}, open the report there first.
                 <Button
