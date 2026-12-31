@@ -13,12 +13,14 @@
  *    people's money): each is listed with its job, on the page and in the file.
  *  - A payday is the SCHEDULED one. Jan 1 is a bank holiday, so checks scheduled Jan 1 to 5 are named, on both sides of the year.
  *    LATER: a real "paid on" date, and splitting an outside payment by person. Neither is built.
+ *  - Speed: the totals (`loadPayYear`) never wait for the weeks past payday (`loadLateWeeks`, its own request); `withLateWeeks` puts them together.
  * Reads only. A failed read throws: a total that is quietly short is worse than none.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { contractorLimitCents, newYearWords, NOT_SET, PAID_AS_LABEL, paidAsOn, totalsByPaidAs, type PaidAs, type PaidAsTotal } from '@/lib/paid-as'
 import { loadPaidAs, loadW9 } from '@/lib/paid-as-db'
+import { loadPeriodUnitHolders } from '@/lib/comp-plan-period-unit-earnings'
 import { excelCsvCell } from '@/lib/csv'
 import { hasOutsidePayInYear, outsidePayOfYear } from '@/lib/external-pay-records'
 import type { SuperAdminProfile } from '@/lib/super-admin'
@@ -27,7 +29,8 @@ import { roundMoney } from '@/lib/money'
 import { withTimeout } from '@/lib/host-handoff'
 import { hasCommissionChangesWaiting } from '@/lib/payroll-commission-change'
 import { loadWeekPeople } from '@/lib/payroll-hours'
-import { loadPayWeekFull, loadUnits, placePeriod } from '@/lib/payroll-pay-week'
+import { loadPayWeekFull, loadUnits, toPeriod } from '@/lib/payroll-pay-week'
+import { newPlanReads } from '@/lib/payroll-period-materialization'
 import { PERIOD_COLS, type PeriodRow } from '@/lib/payroll-periods'
 import { exportAmounts, readAdpSettings } from '@/lib/payroll-provider-export'
 import { cutoffYmd, lastCutoffAtOrBefore, nextWeekCutoff } from '@/lib/payroll-week-schedule'
@@ -57,6 +60,9 @@ export type PayYearRow = {
   limit: 'over' | 'extras' | 'under' | 'hidden' | null
 }
 
+/** An open week past its payday. `known` false = whether it owes anything could not be worked out (or has not been yet). */
+export type LateWeek = { payDate: string; weekEnding: string; known: boolean }
+
 export type PayYear = {
   year: number
   /** false = the "Paid as" database update is not applied: everybody reads "Not set". The totals are right either way. */
@@ -73,6 +79,8 @@ export type PayYear = {
   } | null
   /** This viewer may not see outside pay AND the company has some this year. That there is some is all it ever says. */
   outsideHidden: boolean
+  /** Open weeks past their payday that still have to be looked at (`loadLateWeeks`). They are not in `notApproved` or `newYear` until `withLateWeeks`. */
+  late: LateWeek[]
   /** Weeks past their payday that nobody approved and that have something to pay, by payroll's own calculation: in no total. `known` false = that could not be worked out. An empty one is left out: it can never be approved. */
   notApproved: Array<{ payDate: string; weekEnding: string; known: boolean }>
   /** Checks scheduled Jan 1 to 5, of this year and of the next: the money may really have gone out in December. */
@@ -91,8 +99,10 @@ async function pages(run: (from: number, to: number) => PromiseLike<{ data: unkn
   }
 }
 
-/** How long the late weeks may take to work out, all together. The year's own totals never wait longer than this for them. */
+/** How long the late weeks may take to work out, all together. The year's own totals never wait for them. */
 export const LATE_WEEKS_MS = 20_000
+/** Weeks worked out side by side, late ones and older ones alike. */
+export const WEEKS_AT_ONCE = 5
 
 /**
  * Which open weeks past payday have anything to pay: the same reading the Approve button goes by, looked at and never written to. A bonus still
@@ -112,37 +122,67 @@ async function weeksWithPay(admin: SupabaseClient, orgId: string, ids: string[],
       return null
     }
   }
-  const waiting = await orUnknown(() => hasCommissionChangesWaiting(admin, orgId))
-  return new Map(await mapLimit(ids, 2, async (id) => [id, await orUnknown(async () => {
-    const { week } = await loadPayWeekFull(admin, orgId, now, id, { readOnly: true })
+  const waitingP = orUnknown(() => hasCommissionChangesWaiting(admin, orgId))
+  // The weeks price the same waiting jobs with the same people's plans: read once for all of them.
+  const reads = newPlanReads()
+  return new Map(await mapLimit(ids, WEEKS_AT_ONCE, async (id) => [id, await orUnknown(async () => {
+    const { week } = await loadPayWeekFull(admin, orgId, now, id, { readOnly: true, reads })
     if (week.canApprove || week.blockedBy !== null || week.needs.some((n) => n.kind === 'hours' || (n.kind === 'bonus' && !n.fromWeek))) return true
-    return waiting === false ? false : null
+    return (await waitingP) === false ? false : null
   })] as const))
+}
+
+/** The year's pay weeks by payday (to Jan 5 of the next year), and which are open past theirs. */
+async function weeksOfYear(admin: SupabaseClient, orgId: string, year: number, now: Date) {
+  const [schedule, weeks] = await Promise.all([
+    loadPayWeekSchedule(admin, orgId),
+    fetchSupabaseAllPages<PeriodRow>((a, b) => orgDb(admin, orgId).from('payroll_periods').select(PERIOD_COLS).in('status', ['open', 'locked', 'paid']).gte('scheduled_pay_date', `${year}-01-01`).lte('scheduled_pay_date', `${year + 1}-01-05`).order('id').range(a, b)),
+  ])
+  const today = ymdInZone(now, schedule.timeZone)
+  weeks.sort((a, b) => payDay(a).localeCompare(payDay(b)) || String(a.cutoff_at).localeCompare(String(b.cutoff_at)))
+  return { schedule, weeks, late: weeks.filter((p) => p.status === 'open' && payDay(p) < today) }
+}
+const payDay = (p: PeriodRow) => String(p.scheduled_pay_date).slice(0, 10)
+
+/** The weeks past payday that have something to pay, or where that could not be worked out: the slow part, so it is its own request. */
+export async function loadLateWeeks(admin: SupabaseClient, orgId: string, year: number, now = new Date()): Promise<LateWeek[]> {
+  const { schedule, late } = await weeksOfYear(admin, orgId, year, now)
+  const owes = await weeksWithPay(admin, orgId, late.map((p) => p.id), now)
+  return late.filter((p) => owes.get(p.id) !== false).map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule), known: owes.get(p.id) === true }))
+}
+
+/** Per-unit pay of approved weeks from before it was stored, worked out live as each week's statement still is. */
+async function liveUnitsOf(admin: SupabaseClient, orgId: string, periods: PeriodRow[], schedule: Awaited<ReturnType<typeof loadPayWeekSchedule>>): Promise<Map<string, Map<string, number>>> {
+  if (!periods.length) return new Map()
+  const [holders, stored] = await Promise.all([
+    loadPeriodUnitHolders(admin, orgId),
+    fetchSupabaseAllPages<{ cutoff_at: string }>((a, b) => orgDb(admin, orgId).from('payroll_periods').select('id, cutoff_at').neq('status', 'cancelled').order('id').range(a, b)),
+  ])
+  const cutoffs = stored.map((c) => c.cutoff_at).sort((a, b) => Date.parse(b) - Date.parse(a))
+  return new Map(await mapLimit(periods, WEEKS_AT_ONCE, async (p) => {
+    const placed = toPeriod(p, schedule, cutoffs.find((c) => Date.parse(c) < Date.parse(p.cutoff_at)) ?? null)
+    // Nobody could have been on a per-unit plan that week: nothing to read.
+    if (!holders.any(placed.weekStart, placed.weekEnding)) return [p.id, new Map<string, number>()] as const
+    const people = await loadWeekPeople(admin, orgId, { id: p.id, cutoff_at: p.cutoff_at, clock: placed.clock })
+    return [p.id, await loadUnits(admin, orgId, placed, people.map((x) => x.id).filter((id) => holders.has(id, placed.weekStart, placed.weekEnding)))] as const
+  }))
 }
 
 export async function loadPayYear(admin: SupabaseClient, orgId: string, year: number, see: { /** Who is asking: outside pay is the owners'. */ viewer: SuperAdminProfile; /** Prize dollars (reports:financials). */ prizeDollars: boolean }, now = new Date()): Promise<PayYear> {
   const db = orgDb(admin, orgId)
   const [from, to] = [`${year}-01-01`, `${year}-12-31`]
   const limitCents = contractorLimitCents(year)
-  const book = await loadPaidAs(admin, orgId)
-
-  const [schedule, weeks, orgRes] = await Promise.all([
-    loadPayWeekSchedule(admin, orgId),
-    fetchSupabaseAllPages<PeriodRow>((a, b) => db.from('payroll_periods').select(PERIOD_COLS).in('status', ['open', 'locked', 'paid']).gte('scheduled_pay_date', from).lte('scheduled_pay_date', `${year + 1}-01-05`).order('id').range(a, b)),
+  const [book, { schedule, weeks, late }, orgRes] = await Promise.all([
+    loadPaidAs(admin, orgId),
+    weeksOfYear(admin, orgId, year, now),
     admin.from('orgs').select('settings').eq('id', orgId).maybeSingle(),
   ])
   if (orgRes.error) throw orgRes.error
   const zone = schedule.timeZone
-  const today = ymdInZone(now, zone)
-  const payDay = (p: PeriodRow) => String(p.scheduled_pay_date).slice(0, 10)
-  weeks.sort((a, b) => payDay(a).localeCompare(payDay(b)) || String(a.cutoff_at).localeCompare(String(b.cutoff_at)))
   const periods = weeks.filter((p) => p.status !== 'open')
-  const late = weeks.filter((p) => p.status === 'open' && payDay(p) < today)
-  const owes = await weeksWithPay(admin, orgId, late.map((p) => p.id), now)
-  const notApproved = late.filter((p) => payDay(p) <= to && owes.get(p.id) !== false).map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule), known: owes.get(p.id) === true }))
   /** Pay days of Jan 1 to 5 → each check, in cents. */
   const newYearChecks = new Map<string, Array<{ userId: string; cents: number }>>()
-  const aroundNewYear = weeks.filter((p) => payDay(p).slice(5) <= '01-05' && owes.get(p.id) !== false)
+  const aroundNewYear = weeks.filter((p) => payDay(p).slice(5) <= '01-05' && !late.includes(p))
   const liveUnits = { weeks: 0, cents: 0 }
   // A day either side in UTC, then the company's own calendar day decides.
   const stampFrom = `${year - 1}-12-30T00:00:00Z`
@@ -163,13 +203,54 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   }
   const cents = (v: unknown) => Math.round((Number(v) || 0) * 100)
 
+  // Every read below needs only what is above, so they run side by side; the adding up after them keeps one fixed order.
+  const readChecks = async () => {
+    const tables: Record<string, Row[]> = {}
+    await Promise.all(PAY_LINE_SOURCES.map(async (src) => {
+      const extra = src.kind === 'Bonus' ? ', status' : src.kind === 'Adjustment' ? ', status, kind, advance_id' : ''
+      tables[src.table] = await selectIn<Row>(periods.map((p) => p.id), (chunk, a, b) => db.from(src.table).select(`id, org_id, payroll_period_id, user_id, ${src.amount}${extra}`).in('payroll_period_id', chunk).order('id').range(a, b))
+    }))
+    const recoveries = (tables.payroll_adjustments ?? []).filter((r) => r.kind === 'advance_recovery' && r.status !== 'void' && r.advance_id)
+    const advances = await selectIn<{ id: string; paid_adjustment_id: string | null }>(Array.from(new Set(recoveries.map((r) => r.advance_id as string))), (chunk) => db.from('payroll_advances').select('id, paid_adjustment_id').in('id', chunk))
+    return { tables, recoveries, advances }
+  }
+  const readOutside = async () => {
+    const paidOutside = await outsidePayOfYear(admin, orgId, see.viewer, year)
+    const jobIds = Array.from(new Set((paidOutside ?? []).map((r) => r.job_id).filter((id): id is string => !!id)))
+    return {
+      paidOutside,
+      outsideHidden: !paidOutside && (await hasOutsidePayInYear(admin, orgId, year)),
+      jobs: new Map((await selectIn<{ id: string; job_number: string | null; completed_at: string | null }>(jobIds, (chunk) => db.from('production_jobs').select('id, job_number, completed_at').in('id', chunk))).map((j) => [j.id, j])),
+    }
+  }
+  const readWins = async () => {
+    const wins = await pages((a, b) => db.from('spiff_achievements').select('*').eq('qualified', true).gte('paid_at', stampFrom).lt('paid_at', stampTo).order('id').range(a, b))
+    const heats = await selectIn<{ id: string; reward_type: string | null; reward_amount: number | string | null }>(Array.from(new Set(wins.map((w) => w.spiff_program_id as string))), (chunk) => db.from('spiff_programs').select('id, reward_type, reward_amount').in('id', chunk))
+    return { wins, heats: new Map(heats.map((h) => [h.id, h])) }
+  }
+  const readStore = async () => {
+    const store = await pages((a, b) => db.from('sisu_prize_redemptions').select('id, user_id, handed_out_at').eq('status', 'handed_out').gte('handed_out_at', stampFrom).lt('handed_out_at', stampTo).order('id').range(a, b))
+    const costs = new Map<string, number>()
+    if (see.prizeDollars && store.length) {
+      try {
+        for (const c of await selectIn<{ ref_id: string; cost_cents: number }>(store.map((r) => r.id as string), (chunk) => db.from('sisu_prize_costs').select('ref_id, cost_cents').in('ref_id', chunk))) costs.set(c.ref_id, c.cost_cents)
+      } catch (e) {
+        if (!isMissingTable(e as { code?: string })) throw e
+      }
+    }
+    return { store, costs }
+  }
+  const [{ tables, recoveries, advances }, unitsOf, { paidOutside, outsideHidden, jobs }, { wins, heats }, { store, costs }, contest, w9] = await Promise.all([
+    readChecks(),
+    liveUnitsOf(admin, orgId, periods.filter((p) => !p.units_frozen_at), schedule),
+    readOutside(),
+    readWins(),
+    readStore(),
+    pages((a, b) => db.from('sisu_contest_entrants').select('id, user_id, prize_handed_out_at').eq('prize_status', 'handed_out').gte('prize_handed_out_at', stampFrom).lt('prize_handed_out_at', stampTo).order('id').range(a, b)),
+    book.ready ? loadW9(admin, orgId) : new Map<string, PayYearRow['w9']>(),
+  ])
+
   // 1. Checks.
-  const periodIds = periods.map((p) => p.id)
-  const tables: Record<string, Row[]> = {}
-  await Promise.all(PAY_LINE_SOURCES.map(async (src) => {
-    const extra = src.kind === 'Bonus' ? ', status' : src.kind === 'Adjustment' ? ', status, kind, advance_id' : ''
-    tables[src.table] = await selectIn<Row>(periodIds, (chunk, a, b) => db.from(src.table).select(`id, org_id, payroll_period_id, user_id, ${src.amount}${extra}`).in('payroll_period_id', chunk).order('id').range(a, b))
-  }))
   const byPeriod = new Map<string, Record<string, Row[]>>()
   for (const [table, rows] of Object.entries(tables)) {
     for (const r of rows) {
@@ -178,8 +259,6 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
       byPeriod.set(r.payroll_period_id as string, mine)
     }
   }
-  const recoveries = (tables.payroll_adjustments ?? []).filter((r) => r.kind === 'advance_recovery' && r.status !== 'void' && r.advance_id)
-  const advances = await selectIn<{ id: string; paid_adjustment_id: string | null }>(Array.from(new Set(recoveries.map((r) => r.advance_id as string))), (chunk) => db.from('payroll_advances').select('id, paid_adjustment_id').in('id', chunk))
   const offCheck = new Set(advances.filter((a) => !a.paid_adjustment_id).map((a) => a.id))
   const treatment = readAdpSettings(orgRes.data?.settings).advance
 
@@ -188,9 +267,7 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
     const own: Record<string, Row[]> = byPeriod.get(p.id) ?? {}
     // A week from before per-unit pay was stored at approval: worked out live, as its statement still is.
     if (!p.units_frozen_at) {
-      const placed = await placePeriod(admin, orgId, p, schedule)
-      const people = await loadWeekPeople(admin, orgId, { id: p.id, cutoff_at: p.cutoff_at, clock: placed.clock })
-      const units = await loadUnits(admin, orgId, placed, people.map((x) => x.id))
+      const units = unitsOf.get(p.id) ?? new Map<string, number>()
       const live = Array.from(units.values()).reduce((s, v) => s + cents(v), 0)
       if (live && payDay(p) <= to) {
         liveUnits.weeks += 1
@@ -217,12 +294,9 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
 
   // 2. Pay recorded as made outside the CRM (owners only).
   let outside: PayYear['outside'] = null
-  const paidOutside = await outsidePayOfYear(admin, orgId, see.viewer, year)
-  const outsideHidden = !paidOutside && (await hasOutsidePayInYear(admin, orgId, year))
   /** Last day of the pay week a moment falls in. */
   const weekOf = (at: Date) => cutoffYmd(nextWeekCutoff(lastCutoffAtOrBefore(at, schedule), schedule), schedule)
   if (paidOutside) {
-    const jobs = new Map((await selectIn<{ id: string; job_number: string | null; completed_at: string | null }>(Array.from(new Set(paidOutside.map((r) => r.job_id).filter((id): id is string => !!id))), (chunk) => db.from('production_jobs').select('id, job_number, completed_at').in('id', chunk))).map((j) => [j.id, j]))
     outside = { unmatched: [], unmatchedAmount: 0, byDayPaid: 0 }
     let unmatched = 0
     for (const r of [...paidOutside].sort((a, b) => a.paid_on.localeCompare(b.paid_on))) {
@@ -243,8 +317,6 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   }
 
   // 3. Contest wins handed over by hand: cash is pay, a gift card may count too. A win paid on payroll is already in the checks.
-  const wins = await pages((a, b) => db.from('spiff_achievements').select('*').eq('qualified', true).gte('paid_at', stampFrom).lt('paid_at', stampTo).order('id').range(a, b))
-  const heats = new Map((await selectIn<{ id: string; reward_type: string | null; reward_amount: number | string | null }>(Array.from(new Set(wins.map((w) => w.spiff_program_id as string))), (chunk) => db.from('spiff_programs').select('id, reward_type, reward_amount').in('id', chunk))).map((h) => [h.id, h]))
   for (const w of wins) {
     const day = inYear(w.paid_at)
     const heat = heats.get(w.spiff_program_id as string)
@@ -255,18 +327,6 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   }
 
   // 4. Prizes: the store's (with the cost on file, if any) and a contest's own (typed words, no cost).
-  const [store, contest] = await Promise.all([
-    pages((a, b) => db.from('sisu_prize_redemptions').select('id, user_id, handed_out_at').eq('status', 'handed_out').gte('handed_out_at', stampFrom).lt('handed_out_at', stampTo).order('id').range(a, b)),
-    pages((a, b) => db.from('sisu_contest_entrants').select('id, user_id, prize_handed_out_at').eq('prize_status', 'handed_out').gte('prize_handed_out_at', stampFrom).lt('prize_handed_out_at', stampTo).order('id').range(a, b)),
-  ])
-  const costs = new Map<string, number>()
-  if (see.prizeDollars && store.length) {
-    try {
-      for (const c of await selectIn<{ ref_id: string; cost_cents: number }>(store.map((r) => r.id as string), (chunk) => db.from('sisu_prize_costs').select('ref_id, cost_cents').in('ref_id', chunk))) costs.set(c.ref_id, c.cost_cents)
-    } catch (e) {
-      if (!isMissingTable(e as { code?: string })) throw e
-    }
-  }
   for (const r of store) {
     const day = inYear(r.handed_out_at)
     if (day) add(r.user_id as string, day, { count: 1, amount: costs.get(r.id as string) ?? 0, noValue: costs.has(r.id as string) ? 0 : 1 })
@@ -277,10 +337,7 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   }
 
   const ids = Array.from(new Set([...Array.from(sums.keys()).map((k) => k.split('|')[0]), ...Array.from(newYearChecks.values()).flat().map((c) => c.userId)]))
-  const [names, w9] = await Promise.all([
-    selectIn<{ id: string; full_name: string | null }>(ids, (chunk) => db.from('users').select('id, full_name').in('id', chunk)),
-    book.ready ? loadW9(admin, orgId) : new Map<string, PayYearRow['w9']>(),
-  ])
+  const names = await selectIn<{ id: string; full_name: string | null }>(ids, (chunk) => db.from('users').select('id, full_name').in('id', chunk))
   const nameOf = new Map(names.map((n) => [n.id, n.full_name]))
   const rows = Array.from(sums, ([key, s]): PayYearRow => {
     const [userId, type] = key.split('|')
@@ -301,13 +358,14 @@ export async function loadPayYear(admin: SupabaseClient, orgId: string, year: nu
   }).sort((a, b) => b.paid - a.paid || a.name.localeCompare(b.name))
   return {
     year, ready: book.ready, limit: limitCents === null ? null : limitCents / 100, rows, totals: totalsByPaidAs(rows.map((r) => ({ paidAs: r.paidAs, amount: r.paid }))), outside, outsideHidden,
-    notApproved,
+    late: late.map((p) => ({ payDate: payDay(p), weekEnding: cutoffYmd(p.cutoff_at, schedule), known: false })),
+    notApproved: [],
     newYear: aroundNewYear.filter((p) => p.status === 'open' || newYearChecks.has(p.id)).map((p) => ({ payDate: payDay(p), countsIn: Number(payDay(p).slice(0, 4)), approved: p.status !== 'open', checks: (newYearChecks.get(p.id) ?? []).sort((a, b) => b.cents - a.cents).map((c) => ({ name: nameOf.get(c.userId) || 'Unnamed', amount: c.cents / 100 })) })),
     liveUnits: { weeks: liveUnits.weeks, amount: liveUnits.cents / 100 },
   }
 }
 
-/** The file for the accountant. No tax ids, ever. */
+/** The file for the accountant, after `withLateWeeks`. No tax ids, ever. */
 export function payYearCsv(y: PayYear): string {
   const money = (n: number | null) => (n === null ? '' : n.toFixed(2))
   const limitWords = { over: 'Yes', extras: 'Only if gifts and prizes count', under: 'No', hidden: 'Not known, outside pay is hidden' } as const

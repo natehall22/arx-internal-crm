@@ -6,6 +6,8 @@
  * It is kept per person with a start day. Pay takes the type in force on the LAST day of the pay week it was earned in, so a switch
  * counts from the pay week its day falls in and every check from before keeps its old type, whatever day that check is paid.
  */
+import type { LateWeek } from '@/lib/pay-year'
+
 export const PAID_AS = ['w2', '1099', 'owner'] as const
 export type PaidAs = (typeof PAID_AS)[number]
 
@@ -67,4 +69,11 @@ export function totalsByPaidAs(rows: ReadonlyArray<{ paidAs: PaidAs | null; amou
     const mine = rows.filter((r) => r.paidAs === paidAs)
     return mine.length ? [{ paidAs, people: mine.length, amount: mine.reduce((s, r) => s + Math.round(r.amount * 100), 0) / 100 }] : []
   })
+}
+
+/** The year with its weeks past payday put in: `weeks` from `loadLateWeeks`, or null when that failed and none of them could be worked out. */
+export function withLateWeeks<Y extends { year: number; late: LateWeek[]; notApproved: LateWeek[]; newYear: Array<{ payDate: string; countsIn: number; approved: boolean; checks: Array<{ name: string; amount: number }> }> }>(y: Y, weeks: LateWeek[] | null): Y {
+  const found = weeks ?? y.late
+  const newYear = found.filter((w) => w.payDate.slice(5) <= '01-05').map((w) => ({ payDate: w.payDate, countsIn: Number(w.payDate.slice(0, 4)), approved: false, checks: [] }))
+  return { ...y, late: [], notApproved: found.filter((w) => w.payDate <= `${y.year}-12-31`), newYear: [...y.newYear, ...newYear].sort((a, b) => a.payDate.localeCompare(b.payDate)) }
 }

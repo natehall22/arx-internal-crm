@@ -12,7 +12,8 @@ jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/finan
 jest.mock('@/lib/org-features-server', () => ({ ...jest.requireActual('@/lib/org-features-server'), orgFeatureOffResponse: async () => null }))
 
 import * as route from '@/app/api/admin/payroll/pay-year/route'
-import { LATE_WEEKS_MS, loadPayYear, payYearCsv } from '@/lib/pay-year'
+import { withLateWeeks } from '@/lib/paid-as'
+import { LATE_WEEKS_MS, loadLateWeeks, loadPayYear, payYearCsv, WEEKS_AT_ONCE } from '@/lib/pay-year'
 import { loadWeekPeople } from '@/lib/payroll-hours'
 
 const GET = route.GET as unknown as (r: never) => Promise<Response>
@@ -156,7 +157,9 @@ describe('money that did not go through a check', () => {
 
 describe('what is not in a total is named', () => {
   const NOW = new Date('2026-12-30T17:00:00Z')
-  const at = async (over: Record<string, Row[]>, year: number) => { mockDb = createFakeDb({ ...base(), ...over }); return loadPayYear(mockDb.client as never, ORG, year, SEE, NOW) }
+  /** The page once both requests are in, and what the file holds. */
+  const whole = async (client: unknown, year: number) => { const [y, weeks] = await Promise.all([loadPayYear(client as never, ORG, year, SEE, NOW), loadLateWeeks(client as never, ORG, year, NOW)]); return withLateWeeks(y, weeks) }
+  const at = async (over: Record<string, Row[]>, year: number) => { mockDb = createFakeDb({ ...base(), ...over }); return whole(mockDb.client, year) }
   const bonus = (id: string, payroll_period_id: string, status: string): Row => ({ id, org_id: ORG, payroll_period_id, user_id: 'con', amount: 50, status, bonus_type: 'manual', description: null })
   it('weeks past payday that nobody approved, by date: only those with something to pay, and nothing is written to find out', async () => {
     const y = await at({
@@ -173,25 +176,27 @@ describe('what is not in a total is named', () => {
     mockDb = createFakeDb(base())
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
     const client = { from: (t: string) => { if (t === 'payroll_disputes') throw new Error('connection lost'); return (mockDb.client as { from: (t: string) => unknown }).from(t) }, rpc: (mockDb.client as unknown as { rpc: unknown }).rpc }
-    const y = await loadPayYear(client as never, ORG, 2026, SEE, NOW)
+    const y = await whole(client, 2026)
     expect(y.notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: false }])
     expect(payYearCsv(y)).toContain('Could not work out if anything is owed.')
     log.mockRestore()
   })
   it('late weeks get 20 seconds in all: the rest say they could not be worked out, and the totals still come', async () => {
-    mockDb = createFakeDb({ ...base(), payroll_payout_lines: [pay('jun', 'con', 100)], payroll_periods: [...base().payroll_periods, wk('l1', '2026-11-09T04:59:59Z', '2026-11-13', { status: 'open' }), wk('l2', '2026-11-16T04:59:59Z', '2026-11-20', { status: 'open' })] })
+    mockDb = createFakeDb({ ...base(), payroll_payout_lines: [pay('jun', 'con', 100)], payroll_periods: [...base().payroll_periods, ...Array.from({ length: WEEKS_AT_ONCE }, (_, i) => wk(`l${i}`, `2026-09-0${i + 1}T03:59:59Z`, `2026-09-1${i}`, { status: 'open' }))] })
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
     let asked = 0
     const hang: unknown = new Proxy(() => hang, { get: (_t, k) => (k === 'then' ? () => { asked++ } : () => hang) })
     const client = { from: (t: string) => (t === 'payroll_disputes' ? hang : (mockDb.client as { from: (t: string) => unknown }).from(t)), rpc: (mockDb.client as unknown as { rpc: unknown }).rpc }
     jest.useFakeTimers({ now: NOW })
     try {
-      const read = loadPayYear(client as never, ORG, 2026, SEE, NOW)
+      // The totals do not wait for them at all.
+      const totals = await loadPayYear(client as never, ORG, 2026, SEE, NOW)
+      expect(row(totals, 'con')?.paid).toBe(100)
+      expect(totals.late).toHaveLength(WEEKS_AT_ONCE + 1)
+      const read = loadLateWeeks(client as never, ORG, 2026, NOW)
       await jest.advanceTimersByTimeAsync(LATE_WEEKS_MS + 1)
-      const y = await read
-      expect(y.notApproved.map((w) => [w.payDate, w.known])).toEqual([['2026-11-13', false], ['2026-11-20', false], ['2026-12-25', false]])
-      expect(row(y, 'con')?.paid).toBe(100)
-      expect(asked).toBe(2) // two at a time: the third was never started
+      expect((await read).map((w) => w.known)).toEqual(Array(WEEKS_AT_ONCE + 1).fill(false))
+      expect(asked).toBe(WEEKS_AT_ONCE) // the last was never started
     } finally {
       jest.useRealTimers()
       log.mockRestore()
@@ -202,7 +207,7 @@ describe('what is not in a total is named', () => {
       { ...base(), comp_plans: [{ id: 'h', org_id: ORG, name: 'Hourly', plan_type: 'hourly', hourly_rate: 20, is_active: true }], user_comp_plans: [{ id: 'a', org_id: ORG, user_id: 'emp', comp_plan_id: 'h', effective_from: '2026-01-01', effective_to: null, override_percentage: null, hourly_rate_override: null }] },
       { relations: { user_comp_plans: { comp_plans: { table: 'comp_plans', fk: 'comp_plan_id' } } } }
     )
-    expect((await loadPayYear(mockDb.client as never, ORG, 2026, SEE, NOW)).notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: true }])
+    expect((await whole(mockDb.client, 2026)).notApproved).toEqual([{ payDate: '2026-12-25', weekEnding: '2026-12-20', known: true }])
   })
   it('a commission change still waiting could land on any open week: an empty one says it could not be worked out', async () => {
     const job = (due: string | null): Row => ({ id: 'j', org_id: ORG, job_number: '1', status: 'sold', completed_at: null, sale_date: null, commission_change_due_at: due, commission_change_wait: due ? 'approval_running' : null })
@@ -238,12 +243,21 @@ describe('what is not in a total is named', () => {
     expect(payYearCsv(y)).not.toMatch(/hidden/)
   })
   it.each(['users', 'payroll_rep_hours', 'user_comp_plans'])('an older week with a failed read of %s is an error, never a short total', async (table) => {
-    mockDb = createFakeDb({ ...base(), payroll_periods: [wk('jun', '2026-06-08T03:59:59Z', '2026-06-12', { units_frozen_at: null })] })
+    mockDb = createFakeDb({ ...base(), payroll_periods: [wk('jun', '2026-06-08T03:59:59Z', '2026-06-12', { units_frozen_at: null })], comp_plans: [{ id: 'unit', org_id: ORG, plan_type: 'hybrid', hybrid_components: [{ type: 'per_unit', unit_type: 'sit', rate: 25 }] }], user_comp_plans: [{ id: 'a', org_id: ORG, user_id: 'con', comp_plan_id: 'unit', effective_from: '2026-01-01', effective_to: null }] })
     const bad = { data: null, error: { code: '57014', message: 'statement timeout' } }
     const chain: unknown = new Proxy(() => chain, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok(bad) : () => chain) })
     const client = { from: (t: string) => (t === table ? chain : (mockDb.client as { from: (t: string) => unknown }).from(t)) }
     await expect(loadWeekPeople(client as never, ORG, { id: 'jun', cutoff_at: '2026-06-08T03:59:59Z' })).rejects.toMatchObject({ code: '57014' })
     await expect(loadPayYear(client as never, ORG, 2026, SEE, NOW)).rejects.toMatchObject({ message: 'statement timeout' })
+  })
+  it('a late week paid Jan 1 to 5 joins the New Year card; when the weeks could not be read, every one is named', async () => {
+    mockDb = createFakeDb({ ...base(), payroll_periods: [wk('ny', '2025-12-29T04:59:59Z', '2026-01-02', { status: 'open' }), wk('soon', '2026-12-28T04:59:59Z', '2027-01-01', { status: 'open' })], payroll_bonus_lines: [bonus('b', 'ny', 'approved')] })
+    const y = await loadPayYear(mockDb.client as never, ORG, 2026, SEE, NOW)
+    expect([y.notApproved, y.newYear.map((w) => w.payDate), y.late]).toEqual([[], ['2027-01-01'], [{ payDate: '2026-01-02', weekEnding: '2025-12-28', known: false }]])
+    const done = withLateWeeks(y, await loadLateWeeks(mockDb.client as never, ORG, 2026, NOW))
+    expect(done.notApproved.map((w) => w.known)).toEqual([true])
+    expect(done.newYear.map((w) => [w.payDate, w.approved])).toEqual([['2026-01-02', false], ['2027-01-01', false]])
+    expect(withLateWeeks(y, null).notApproved.map((w) => w.known)).toEqual([false])
   })
 })
 
@@ -281,5 +295,19 @@ describe('the file and the door', () => {
     mockDb = createFakeDb(base())
     const client = { from: (t: string) => { if (t === 'payroll_bonus_lines') throw new Error('connection lost'); return (mockDb.client as { from: (t: string) => unknown }).from(t) } }
     await expect(loadPayYear(client as never, ORG, 2026, SEE)).rejects.toThrow('connection lost')
+  })
+  it('the file waits for the weeks past payday, or names them as not worked out; the page asks for them apart, through the same door', async () => {
+    const late = wk('late', '2026-03-09T03:59:59Z', '2026-03-13', { status: 'open' })
+    mockDb = createFakeDb({ ...base(), payroll_periods: [late], payroll_bonus_lines: [{ id: 'b', org_id: ORG, payroll_period_id: 'late', user_id: 'con', amount: 50, status: 'approved', bonus_type: 'manual', description: null }] })
+    expect(await (await GET(req('year=2026'))).json()).toMatchObject({ late: [{ payDate: '2026-03-13' }], notApproved: [] })
+    expect(await (await GET(req('year=2026&part=weeks'))).json()).toEqual({ year: 2026, weeks: [{ payDate: '2026-03-13', weekEnding: '2026-03-08', known: true }] })
+    expect(await (await GET(req('year=2026&format=csv'))).text()).toContain('2026-03-13,Week ending 2026-03-08,,,Past its payday and never approved. In nobody')
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const real = mockDb.client as unknown as { from: (t: string) => unknown }
+    mockDb = { ...mockDb, client: { from: (t: string) => { if (t === 'payroll_disputes') throw new Error('connection lost'); return real.from(t) } } } as never
+    expect(await (await GET(req('year=2026&format=csv'))).text()).toContain('2026-03-13,Week ending 2026-03-08,,,Past its payday and never approved. Could not work out if anything is owed.')
+    log.mockRestore()
+    mockProfile = { id: 'x', org_id: ORG, role: 'sales_manager', active: true }
+    expect((await GET(req('year=2026&part=weeks'))).status).toBe(403)
   })
 })
