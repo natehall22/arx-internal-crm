@@ -267,7 +267,7 @@ export function gotThrough(row: AttemptRow): boolean {
   return !!row.spoke_with?.trim() || /^Inside sales (call: Spoke with|text: Customer replied)/i.test(row.body ?? '')
 }
 
-/** The unanswered tries that count toward giving up: only those after the last time we got through, and after `since` (a storm that put the lead back in the queue). */
+/** The unanswered tries that count toward giving up: only those after the last time we got through, and after `since` (a storm, or a person, put the lead back in the queue). */
 export function unansweredTries(rows: readonly AttemptRow[], since: string | null = null): { count: number; lastAt: string | null; calls: number; texts: number } {
   const from = Math.max(ms(since) ?? -Infinity, ...rows.filter(gotThrough).map((r) => ms(r.created_at) ?? -Infinity))
   const tries = rows.filter((r) => !gotThrough(r) && (ms(r.created_at) ?? -Infinity) > from)
@@ -297,8 +297,8 @@ export function shouldAutoRetire(input: RetirementInput, nowMs = Date.now()): bo
 }
 
 /** The deal's history line when the queue lets it go. */
-export function retiredLine(tries: { count: number; lastAt: string | null; calls: number; texts: number }, followUpAt: string | null, nowMs = Date.now(), afterStorm = false): string {
+export function retiredLine(tries: { count: number; lastAt: string | null; calls: number; texts: number }, followUpAt: string | null, nowMs = Date.now(), after: 'storm' | 'put_back' | null = null): string {
   const ago = (iso: string | null) => Math.floor((nowMs - (ms(iso) ?? nowMs)) / DAY_MS)
   const said = [tries.calls ? `${tries.calls} call${tries.calls === 1 ? '' : 's'}` : null, tries.texts ? `${tries.texts} text${tries.texts === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ')
-  return `Taken off the inside sales list: no answer to ${said}${afterStorm ? ' since the storm' : ''}. The last try was ${ago(tries.lastAt)} days ago${followUpAt ? ` and the follow-up date passed ${ago(followUpAt)} days ago` : ''}. If they get in touch, open this deal and tap "Put back on the list".` // roofing-ok: the storm words only for a lead a storm alert put back (stormAlerts)
+  return `Taken off the inside sales list: no answer to ${said}${after === 'storm' ? ' since the storm' : after === 'put_back' ? ' since it was put back' : ''}. The last try was ${ago(tries.lastAt)} days ago${followUpAt ? ` and the follow-up date passed ${ago(followUpAt)} days ago` : ''}. If they get in touch, open this deal and tap "Put back on the list".` // roofing-ok: the storm words only for a lead a storm alert put back (stormAlerts)
 }

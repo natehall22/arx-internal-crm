@@ -259,7 +259,7 @@ describe('unansweredTries', () => {
   })
   it('the history line says why, in plain words', () => {
     expect(retiredLine({ count: 8, lastAt: iso(-94 * DAY), calls: 7, texts: 1 }, iso(-92 * DAY), NOW)).toBe('Taken off the inside sales list: no answer to 7 calls and 1 text. The last try was 94 days ago and the follow-up date passed 92 days ago. If they get in touch, open this deal and tap "Put back on the list".')
-    expect(retiredLine({ count: 6, lastAt: iso(-8 * DAY), calls: 6, texts: 0 }, null, NOW, true)).toBe('Taken off the inside sales list: no answer to 6 calls since the storm. The last try was 8 days ago. If they get in touch, open this deal and tap "Put back on the list".')
+    expect(retiredLine({ count: 6, lastAt: iso(-8 * DAY), calls: 6, texts: 0 }, null, NOW, 'storm')).toBe('Taken off the inside sales list: no answer to 6 calls since the storm. The last try was 8 days ago. If they get in touch, open this deal and tap "Put back on the list".')
   })
 })
 

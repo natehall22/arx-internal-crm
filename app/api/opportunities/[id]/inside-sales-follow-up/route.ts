@@ -19,6 +19,7 @@ import {
   KNOCKBACK_PIPELINE_PREFIX,
   STORM_PIPELINE_PREFIX,
   pipelineStageForInsideSalesClaim,
+  PUT_BACK_LINE,
   stageToPutBack,
 } from '@/lib/inside-sales-follow-up'
 import {
@@ -526,7 +527,12 @@ export async function POST(
         .maybeSingle()
       if (backError) return NextResponse.json({ error: 'Could not put it back. Try again.' }, { status: 500 })
       if (!back) return NextResponse.json({ error: 'Someone just changed this deal. Refresh to see it.' }, { status: 409 })
-      await admin.from('activities').insert({ org_id: profile.org_id, opportunity_id: opportunityId, lead_id: opportunity.lead_id, user_id: profile.id, type: 'status_change', body: 'Put back on the inside sales list.' })
+      const { error: lineError } = await admin.from('activities').insert({ org_id: profile.org_id, opportunity_id: opportunityId, lead_id: opportunity.lead_id, user_id: profile.id, type: 'status_change', body: PUT_BACK_LINE })
+      if (lineError) {
+        // Without the line the old tries would count again and take it straight off: leave the deal as it was and say so.
+        await admin.from('opportunities').update({ pipeline_stage: opportunity.pipeline_stage, follow_up_at: opportunity.follow_up_at, assigned_user_id: opportunity.assigned_user_id }).eq('id', opportunityId).eq('org_id', profile.org_id).eq('pipeline_stage', stage)
+        return NextResponse.json({ error: 'Could not put it back. Try again.' }, { status: 500 })
+      }
       return NextResponse.json({ opportunity: back })
     } else if (!hasActiveInsideSalesFollowUp(opportunityEffective, inspectionOutcomeSettings)) {
       return NextResponse.json({ error: 'No active inside sales follow-up for this opportunity' }, { status: 400 })

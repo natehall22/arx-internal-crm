@@ -31,6 +31,14 @@ it.each([['still on the list', { pipeline_stage: 'inside_sales_didnt_sit' }], ['
   expect((await put()).status).toBe(400)
   expect(db.writes).toEqual([])
 })
+it('its history line could not be saved: the deal is left as it was, and it says so', async () => {
+  seed('inside_sales', { follow_up_at: '2026-10-01T12:00:00.000Z' })
+  const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+  const from = client.from.bind(client)
+  client.from = (t) => (t === 'activities' ? { insert: async () => ({ error: { message: 'down' } }) } : from(t))
+  expect((await put()).status).toBe(500)
+  expect(row()).toMatchObject({ pipeline_stage: 'inside_sales_didnt_sit_unresponsive', follow_up_at: '2026-10-01T12:00:00.000Z', assigned_user_id: 'u9' })
+})
 it('refused for someone who does not work the list', async () => {
   seed('canvasser')
   expect((await put()).status).toBe(403)
