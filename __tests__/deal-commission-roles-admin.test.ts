@@ -46,7 +46,7 @@ type Resp = { data: unknown; error?: unknown }
  * .maybeSingle()/.single(), or directly via `await builder` (no terminal call). */
 function makeBuilder(response: Resp) {
   const builder: Record<string, unknown> = {}
-  for (const method of ['select', 'eq', 'in', 'order', 'insert', 'update', 'delete', 'limit']) {
+  for (const method of ['select', 'eq', 'in', 'order', 'range', 'insert', 'update', 'delete', 'limit']) {
     builder[method] = jest.fn(() => builder)
   }
   builder.maybeSingle = jest.fn(() => Promise.resolve(response))

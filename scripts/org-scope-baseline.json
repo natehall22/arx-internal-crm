@@ -6,7 +6,6 @@
   "app/api/canvass/availability/route.ts": 2,
   "app/api/canvass/lead/route.ts": 6,
   "app/api/contracts/sign/route.ts": 13,
-  "app/api/cron/promote-insurance-follow-ups/route.ts": 1,
   "app/api/cron/storm-opportunity-alerts/route.ts": 5,
   "app/api/cron/sync-setter-ramp/route.ts": 1,
   "app/api/cron/weather-refresh/route.ts": 1,

@@ -471,7 +471,7 @@ export async function saveExteriorMeasure(args: {
       .delete()
       .eq('org_id', context.orgId)
       .eq('elevation_id', elevationId)
-    if (keptOpeningIds.length > 0) deleteOpenings = deleteOpenings.not('id', 'in', `(${keptOpeningIds.join(',')})`)
+    if (keptOpeningIds.length > 0) deleteOpenings = deleteOpenings.not('id', 'in', `(${keptOpeningIds.join(',')})`) // id-list-ok: the openings of one measurement
     const { error: deleteOpeningsError } = await deleteOpenings
     if (deleteOpeningsError) throw deleteOpeningsError
   }

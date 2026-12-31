@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { requireAuthApi } from '@/lib/auth'
 import { buildCommissionPayrollSnapshot } from '@/lib/commission-payroll'
 import {
-  ADDITIVE_DEAL_COMMISSION_ROLES,
   buildMonthlyTierMetricMaps,
   collectParticipants,
   computeRawCommissionForParticipant,
   loadActiveCompPlanForUser,
+  loadAdditiveParticipantsByJob,
   loadProducerCommissionOverrides,
   monthKeyFromSaleDate,
   periodSitsAndCloseRateForParticipant,
@@ -17,7 +18,6 @@ import {
   resolveAdditiveParticipantAmount,
   resolveProducerOverrideAmount,
   scaleCommissionsToPool,
-  type DealCommissionRoleParticipant,
   type PayrollExportRow,
 } from '@/lib/payroll-export'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const { data: exportJobs, error: exErr } = await supabase
+    const jobsPage = (first: number, last: number) => supabase
       .from('production_jobs')
       .select(
         'id, job_number, address_text, sale_date, sale_amount, commission_comp_base, commission_pre_tax_subtotal, dealer_fee_amount, salesperson_id, project_id, customer_id'
@@ -94,8 +94,14 @@ export async function GET(request: NextRequest) {
       .lte('sale_date', to)
       .not('sale_date', 'is', null)
       .order('sale_date', { ascending: true })
-
-    if (exErr) {
+      // The pay-week planner's own order: the once-per-month flat bonus lands on the same job here and there.
+      .order('id', { ascending: true })
+      .range(first, last)
+    type ExportJob = NonNullable<Awaited<ReturnType<typeof jobsPage>>['data']>[number]
+    let exportJobs: ExportJob[]
+    try {
+      exportJobs = await fetchSupabaseAllPages<ExportJob>(jobsPage)
+    } catch (exErr) {
       console.error('payroll export jobs', exErr)
       return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
     }
@@ -112,34 +118,19 @@ export async function GET(request: NextRequest) {
     )
     const projectOpp = new Map<string, string | null>()
     const customerIdByProjectId = new Map<string, string>()
-    if (exportProjectIds.length > 0) {
-      const { data: projRows, error: projErr } = await supabase
-        .from('projects')
-        .select('id, opportunity_id, customer_id')
-        .eq('org_id', orgId)
-        .in('id', exportProjectIds)
-      // Fail closed: a missing project map drops every setter/closer from the export.
-      if (projErr) throw projErr
-      for (const p of projRows || []) {
-        projectOpp.set(p.id as string, (p.opportunity_id as string | null) ?? null)
-        const cid = p.customer_id as string | null | undefined
-        if (cid) customerIdByProjectId.set(p.id as string, cid)
-      }
+    // Fail closed (selectIn throws): a missing project map drops every setter/closer from the export.
+    const projRows = await selectIn<{ id: string; opportunity_id: string | null; customer_id: string | null }>(exportProjectIds, (ids) =>
+      supabase.from('projects').select('id, opportunity_id, customer_id').eq('org_id', orgId).in('id', ids))
+    for (const p of projRows) {
+      projectOpp.set(p.id, p.opportunity_id ?? null)
+      if (p.customer_id) customerIdByProjectId.set(p.id, p.customer_id)
     }
 
     const oppIds = Array.from(new Set(Array.from(projectOpp.values()).filter(Boolean))) as string[]
     const opportunityById = new Map<string, { owner_user_id?: string | null; setter_user_id?: string | null }>()
-    if (oppIds.length > 0) {
-      const { data: opps, error: oppErr } = await supabase
-        .from('opportunities')
-        .select('id, owner_user_id, setter_user_id')
-        .eq('org_id', orgId)
-        .in('id', oppIds)
-      if (oppErr) throw oppErr
-      for (const o of opps || []) {
-        opportunityById.set(o.id as string, { owner_user_id: o.owner_user_id, setter_user_id: o.setter_user_id })
-      }
-    }
+    const opps = await selectIn<{ id: string; owner_user_id: string | null; setter_user_id: string | null }>(oppIds, (ids) =>
+      supabase.from('opportunities').select('id, owner_user_id, setter_user_id').eq('org_id', orgId).in('id', ids))
+    for (const o of opps) opportunityById.set(o.id, { owner_user_id: o.owner_user_id, setter_user_id: o.setter_user_id })
 
     const opportunityByProjectId = new Map<string, { owner_user_id?: string | null; setter_user_id?: string | null } | null>()
     for (const [pid, oid] of Array.from(projectOpp.entries())) {
@@ -155,16 +146,9 @@ export async function GET(request: NextRequest) {
       ])
     )
     const customerNameById = new Map<string, string>()
-    if (customerIds.length > 0) {
-      const { data: custRows } = await supabase
-        .from('customers')
-        .select('id, name')
-        .eq('org_id', orgId)
-        .in('id', customerIds)
-      for (const c of custRows || []) {
-        customerNameById.set(c.id as string, (c.name as string) || '')
-      }
-    }
+    const custRows = await selectIn<{ id: string; name: string | null }>(customerIds, (ids) =>
+      supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', ids))
+    for (const c of custRows) customerNameById.set(c.id, c.name || '')
 
     const userIds = new Set<string>()
     for (const j of exportJobs || []) {
@@ -179,32 +163,9 @@ export async function GET(request: NextRequest) {
     // every exported job so the preview an admin reviews matches what the period lock
     // will actually pay — materializePayrollPeriod() writes these same rows.
     const exportJobIds = (exportJobs || []).map((j) => j.id as string)
-    const additiveByJobId = new Map<string, DealCommissionRoleParticipant[]>()
-    if (exportJobIds.length > 0) {
-      const { data: additiveRoleRows, error: additiveRoleError } = await supabase
-        .from('deal_commission_roles')
-        .select('job_id, user_id, role, override_amount, override_percent, premier_pricing_amount')
-        .eq('org_id', orgId)
-        .in('job_id', exportJobIds)
-        .in('role', ADDITIVE_DEAL_COMMISSION_ROLES as readonly string[])
-      // Fail closed: an empty result from an error would silently omit real pay.
-      if (additiveRoleError) throw additiveRoleError
-      for (const row of additiveRoleRows || []) {
-        const jobId = row.job_id as string
-        const participant: DealCommissionRoleParticipant = {
-          userId: row.user_id as string,
-          role: row.role as DealCommissionRoleParticipant['role'],
-          overrideAmount: row.override_amount != null ? Number(row.override_amount) : null,
-          overridePercent: row.override_percent != null ? Number(row.override_percent) : null,
-          premierPricingAmount:
-            row.premier_pricing_amount != null ? Number(row.premier_pricing_amount) : null,
-        }
-        const list = additiveByJobId.get(jobId) || []
-        list.push(participant)
-        additiveByJobId.set(jobId, list)
-        userIds.add(participant.userId)
-      }
-    }
+    // The period lock's own reader (it throws: an empty result from an error would silently omit real pay).
+    const additiveByJobId = await loadAdditiveParticipantsByJob(supabase, orgId, exportJobIds)
+    additiveByJobId.forEach((list) => list.forEach((participant) => userIds.add(participant.userId)))
 
     // Per-job overrides that REPLACE a producer's comp-plan commission. Loaded with
     // the same helper the period lock uses so the preview cannot disagree with what

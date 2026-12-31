@@ -26,58 +26,61 @@ import {
   mapLatestInspectionByLeadId,
   mapLatestInspectionByOpportunityId,
   withEffectiveInspectionFields,
+  type InspectionStatusRowLike,
 } from '@/lib/effective-inspection-state'
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgs } from '@/lib/cron-orgs'
 import { comingCloseVisits } from '@/lib/close-visit'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+
+export const maxDuration = 300
+/** One run's time: it stops between two deals at this, and the next hourly run goes on (a moved deal is no longer in the list). */
+const BUDGET_MS = 240_000
 
 /**
- * One company's pass. Every read and write stays inside `orgId`: the candidate list is fetched per company
- * (one company's 8,000-row cap can no longer crowd another company out), and every follow-on query is keyed
- * by ids from that list or by `org_id`.
+ * One company's pass. Every read and write stays inside `orgId`: the candidate list is fetched per company, every open deal of it,
+ * and every follow-on query is keyed by ids from that list or by `org_id`.
+ * Every read that decides something comes BEFORE the first write and throws when it fails: a missing answer would look like "no result
+ * saved" and move the wrong deals, so the company is left as it was and the run answers 500 (the cron alarm).
+ * Each move is made only while the deal is still as it was read, and only after its booked visits are looked at once more.
  */
 async function promoteForOrg(
   admin: ReturnType<typeof createServiceClient>,
   orgId: string,
   orgSettings: any,
-  nowIso: string
-): Promise<{ promoted: number; retired: number }> {
-  let promoted = 0
-  let retired = 0
-  let insideSalesUsers: any[] | undefined
-  const { data: candidates, error: fetchError } = await admin
-    .from('opportunities')
-    .select('id, org_id, lead_id, status, assigned_user_id, follow_up_at, inspection_outcome, inspection_outcome_at, pipeline_stage, leads(homeowner_name, phone, address_text)')
-    .eq('org_id', orgId)
-    .neq('status', 'won')
-    .neq('status', 'lost')
-    .limit(8000)
+  nowIso: string,
+  /** Counted as it goes, so a stop half way still reports what was moved. */
+  tally: { promoted: number; retired: number },
+  outOfTime: () => boolean
+): Promise<void> {
+  const rawCandidates = await fetchSupabaseAllPages<any>((from, to) =>
+    admin
+      .from('opportunities')
+      .select('id, org_id, lead_id, status, assigned_user_id, follow_up_at, inspection_outcome, inspection_outcome_at, pipeline_stage, leads(homeowner_name, phone, address_text)')
+      .eq('org_id', orgId)
+      .neq('status', 'won')
+      .neq('status', 'lost')
+      .order('id')
+      .range(from, to)
+  )
+  const opportunityIds: string[] = rawCandidates.map((opportunity: any) => opportunity.id)
+  const leadIds: string[] = Array.from(new Set(rawCandidates.map((opportunity: any) => opportunity.lead_id).filter(Boolean)))
 
-  if (fetchError) throw new Error(`fetch error: ${fetchError.message}`)
-
-  const rawCandidates = candidates || []
-  const opportunityIds = rawCandidates.map((opportunity: any) => opportunity.id)
-  const leadIds = rawCandidates.map((opportunity: any) => opportunity.lead_id).filter(Boolean)
-
-  let inspectionByOpportunityId = new Map<string, { outcome: string; notes: string | null; created_at: string }>()
-  if (opportunityIds.length > 0) {
-    const { data: opportunityInspectionRows } = await admin
-      .from('inspection_status_updates')
-      .select('opportunity_id, lead_id, outcome, notes, created_at')
-      .in('opportunity_id', opportunityIds)
-      .order('created_at', { ascending: false })
-    inspectionByOpportunityId = mapLatestInspectionByOpportunityId(opportunityInspectionRows || [])
-  }
-
-  let inspectionByLeadId = new Map<string, { outcome: string; notes: string | null; created_at: string }>()
-  if (leadIds.length > 0) {
-    const { data: leadInspectionRows } = await admin
-      .from('inspection_status_updates')
-      .select('opportunity_id, lead_id, outcome, notes, created_at')
-      .in('lead_id', leadIds)
-      .order('created_at', { ascending: false })
-    inspectionByLeadId = mapLatestInspectionByLeadId(leadInspectionRows || [])
-  }
+  // Newest first inside a chunk is enough: all of one deal's (or lead's) rows are in its own chunk, and the maps keep the first per key.
+  const resultsFor = (column: 'opportunity_id' | 'lead_id', ids: string[]) =>
+    selectIn<InspectionStatusRowLike>(ids, (chunk, from, to) =>
+      admin
+        .from('inspection_status_updates')
+        .select('opportunity_id, lead_id, outcome, notes, created_at')
+        .eq('org_id', orgId)
+        .in(column, chunk)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    )
+  const [byDeal, byLead] = await Promise.all([resultsFor('opportunity_id', opportunityIds), resultsFor('lead_id', leadIds)])
+  const inspectionByOpportunityId = mapLatestInspectionByOpportunityId(byDeal)
+  const inspectionByLeadId = mapLatestInspectionByLeadId(byLead)
 
   const overdueOpportunities: any[] = []
   const retireCandidates: any[] = []
@@ -126,49 +129,73 @@ async function promoteForOrg(
     })
   }
 
+  /** Of these deals, the ones with a visit booked: a close visit still to come, or an inspection newer than the saved result. */
+  const waitingForVisit = async (deals: any[]): Promise<Set<string>> => {
+    const ids: string[] = deals.map((o) => o.id)
+    const [goingBack, inspections] = await Promise.all([
+      comingCloseVisits(admin, orgId, ids),
+      selectIn<{ opportunity_id: string; scheduled_for: string }>(ids, (chunk, from, to) =>
+        admin
+          .from('scheduled_appointments')
+          .select('opportunity_id, scheduled_for')
+          .eq('org_id', orgId)
+          .eq('appointment_type', 'inspection')
+          .neq('status', 'cancelled')
+          .in('opportunity_id', chunk)
+          .order('id')
+          .range(from, to)
+      ),
+    ])
+    const answeredAt = new Map(deals.map((o) => [o.id, Date.parse(o.inspection_outcome_at || '1970-01-01T00:00:00.000Z')]))
+    return new Set([...Array.from(goingBack.keys()), ...inspections.filter((v) => Date.parse(v.scheduled_for) > answeredAt.get(v.opportunity_id)!).map((v) => v.opportunity_id)])
+  }
+  /** Writes only while the deal is as it was read: still open, same stage, same person, same follow-up. True when a row changed. */
+  const moveIfUnchanged = async (deal: any, change: Record<string, unknown>): Promise<boolean> => {
+    let q = admin.from('opportunities').update(change).eq('id', deal.id).eq('org_id', orgId).neq('status', 'won').neq('status', 'lost')
+    for (const column of ['pipeline_stage', 'assigned_user_id', 'follow_up_at'] as const) q = deal[column] == null ? q.is(column, null) : q.eq(column, deal[column])
+    const { data, error } = await q.select('id').maybeSingle()
+    if (error) console.error('promote-insurance-follow-ups: update error', deal.id, error)
+    return !!data
+  }
+
   const promotedIds = new Set<string>()
-  // Someone is already going back: inside sales waits until that visit is over.
-  const goingBack = await comingCloseVisits(admin, orgId, overdueOpportunities.map((o) => o.id))
-
+  const overdueIds: string[] = overdueOpportunities.map((o) => o.id)
+  const retireIds: string[] = retireCandidates.map((o) => o.id)
+  const [visitBooked, attemptRows, staff] = await Promise.all([
+    waitingForVisit(overdueOpportunities),
+    selectIn<{ opportunity_id: string | null; created_at: string }>(retireIds, (chunk, from, to) =>
+      admin
+        .from('activities')
+        .select('opportunity_id, type, created_at')
+        .eq('org_id', orgId)
+        .in('opportunity_id', chunk)
+        .in('type', ['call', 'text'])
+        // Deleted rows aren't attempts, and a logged contact where we got through (lib/customer-contact.ts) means the
+        // customer is not unresponsive. Needs activities.contact_outcome (migration 202611100030).
+        .is('deleted_at', null)
+        .or('contact_outcome.is.null,contact_outcome.not.in.(reached,replied)')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ),
+    overdueIds.length === 0 ? Promise.resolve([]) : fetchSupabaseAllPages<any>((from, to) =>
+      admin
+        .from('users')
+        .select('id, role, active, custom_roles(name, display_name)')
+        .eq('org_id', orgId)
+        .eq('active', true)
+        .order('id')
+        .range(from, to)
+    ),
+  ])
   for (const opportunity of overdueOpportunities) {
-    if (goingBack.has(opportunity.id)) continue
-    const { data: newerInspectionAppointment } = await admin
-      .from('scheduled_appointments')
-      .select('id')
-      .eq('org_id', orgId)
-      .eq('appointment_type', 'inspection')
-      .neq('status', 'cancelled')
-      .eq('opportunity_id', opportunity.id)
-      .gt('scheduled_for', opportunity.inspection_outcome_at || '1970-01-01T00:00:00.000Z')
-      .limit(1)
-      .maybeSingle()
+    if (visitBooked.has(opportunity.id)) continue
+    if (outOfTime()) return
+    // Again, just before the move: someone may have booked a visit since the list was read.
+    if ((await waitingForVisit([opportunity])).size > 0) continue
+    if (!(await moveIfUnchanged(opportunity, { pipeline_stage: HANDOFF_INSIDE_SALES_PIPELINE_PREFIX, assigned_user_id: null, follow_up_at: nowIso }))) continue
 
-    if (newerInspectionAppointment?.id) {
-      continue
-    }
-
-    const { data: updatedOpportunity, error: updateError } = await admin
-      .from('opportunities')
-      .update({
-        pipeline_stage: HANDOFF_INSIDE_SALES_PIPELINE_PREFIX,
-        assigned_user_id: null,
-        follow_up_at: nowIso,
-      })
-      .eq('id', opportunity.id)
-      .eq('org_id', orgId)
-      .select('id')
-      .maybeSingle()
-
-    if (updateError) {
-      console.error('promote-insurance-follow-ups: update error', opportunity.id, updateError)
-      continue
-    }
-
-    if (!updatedOpportunity) {
-      continue
-    }
-
-    promoted += 1
+    tally.promoted += 1
     promotedIds.add(opportunity.id)
 
     await admin.from('activities').insert({
@@ -180,21 +207,12 @@ async function promoteForOrg(
       body: `${opportunity.outcomeLabel} automatically moved to inside sales after ${opportunity.handoffDelayDays} days.`,
     })
 
-    if (insideSalesUsers === undefined) {
-      const { data: fetchedInsideSalesUsers } = await admin
-        .from('users')
-        .select('id, role, active, custom_roles(name, display_name)')
-        .eq('org_id', orgId)
-        .eq('active', true)
-      insideSalesUsers = fetchedInsideSalesUsers || []
-    }
-
     const customer = Array.isArray(opportunity.leads) ? opportunity.leads[0] : opportunity.leads
     const customerName = customer?.homeowner_name || 'Customer'
     const customerAddress = customer?.address_text || ''
     const customerPhone = customer?.phone || ''
 
-    const insideSalesRecipients = (insideSalesUsers || []).filter((candidate: any) => {
+    const insideSalesRecipients = staff.filter((candidate: any) => {
       const customRole = Array.isArray(candidate.custom_roles)
         ? candidate.custom_roles[0]
         : candidate.custom_roles
@@ -237,20 +255,8 @@ async function promoteForOrg(
   // Auto-retire: 6+ logged attempts, quiet for 7+ days, no future follow-up → unresponsive.
   // Never touches never-attempted leads.
   if (retireCandidates.length > 0) {
-    const retireIds = retireCandidates.map((opportunity: any) => opportunity.id)
     const attemptsByOpportunityId = new Map<string, { count: number; lastAt: string | null }>()
-    const { data: attemptRows } = await admin
-      .from('activities')
-      .select('opportunity_id, type, created_at')
-      .in('opportunity_id', retireIds)
-      .in('type', ['call', 'text'])
-      // Deleted rows aren't attempts, and a logged contact where we got through (lib/customer-contact.ts) means the
-      // customer is not unresponsive. Needs activities.contact_outcome (migration 202611100030).
-      .is('deleted_at', null)
-      .or('contact_outcome.is.null,contact_outcome.not.in.(reached,replied)')
-      .order('created_at', { ascending: false })
-
-    for (const row of attemptRows || []) {
+    for (const row of attemptRows) {
       if (!row.opportunity_id) continue
       const current = attemptsByOpportunityId.get(row.opportunity_id)
       if (current) {
@@ -285,18 +291,10 @@ async function promoteForOrg(
       const retiredStage = RETIRED_STAGE_BY_KIND[opportunity.followUpKind]
       if (!retiredStage) continue
 
-      const { error: retireError } = await admin
-        .from('opportunities')
-        .update({ pipeline_stage: retiredStage, follow_up_at: null })
-        .eq('id', opportunity.id)
-        .eq('org_id', orgId)
+      if (outOfTime()) return
+      if (!(await moveIfUnchanged(opportunity, { pipeline_stage: retiredStage, follow_up_at: null }))) continue
 
-      if (retireError) {
-        console.error('promote-insurance-follow-ups: retire error', opportunity.id, retireError)
-        continue
-      }
-
-      retired += 1
+      tally.retired += 1
       await admin.from('activities').insert({
         org_id: orgId,
         opportunity_id: opportunity.id,
@@ -307,8 +305,6 @@ async function promoteForOrg(
       })
     }
   }
-
-  return { promoted, retired }
 }
 
 export async function GET(request: NextRequest) {
@@ -317,14 +313,17 @@ export async function GET(request: NextRequest) {
 
   const admin = createServiceClient()
   const nowIso = new Date().toISOString()
+  const stopAt = Date.now() + BUDGET_MS
+  let stoppedEarly = false
+  const outOfTime = () => (stoppedEarly ||= Date.now() >= stopAt)
 
   try {
     // Only companies a background job may run for (lib/cron-orgs: active users, inside the deployment fence).
     const orgs = await loadCronOrgs(admin)
-    let promoted = 0
-    let retired = 0
+    const tally = { promoted: 0, retired: 0 }
     const failedOrgs: string[] = []
     for (const org of orgs) {
+      if (outOfTime()) break
       // Companies with Insurance switched off (Settings → Features) get no insurance follow-up promotion or
       // auto-retire. The one feature reader (switch AND plan entitlement), one small read per company.
       const { features, entitled } = await loadOrgFeaturesAndProfile(admin, org.id)
@@ -333,9 +332,7 @@ export async function GET(request: NextRequest) {
         continue
       }
       try {
-        const result = await promoteForOrg(admin, org.id, org.settings, nowIso)
-        promoted += result.promoted
-        retired += result.retired
+        await promoteForOrg(admin, org.id, org.settings, nowIso, tally, outOfTime)
       } catch (err) {
         // One company's failure must not stop the others.
         failedOrgs.push(org.id)
@@ -343,8 +340,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    console.log(`promote-insurance-follow-ups: promoted ${promoted}, retired ${retired}`)
-    return NextResponse.json({ orgs: orgs.length, promoted, retired, failedOrgs }, { status: failedOrgs.length ? 500 : 200 })
+    console.log(`promote-insurance-follow-ups: promoted ${tally.promoted}, retired ${tally.retired}${stoppedEarly ? ', stopped at the time limit; the next run goes on' : ''}`)
+    return NextResponse.json({ orgs: orgs.length, ...tally, failedOrgs, ...(stoppedEarly ? { stoppedEarly } : {}) }, { status: failedOrgs.length ? 500 : 200 })
   } catch (err) {
     console.error('promote-insurance-follow-ups: unexpected error', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

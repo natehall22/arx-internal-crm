@@ -24,6 +24,7 @@
 import { createHash } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 import { roundMoney } from '@/lib/money'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
@@ -613,12 +614,13 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
 /** The plan's first invoice = the earliest one with a line in the window, ignoring a void invoice that never had money on it. */
 async function firstInvoiceIdOfPlan(admin: SupabaseClient, orgId: string, items: ItemRow[], win: { startDate: string; months: number; endedOn: string | null }, zone: string): Promise<string | undefined> {
   const ids = Array.from(new Set(items.map((i) => i.invoice_id)))
-  const { data } = await orgDb(admin, orgId).from('job_invoices').select('id, status, created_at').in('id', ids)
-  const invs = (data ?? []) as Array<{ id: string; status: string; created_at: string }>
+  // Every invoice the plan was ever on. A failed read throws: a missing one would make a later invoice "the first".
+  const invs = await selectIn<{ id: string; status: string; created_at: string }>(ids, (part) => orgDb(admin, orgId).from('job_invoices').select('id, status, created_at').in('id', part))
   const byId = new Map(invs.map((i) => [i.id, i]))
   const voidIds = invs.filter((i) => i.status === 'void').map((i) => i.id)
-  // org-scope-ok: invoice_payments has no org_id; keyed on invoices loaded company-scoped just above
-  const everPaid = new Set<string>(voidIds.length ? (((await admin.from('invoice_payments').select('invoice_id').in('invoice_id', voidIds)).data ?? []) as Row[]).map((r) => r.invoice_id as string) : [])
+  const everPaid = new Set((await selectIn<{ invoice_id: string }>(voidIds, (part, from, to) =>
+    // org-scope-ok: invoice_payments has no org_id; keyed on invoices loaded company-scoped just above
+    admin.from('invoice_payments').select('invoice_id').in('invoice_id', part).order('id').range(from, to))).map((r) => r.invoice_id))
   const candidates = ids
     .filter((id) => {
       const inv = byId.get(id)

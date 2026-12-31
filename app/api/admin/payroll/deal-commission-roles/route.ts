@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import {
   collectParticipants,
@@ -421,22 +422,22 @@ export async function GET() {
     const rows = (overrides || []) as unknown as Record<string, unknown>[]
     const jobIds = Array.from(new Set(rows.map((row) => row.job_id as string).filter(Boolean)))
 
-    const { data: auditRows, error: auditError } = jobIds.length
-      ? await supabase
-          .from('payroll_override_audit')
-          .select('id, job_id, actor_user_id, reason, before_value, after_value, created_at, actor:users(full_name, email)')
-          .eq('org_id', orgId)
-          .eq('override_type', 'manual_adjustment')
-          .in('job_id', jobIds)
-          .order('created_at', { ascending: false })
-      : { data: [] as Array<Record<string, unknown>>, error: null }
-
-    if (auditError) {
+    // Newest first per job (a job's rows are all in its own chunk; each override below looks at its own job only).
+    const audits = await selectIn<Record<string, unknown>>(jobIds, (ids, from, to) =>
+      supabase
+        .from('payroll_override_audit')
+        .select('id, job_id, actor_user_id, reason, before_value, after_value, created_at, actor:users(full_name, email)')
+        .eq('org_id', orgId)
+        .eq('override_type', 'manual_adjustment')
+        .in('job_id', ids)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ).catch((auditError) => {
       // Non-fatal: the overrides themselves are still useful without audit context.
       console.error('GET deal-commission-roles (audit)', auditError)
-    }
-
-    const audits = (auditRows || []) as unknown as Record<string, unknown>[]
+      return [] as Record<string, unknown>[]
+    })
 
     const result = rows.map((row) => {
       const job = Array.isArray(row.job) ? row.job[0] : row.job

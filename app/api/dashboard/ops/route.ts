@@ -3,6 +3,7 @@ import { JOB_COLLECTION_COLUMNS, evaluateJobCollection } from '@/lib/job-collect
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { requireAuthApi } from '@/lib/auth'
 import { loadRecentJobCostLines } from '@/lib/job-cost-ledger'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
@@ -74,25 +75,30 @@ export async function GET() {
     const resolvedPendingMaterialsCount = materialsPolicy === 'off' ? 0 : pendingMaterialsCount || 0
 
     // Get outstanding payments (sum of remaining balances on active jobs)
-    const { data: activeJobs } = await supabase
+    const activeJobsPage = (from: number, to: number) => supabase
       .from('production_jobs')
       .select(`id, ${JOB_COLLECTION_COLUMNS}`)
       .eq('org_id', profile.org_id)
       .in('status', ['sold', 'materials', 'scheduled', 'in_progress', 'complete'])
+      .order('id')
+      .range(from, to)
+    const activeJobs = showMoney ? await fetchSupabaseAllPages<NonNullable<Awaited<ReturnType<typeof activeJobsPage>>['data']>[number]>(activeJobsPage) : []
 
     let outstandingPayments: number | null = showMoney ? 0 : null
-    if (showMoney && activeJobs && activeJobs.length > 0) {
+    if (activeJobs.length > 0) {
       const jobIds = activeJobs.map(j => j.id)
       
       // Get all payments for these jobs
-      const [{ data: payments }, invoiceTaxByJob] = await Promise.all([
-        supabase.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', jobIds),
+      const [payments, invoiceTaxByJob] = await Promise.all([
+        selectIn<{ job_id: string; amount_cents: number | null; funding_status: string | null }>(jobIds, (ids, from, to) =>
+          // org-scope-ok: the job ids were read for this company just above; older payments have no org_id
+          supabase.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids).order('id').range(from, to)),
         loadJobInvoiceFacts(supabase, jobIds),
       ])
 
       // Outstanding per job comes from the one paid-in-full rule (lib/job-collection.ts)
       const paymentsByJob: Record<string, { amount_cents: number | null; funding_status: string | null }[]> = {}
-      payments?.forEach(p => {
+      payments.forEach(p => {
         ;(paymentsByJob[p.job_id] ||= []).push(p)
       })
 

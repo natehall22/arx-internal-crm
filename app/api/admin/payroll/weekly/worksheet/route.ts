@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { requireAuthApi } from '@/lib/auth'
 import { classifyWeeklyPayrollJob } from '@/lib/weekly-payroll/eligibility'
 import { hasResolvableCompPlanForUserOnDate } from '@/lib/payroll-export'
@@ -85,17 +86,9 @@ export async function GET(request: NextRequest) {
     ) as string[]
 
     const customerIdByProjectId = new Map<string, string>()
-    if (projectIds.length > 0) {
-      const { data: projRows } = await supabase
-        .from('projects')
-        .select('id, customer_id')
-        .eq('org_id', orgId)
-        .in('id', projectIds)
-      for (const p of projRows || []) {
-        const cid = p.customer_id as string | null | undefined
-        if (cid) customerIdByProjectId.set(p.id as string, cid)
-      }
-    }
+    const projRows = await selectIn<{ id: string; customer_id: string | null }>(projectIds, (ids) =>
+      supabase.from('projects').select('id, customer_id').eq('org_id', orgId).in('id', ids))
+    for (const p of projRows) if (p.customer_id) customerIdByProjectId.set(p.id, p.customer_id)
 
     const customerIdsForNames = Array.from(
       new Set([
@@ -104,32 +97,22 @@ export async function GET(request: NextRequest) {
       ])
     )
     const customerNameById = new Map<string, string>()
-    if (customerIdsForNames.length > 0) {
-      const { data: custRows } = await supabase
-        .from('customers')
-        .select('id, name')
-        .eq('org_id', orgId)
-        .in('id', customerIdsForNames)
-      for (const c of custRows || []) {
-        const nm = ((c.name as string) || '').trim()
-        if (nm) customerNameById.set(c.id as string, nm)
-      }
+    const custRows = await selectIn<{ id: string; name: string | null }>(customerIdsForNames, (ids) =>
+      supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', ids))
+    for (const c of custRows) {
+      const nm = (c.name || '').trim()
+      if (nm) customerNameById.set(c.id, nm)
     }
 
-    const [{ data: states }, { data: payments }, { data: costLines }, invoiceTaxByJob] = await Promise.all([
-      jobIds.length
-        ? supabase.from('job_payroll_state').select('*').in('job_id', jobIds)
-        : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-      jobIds.length
-        ? supabase.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', jobIds)
-        : Promise.resolve({ data: [] as { job_id: string; amount_cents: number; funding_status: string }[] }),
-      jobIds.length
-        ? // The one cost ledger reader: live lines only (this used to count archived and
-          // soft-deleted lines, so a removed duplicate could still block a job).
-          loadJobCostLedger(supabase, orgId, jobIds).then((ledger) => ({
-            data: Array.from(ledger.values()).flatMap((entry) => entry.lines),
-          }))
-        : Promise.resolve({ data: [] as { job_id: string; approved: boolean; deduct_from_commission_base: boolean }[] }),
+    const [states, payments, costLines, invoiceTaxByJob] = await Promise.all([
+      // A read that fails fails the sheet: no payments would read as "not funded".
+      selectIn<Record<string, unknown>>(jobIds, (ids) => supabase.from('job_payroll_state').select('*').eq('org_id', orgId).in('job_id', ids)),
+      selectIn<{ job_id: string; amount_cents: number; funding_status: string }>(jobIds, (ids, from, to) =>
+        // org-scope-ok: the job ids were read for this company just above; older payments have no org_id
+        supabase.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids).order('id').range(from, to)),
+      // The one cost ledger reader: live lines only (this used to count archived and
+      // soft-deleted lines, so a removed duplicate could still block a job).
+      jobIds.length ? loadJobCostLedger(supabase, orgId, jobIds).then((ledger) => Array.from(ledger.values()).flatMap((entry) => entry.lines)) : Promise.resolve([]),
       loadJobInvoiceFacts(supabase, jobIds),
     ])
 
@@ -149,15 +132,15 @@ export async function GET(request: NextRequest) {
       })
     )
 
-    const stateByJob = new Map((states || []).map((s: any) => [s.job_id as string, s]))
+    const stateByJob = new Map(states.map((s: any) => [s.job_id as string, s]))
     const collectedByJob = new Map<string, number>()
-    for (const p of payments || []) {
+    for (const p of payments) {
       if (p.funding_status === 'pending') continue
       collectedByJob.set(p.job_id, (collectedByJob.get(p.job_id) || 0) + p.amount_cents)
     }
 
     const costLinesByJob = new Map<string, { job_id: string; approved: boolean; deduct_from_commission_base: boolean }[]>()
-    for (const line of costLines || []) {
+    for (const line of costLines) {
       const list = costLinesByJob.get(line.job_id) || []
       list.push(line)
       costLinesByJob.set(line.job_id, list)
@@ -265,6 +248,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (e) {
     console.error('GET /api/admin/payroll/weekly/worksheet', e)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'The worksheet could not be loaded. Refresh to try again.' }, { status: 500 })
   }
 }
