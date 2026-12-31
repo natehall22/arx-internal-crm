@@ -7,11 +7,10 @@ import {
   type LeaderboardScope,
   type OrgPerson,
 } from '@/lib/dashboard-member-scope'
-import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
+import { laneForPerson, type Lane } from '@/lib/people-lane'
 import { shouldShowUserOnTeamLeaderboard } from '@/lib/dashboard-team-leaderboard'
 import { startOfDay } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
-import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
 import {
   fetchPeriodMetricRows,
   getContactDispositionIdSet,
@@ -39,23 +38,7 @@ export function isRankMetric(v: unknown): v is RankMetric {
   return typeof v === 'string' && (RANK_METRICS as readonly string[]).includes(v)
 }
 
-export type Lane = 'setters' | 'closers'
-
-/** Roles ranked with closers on the Sisu board (setter-lane roles are decided by {@link laneForPerson}). */
-export const CLOSER_ROLES = new Set(['closer', 'sales_rep', 'rep', 'sales_manager', 'regional_manager'])
-
-/**
- * Which board a person competes on: setters (canvassers, setters, setter managers, regional setter managers, inside
- * sales / call center by role or custom-role name) rank on appointments set; closers (closers, sales reps, sales and
- * regional managers) on sales. Owners, admins, operations, subs and field techs are not on the Sisu boards (null).
- */
-export function laneForPerson(person: { role: string; customRoleName?: string | null; customRoleDisplayName?: string | null }): Lane | null {
-  const role = String(person.role ?? '').toLowerCase().trim()
-  if (isSetterLikeRole(role) || role === 'regional_setter_manager') return 'setters'
-  if (isInsideSalesRoleLike({ role, customRoleName: person.customRoleName, customRoleDisplayName: person.customRoleDisplayName })) return 'setters'
-  if (CLOSER_ROLES.has(role)) return 'closers'
-  return null
-}
+export { CLOSER_ROLES, laneForPerson, type Lane } from '@/lib/people-lane'
 
 export type RankedRow = {
   user_id: string

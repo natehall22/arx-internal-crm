@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { coachingPeople, mayCoach, shownMembers } from '@/lib/coaching-access'
+import { coachingPeople, mayCoach, shownMembers, withLanes } from '@/lib/coaching-access'
 import { loadCoachForecast } from '@/lib/coaching-forecast'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 
     // Whose: the page's own rule (lib/coaching-access.ts). Their own always, or someone they manage.
     if (!(await mayCoach(supabase, profile, userId))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    const { data: person, error } = await orgDb(supabase, profile.org_id).from('users').select('id, role').eq('id', userId).maybeSingle()
+    const { data: person, error } = await orgDb(supabase, profile.org_id).from('users').select('id, role, custom_role_id').eq('id', userId).maybeSingle()
     if (error) throw new Error(error.message)
     if (!person) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
@@ -40,7 +40,8 @@ export async function GET(request: NextRequest) {
     // The team's rate is made only of people on this person's own page (active, shown in reports). Someone who sees only themselves gets none.
     const alone = people?.length === 1 && people[0] === profile.id
     const others = alone ? [] : (await shownMembers(supabase, profile, people)).filter((m) => m.id !== userId)
-    return NextResponse.json(await loadCoachForecast(supabase, profile.org_id, person as { id: string; role: string }, { others, dollars }))
+    const [me, ...rest] = await withLanes(supabase, profile.org_id, [person as { id: string; role: string; custom_role_id: string | null }, ...others])
+    return NextResponse.json(await loadCoachForecast(supabase, profile.org_id, me, { others: rest, dollars }))
   } catch (error) {
     console.error('[coaching/forecast]', error)
     return NextResponse.json({ error: 'The numbers could not be loaded. Try again.' }, { status: 500 })

@@ -2,7 +2,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { chunks } from '@/lib/id-chunks'
+import type { OrgPerson } from '@/lib/dashboard-member-scope'
+import { laneForPerson } from '@/lib/people-lane'
 import { peopleInScope, type ScopedPerson } from '@/lib/people-scope'
+import { loadCustomRoleNames } from '@/lib/reporting/rankings'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -33,7 +36,16 @@ export async function mayCoach(admin: SupabaseClient, profile: Viewer, userId: s
   return people === null || people.includes(userId)
 }
 
-export type CoachedMember = { id: string; full_name: string | null; role: string; team_id: string | null }
+export type CoachedMember = { id: string; full_name: string | null; role: string; team_id: string | null; custom_role_id?: string | null }
+export const MEMBER_COLUMNS = 'id, full_name, role, team_id, custom_role_id'
+/** Each person with their lane, by the boards' own rule: phone setters (a custom role's name) and setter managers are setters. */
+export async function withLanes<P extends { role: string; custom_role_id?: string | null }>(admin: SupabaseClient, orgId: string, people: P[]): Promise<(P & { setter: boolean })[]> {
+  const names = await loadCustomRoleNames(admin, orgId, people as unknown as OrgPerson[])
+  return people.map((p) => {
+    const custom = p.custom_role_id ? names.get(p.custom_role_id) : undefined
+    return { ...p, setter: laneForPerson({ role: p.role, customRoleName: custom?.name, customRoleDisplayName: custom?.display_name }) === 'setters' }
+  })
+}
 /**
  * The people on a manager's page, and the only ones a "team" number may be made of: of those they coach (`people`, null = the company), the
  * active ones shown in reports. A regional manager is one of them only when they are on one of the region's teams.
@@ -41,7 +53,7 @@ export type CoachedMember = { id: string; full_name: string | null; role: string
 export async function shownMembers(admin: SupabaseClient, profile: Viewer, people: string[] | null): Promise<CoachedMember[]> {
   const db = orgDb(admin, profile.org_id)
   const read = (ids: string[] | null) => fetchSupabaseAllPages<CoachedMember>((from, to) => {
-    const q = db.from('users').select('id, full_name, role, team_id').eq('active', true).neq('show_in_reports', false)
+    const q = db.from('users').select(MEMBER_COLUMNS).eq('active', true).neq('show_in_reports', false)
     return (ids ? q.in('id', ids) : q).order('id').range(from, to)
   })
   const members = people ? (await Promise.all(chunks(people).map(read))).flat() : await read(null)

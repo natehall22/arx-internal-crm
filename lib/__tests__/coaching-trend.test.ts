@@ -8,9 +8,9 @@ const at = '2026-11-10T15:00:00Z'
 const appt = (id: string, canvasser: string | null, closer: string | null, status = 'completed') => ({ id, canvasser_user_id: canvasser, closer_user_id: closer, created_at: at, appointment_type: 'inspection', status })
 const credit = (setter: string | null, owner: string | null) => ({ setter_user_id: setter, owner_user_id: owner, at })
 
-const setter = { id: 'set', role: 'setter' }
-const closer = { id: 'close', role: 'sales_rep' }
-const other = { id: 'other', role: 'sales_rep' }
+const setter = { id: 'set', setter: true }
+const closer = { id: 'close', setter: false }
+const other = { id: 'other', setter: false }
 
 // One door: set by the setter for the closer, sat, sold. Plus one the office booked for the closer, sat.
 const data: CoachingData = {
@@ -33,6 +33,15 @@ describe('Team Coaching counts', () => {
     const team = coachingSeries([setter, closer], data, buckets)
     expect(team.totals).toEqual({ sets: 1, booked: 2, sits: 2, sales: 1 })
     expect(team.buckets.map((b) => b.sales)).toEqual([0, 1])
+  })
+
+  it('work set by someone who left still counts: for the team it was booked for, and always for the company', () => {
+    // 'gone' is on nobody's list any more.
+    const left: CoachingData = { appts: [appt('b1', 'gone', 'close'), appt('b2', 'gone', 'elsewhere'), appt('b3', 'set', 'close')], sits: [credit('gone', 'close'), credit('gone', 'elsewhere')], sales: [credit('gone', 'elsewhere')] }
+    const booked = (group?: 'person' | 'team' | 'whole') => coachingSeries([setter, closer], left, buckets, group).totals.booked
+    expect([booked('team'), booked('whole')]).toEqual([2, 3])
+    expect(coachingSeries([setter, closer], left, buckets, 'whole').totals).toMatchObject({ sits: 2, sales: 1 })
+    expect(coachingSeries([closer], left, buckets).totals).toMatchObject({ sets: 0, booked: 2, sits: 1 })
   })
 
   it('keeps a region to its own people', () => {

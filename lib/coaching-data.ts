@@ -1,6 +1,6 @@
 /**
  * The rows Team Coaching counts from (server only): the trend route and one person's forecast card read them here, so a set, a sit or a
- * sale is counted by one rule on the page. `peopleIds` must be the company's own user ids, already allowed by lib/coaching-access.ts.
+ * sale is counted by one rule on the page. `peopleIds` must be the company's own user ids, already allowed by lib/coaching-access.ts; null = every inspection of the company.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -27,22 +27,20 @@ export async function loadSitsAndSales(admin: SupabaseClient, orgId: string, sit
 }
 
 /** Everything in the range, past the database's 1,000-row stop, in a fixed order. A read that fails throws: never a 0. `sits` = already read, covering the range. */
-export async function loadCoachingData(admin: SupabaseClient, orgId: string, peopleIds: readonly string[], sits: Promise<HistorySit[]>, fromIso: string, toIso: string): Promise<CoachingData> {
+export async function loadCoachingData(admin: SupabaseClient, orgId: string, peopleIds: readonly string[] | null, sits: Promise<HistorySit[]>, fromIso: string, toIso: string): Promise<CoachingData> {
   const db = orgDb(admin, orgId)
   const [apptParts, sitRows, saleRows] = await Promise.all([
-    Promise.all(chunks(Array.from(peopleIds)).map((part) => {
-      const ids = part.join(',')
-      return fetchSupabaseAllPages<CoachingAppt>((from, to) =>
-        db
-          .from('scheduled_appointments')
-          .select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
-          .or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`)
+    Promise.all((peopleIds ? chunks(Array.from(peopleIds)) : [null]).map((part) => {
+      const ids = part?.join(',')
+      return fetchSupabaseAllPages<CoachingAppt>((from, to) => {
+        const all = db.from('scheduled_appointments').select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
+        return (ids ? all.or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`) : all)
           .gte('created_at', fromIso)
           .lt('created_at', toIso)
           .order('created_at')
           .order('id')
           .range(from, to)
-      )
+      })
     })),
     sits,
     fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>

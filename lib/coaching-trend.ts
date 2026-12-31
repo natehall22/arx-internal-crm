@@ -1,11 +1,13 @@
 /**
  * Team Coaching's counts, pure. A rep's row is that person's own credit (a setter by who set it, anyone else by who closes it).
- * A team or region counts every inspection, sit and sale ONCE, however many of its people are credited on it: never add rows up.
+ * A team or region counts every inspection, sit and sale ONCE, however many of its people are credited on it: never add rows up. Its
+ * inspections are those its people set AND those booked for them, so work set by someone who has left still counts.
  */
 import { countsAsInspectionSet } from '@/lib/inspection-set-metrics'
 
 export type CoachingBucket = { label: string; start: Date; end: Date }
-export type CoachingPerson = { id: string; role: string }
+/** `setter` = the boards' own rule (`laneForPerson`, custom roles included), worked out on the server (`withLanes`). */
+export type CoachingPerson = { id: string; setter: boolean }
 export type CoachingAppt = { id: string; canvasser_user_id: string | null; closer_user_id: string | null; created_at: string; appointment_type: string | null; status: string | null }
 /** `at` = when the sit was recorded, or the sale signed. */
 export type CoachingCredit = { setter_user_id: string | null; owner_user_id: string | null; at: string | null }
@@ -15,18 +17,16 @@ export type CoachingData = { appts: CoachingAppt[]; sits: CoachingCredit[]; sale
 export type CoachingCounts = { sets: number; booked: number; sits: number; sales: number }
 export type CoachingSeries = { buckets: Array<CoachingCounts & { label: string }>; totals: CoachingCounts }
 
-export const isSetterLike = (role: string) => role === 'canvasser' || role === 'setter'
-
-/** The counts for a group of people (one person = their own row). */
-export function coachingSeries(people: CoachingPerson[], data: CoachingData, buckets: CoachingBucket[]): CoachingSeries {
-  const setters = new Set(people.filter((p) => isSetterLike(p.role)).map((p) => p.id))
-  const closers = new Set(people.filter((p) => !isSetterLike(p.role)).map((p) => p.id))
+/** The counts for a group of people (one person = their own row). `whole` = the company: every record, whoever is credited and whether they are still here. */
+export function coachingSeries(people: CoachingPerson[], data: CoachingData, buckets: CoachingBucket[], group: 'person' | 'team' | 'whole' = 'person'): CoachingSeries {
+  const setters = new Set(people.filter((p) => p.setter).map((p) => p.id))
+  const closers = new Set(people.filter((p) => !p.setter).map((p) => p.id))
   const all = new Set(people.map((p) => p.id))
   const has = (ids: Set<string>, id: string | null) => !!id && ids.has(id)
-  const credited = (r: CoachingCredit) => has(setters, r.setter_user_id) || has(closers, r.owner_user_id)
+  const credited = (r: CoachingCredit) => group === 'whole' || has(setters, r.setter_user_id) || has(closers, r.owner_user_id)
   const appts = data.appts.filter(countsAsInspectionSet)
   const sets = appts.filter((a) => has(all, a.canvasser_user_id))
-  const booked = appts.filter((a) => has(setters, a.canvasser_user_id) || has(closers, a.closer_user_id))
+  const booked = appts.filter((a) => group === 'whole' || (group === 'team' && (has(all, a.canvasser_user_id) || has(all, a.closer_user_id))) || has(setters, a.canvasser_user_id) || has(closers, a.closer_user_id))
   const sits = data.sits.filter(credited)
   const sales = data.sales.filter(credited)
 

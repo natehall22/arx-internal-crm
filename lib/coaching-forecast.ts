@@ -9,7 +9,7 @@ import { readIncentiveGoals } from '@/lib/dashboard-role-loaders'
 import { monthGoalsFromWeekly } from '@/lib/dashboard-roles'
 import { loadCoachingData, loadSitsAndSales } from '@/lib/coaching-data'
 import { MIN_EACH, MIN_TEAM, coachStep, creditedHistory, fewerThanTeam, type CoachForecast } from '@/lib/coaching-step'
-import { coachingSeries, isSetterLike, type CoachingCounts } from '@/lib/coaching-trend'
+import { coachingSeries, type CoachingCounts } from '@/lib/coaching-trend'
 import { doorRepeatMinutes, loadBoardDoors, type BoardDoor } from '@/lib/door-counts'
 import { averageSale, loadForecastShape, readCompany, yearOfDoors } from '@/lib/forecast-page'
 import { learnFunnel, learnQuotes, quoteRecords, type Credited, type LearnedStep, type LearnedStepKey } from '@/lib/goals-forecast'
@@ -46,7 +46,7 @@ export function sentQuotes<Q extends { opportunity_id: string | null; status: st
 }
 const KEEP_MS = 10 * 60_000
 
-type Person = { id: string; role: string }
+type Person = { id: string; setter: boolean }
 /**
  * `others` = the rest of the people on this viewer's own page (`shownMembers`; [] = they see only this person, and get no team number at
  * all). `dollars` = may this viewer see this person's sold dollars.
@@ -59,7 +59,7 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   const today = ymdInZone(now, zone)
   const nowIso = now.toISOString()
   const yearAgo = new Date(now.getTime() - YEAR).toISOString()
-  const kind = isSetterLike(person.role) ? 'setter' as const : 'closer' as const
+  const kind = person.setter ? 'setter' as const : 'closer' as const
   const shape = await loadForecastShape(admin, orgId, profile, now, yearOfDoors(admin, orgId, now, doorRepeatMinutes(settings)))
   // Only a setter is coached on doors, and only a company that knocks them has any.
   const withDoors = shape === 'field' && kind === 'setter' && profile.features.canvassing
@@ -67,7 +67,7 @@ export async function loadCoachForecast(admin: SupabaseClient, orgId: string, pe
   const sitSet = sitOutcomesOf(settings)
 
   // The rest of the team = those who do the same work.
-  const mates = view.others.filter((o) => o.id !== person.id && isSetterLike(o.role) === (kind === 'setter'))
+  const mates = view.others.filter((o) => o.id !== person.id && o.setter === (kind === 'setter'))
   const salesRead = fetchSignedContracts(admin, orgId, new Date(now.getTime() - SOLD_HISTORY_MS).toISOString(), nowIso)
   type Quote = { id: string; opportunity_id: string | null; status: string | null; sent_at: string | null; accepted_at: string | null; created_by: string | null }
   const month = periodSpan('month', today)
