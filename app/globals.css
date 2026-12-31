@@ -775,12 +775,8 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .medal-bronze { background-color: #e0a36b; }
 
 /* ── Sisu boards (components/sisu/look/). Every color comes from the company's own look; with no look set these are neutral. ── */
-.sisu-art, .sisu-face, .sisu-panel, .sisu-vs {
-  --sisu-base: var(--theme-heading, #1f2a37);
-  --sisu-accent: var(--theme-accent, #c9a75c);
-}
-/* In dark mode the heading color turns light: the art keeps a dark ground. */
-html[data-theme="dark"] :is(.sisu-art, .sisu-face, .sisu-panel, .sisu-vs) { --sisu-base: #232c33; }
+/* --theme-sisu-dark / --theme-sisu-accent are the company's two colors, already checked for contrast (lib/company-look.ts `sisuColors`). */
+.sisu-art, .sisu-face, .sisu-panel, .sisu-vs { --sisu-base: var(--theme-sisu-dark, #23292c); --sisu-accent: var(--theme-sisu-accent, #e6c877); }
 .sisu-art { background-color: #090807; color: #fff; }
 .sisu-picture { position: absolute; top: 0; bottom: 0; right: 0; z-index: -1; aspect-ratio: 3 / 2; }
 .sisu-picture img { width: 100%; height: 100%; object-fit: cover; }
@@ -811,12 +807,12 @@ html[data-theme="dark"] :is(.sisu-art, .sisu-face, .sisu-panel, .sisu-vs) { --si
 .sisu-behind .sisu-picture { left: 0; aspect-ratio: auto; }
 .sisu-behind .sisu-picture img { object-position: right center; opacity: 0.55; }
 .sisu-behind .sisu-picture::after { background: radial-gradient(ellipse at 50% 45%, rgba(9, 8, 7, 0.5), transparent 75%); }
-.sisu-glass { background: rgba(9, 8, 7, 0.72); border: 1px solid color-mix(in srgb, var(--sisu-accent, #c9a75c) 70%, #fff); color: #fff; }
+.sisu-glass { background: rgba(9, 8, 7, 0.72); border: 1px solid color-mix(in srgb, var(--sisu-accent) 70%, #fff); color: #fff; }
 .sisu-live { background: #156a44; color: #fff; }
 /* The dark panel: mixed far enough toward black that white text reads on any company color. */
-.sisu-panel { background: linear-gradient(180deg, color-mix(in srgb, var(--sisu-base) 40%, #000), color-mix(in srgb, var(--sisu-base) 22%, #000)); color: #fff; }
-.sisu-accent-text { color: color-mix(in srgb, var(--theme-accent, #c9a75c) 45%, #fff); }
-.sisu-face { background: color-mix(in srgb, var(--sisu-base) 75%, #000); color: #fff; }
+.sisu-panel { background: linear-gradient(180deg, var(--sisu-base), color-mix(in srgb, var(--sisu-base) 62%, #000)); color: #fff; }
+.sisu-accent-text { color: var(--sisu-accent); }
+.sisu-face { background: color-mix(in srgb, var(--sisu-base) 80%, #000); color: #fff; }
 /* Thin metal rings and medallions. */
 .sisu-ring { padding: 3px; }
 .sisu-metal-none { background: rgba(127, 137, 148, 0.45); }
@@ -826,4 +822,4 @@ html[data-theme="dark"] :is(.sisu-art, .sisu-face, .sisu-panel, .sisu-vs) { --si
 .sisu-medallion { color: #15181a; border: 2px solid #15181a; }
 .sisu-medallion.sisu-metal-none { background: #d5d9de; }
 .sisu-vs { background: #fff; color: #15181a; }
-.sisu-next { background-image: linear-gradient(color-mix(in srgb, var(--theme-accent, #c9a75c) 18%, transparent), color-mix(in srgb, var(--theme-accent, #c9a75c) 18%, transparent)); }
+.sisu-next { background-image: linear-gradient(color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent), color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent)); }

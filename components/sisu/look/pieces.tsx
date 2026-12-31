@@ -130,7 +130,7 @@ export function TopThree({ people, unit, onTap, label }: { people: Person[]; uni
 /** Two sides, equal size (rep vs rep, two teams, two people). A tie wears two gold rings; at 0 nobody has one. */
 export function Versus({ sides, unit }: { sides: Person[]; unit: Unit }) {
   return (
-    <ol className="sisu-panel m-3 flex items-start justify-center gap-2 rounded-card px-2 py-6 sm:gap-8">
+    <ol className="sisu-panel m-3 flex flex-1 items-center justify-center gap-2 rounded-card px-2 py-6 sm:gap-8">
       {sides.map((p, i) => (
         <Fragment key={p.id}>
           {i === 1 ? <li aria-hidden="true" className="sisu-vs mt-9 shrink-0 rounded-full px-2.5 py-1.5 text-base font-black sm:mt-16">VS</li> : null}
@@ -190,7 +190,7 @@ export function PrizeArt({ url, name, className, dim }: { url?: string | null; n
   if (url) return <img src={url} alt="" loading="lazy" className={`${className} object-cover ${dim ? 'opacity-50 grayscale' : ''}`} />
   return (
     <div aria-hidden="true" className={`sisu-panel flex items-center justify-center p-3 text-center ${className}`}>
-      <span className="line-clamp-3 break-words text-lg font-bold leading-snug">{name}</span>
+      <span className="line-clamp-5 break-words text-base font-bold leading-snug">{name}</span>
     </div>
   )
 }

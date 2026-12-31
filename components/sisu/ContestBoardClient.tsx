@@ -168,7 +168,7 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
   const caption = season ? 'Ranked by weekly heat places. The number is the season total.' : board.valueLabel
 
   const head = teams ? (
-    <section className={sisuCard} aria-label="Teams">
+    <section className={`${sisuCard} flex flex-col`} aria-label="Teams">
       <h2 className="px-4 pt-3 text-lg font-bold text-ink">Teams</h2>
       {teams.length === 2 ? (
         <Versus unit={unit} sides={teams.map((t) => ({ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl, note: `${t.members} ${t.members === 1 ? 'person' : 'people'}` }))} />

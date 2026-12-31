@@ -12,6 +12,7 @@ import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
 import { BANNER_KEYS, bannerArtUrl, bannerFor, countdownParts, nextStep, topThree } from '@/lib/sisu-look'
 import { isPublicPath } from '@/lib/public-paths'
+import { SISU_DEFAULT_COLORS, contrast, lookStyle, sisuColors } from '@/lib/company-look'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }), usePathname: () => '/sisu', useSearchParams: () => new URLSearchParams() }))
 
@@ -152,5 +153,22 @@ describe("another company's Sisu", () => {
     const all = [...sources.map((f) => fs.readFileSync(path.join(root, f), 'utf8')), css.slice(css.indexOf('/* ── Sisu boards'))].join('\n')
     // The Charcoal & Gold preset's own colors (lib/company-look.ts) never appear: color only comes through the look's variables.
     expect(all).not.toMatch(/\barx[-_ ]|\/brand\/arx|#8f8458|#a99d6c|#4a4a4a|#ddd5ad/i)
+  })
+})
+
+describe('company colors on the boards', () => {
+  it('nothing chosen = the neutral pair', () => {
+    expect(sisuColors({ preset: 'pearl_sage' })).toEqual(SISU_DEFAULT_COLORS)
+    expect(sisuColors({ preset: 'plain' })).toEqual(SISU_DEFAULT_COLORS)
+  })
+  it('any pick reads: white on the dark, the accent on the dark', () => {
+    for (const primary of ['#24357a', '#f5e663', '#ffffff', '#000000', '#14532d']) {
+      for (const accent of ['#f4bf45', '#111111', '#8899ff', '#ffffff']) {
+        const { dark, accent: a } = sisuColors({ preset: 'custom', primary, accent })
+        expect(contrast('#ffffff', dark)).toBeGreaterThanOrEqual(7)
+        expect(contrast(a, dark)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(lookStyle({ preset: 'custom', primary: '#24357a', accent: '#f4bf45' })['--theme-sisu-dark']).toBe('#24357a')
   })
 })

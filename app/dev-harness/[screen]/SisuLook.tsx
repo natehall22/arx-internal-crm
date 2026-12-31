@@ -11,6 +11,9 @@ import { HARNESS_FACE, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, harnessSisuSta
 import { lookStyle, type CompanyLook } from '@/lib/company-look'
 
 const LOOKS: Record<string, CompanyLook> = {
+  navy: { preset: 'custom', primary: '#24357a', accent: '#f4bf45', card: '#f4f6fa' },
+  // Far too light to hold white text: it is darkened in code.
+  pale: { preset: 'custom', primary: '#f5e663', accent: '#8899ff', card: '#ffffff' },
   blue: { preset: 'custom', primary: '#0b3a75', accent: '#3b9be8', card: '#f3f8ff' },
   green: { preset: 'custom', primary: '#14532d', accent: '#4cbb6c', card: '#f4fbf4' },
 }

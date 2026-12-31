@@ -685,13 +685,32 @@ export function tintRules(): Record<string, unknown> {
   return { '@media screen': rules }
 }
 
+/** Sisu with no company colors chosen: a neutral dark and a soft gold. */
+export const SISU_DEFAULT_COLORS = { dark: '#23292c', accent: '#e6c877' } as const
+
+/**
+ * The two colors Sisu boards use: a dark for panels (white text on it) and an accent (text and ring accents on that dark).
+ * Taken from the company's look; a pick that is too light (or too dim as an accent) is adjusted until it reads. Plain and the
+ * default look (nothing chosen) get the neutral pair.
+ */
+export function sisuColors(look: CompanyLook): { dark: string; accent: string } {
+  const chosen = look.preset === 'plain' || look.preset === DEFAULT_LOOK_PRESET ? null : themeVars(look)
+  if (!chosen) return { ...SISU_DEFAULT_COLORS }
+  let dark = chosen.primary
+  for (let i = 0; i < 40 && contrast(WHITE, dark) < MIN_TEXT_CONTRAST; i++) dark = mix(dark, '#000000', 0.08)
+  let accent = chosen.accent
+  for (let i = 0; i < 40 && contrast(accent, dark) < MIN_CHIP_CONTRAST; i++) accent = mix(accent, WHITE, 0.08)
+  return { dark, accent }
+}
+
 /** The style to put on <html> (or a preview box): CSS variable → color. Empty for Plain. */
 export function lookStyle(look: CompanyLook): Record<string, string> {
   const v = themeVars(look)
   if (!v) return {}
   // Small gray text on a tint: Pearl & Sage's own muted, else Tailwind's gray-500, the palest the app writes with.
   const muted = look.preset === 'pearl_sage' ? PEARL_SAGE.muted : '#6b7280'
-  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT), ...lookColors(look)?.palette }
+  const sisu = sisuColors(look)
+  return { '--theme-sisu-dark': sisu.dark, '--theme-sisu-accent': sisu.accent, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT), ...lookColors(look)?.palette }
 }
 
 /** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
@@ -711,7 +730,7 @@ export function plainLookStyle(): Record<string, string> {
   // Palette variables go back to their fallbacks too (a Plain preview inside a page whose look sets them).
   const palette = Object.fromEntries(Object.keys(PEARL_PALETTE).map((k) => [k, 'initial']))
   const tints = Object.fromEntries(Object.keys(tintVars(INK)).map((k) => [k, 'initial']))
-  return { ...palette, ...tints, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
+  return { '--theme-sisu-dark': 'initial', '--theme-sisu-accent': 'initial', ...palette, ...tints, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
 }
 
 /** A CSS `var()` with the Plain fallback, for inline SVG paint and the Tailwind tokens. */
