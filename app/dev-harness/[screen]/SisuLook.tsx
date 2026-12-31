@@ -20,9 +20,9 @@ const row = (user_id: string, full_name: string, primary_metric: number, rank: n
 })
 const BOARD = [row('u2', 'Marcus Reed', 1410, 1, 1), row('u3', 'Tyler Brooks', 1240, 2, 3), row('u4', 'Dana Kim', 1105, 3, 2), row('u5', 'Chris Park', 820, 4, 4), row('u1', 'Riley Morgan', 760, 5, 7), row('u6', 'Alex Moreno', 540, 6, 5)]
 
-function Leaderboard({ zero }: { zero: boolean }) {
+function Leaderboard({ zero, bare }: { zero: boolean; bare: boolean }) {
   const [tab, setTab] = useState<'setters' | 'closers' | 'points'>('setters')
-  const setters = zero ? BOARD.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) : BOARD
+  const setters = zero ? BOARD.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) : BOARD.map((r) => (bare ? { ...r, photo_url: null } : r))
   return <>
     <h1 className="text-2xl font-black text-ink">Leaderboard</h1>
     <LeaderboardSection leaderboard={{ setters, closers: [], asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
@@ -36,13 +36,13 @@ export default function SisuLook({ page = 'contest', state = 'live', colors }: {
     <div data-look={style ? 'themed' : undefined} style={style} className="min-h-screen bg-surface-subtle text-ink">
       <main className={`mx-auto px-4 py-4 sm:px-6 lg:px-8 ${frame}`}>
         {page === 'contest' ? (
-          <ContestBoardClient contestId="c1" initial={harnessSisuState(state) as unknown as ComponentProps<typeof ContestBoardClient>['initial']} />
+          <ContestBoardClient contestId="c1" initial={(state === 'bare' ? harnessSisuState('nophoto', { prizePhoto: false }) : harnessSisuState(state)) as unknown as ComponentProps<typeof ContestBoardClient>['initial']} />
         ) : page === 'contests' ? (
           <ContestsClient initial={(state === 'empty' ? { ...HARNESS_SISU_CONTESTS, contests: [] } : HARNESS_SISU_CONTESTS) as unknown as ComponentProps<typeof ContestsClient>['initial']} />
         ) : page === 'board' ? (
-          <Leaderboard zero={state === 'zero'} />
+          <Leaderboard zero={state === 'zero'} bare={state === 'bare'} />
         ) : (
-          <StoreClient initial={(state === 'empty' ? { ...HARNESS_SISU_STORE, items: [], mine: [], activity: [], canGet: null, next: null, earn: [], points: { balance: 0, held: 0, available: 0, history: [] } } : HARNESS_SISU_STORE) as unknown as ComponentProps<typeof StoreClient>['initial']} />
+          <StoreClient initial={(state === 'empty' ? { ...HARNESS_SISU_STORE, items: [], mine: [], activity: [], canGet: null, next: null, earn: [], points: { balance: 0, held: 0, available: 0, history: [] } } : state === 'bare' ? { ...HARNESS_SISU_STORE, items: HARNESS_SISU_STORE.items.map((i) => ({ ...i, image_url: null })) } : HARNESS_SISU_STORE) as unknown as ComponentProps<typeof StoreClient>['initial']} />
         )}
       </main>
     </div>

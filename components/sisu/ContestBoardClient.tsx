@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { Countdown, Hero, HeroPill, NextStep, PrizePanel, RankRow, SisuFace, TopThree, Versus, WinnerPanel, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { Countdown, Hero, HeroPill, NextStep, PrizePanel, RankRow, SisuFace, ringFor, TopThree, Versus, WinnerPanel, sisuCard, type Person } from '@/components/sisu/look/pieces'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -137,7 +137,7 @@ function Banner({ board, phase }: { board: ContestBoard; phase: ContestPhase }) 
 function ContestPrize({ board }: { board: ContestBoard }) {
   const top = board.rewards.find((r) => r.place === 1)
   if (!top) return null
-  return <PrizePanel image={board.prize?.imageUrl} eyebrow="1st place prize" title={top.label} />
+  return <PrizePanel image={board.prize?.imageUrl} eyebrow="First place" title={top.label} />
 }
 
 function Board({ board, phase, onCancel }: { board: ContestBoard; phase: ContestPhase; onCancel: () => void }) {
@@ -146,7 +146,6 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
   const me = board.rows.find((r) => r.isMe)
   const scored = board.rows.some((r) => r.value > 0)
   const finished = phase === 'settled'
-  const best = Math.max(0, ...board.rows.map((r) => r.value))
   const ranked: Ranked[] = board.rows.map((r) => ({ id: r.userId, name: r.name, value: r.value, rank: r.rank }))
 
   // What to do next: only while it runs. A season is ranked by weekly places, so its totals can't say how to move.
@@ -175,7 +174,7 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
         <Versus unit={unit} sides={teams.map((t) => ({ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl, note: `${t.members} ${t.members === 1 ? 'person' : 'people'}` }))} />
       ) : (
         <ol className="px-2 pb-2">
-          {teams.map((t) => <RankRow key={t.teamManagerId} person={{ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl }} share={scored ? t.value / Math.max(1, teams[0].value) : 0} />)}
+          {teams.map((t) => <RankRow key={t.teamManagerId} person={{ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl }} />)}
         </ol>
       )}
     </section>
@@ -186,7 +185,7 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
       <Versus unit={unit} sides={board.rows.map((r) => ({ ...toPerson(r), note: null }))} />
     </section>
   ) : podium.length ? (
-    <section className={`${sisuCard} overflow-hidden`} aria-label="Top three">
+    <section className="flex flex-col" aria-label="Top three">
       <TopThree label="Top three" unit={unit} people={podium} />
     </section>
   ) : null
@@ -197,7 +196,7 @@ function Board({ board, phase, onCancel }: { board: ContestBoard; phase: Contest
       <p className="px-4 text-base text-ink">{phase === 'live' && !scored ? 'It just started. Who scores first?' : phase === 'upcoming' ? `${board.rows.length} in` : caption}</p>
       <ol className="px-2 pb-1 pt-1">
         {rest.map((r) => (
-          <RankRow key={r.userId} person={toPerson(r)} showRank={scored && phase !== 'upcoming'} share={scored && best > 0 ? r.value / best : 0} />
+          <RankRow key={r.userId} person={toPerson(r)} showRank={scored && phase !== 'upcoming'} />
         ))}
       </ol>
     </section>
@@ -286,7 +285,7 @@ function About({ board, onCancel }: { board: ContestBoard; onCancel: () => void 
           <ul className="mt-1 divide-y divide-surface-line" aria-label="Rewards">
             {board.rewards.map((r) => (
               <li key={r.place} className="flex min-h-[52px] items-center gap-3 py-2 text-base text-ink">
-                <span aria-label={`Place ${r.place}`} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-black ${r.place === 1 ? 'medal-gold' : r.place === 2 ? 'medal-silver' : r.place === 3 ? 'medal-bronze' : 'border border-surface-line'}`}>{r.place}</span>
+                <span aria-label={`Place ${r.place}`} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-black ${r.place <= 3 ? `sisu-medallion sisu-metal-${ringFor(r.place, 1)}` : 'border border-surface-line'}`}>{r.place}</span>
                 <span className="min-w-0 break-words font-semibold">{r.label}</span>
               </li>
             ))}

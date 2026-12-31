@@ -11,7 +11,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { PhotoField } from '@/components/ui/photo-field'
 import { Segmented } from '@/components/ui/segmented'
 import { Avatar } from '@/components/team/TeamList'
-import { Hero, NextStep, RankRow, TopThree, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { NextStep, RankRow, TopThree, sisuCard, type Person } from '@/components/sisu/look/pieces'
 import { BOARD_UNITS, firstName, nextStep, shortName, topThree } from '@/lib/sisu-look'
 import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
@@ -1159,7 +1159,6 @@ export function LeaderboardSection({
       : rows
 
   const boardKey = `${activeRoleTab}:${filterKey}`
-  const maxPrimaryMetric = Math.max(0, ...rows.map((entry) => entry.primary_metric))
   const hasActivity = rows.some(
     (entry) => entry.primary_metric > 0 || (!byPoints && entry.doors_knocked > 0),
   )
@@ -1213,17 +1212,13 @@ export function LeaderboardSection({
   return (
     <section ref={listRef} className="max-w-[60rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
-      <Hero art="podium">
-        <div className="flex flex-col justify-end gap-3 p-4 pt-1 sm:min-h-[10rem] sm:p-6">
-          <div role="group" aria-label="Quick period" className="flex flex-wrap gap-2">
-            {(['today', 'week', 'month'] as const).map((tf) => (
-              <button key={tf} type="button" aria-pressed={filter.timeFrame === tf} onClick={() => setFilter({ ...filter, timeFrame: tf })} className={`min-h-[44px] rounded-ui px-4 text-base font-bold ${filter.timeFrame === tf ? 'bg-theme-accent-fill text-theme-on-accent' : 'sisu-glass'}`}>
-                {tf === 'today' ? 'Today' : tf === 'week' ? 'This week' : 'This month'}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Hero>
+      <div role="group" aria-label="Quick period" className="flex flex-wrap gap-2">
+        {(['today', 'week', 'month'] as const).map((tf) => (
+          <button key={tf} type="button" aria-pressed={filter.timeFrame === tf} onClick={() => setFilter({ ...filter, timeFrame: tf })} className={`min-h-[44px] rounded-ui px-4 text-base font-bold ${filter.timeFrame === tf ? 'bg-theme-accent-fill text-theme-on-accent' : 'border border-surface-line bg-white text-ink'}`}>
+            {tf === 'today' ? 'Today' : tf === 'week' ? 'This week' : 'This month'}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), ...(showPoints ? [{ value: 'points' as BoardTab, label: 'Points' }] : [])]} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
@@ -1290,7 +1285,7 @@ export function LeaderboardSection({
         <>
           <div className={`grid grid-cols-1 items-stretch gap-4 ${podium.length && listRows.length ? 'lg:grid-cols-2' : ''}`}>
             {podium.length ? (
-              <div className={`${sisuCard} flex flex-col justify-end overflow-hidden`}>
+              <div className="flex flex-col">
                 <TopThree label="Top three" unit={unit} people={podium} onTap={open} />
               </div>
             ) : null}
@@ -1306,7 +1301,6 @@ export function LeaderboardSection({
                     <RankRow
                       key={entry.user_id}
                       person={person}
-                      share={maxPrimaryMetric > 0 ? clamp100((entry.primary_metric / maxPrimaryMetric) * 100) / 100 : 0}
                       up={entry.rank_change}
                       onTap={() => setProfileEntry(entry)}
                       detail={gap > 0 || (!byPoints && entry.doors_knocked > 0) || badgeCount > 0 || hustle ? <>

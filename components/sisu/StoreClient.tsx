@@ -4,8 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import EarnPointsBox from '@/components/sisu/EarnPointsBox'
-import { Hero, PrizeArt, PrizePanel, sisuCard } from '@/components/sisu/look/pieces'
-import { Trophy } from '@/components/sisu/look/Trophy'
+import { PrizeArt, PrizePanel, sisuCard } from '@/components/sisu/look/pieces'
 import { accentFill, linkBtn, newRequestKey, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CountTo } from '@/components/ui/count-to'
@@ -115,7 +114,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
 
   return (
     <div className="space-y-4">
-      <Hero art="trophy">
+      <div className="sisu-panel overflow-hidden rounded-card shadow-card">
         <div className="flex min-h-[11rem] flex-col justify-between gap-4 p-4 sm:min-h-[14rem] sm:p-8">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-2xl font-black sm:text-4xl">Prize store</h1> {/* ui-ok: the title sits on the banner art, where PageHeader cannot go */}
@@ -129,13 +128,13 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           <section aria-label="Your points">
             {/* One line box: the big number and "to spend" share a text baseline (no flex, so nothing re-aligns them). */}
             <p>
-              <span className="align-baseline text-6xl font-black leading-none tabular-nums sm:text-7xl"><CountTo value={points.available} /></span>
+              <span className="align-baseline sisu-accent-text text-6xl font-bold leading-none tabular-nums sm:text-7xl"><CountTo value={points.available} /></span>
               <span className="ml-2 align-baseline text-lg font-semibold">points to spend</span>
             </p>
             {points.held > 0 && <p className="mt-2 max-w-[18rem] text-base sm:max-w-none">{pts(points.held)} held on open requests · {pts(points.balance)} total</p>}
           </section>
         </div>
-      </Hero>
+      </div>
 
       {(canGet || next) && (
         <div className={`grid grid-cols-1 gap-3 ${canGet && next ? 'lg:grid-cols-2' : ''}`}>
@@ -144,8 +143,8 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           )}
           {next && (
             <PrizePanel image={next.image_url} eyebrow="Next up" title={next.name}>
-              <p className="text-xl font-bold tabular-nums text-ink">{pts(next.need)} to go</p>
-              <FillBar share={next.pct / 100} className="mt-1 h-2" barClassName="bg-theme-accent-fill" />
+              <p className="text-base tabular-nums">{pts(next.need)} to go</p>
+              <FillBar share={next.pct / 100} className="mt-2 h-1" barClassName="bg-theme-accent-fill" />
             </PrizePanel>
           )}
         </div>
@@ -157,7 +156,6 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         <h2 className="text-lg font-bold text-ink">Prizes</h2>
         {prizes.length === 0 ? (
           <div className={`${sisuCard} mt-2 flex flex-col items-center px-4 py-10 text-center`}>
-            <Trophy className="h-28 w-28" />
             <p className="mt-3 text-lg font-bold text-ink">No prizes yet</p>
             <p className="text-base text-ink">Your points are saved until there are.</p>
             {data.canEditItems && <Link href="/sisu/store/manage" className={`${primaryBtn} mt-3 inline-flex items-center`}>Add the first prize</Link>}
@@ -223,7 +221,7 @@ function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string 
   const short = it.short ?? 0
   return (
     <li className={`${sisuCard} flex min-w-0 flex-col overflow-hidden`}>
-      <PrizeArt url={it.image_url} dim={out} className="aspect-square w-full sm:aspect-[4/3]" />
+      <PrizeArt url={it.image_url} name={it.name} dim={out} className="aspect-square w-full sm:aspect-[4/3]" />
       <div className="flex flex-1 flex-col gap-1 p-3">
         <p className="break-words text-base font-bold leading-snug text-ink">{it.name}</p>
         <p className="text-base font-semibold tabular-nums text-ink">
@@ -240,7 +238,6 @@ function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string 
           ) : (
             <div className="flex min-h-[44px] flex-col justify-center">
               <p className="text-base font-semibold tabular-nums text-ink">{pts(short)} to go</p>
-              <FillBar share={(it.pct ?? 0) / 100} className="mt-1 h-1.5" barClassName="bg-theme-accent-fill" />
             </div>
           )}
         </div>

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
 import { Hero, HeroPill, SisuFace, sisuCard } from '@/components/sisu/look/pieces'
-import { Trophy } from '@/components/sisu/look/Trophy'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
@@ -75,7 +74,6 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
       {open && data.form && <div className="max-w-2xl"><CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} /></div>}
       {ordered.length === 0 ? (
         <div className={`${sisuCard} flex flex-col items-center gap-2 px-4 py-10 text-center`}>
-          <Trophy className="h-24 w-24" />
           <p className="text-lg font-bold text-ink">No contests right now.</p>
           <p className="text-base text-ink">The next one shows here.</p>
         </div>
@@ -100,7 +98,7 @@ function ContestCard({ c, phase, timeZone, big }: { c: ContestListItem; phase: C
   return (
     <Link href={`/sisu/contests/${c.id}`} className={`${sisuCard} flex h-full flex-col overflow-hidden hover:border-accent ${big ? 'lg:flex-row' : ''}`}>
       <Hero art={c.banner ?? 'trophy'} layout="stack" className={`!rounded-none !shadow-none ${big ? 'lg:w-3/5' : 'sisu-card-art'}`}>
-        <div className={`relative -mt-8 flex flex-col items-start gap-2 p-4 ${big ? 'lg:mt-0 lg:min-h-[18rem] lg:max-w-[60%] lg:justify-end lg:p-6' : ''}`}>
+        <div className={`relative flex flex-col items-start gap-2 p-4 ${big ? 'lg:min-h-[18rem] lg:max-w-[60%] lg:justify-end lg:p-6' : ''}`}>
           <HeroPill live={phase === 'live'}>{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</HeroPill>
           <span className={`break-words font-black leading-tight ${big ? 'text-3xl lg:text-4xl' : 'text-2xl'}`}>{c.name}</span>
         </div>

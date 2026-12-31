@@ -85,7 +85,7 @@ describe('every contest state', () => {
     for (const s of ['zero', 'upcoming']) {
       draw(s)
       expect(screen.queryByRole('list', { name: 'Top three' })).toBeNull()
-      expect(document.querySelector('.medal-gold.h-8, .look-bar-fill')).toBeNull()
+      expect(document.querySelector('.look-bar-fill')).toBeNull()
       cleanup()
     }
   })
@@ -129,7 +129,7 @@ describe('every contest state', () => {
   })
   it('reduced motion: the real numbers at once', () => {
     draw('live')
-    expect(text()).toContain('14 sat')
+    expect(text()).toMatch(/14\s*sat/)
   })
 })
 
@@ -147,7 +147,7 @@ describe("another company's Sisu", () => {
     }
   })
   it('the shared pieces carry no ARX word, logo or color of their own', () => {
-    const sources = ['components/sisu/look/pieces.tsx', 'components/sisu/look/Trophy.tsx', 'lib/sisu-look.ts', 'components/sisu/ContestBoardClient.tsx', 'components/sisu/ContestsClient.tsx', 'components/sisu/StoreClient.tsx']
+    const sources = ['components/sisu/look/pieces.tsx', 'lib/sisu-look.ts', 'components/sisu/ContestBoardClient.tsx', 'components/sisu/ContestsClient.tsx', 'components/sisu/StoreClient.tsx']
     const css = fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8')
     const all = [...sources.map((f) => fs.readFileSync(path.join(root, f), 'utf8')), css.slice(css.indexOf('/* ── Sisu boards'))].join('\n')
     // The Charcoal & Gold preset's own colors (lib/company-look.ts) never appear: color only comes through the look's variables.
