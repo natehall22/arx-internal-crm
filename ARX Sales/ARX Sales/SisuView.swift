@@ -29,6 +29,15 @@ struct SisuView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 20) {
+                    Image("SisuLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                        .accessibilityLabel("Sisu")
+                        .accessibilityAddTraits(.isHeader)
+
                     // Additive — hides itself when empty / fetch fails; never blanks hub.
                     NextAppointmentCard(refreshToken: appointmentRefreshToken)
 
@@ -61,8 +70,11 @@ struct SisuView: View {
                 .padding(.bottom, AppSettings.floatingTabContentInset)
             }
             .navigationTitle("Sisu")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Color.clear.accessibilityHidden(true)
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { onOpenSettings?() } label: {
                         Image(systemName: "gearshape.fill")

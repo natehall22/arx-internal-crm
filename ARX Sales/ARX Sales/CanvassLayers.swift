@@ -280,7 +280,7 @@ struct NavBarSettingsView: View {
                         let isHubSlot = storedTab == .dashboard || storedTab == .sisu
                         let tab = isHubSlot ? homeScreen.hubTab : storedTab
                         HStack {
-                            Image(systemName: tab.systemImage)
+                            AppTabIcon(tab: tab)
                             Text(tab.title)
                             Spacer()
                             if isHubSlot || tab == .canvass {

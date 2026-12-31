@@ -146,6 +146,8 @@ struct AccentPrimaryButtonStyle: ButtonStyle {
                 if isEnabled { theme.accentGradient } else { AppTheme.disabledButtonFill }
             }
             .cornerRadius(12)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

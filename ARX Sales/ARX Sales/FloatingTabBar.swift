@@ -33,6 +33,23 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Tab-bar / nav-settings icon. Sisu uses the cut S mark; other tabs keep SF Symbols.
+struct AppTabIcon: View {
+    let tab: AppTab
+
+    var body: some View {
+        if tab == .sisu {
+            Image(decorative: "SisuMark")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+        } else {
+            Image(systemName: tab.systemImage)
+        }
+    }
+}
+
 /// Which screen opens on launch. Sisu/Dashboard also swap the nav "hub" slot;
 /// Canvass-as-home only changes the launch tab — Sisu stays in the bar.
 enum HomeScreenSetting: String, CaseIterable {
@@ -181,7 +198,7 @@ struct FloatingTabBar: View {
             withAnimation(.easeInOut(duration: 0.2)) { selectedTab = tab }
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: tab.systemImage)
+                AppTabIcon(tab: tab)
                     .font(.system(size: 18, weight: .semibold))
                 Text(tab.title)
                     .font(.system(size: 10, weight: .semibold))
@@ -198,6 +215,7 @@ struct FloatingTabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func searchButton(action: @escaping () -> Void) -> some View {
