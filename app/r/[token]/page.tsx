@@ -4,9 +4,10 @@ import { cache } from 'react'
 import { createServiceClient } from '@/lib/supabase/service'
 import { REPORT_BUCKET } from '@/lib/inspection-report/types'
 import { orderedPhotoIds } from '@/lib/inspection-report/pdf'
+import { reportColors } from '@/lib/inspection-report/colors'
 import { reportShareTitle } from '@/lib/inspection-report/brand-copy'
 import { normalizeReportDocForOrg } from '@/lib/inspection-report/server'
-import { brandNameRest, brandServiceRegion, brandWebsiteHref, contactPhone, resolveOrgBrand } from '@/lib/org-brand'
+import { brandNameRest, brandServiceRegion, brandWebsiteHref, contactPhone, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { telHref } from '@/lib/format'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { SHARE_TOKEN_RE, loadReportLinkSettings, reportLinkOpens } from '@/lib/inspection-report/share-link'
@@ -52,6 +53,9 @@ export default async function SharedReportPage({ params }: { params: { token: st
     .createSignedUrl(report.pdf_storage_path, 60 * 60)
   if (!signed?.signedUrl) notFound()
 
+  const { data: org } = await admin.from('orgs').select('settings').eq('id', report.org_id).maybeSingle()
+  const c = reportColors(org?.settings, usesOriginalCompanyAssets(brand))
+
   // the report's rep (its creator) is who the customer calls; no dialable phone on file → the company phone
   const phone = contactPhone(brand, repPhone)
   const nameRest = brandNameRest(brand)
@@ -67,23 +71,23 @@ export default async function SharedReportPage({ params }: { params: { token: st
   const sizeMb = report.pdf_size_bytes ? (report.pdf_size_bytes / 1048576).toFixed(1) : null
 
   return (
-    <div style={{ minHeight: '100vh', background: '#1f1e1c' }} /* contrast-ok: charcoal frame; header and footer text on it is cream (#F4ECDC / #cfc6b3, 9.8:1+), the rest sits on the white card */ className="flex flex-col items-center px-4 py-10">
+    <div style={{ minHeight: '100vh', background: c.frame }} /* contrast-ok: dark frame (reportColors keeps it dark), light words on it, the rest sits on the white card */ className="flex flex-col items-center px-4 py-10">
       <div className="w-full max-w-xl">
         {/* Brand header */}
         <div
           className="rounded-t-xl px-6 py-5 text-center"
-          style={{ background: '#2B2A28', borderBottom: '3px solid #B0904E' }} /* contrast-ok: cream header text on charcoal, 11:1 */
+          style={{ background: c.dark, borderBottom: `3px solid ${c.accent}` }} /* contrast-ok: light header words on the dark band, 7:1+ */
         >
-          <div className="text-2xl font-bold tracking-widest" style={{ color: '#F4ECDC' }}>
+          <div className="text-2xl font-bold tracking-widest" style={{ color: c.cream }}>
             {nameRest === null ? (
               brand.name.toUpperCase()
             ) : (
               <>
-                {brand.shortName} <span style={{ color: '#B0904E' }}>{nameRest.toUpperCase()}</span>
+                {brand.shortName} <span style={{ color: c.accent }}>{nameRest.toUpperCase()}</span>
               </>
             )}
           </div>
-          <div className="mt-1 text-xs uppercase tracking-wider" style={{ color: '#cfc6b3' }}>
+          <div className="mt-1 text-xs uppercase tracking-wider" style={{ color: c.onFrame }}>
             Roof Inspection Report
           </div>
         </div>
@@ -117,7 +121,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
             target="_blank"
             rel="noopener"
             className="mt-6 block w-full rounded-lg py-3.5 text-center text-base font-bold"
-            style={{ background: '#B0904E', color: '#2B2A28' }}
+            style={{ background: c.button, color: c.buttonInk }}
           >
             View the full report (PDF{sizeMb ? `, ${sizeMb} MB` : ''})
           </a>
@@ -129,7 +133,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
           {/* CTA — the report travels; every reader is a potential inspection */}
           <div
             className="mt-6 rounded-lg p-4"
-            style={{ background: '#F1E9D7', borderLeft: '5px solid #B0904E' }}
+            style={{ background: c.fill, borderLeft: `5px solid ${c.accentInk}` }}
           >
             <div className="font-bold" style={{ color: '#2c2c2a' }}>
               Think your roof may have been impacted too?
@@ -142,7 +146,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
               <a
                 href={phoneHref}
                 className="mt-3 inline-block rounded-lg px-5 py-2.5 text-sm font-bold"
-                style={{ background: '#2B2A28', color: '#F4ECDC' }} /* contrast-ok: cream on charcoal button, 11:1 */
+                style={{ background: c.dark, color: c.cream }} /* contrast-ok: light words on the dark button, 7:1+ */
               >
                 Call {phone}
               </a>
@@ -153,7 +157,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
                 target="_blank"
                 rel="noopener"
                 className={`${phoneHref ? 'ml-3 ' : ''}mt-3 inline-block rounded-lg px-5 py-2.5 text-sm font-bold`}
-                style={{ border: '1px solid #2B2A28', color: '#2c2c2a' }}
+                style={{ border: `1px solid ${c.dark}`, color: '#2c2c2a' }}
               >
                 {brand.website}
               </a>
@@ -161,7 +165,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs" style={{ color: '#cfc6b3' }}>
+        <p className="mt-4 text-center text-xs" style={{ color: c.onFrame }}>
           {brand.name} &nbsp;|&nbsp; {brand.serviceArea} &nbsp;|&nbsp; {phone}
         </p>
       </div>

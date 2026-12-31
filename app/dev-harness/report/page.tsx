@@ -1,6 +1,6 @@
 'use client'
 
-/** The roof report builder with a made-up report and no login, for the phone suite (e2e/report-sorting.spec.ts). Gated by ../layout.tsx. */
+/** The roof report builder with a made-up report and no login, to try the screen on phone and desktop sizes. Gated by ../layout.tsx. */
 import { useEffect, useState } from 'react'
 import HarnessLook from '../HarnessLook'
 import ReportBuilder from '@/components/inspection-report/ReportBuilder'

@@ -187,7 +187,10 @@ export default function ReportBuilder(props: Props) {
       }
       workersRef.current-- // in the same step as finding nothing, so a photo added next is never left waiting
     }
-    while (workersRef.current < 3) {
+    // One per photo still waiting, at most three. A worker with nothing to take gives its place back before this line runs again,
+    // so "while there is a free place" would never end.
+    let waiting = Object.values(photosRef.current).filter((p) => !p.uploaded && !p.failed && !claimedRef.current.has(p.id) && !deletedRef.current.has(p.id)).length
+    while (workersRef.current < 3 && waiting-- > 0) {
       workersRef.current++
       void worker()
     }
@@ -866,21 +869,22 @@ export default function ReportBuilder(props: Props) {
             </a>
             <div className="min-w-0 flex-1">
               {/* eslint-disable-next-line no-restricted-syntax -- the one page title, in a slim sticky bar */}
-              <h1 className="truncate text-ui-lg font-semibold text-ink">Roof report</h1>
+              <h1 className="truncate text-ui-lg font-semibold text-ink">Roof report</h1> {/* ui-ok: a slim sticky bar, no room for PageHeader */}
               <p className="truncate text-ui-sm text-ink">{doc.propertyAddressHeader || 'No address'}</p>
             </div>
+            {/* what is happening to the work: saved, uploading, reading */}
+            <p className="max-w-[8.5rem] shrink-0 text-right text-ui-sm text-ink" role="status">
+              {statusWords}
+            </p>
           </div>
           <p className="mt-2 text-ui-lg font-bold text-ink" data-testid="photo-count">
             {countLine(counts)}
           </p>
           {counts.total ? (
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-gray-200">
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar */}
               <div className="h-full rounded-full bg-theme-accent transition-[width]" style={{ width: `${(100 * counts.sorted) / counts.total}%` }} />
             </div>
           ) : null}
-          <p className="mt-1 text-ui-sm text-ink" role="status">
-            {statusWords}
-          </p>
         </div>
       </header>
 
@@ -978,7 +982,7 @@ export default function ReportBuilder(props: Props) {
                 <h2 className="look-card-title text-ui-section font-semibold text-ink">To sort{counts.left ? ` (${counts.left})` : ''}</h2>
                 {!groups.length ? <p className="mt-1 text-ui-base text-ink">Every photo is on a side. Star the best ones: they get a full page each.</p> : null}
                 {groups.map((g) => (
-                  <section key={g.key} className="mt-3 border-t border-surface-line pt-3 first-of-type:border-t-0">
+                  <section key={g.key} className="mt-3 border-t border-surface-line pt-3 first-of-type:mt-1 first-of-type:border-t-0 first-of-type:pt-0">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <h3 className="text-ui-base font-semibold text-ink">
                         {g.time || 'No time on these'} · {g.ids.length} photo{g.ids.length > 1 ? 's' : ''}
@@ -1138,7 +1142,7 @@ export default function ReportBuilder(props: Props) {
       {busy ? (
         <div role="status" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-white/95 px-6 text-center">
           <p className="text-ui-lg font-semibold text-ink">{busy}</p>
-          <div className="h-2 w-60 overflow-hidden rounded-full bg-gray-200">
+          <div className="h-2 w-60 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar */}
             <div className="h-full w-2/5 animate-pulse rounded-full bg-theme-accent" />
           </div>
         </div>

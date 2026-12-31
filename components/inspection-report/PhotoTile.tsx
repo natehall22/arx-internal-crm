@@ -61,6 +61,7 @@ export default function PhotoTile({
 }) {
   return (
     <div
+      // roofing-ok: a CSS square, not roofing squares
       className={cn('relative aspect-square overflow-hidden rounded-ui border bg-inset', selected ? 'border-transparent ring-4 ring-accent' : 'border-surface-line')}
       draggable
       onDragStart={onDragStart}

@@ -128,3 +128,12 @@ it('a photo added after the PDF that never uploaded can be cleared, and only tha
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[1].photoIds).toEqual(['a', 'cleaned'])
 })
+
+it('photos dragged onto a side move there', async () => {
+  show({ ...seed, unsorted: ['a', 'b'] }, null, ['a', 'b'])
+  const dataTransfer = { types: ['application/x-report-photos'], files: [], getData: () => JSON.stringify(['a', 'b']) }
+  await act(async () => { fireEvent.drop(screen.getByTestId('side-2'), { dataTransfer }) })
+  expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: all sorted')
+  await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
+  expect(patched().pop()!.sections[2].photoIds).toEqual(['a', 'b'])
+})

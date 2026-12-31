@@ -6,9 +6,10 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 import { REPORT_BUCKET, REPORT_EDIT_ROLES, reportSlug } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, normalizeReportDocForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
-import { contactPhone } from '@/lib/org-brand'
 import { reportEmailFooterHtml, reportEmailHeaderHtml } from '@/lib/inspection-report/brand-copy'
 import { escapeHtml } from '@/lib/html'
+import { reportColors } from '@/lib/inspection-report/colors'
+import { contactPhone, usesOriginalCompanyAssets } from '@/lib/org-brand'
 
 // Attachments are base64-encoded over SMTP (+33%); most relays reject messages much past
 // 25MB total, so attach only up to 15MB of PDF and fall back to the share link above that.
@@ -77,6 +78,9 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       ? `<p style="color:#374151; white-space:pre-line;">${escapeHtml(personalMessage)}</p>`
       : ''
 
+    const { data: org } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+    const c = reportColors(org?.settings, usesOriginalCompanyAssets(brand))
+
     await getMailTransport(profile.org_id).sendMail({
       from: await getCrmEmailFrom(profile.org_id),
       replyTo: sender?.email && sender.email.includes('@') ? sender.email : undefined,
@@ -85,8 +89,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       attachments,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px; color:#2c2c2a;">
-          <div style="background:#2B2A28; border-bottom:3px solid #B0904E; padding:18px 24px; border-radius:8px 8px 0 0;">
-            <span style="color:#F4ECDC; font-size:18px; font-weight:bold; letter-spacing:1px;">${reportEmailHeaderHtml(brand)}</span>
+          <div style="background:${c.dark}; border-bottom:3px solid ${c.accent}; padding:18px 24px; border-radius:8px 8px 0 0;">
+            <span style="color:${c.cream}; font-size:18px; font-weight:bold; letter-spacing:1px;">${reportEmailHeaderHtml(brand, c.accent)}</span>
           </div>
           <div style="border:1px solid #e3ddcf; border-top:none; padding:24px; border-radius:0 0 8px 8px;">
             <h2 style="margin:0 0 12px; color:#2c2c2a;">Your roof inspection report is ready</h2>
@@ -94,7 +98,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
             ${messageHtml}
             ${attached ? '' : `<p style="color:#374151;">The full report is available at the link below.</p>`}
             <p style="margin:24px 0;">
-              <a href="${shareUrl}" style="background:#B0904E; color:#2B2A28; font-weight:bold; padding:12px 22px; border-radius:8px; text-decoration:none; display:inline-block;">View the report online</a>
+              <a href="${shareUrl}" style="background:${c.button}; color:${c.buttonInk}; font-weight:bold; padding:12px 22px; border-radius:8px; text-decoration:none; display:inline-block;">View the report online</a>
             </p>
             <p style="color:#374151;">Questions about anything in the report? Just reply to this email — it goes straight to ${escapeHtml(senderName)}.</p>
             <p style="color:#8A8A8A; font-size:12px; margin-top:28px; border-top:1px solid #e3ddcf; padding-top:12px;">

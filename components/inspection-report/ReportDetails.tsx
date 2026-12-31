@@ -48,7 +48,7 @@ export default function ReportDetails({ doc, update, photoDate }: { doc: ReportD
     <>
       {/* one tap for the date the camera recorded; never filled in by itself */}
       {date && !date.value.trim() && photoDate ? (
-        <Button variant="secondary" onClick={() => field(date.id, { value: photoDate })}>
+        <Button variant="secondary" className="w-full !whitespace-normal py-2" onClick={() => field(date.id, { value: photoDate })}>
           Inspection date: use {photoDate} (from the photos)
         </Button>
       ) : null}
@@ -108,8 +108,8 @@ export default function ReportDetails({ doc, update, photoDate }: { doc: ReportD
         <label className="flex min-h-tap items-center gap-3 px-4 py-3">
           <input type="checkbox" checked={doc.guide?.include !== false} onChange={(e) => update((d) => ({ ...d, guide: { include: e.target.checked } }))} className="h-5 w-5" />
           <span>
-            <span className="look-card-title block text-ui-section font-semibold text-ink">Homeowner&apos;s guide</span>
-            <span className="block text-ui-sm text-ink">Two pages at the end (NC homeowner rights). Turn off for an insurance packet.</span>
+            <span className="look-card-title block text-ui-section font-semibold text-ink">Homeowner&apos;s guide</span> {/* roofing-ok: this is the roof inspection report */}
+            <span className="block text-ui-sm text-ink">Two pages at the end (NC homeowner rights). Turn off for an insurance packet.</span> {/* roofing-ok: this is the roof inspection report */}
           </span>
         </label>
       </Card>
