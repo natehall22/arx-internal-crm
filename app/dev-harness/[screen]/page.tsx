@@ -120,6 +120,7 @@ import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 import { HARNESS_INCENTIVES, HARNESS_MY_BADGES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE, HARNESS_EARN_WORK, HARNESS_POINTS_SETTINGS } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
+import SisuLook from './SisuLook'
 import EarnPointsBox from '@/components/sisu/EarnPointsBox'
 import PointsSettingsClient from '@/components/sisu/PointsSettingsClient'
 import StoreClient from '@/components/sisu/StoreClient'
@@ -893,6 +894,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <>{harnessLook(searchParams)}<ProjectsView {...(harnessProjects(searchParams?.who) as unknown as React.ComponentProps<typeof ProjectsView>)} /></>
     case 'sisu-contest':
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div></div>
+    case 'sisu-look': // every state of the Sisu pages, in any company's colors (?page= &state= &colors=)
+      return <SisuLook page={searchParams?.page} state={searchParams?.state} colors={searchParams?.colors} />
     case 'sisu-contests':
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-7xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div></div>
     case 'sisu-store':

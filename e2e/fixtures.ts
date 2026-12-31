@@ -1717,11 +1717,54 @@ export const HARNESS_SISU_CONTEST = {
     myReward: null, valueLabel: 'Doors', weeks: [], parent: null, canCancel: true, asOf: '2026-12-18T22:00:00.000Z',
   },
 }
+/** Every state of the contest page, from made-up people (app/dev-harness `sisu-look`, lib/__tests__/sisu-look.test.tsx). */
+export const SISU_STATES = ['live', 'upcoming', 'zero', 'tie', 'two', 'team', 'season', 'nophoto', 'ended', 'finished', 'finished-team', 'nowinner', 'cancelled'] as const
+export function harnessSisuState(state: string, opts: { banner?: string; prizePhoto?: boolean } = {}) {
+  const hour = 3_600_000
+  const now = Date.now()
+  const at = (h: number) => new Date(now + h * hour).toISOString()
+  const who: Array<[string, string]> = [['u2', 'Marcus Reed'], ['u3', 'Tyler Brooks'], ['u4', 'Dana Kim'], ['u5', 'Chris Park'], ['u1', 'Riley Morgan'], ['u6', 'Alex Moreno']]
+  const rows = (values: number[], ranks: number[], extra: (i: number) => Record<string, unknown> = () => ({})) =>
+    values.map((v, i) => SISU_ROW(who[i][0], who[i][1], ranks[i], v, { isMe: who[i][0] === 'u1', photoUrl: state === 'nophoto' ? null : HARNESS_FACE(who[i][0]), ...extra(i) }))
+  const live = rows([14, 12, 11, 8, 7, 5], [1, 2, 3, 4, 5, 6])
+  const board: Record<string, unknown> = {
+    id: 'c1', name: 'New Year Bash', format: 'blitz', formatLabel: 'Blitz', metric: 'sat', metricLabel: 'Appointments sat',
+    startsAt: at(-20), endsAt: at(3.7), phase: 'live', timeZone: 'America/New_York', rows: live, teams: null,
+    banner: opts.banner ?? 'stopwatch', prize: { name: 'Yeti Mug', imageUrl: opts.prizePhoto === false ? null : '/harness-photos/tumbler.jpg' },
+    rewards: [{ place: 1, label: 'Yeti Mug' }, { place: 2, label: '150 points' }, { place: 3, label: '75 points' }],
+    myReward: null, valueLabel: 'Appointments sat', weeks: [], parent: null, canCancel: true, asOf: at(0),
+  }
+  const zero = rows([0, 0, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1])
+  const over = { startsAt: at(-200), endsAt: at(-3) }
+  if (state === 'upcoming') Object.assign(board, { phase: 'upcoming', startsAt: at(30), endsAt: at(54), rows: zero })
+  if (state === 'zero') Object.assign(board, { rows: zero })
+  if (state === 'tie') Object.assign(board, { rows: rows([12, 12, 9, 7, 7, 2], [1, 1, 3, 4, 4, 6]) })
+  if (state === 'two') Object.assign(board, { format: 'h2h', formatLabel: 'Rep vs rep', banner: opts.banner ?? 'head-to-head', rows: [live[0], { ...live[1], isMe: true, name: 'Riley Morgan', userId: 'u1', photoUrl: HARNESS_FACE('u1') }], startsAt: at(-20), endsAt: at(80) })
+  if (state === 'team' || state === 'finished-team') {
+    Object.assign(board, {
+      format: 'team', formatLabel: 'Team vs team', banner: opts.banner ?? 'podium', endsAt: at(120),
+      rows: rows([14, 12, 11, 8, 7, 5], [1, 2, 3, 4, 5, 6], (i) => ({ team: i % 2 ? 'Jordan’s team' : 'Sam’s team' })),
+      teams: [{ teamManagerId: 'm1', name: 'Sam’s team', value: 32, rank: 1, members: 3, photoUrl: HARNESS_FACE('u7') }, { teamManagerId: 'm2', name: 'Jordan’s team', value: 25, rank: 2, members: 3, photoUrl: HARNESS_FACE('u8') }],
+    })
+    if (state === 'finished-team') Object.assign(board, { ...over, phase: 'settled', canCancel: false })
+  }
+  if (state === 'season') {
+    Object.assign(board, {
+      format: 'season', formatLabel: 'Season', banner: opts.banner ?? 'roofline', startsAt: at(-24 * 23), endsAt: at(24 * 5), valueLabel: 'Appointments sat (season total)',
+      weeks: [0, 1, 2, 3].map((i) => ({ id: `w${i}`, name: `New Year Bash · week ${i + 1}`, startsAt: at(-24 * (23 - 7 * i)), endsAt: at(-24 * (16 - 7 * i)), phase: i < 3 ? 'settled' : 'live', winners: i < 3 ? [{ name: who[[1, 0, 0][i]][1], photoUrl: HARNESS_FACE(who[[1, 0, 0][i]][0]) }] : [] })),
+    })
+  }
+  if (state === 'ended') Object.assign(board, { ...over, phase: 'ended' })
+  if (state === 'finished') Object.assign(board, { ...over, phase: 'settled', canCancel: false, rows: live.map((r, i) => ({ ...r, place: i < 3 ? i + 1 : null })), myReward: null })
+  if (state === 'nowinner') Object.assign(board, { ...over, phase: 'settled', canCancel: false, rows: zero })
+  if (state === 'cancelled') Object.assign(board, { phase: 'cancelled', rows: [], canCancel: false })
+  return { available: true, board }
+}
 export const HARNESS_SISU_CONTESTS = {
   available: true,
   contests: [
-    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { name: 'Bartholomew', value: 41 }, prize: '300 points · Yeti cup' },
-    { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8 },
+    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { name: 'Bartholomew', value: 41, photoUrl: '/api/sisu/people/u2/photo?v=1' }, prize: '300 points · Yeti cup', banner: 'stopwatch', prizeImageUrl: '/harness-photos/tumbler.jpg' },
+    { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8, banner: 'roofline' },
   ],
   form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },
 }

@@ -1,0 +1,47 @@
+'use client'
+
+/** The Sisu pages in every state, with made-up people, inside the same page frames as the real routes. Harness only. */
+import { useState, type ComponentProps, type CSSProperties } from 'react'
+
+import { LeaderboardSection } from '@/app/sisu/IncentivesClient'
+import ContestBoardClient from '@/components/sisu/ContestBoardClient'
+import ContestsClient from '@/components/sisu/ContestsClient'
+import StoreClient from '@/components/sisu/StoreClient'
+import { HARNESS_FACE, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, harnessSisuState } from '@/e2e/fixtures'
+import { lookStyle, type CompanyLook } from '@/lib/company-look'
+
+const LOOKS: Record<string, CompanyLook> = {
+  blue: { preset: 'custom', primary: '#0b3a75', accent: '#3b9be8', card: '#f3f8ff' },
+  green: { preset: 'custom', primary: '#14532d', accent: '#4cbb6c', card: '#f4fbf4' },
+}
+
+const row = (user_id: string, full_name: string, primary_metric: number, rank: number, previous_rank: number) => ({
+  user_id, full_name, role: 'setter', primary_metric, doors_knocked: 0, rank, previous_rank, rank_change: previous_rank - rank, badge_count: 0, photo_url: HARNESS_FACE(user_id),
+})
+const BOARD = [row('u2', 'Marcus Reed', 1410, 1, 1), row('u3', 'Tyler Brooks', 1240, 2, 3), row('u4', 'Dana Kim', 1105, 3, 2), row('u5', 'Chris Park', 820, 4, 4), row('u1', 'Riley Morgan', 760, 5, 7), row('u6', 'Alex Moreno', 540, 6, 5)]
+
+function Leaderboard({ zero }: { zero: boolean }) {
+  const [tab, setTab] = useState<'setters' | 'closers' | 'points'>('setters')
+  const setters = zero ? BOARD.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) : BOARD
+  return <LeaderboardSection leaderboard={{ setters, closers: [], asOf: new Date().toISOString() }} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={setTab} currentUserId="u1" leaderboardAsOf={new Date()} />
+}
+
+export default function SisuLook({ page = 'contest', state = 'live', colors }: { page?: string; state?: string; colors?: string }) {
+  const style = colors && LOOKS[colors] ? (lookStyle(LOOKS[colors]) as CSSProperties) : undefined
+  const frame = page === 'contests' || page === 'board' ? 'max-w-7xl' : 'max-w-5xl'
+  return (
+    <div data-look={style ? 'themed' : undefined} style={style} className="min-h-screen bg-surface-subtle text-ink">
+      <main className={`mx-auto px-4 py-4 sm:px-6 lg:px-8 ${frame}`}>
+        {page === 'contest' ? (
+          <ContestBoardClient contestId="c1" initial={harnessSisuState(state) as unknown as ComponentProps<typeof ContestBoardClient>['initial']} />
+        ) : page === 'contests' ? (
+          <ContestsClient initial={(state === 'empty' ? { ...HARNESS_SISU_CONTESTS, contests: [] } : HARNESS_SISU_CONTESTS) as unknown as ComponentProps<typeof ContestsClient>['initial']} />
+        ) : page === 'board' ? (
+          <Leaderboard zero={state === 'zero'} />
+        ) : (
+          <StoreClient initial={(state === 'empty' ? { ...HARNESS_SISU_STORE, items: [], mine: [], activity: [], canGet: null, next: null, earn: [], points: { balance: 0, held: 0, available: 0, history: [] } } : HARNESS_SISU_STORE) as unknown as ComponentProps<typeof StoreClient>['initial']} />
+        )}
+      </main>
+    </div>
+  )
+}

@@ -773,3 +773,53 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .medal-gold { background-color: #f2c94c; }
 .medal-silver { background-color: #cfd4da; }
 .medal-bronze { background-color: #e0a36b; }
+
+/* ── Sisu boards (components/sisu/look/). Every color comes from the company's own look; with no look set these are neutral. ── */
+.sisu-vars, .sisu-art, .sisu-face, .sisu-plinth, .sisu-vs {
+  --sisu-base: var(--theme-heading, #1f2a37);
+  --sisu-night: color-mix(in srgb, var(--sisu-base) 62%, #000);
+  --sisu-lift: color-mix(in srgb, var(--sisu-base) 80%, #fff);
+  --sisu-far: color-mix(in srgb, var(--sisu-base) 62%, #fff);
+  --sisu-glow: color-mix(in srgb, var(--theme-accent, #8ea3bd) 88%, #fff);
+  --sisu-metal-light: color-mix(in srgb, var(--sisu-glow) 45%, #fff);
+  --sisu-metal-deep: color-mix(in srgb, var(--sisu-glow) 62%, #000);
+  --sisu-shine: #fff;
+}
+/* In dark mode the heading color turns light: the art keeps a dark ground. */
+html[data-theme="dark"] :is(.sisu-vars, .sisu-art, .sisu-face, .sisu-plinth, .sisu-vs) { --sisu-base: #232c33; }
+.sisu-art { background-color: #090807; color: #fff; }
+.sisu-picture { position: absolute; top: 0; bottom: 0; right: 0; z-index: -1; aspect-ratio: 3 / 2; }
+.sisu-picture img { width: 100%; height: 100%; object-fit: cover; }
+/* The art's own left side is near black; this fades its edge into the banner so no seam shows. */
+.sisu-picture::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #090807 0%, rgba(9, 8, 7, 0.35) 30%, transparent 55%); }
+.sisu-stack .sisu-picture { position: relative; aspect-ratio: 8 / 5; width: 100%; }
+.sisu-stack .sisu-picture img { object-position: right 60%; }
+.sisu-stack .sisu-picture::after { background: linear-gradient(0deg, #090807 0%, rgba(9, 8, 7, 0.6) 18%, transparent 45%); }
+@media (min-width: 1024px) {
+  .sisu-stack .sisu-picture { position: absolute; width: auto; aspect-ratio: 3 / 2; }
+  .sisu-stack .sisu-picture img { object-position: center; }
+  .sisu-stack .sisu-picture::after { background: linear-gradient(90deg, #090807 0%, rgba(9, 8, 7, 0.35) 30%, transparent 55%); }
+}
+/* A grid card stays stacked on a wide screen too. */
+@media (min-width: 1024px) {
+  .sisu-card-art .sisu-picture { position: relative; width: 100%; aspect-ratio: 8 / 5; }
+  .sisu-card-art .sisu-picture img { object-position: right 60%; }
+  .sisu-card-art .sisu-picture::after { background: linear-gradient(0deg, #090807 0%, rgba(9, 8, 7, 0.6) 18%, transparent 45%); }
+}
+@media (max-width: 639px) {
+  /* A narrow banner has words over the art: dim the art so they stay easy to read. */
+  .sisu-side .sisu-picture img { opacity: 0.55; }
+}
+.sisu-behind .sisu-picture { left: 0; aspect-ratio: auto; }
+.sisu-behind .sisu-picture img { object-position: right center; opacity: 0.55; }
+.sisu-behind .sisu-picture::after { background: radial-gradient(ellipse at 50% 45%, rgba(9, 8, 7, 0.5), transparent 75%); }
+.sisu-glass { background: rgba(9, 8, 7, 0.72); border: 1px solid color-mix(in srgb, var(--theme-accent, #9aa7b4) 70%, #fff); color: #fff; }
+.sisu-live { background: #156a44; color: #fff; }
+.sisu-face { background: var(--sisu-base); color: #fff; }
+.sisu-ring-none { box-shadow: 0 0 0 2px rgba(127, 137, 148, 0.45); }
+.sisu-ring-gold { box-shadow: 0 0 0 4px #f2c94c, 0 8px 18px rgba(0, 0, 0, 0.22); }
+.sisu-ring-silver { box-shadow: 0 0 0 4px #bfc7d0, 0 6px 14px rgba(0, 0, 0, 0.18); }
+.sisu-ring-bronze { box-shadow: 0 0 0 4px #d99559, 0 6px 14px rgba(0, 0, 0, 0.18); }
+.sisu-vs { background: var(--sisu-base); color: #fff; }
+.sisu-next { background-image: linear-gradient(color-mix(in srgb, var(--theme-accent, #8ea3bd) 18%, transparent), color-mix(in srgb, var(--theme-accent, #8ea3bd) 18%, transparent)); }
+.sisu-plinth { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--sisu-glow) 22%, #fff), color-mix(in srgb, var(--sisu-base) 14%, #fff)); }

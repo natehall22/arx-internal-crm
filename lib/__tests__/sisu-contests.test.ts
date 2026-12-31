@@ -30,7 +30,7 @@ import {
   seasonWeeks,
   type RewardTier,
 } from '@/lib/sisu-contest-rules'
-import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, settleEndedContests, contestCashLines } from '@/lib/sisu-contests-db'
+import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, settleEndedContests, contestCashLines, listContests, loadContestBoard } from '@/lib/sisu-contests-db'
 import { actOnRedemption, loadStore, requestRedemption } from '@/lib/sisu-store-db'
 import type { OrgPerson } from '@/lib/dashboard-member-scope'
 import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
@@ -772,5 +772,36 @@ describe('review L9: cancelling voids the rewards; after the end only owners / a
     expect(await cancelContest(db2.client, ORG, actor(MGR_A, 'sales_manager'), C1, new Date('2026-12-15T22:00:00Z'))).toEqual({ ok: true })
     db2.tables.sisu_contests[0].status = 'settled'
     expect(await cancelContest(db2.client, ORG, actor(ADMIN, 'admin'), C1, NOW)).toMatchObject({ ok: false, status: 409 })
+  })
+})
+
+describe('what the new board look is sent (banner and prize photo)', () => {
+  const live = new Date('2026-12-15T22:00:00.000Z')
+  const actor = { id: R1, role: 'setter' }
+  const item = (id: string, org_id: string, name: string, path: string | null) => ({ id, org_id, name, image_url: null, photo_path: path })
+  const mine = item('dddddddd-0000-4000-8000-000000000001', ORG, ' yeti CUP ', `${ORG}/prizes/dddddddd-0000-4000-8000-000000000001-a1.jpg`)
+  const theirs = item('dddddddd-0000-4000-8000-000000000002', 'org-2', 'Yeti cup', 'org-2/prizes/dddddddd-0000-4000-8000-000000000002-a1.jpg')
+  beforeEach(() => {
+    ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: door(R1, 2) }))
+  })
+
+  it("a prize photo comes from this company's store prize of the same name, never another company's", async () => {
+    const db = world({ sisu_store_items: [theirs, mine] })
+    const board = await loadContestBoard(db.client, ORG, actor, C1, live)
+    expect(board?.prize?.name).toBe('Yeti cup')
+    expect(board?.prize?.imageUrl).toContain(mine.id)
+    expect((await listContests(db.client, ORG, R1, live))[0].prizeImageUrl).toContain(mine.id)
+
+    const only = await loadContestBoard(world({ sisu_store_items: [theirs] }).client, ORG, actor, C1, live)
+    expect(only?.prize).toEqual({ name: 'Yeti cup', imageUrl: null })
+  })
+
+  it('a one-day contest wears the stopwatch; a longer one wears the trade, or neutral art', async () => {
+    const db = world()
+    expect((await loadContestBoard(db.client, ORG, actor, C1, live))?.banner).toBe('stopwatch')
+    db.tables.sisu_contests[0].starts_at = '2026-12-10T21:00:00.000Z'
+    db.tables.orgs[0].settings = { profile: { id: 'lawn_landscape', version: 1 } }
+    expect((await loadContestBoard(db.client, ORG, actor, C1, live))?.banner).toBe('lawn')
+    expect((await listContests(db.client, ORG, R1, live))[0].banner).toBe('lawn')
   })
 })

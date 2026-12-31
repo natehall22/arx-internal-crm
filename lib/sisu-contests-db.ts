@@ -18,8 +18,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { placeLines, type PlaceableLine } from '@/lib/crew-incentives-db'
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
-import { loadPersonPhotos } from '@/lib/entity-photo'
+import { loadPersonPhotos, photoHref, safePhotoUrl, STORE_ITEM_PHOTO } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { loadOrgProfile } from '@/lib/org-profile'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
 import { laneForPerson, loadCustomRoleNames, rankReps, type RankMetric } from '@/lib/reporting/rankings'
@@ -53,6 +54,7 @@ import {
   type TeamStanding,
 } from '@/lib/sisu-contest-rules'
 import { sendSisuNotice } from '@/lib/sisu-heats'
+import { bannerFor, type BannerKey } from '@/lib/sisu-look'
 import { orgDb } from '@/lib/supabase/org-db'
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -354,14 +356,18 @@ export type ContestBoard = {
   endsAt: string
   phase: 'upcoming' | 'live' | 'ended' | 'settled' | 'cancelled'
   rows: BoardRow[]
-  teams: TeamStanding[] | null
+  teams: Array<TeamStanding & { photoUrl?: string | null }> | null
+  /** The banner artwork for this contest (lib/sisu-look.ts `bannerFor`: format, length and the company's trade). */
+  banner?: BannerKey
+  /** 1st place's typed prize and, when a store prize of this company has the same name, its photo. */
+  prize?: { name: string; imageUrl: string | null } | null
   /** Reward per place in words: points and prizes for everyone; cash amounts only for owners / admins. */
   rewards: Array<{ place: number; label: string }>
   /** The viewer's own result in words (their own cash included), once settled. */
   myReward: string | null
   /** Season: "season points" are the ranked value; the weekly heats are listed. */
   valueLabel: string
-  weeks: Array<{ id: string; name: string; startsAt: string; endsAt: string; phase: ContestBoard['phase'] }>
+  weeks: Array<{ id: string; name: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; winners?: Array<{ name: string; photoUrl: string | null }> }>
   parent: { id: string; name: string } | null
   canCancel: boolean
   asOf: string
@@ -376,6 +382,32 @@ function phaseOf(c: Pick<ContestRow, 'status' | 'starts_at' | 'ends_at'>, now: D
   if (now.getTime() < Date.parse(c.ends_at)) return 'live'
   return 'ended'
 }
+
+/**
+ * The photo of the store prize a contest names (contest prizes are typed; a store prize with the same name lends its
+ * picture). This company's prizes only. A picture is decoration: any failed read means no photo.
+ */
+async function prizePhotos(admin: SupabaseClient, orgId: string, names: string[]): Promise<Map<string, string>> {
+  const key = (n: string) => n.trim().toLowerCase()
+  const wanted = new Set(names.map(key))
+  const out = new Map<string, string>()
+  if (!wanted.size) return out
+  try {
+    const read = (cols: string) => orgDb(admin, orgId).from('sisu_store_items').select(cols)
+    let { data, error } = await read('id, name, image_url, photo_path')
+    if (error) ({ data, error } = await read('id, name, image_url'))
+    if (error) return out
+    for (const i of (data ?? []) as unknown as Array<{ id: string; name: string; image_url?: string | null; photo_path?: string | null }>) {
+      if (!wanted.has(key(i.name ?? ''))) continue
+      const url = photoHref(STORE_ITEM_PHOTO, orgId, i.id, i.photo_path) ?? safePhotoUrl(i.image_url)
+      if (url) out.set(key(i.name), url)
+    }
+  } catch (e) {
+    console.error('[sisu] prize photo not read:', e)
+  }
+  return out
+}
+const firstPrize = (rewards: ReturnType<typeof readRewards>): string | null => rewards.find((r) => r.place === 1)?.prize ?? null
 
 export function rewardLabels(rewards: ReturnType<typeof readRewards>, showCash: boolean, payrollOff = false): Array<{ place: number; label: string }> {
   return rewards
@@ -423,7 +455,13 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     const { data: p } = await db.from('sisu_contests').select('id, name').eq('id', contest.parent_id).maybeSingle()
     if (p) parent = p as { id: string; name: string }
   }
-  const photos = await loadPersonPhotos(admin, orgId, rows.map((r) => r.userId))
+  const weekWinners = await winnersOfWeeks(admin, orgId, ((kids ?? []) as Array<{ id: string; status: string }>).filter((k) => k.status === 'settled').map((k) => k.id))
+  const prizeName = firstPrize(rewards)
+  const [photos, prizeUrls, trade] = await Promise.all([
+    loadPersonPhotos(admin, orgId, [...rows.map((r) => r.userId), ...(teams ?? []).map((t) => t.teamManagerId), ...Array.from(weekWinners.values()).flat()]),
+    prizePhotos(admin, orgId, prizeName ? [prizeName] : []),
+    loadOrgProfile(admin, orgId),
+  ])
   return {
     id: contest.id,
     name: contest.name,
@@ -435,17 +473,30 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     endsAt: contest.ends_at,
     phase,
     rows: rows.map((r) => ({ ...r, photoUrl: photos.get(r.userId) ?? null })),
-    teams,
+    teams: teams?.map((t) => ({ ...t, photoUrl: photos.get(t.teamManagerId) ?? null })) ?? null,
+    banner: bannerFor(contest.format, trade.id, contest.starts_at, contest.ends_at),
+    prize: prizeName ? { name: prizeName, imageUrl: prizeUrls.get(prizeName.trim().toLowerCase()) ?? null } : null,
     rewards: rewardLabels(rewards, admins, payrollOff),
     myReward: mine && contest.placed_at && mine.place ? rewardWords({ cashCents: Math.round(Number(mine.cash_amount ?? 0) * 100), points: mine.points_awarded, prize: mine.prize }, { showCash: true, payrollOff }) || null : null,
     // Season: the rank comes from season points (weekly places); the number shown is the season total.
     valueLabel: contest.format === 'season' ? `${CONTEST_METRIC_LABELS[contest.metric]} (season total)` : CONTEST_METRIC_LABELS[contest.metric],
-    weeks: ((kids ?? []) as Array<Pick<ContestRow, 'id' | 'name' | 'starts_at' | 'ends_at' | 'status'>>).map((k) => ({ id: k.id, name: k.name, startsAt: k.starts_at, endsAt: k.ends_at, phase: phaseOf(k, now) })),
+    weeks: ((kids ?? []) as Array<Pick<ContestRow, 'id' | 'name' | 'starts_at' | 'ends_at' | 'status'>>).map((k) => ({ id: k.id, name: k.name, startsAt: k.starts_at, endsAt: k.ends_at, phase: phaseOf(k, now), winners: (weekWinners.get(k.id) ?? []).map((id) => ({ name: comp.names.get(id) ?? 'Unknown', photoUrl: photos.get(id) ?? null })) })),
     parent,
     canCancel: contest.status === 'open' && !contest.parent_id && (admins || (contest.created_by === viewer.id && now.getTime() < Date.parse(contest.ends_at))),
     asOf: now.toISOString(),
     timeZone: await loadOrgTimeZone(admin, orgId),
   }
+}
+
+/** Who placed first in each settled week. A failed read leaves the weeks without faces. */
+async function winnersOfWeeks(admin: SupabaseClient, orgId: string, weekIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  try {
+    for (const e of await loadEntrants(admin, orgId, weekIds)) if (e.place === 1) out.set(e.contest_id, [...(out.get(e.contest_id) ?? []), e.user_id])
+  } catch (e) {
+    console.error('[sisu] week winners not read:', e)
+  }
+  return out
 }
 
 /**
@@ -479,7 +530,7 @@ async function refreshRanks(admin: SupabaseClient, contest: ContestRow, entrants
 // List
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number; leader?: { name: string; value: number } | null; prize?: string | null }
+export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number; leader?: { name: string; value: number; photoUrl?: string | null } | null; prize?: string | null; banner?: BannerKey; prizeImageUrl?: string | null }
 
 /** Contests running, coming up, or settled in the last 14 days (weeks of a season are shown on the season's page). */
 export async function listContests(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ContestListItem[]> {
@@ -490,8 +541,15 @@ export async function listContests(admin: SupabaseClient, orgId: string, viewerI
   const contests = (data ?? []) as ContestRow[]
   const entrants = await loadEntrants(admin, orgId, contests.map((c) => c.id))
   const leaders = await leadersOf(admin, orgId, contests, entrants, now)
+  const [faces, prizeUrls, trade] = await Promise.all([
+    loadPersonPhotos(admin, orgId, Array.from(leaders.values()).map((l) => l.userId)),
+    prizePhotos(admin, orgId, contests.map((c) => firstPrize(readRewards(c.rewards))).filter(Boolean) as string[]),
+    loadOrgProfile(admin, orgId),
+  ])
   return contests.map((c) => ({
-    leader: leaders.get(c.id) ?? null,
+    leader: leaders.has(c.id) ? { name: leaders.get(c.id)!.name, value: leaders.get(c.id)!.value, photoUrl: faces.get(leaders.get(c.id)!.userId) ?? null } : null,
+    banner: bannerFor(c.format, trade.id, c.starts_at, c.ends_at),
+    prizeImageUrl: prizeUrls.get(firstPrize(readRewards(c.rewards))?.trim().toLowerCase() ?? '') ?? null,
     // First place in the board's own words; no dollar amounts on a list everyone sees.
     prize: rewardLabels(readRewards(c.rewards), false).find((r) => r.place === 1)?.label ?? null,
     id: c.id,
@@ -507,9 +565,9 @@ export async function listContests(admin: SupabaseClient, orgId: string, viewerI
 }
 
 /** Who is in front on each started contest: the stored result once placed, else the board's own count. Nobody at 0 leads. */
-async function leadersOf(admin: SupabaseClient, orgId: string, contests: ContestRow[], entrants: EntrantRow[], now: Date): Promise<Map<string, { name: string; value: number }>> {
+async function leadersOf(admin: SupabaseClient, orgId: string, contests: ContestRow[], entrants: EntrantRow[], now: Date): Promise<Map<string, { userId: string; name: string; value: number }>> {
   const started = contests.filter((c) => c.format !== 'team' && phaseOf(c, now) !== 'upcoming')
-  const out = new Map<string, { name: string; value: number }>()
+  const out = new Map<string, { userId: string; name: string; value: number }>()
   if (!started.length) return out
   const { names } = await loadCompetitors(admin, orgId)
   await Promise.all(
@@ -520,7 +578,7 @@ async function leadersOf(admin: SupabaseClient, orgId: string, contests: Contest
           ? mine.map((e) => ({ userId: e.user_id, rank: e.rank ?? mine.length, value: Number(e.value ?? 0) })).sort((a, b) => a.rank - b.rank)[0]
           : (await awardsFor(admin, c, mine, names, now)).sort((a, b) => a.rank - b.rank)[0]
         const name = top ? names.get(top.userId) : null
-        if (top && name && top.value > 0) out.set(c.id, { name: name.split(' ')[0], value: top.value })
+        if (top && name && top.value > 0) out.set(c.id, { userId: top.userId, name: name.split(' ')[0], value: top.value })
       } catch (e) {
         console.error('[sisu] list leader failed:', e)
       }

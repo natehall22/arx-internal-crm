@@ -11,6 +11,8 @@ import { PageShell } from '@/components/ui/page-shell'
 import { PhotoField } from '@/components/ui/photo-field'
 import { Segmented } from '@/components/ui/segmented'
 import { Avatar } from '@/components/team/TeamList'
+import { Hero, NextStep, RankRow, TopThree, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { BOARD_UNITS, firstName, nextStep, shortName, topThree } from '@/lib/sisu-look'
 import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import { CASH_ASK_OFFICE, isContestAdmin } from '@/lib/sisu-contest-rules'
@@ -456,7 +458,7 @@ function ThisWeekHero({
             #<CountTo value={myRankEntry.rank} instant /> {words.lane(roleTab)}
             {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null ? (
               <span className="font-medium">
-                {' '}· <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
+                {' '}· <CountTo value={gapBehind} instant /> behind {firstName(personAbove.full_name)}
               </span>
             ) : null}
             {myRankEntry.rank === 1 ? <span className="font-medium"> · Leading the pack</span> : null}
@@ -659,20 +661,6 @@ function isLeaderboardResponse(value: unknown): value is LeaderboardResponse {
     row.closers.every(isLeaderboardEntry) &&
     (row.all === undefined || (Array.isArray(row.all) && row.all.every(isLeaderboardEntry)))
   )
-}
-
-function privateDisplayName(fullName: string) {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'Unknown'
-  if (parts.length === 1) return parts[0]
-
-  const firstName = parts[0]
-  const lastInitial = parts[parts.length - 1]?.charAt(0).toUpperCase()
-  return lastInitial ? `${firstName} ${lastInitial}.` : firstName
-}
-
-function firstNameOnly(fullName: string) {
-  return fullName.trim().split(/\s+/).filter(Boolean)[0] ?? 'Unknown'
 }
 
 /** How far along the viewer is, for the badges the app can count; null for the rest. */
@@ -959,97 +947,6 @@ function LeaderboardSkeleton() {
   )
 }
 
-function LeaderboardRow({
-  entry,
-  maxPrimaryMetric,
-  isCurrentUser,
-  primaryLabel,
-  gapToNext,
-  isHustleAward,
-  onTap,
-  rankKey,
-  showFaces,
-  showDoors,
-}: {
-  /** Not on the points board: its number is points. */
-  showDoors: boolean
-  /** Somebody on this board has a photo: everyone gets a circle (photo or initials), so the names line up. */
-  showFaces: boolean
-  /** The row's id for the rank slide (useRankSlide). */
-  rankKey: string
-  entry: LeaderboardEntry
-  maxPrimaryMetric: number
-  isCurrentUser: boolean
-  primaryLabel: string
-  gapToNext: number
-  isHustleAward: boolean
-  onTap: () => void
-}) {
-  const barPct = maxPrimaryMetric > 0 ? (entry.primary_metric / maxPrimaryMetric) * 100 : 0
-  const bubbleClass = rankBubbleClass(entry, isCurrentUser)
-  const badgeCount = entry.badge_count ?? 0
-  // Beside a face there is no room next to the name on a phone, so it sits under the bar.
-  const gapLine = entry.rank > 1 && gapToNext > 0 && (
-    <p className={`${showFaces ? 'mt-1.5' : 'mt-0.5'} text-sm tabular-nums text-ink`}>
-      <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
-    </p>
-  )
-
-  return (
-    <button
-      type="button"
-      data-rank-key={rankKey}
-      onClick={onTap}
-      className={`${isCurrentUser ? '' : 'look-card '}group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
-        isCurrentUser
-          ? 'border-brand-600 bg-brand-50'
-          : 'border-surface-line bg-white'
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black ${bubbleClass}`}
-        >
-          #{entry.rank}
-        </div>
-        {showFaces ? <Avatar name={entry.full_name} online={false} size="md" photo={entry.photo_url} /> : null}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 min-w-0">
-              <p className={`${isCurrentUser ? 'break-words' : 'truncate'} text-base font-bold text-ink`}>
-                {privateDisplayName(entry.full_name)}
-              </p>
-              {isHustleAward && (
-                <span className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-sm font-medium text-orange-800">
-                  <Flame aria-hidden className="h-3.5 w-3.5" />Hustle
-                </span>
-              )}
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} /></p>
-              <p className="text-sm capitalize text-ink">{primaryLabel}</p>
-              {!showFaces && gapLine}
-            </div>
-          </div>
-          <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-theme-accent-fill" />
-          {showFaces && gapLine}
-          {showDoors && <p className="mt-1.5 text-sm tabular-nums text-ink">
-            <CountTo value={entry.doors_knocked} /> doors knocked
-          </p>}
-          {badgeCount > 0 && (
-            <span className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-ink">
-              <Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
-            </span>
-          )}
-        </div>
-        <span className="shrink-0 text-sm text-ink max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
-          →
-        </span>
-      </div>
-    </button>
-  )
-}
-
 type LeaderboardViewTab = 'rankings' | 'movers'
 
 function LeaderboardMoverRow({
@@ -1086,7 +983,7 @@ function LeaderboardMoverRow({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-ink">
-            {privateDisplayName(entry.full_name)}
+            {shortName(entry.full_name)}
           </p>
           <p className="mt-0.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.primary_metric} /> {primaryLabel}
@@ -1266,7 +1163,6 @@ export function LeaderboardSection({
   const hasActivity = rows.some(
     (entry) => entry.primary_metric > 0 || (!byPoints && entry.doors_knocked > 0),
   )
-  const showFaces = rows.some((entry) => !!entry.photo_url)
   const primaryLabel = byPoints ? 'points' : activeRoleTab === 'setters' ? 'set' : 'sales'
 
   useEffect(() => {
@@ -1276,7 +1172,10 @@ export function LeaderboardSection({
   // Rank slide: the rankings glide from the order this person last saw on this board; a first look slides from the server's
   // `previous_rank` (rank before the movement window, lib/reporting/rankings.ts). Only the rows drawn take part (the neighborhood).
   const listRef = useRef<HTMLElement | null>(null)
-  const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? neighborhoodRows : []
+  // The top three stand above the list; they are not repeated in it.
+  const podium = topThree(rows.map((e) => ({ id: e.user_id, name: e.full_name, value: e.primary_metric, rank: e.rank, photo: e.photo_url, isMe: e.user_id === currentUserId })))
+  const listRows = neighborhoodRows.filter((e) => !podium.some((p) => p.id === e.user_id))
+  const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? listRows : []
   const startOrder = previousRankOrder(shownRows.map((e) => ({ id: e.user_id, previous_rank: e.previous_rank })))
   useRankSlide(listRef, `${boardKey}|${shownRows.map((e) => e.user_id).join(',')}`, `${currentUserId}:sisu:${boardKey}:order`, startOrder ? [startOrder] : null)
 
@@ -1303,10 +1202,29 @@ export function LeaderboardSection({
   const activeScope: LeaderboardScope | null = filter.scope ?? activeData?.scope ?? null
   // A period that has ended can't be "first" any more.
   const periodEnded = activeData?.endDate ? Date.parse(activeData.endDate) <= Date.now() : false
+  const unit = BOARD_UNITS[byPoints ? 'points' : activeRoleTab === 'setters' ? 'set' : 'sales']
+  const step = !periodEnded && viewTab === 'rankings' && !activeLoading && !activeError && hasActivity
+    ? nextStep(rows.map((e) => ({ id: e.user_id, name: e.full_name, value: e.primary_metric, rank: e.rank })), currentUserId, unit)
+    : null
+  const climbed = currentUserEntry?.rank_change ?? 0
+  const showList = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity && isFilterReady(filter)
+  const open = (id: string) => setProfileEntry(rows.find((e) => e.user_id === id) ?? null)
 
   return (
-    <section ref={listRef} className="max-w-[56rem] space-y-4">
+    <section ref={listRef} className="max-w-[60rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
+      <Hero art="podium">
+        <div className="flex min-h-[9rem] flex-col justify-end gap-3 p-4 sm:min-h-[12rem] sm:p-6">
+          <p className="text-2xl font-black leading-tight first-letter:uppercase sm:text-4xl">{periodLabel}</p>
+          <div role="group" aria-label="Quick period" className="flex flex-wrap gap-2">
+            {(['today', 'week', 'month'] as const).map((tf) => (
+              <button key={tf} type="button" aria-pressed={filter.timeFrame === tf} onClick={() => setFilter({ ...filter, timeFrame: tf })} className={`min-h-[44px] rounded-ui px-4 text-base font-bold ${filter.timeFrame === tf ? 'bg-theme-accent-fill text-theme-on-accent' : 'sisu-glass'}`}>
+                {tf === 'today' ? 'Today' : tf === 'week' ? 'This week' : 'This month'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Hero>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), ...(showPoints ? [{ value: 'points' as BoardTab, label: 'Points' }] : [])]} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
@@ -1314,12 +1232,13 @@ export function LeaderboardSection({
         </Button>
       </div>
       {/* What is showing, so a closed Filter never hides why the list looks the way it does. */}
-      <p className="text-ui-sm font-medium">
+      <p className="text-ui-sm font-medium text-ink">
         <span className="capitalize">{periodLabel}</span>
         {activeScope ? ` · ${SCOPE_LABELS[activeScope]}` : ''}
         {viewTab === 'movers' ? ' · Top Movers' : ''}
         {activeAsOf != null && !activeLoading ? ` · Updated ${formatDataRecency(activeAsOf)}` : ''}
       </p>
+      {showList && step ? <NextStep lead={climbed > 0 && step.lead ? `${step.lead.replace(/\.$/, '')}, up ${climbed}.` : step.lead} rest={step.rest} /> : null}
       {byPoints && <p className="text-ui-sm text-ink">Points earned in this period. Spending them never moves you down. Points for work are added about {POINTS_WAIT_DAYS} days after the day worked.</p>}
       {filtersOpen && (
         <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -1370,33 +1289,45 @@ export function LeaderboardSection({
         </div>
       ) : (
         <>
-          <div className="space-y-2">
-            {neighborhoodRows.map((entry) => {
-              const aboveEntry = rows.find((r) => r.rank === entry.rank - 1)
-              const gapToNext = aboveEntry ? aboveEntry.primary_metric - entry.primary_metric : 0
-              return (
-                <LeaderboardRow
-                  key={entry.user_id}
-                  rankKey={entry.user_id}
-                  showFaces={showFaces}
-                  showDoors={!byPoints}
-                  entry={entry}
-                  maxPrimaryMetric={maxPrimaryMetric}
-                  isCurrentUser={entry.user_id === currentUserId}
-                  primaryLabel={primaryLabel}
-                  gapToNext={gapToNext}
-                  isHustleAward={entry.user_id === hustleUserId}
-                  onTap={() => setProfileEntry(entry)}
-                />
-              )
-            })}
+          <div className={`grid grid-cols-1 items-start gap-4 ${podium.length && listRows.length ? 'lg:grid-cols-2' : ''}`}>
+            {podium.length ? (
+              <div className={`${sisuCard} overflow-hidden`}>
+                <TopThree label="Top three" unit={unit} people={podium} onTap={open} />
+              </div>
+            ) : null}
+            {listRows.length ? (
+              <ol aria-label="Standings" className={`${sisuCard} px-2 py-1`}>
+                {listRows.map((entry) => {
+                  const person: Person = { id: entry.user_id, name: shortName(entry.full_name), value: entry.primary_metric, rank: entry.rank, photo: entry.photo_url, isMe: entry.user_id === currentUserId }
+                  const badgeCount = entry.badge_count ?? 0
+                  const hustle = entry.user_id === hustleUserId
+                  const above = rows.find((r) => r.rank === entry.rank - 1)
+                  const gap = above ? above.primary_metric - entry.primary_metric : 0
+                  return (
+                    <RankRow
+                      key={entry.user_id}
+                      person={person}
+                      share={maxPrimaryMetric > 0 ? clamp100((entry.primary_metric / maxPrimaryMetric) * 100) / 100 : 0}
+                      up={entry.rank_change}
+                      onTap={() => setProfileEntry(entry)}
+                      detail={gap > 0 || !byPoints || badgeCount > 0 || hustle ? <>
+                        {gap > 0 && <span className="tabular-nums"><CountTo value={gap} instant /> behind #{entry.rank - 1}</span>}
+                        {!byPoints && <span className="tabular-nums"><CountTo value={entry.doors_knocked} /> doors knocked</span>}
+                        {badgeCount > 0 && <span className="inline-flex items-center gap-1 font-semibold"><Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}</span>}
+                        {hustle && <span className="inline-flex items-center gap-1 font-semibold"><Flame aria-hidden className="h-4 w-4" />Hustle</span>}
+                      </> : undefined}
+                    />
+                  )
+                })}
+              </ol>
+            ) : null}
           </div>
 
           {currentUserEntry != null && rows.length > neighborhoodRows.length && (
             <button
               type="button"
               onClick={() => setShowFullList((current) => !current)}
-              className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-brand-700 transition hover:border-brand-700 hover:text-ink"
+              className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-ink transition hover:border-accent"
             >
               {showFullList
                 ? 'Show my neighborhood'
