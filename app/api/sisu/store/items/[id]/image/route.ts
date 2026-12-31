@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { removePhoto, savePhoto, STORE_ITEM_PHOTO, type PhotoResult } from '@/lib/entity-photo'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { writeSisuAudit } from '@/lib/sisu-contests-db'
-import { sisuRouteAuth } from '@/lib/sisu-route-auth'
+import { sendPrivatePhoto, sisuRouteAuth, uploadedPhoto } from '@/lib/sisu-route-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,9 +21,14 @@ async function change(params: { id: string }, run: (admin: Parameters<typeof sav
   return NextResponse.json({ image_url: r.image_url })
 }
 
+/** The picture, for anyone signed in at the prize's company. */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const ctx = await sisuRouteAuth()
+  return ctx instanceof NextResponse ? ctx : sendPrivatePhoto(ctx, STORE_ITEM_PHOTO, params.id)
+}
+
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const file = (await req.formData().catch(() => null))?.get('file')
-  return change(params, (admin, orgId) => savePhoto(admin, orgId, STORE_ITEM_PHOTO, params.id, file))
+  return change(params, async (admin, orgId) => savePhoto(admin, orgId, STORE_ITEM_PHOTO, params.id, await uploadedPhoto(req)))
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {

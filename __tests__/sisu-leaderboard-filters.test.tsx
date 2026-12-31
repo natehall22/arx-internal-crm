@@ -223,3 +223,26 @@ describe('timeframe / date param guards', () => {
     expect(isCalendarDateString(undefined)).toBe(false)
   })
 })
+
+describe('points board', () => {
+  const pointsBoard = { ...weekBoard, all: [entry({ user_id: 'u9', full_name: 'Points Winner', rank: 1, primary_metric: 1240, doors_knocked: 0 }), entry({ user_id: 'u2', full_name: 'Week Runner', rank: 2, primary_metric: 0, doors_knocked: 0 })] }
+  const board = (tab: 'setters' | 'points') => <LeaderboardSection leaderboard={weekBoard} loading={false} error={false} activeRoleTab={tab} setActiveRoleTab={() => {}} currentUserId="u2" leaderboardAsOf={new Date(weekBoard.asOf)} />
+  const answer = (body: unknown) => { global.fetch = jest.fn(async () => ({ ok: true, json: async () => body })) as never }
+
+  it('asks once with metric=points, shows everyone on one board, and going back needs no new read', async () => {
+    answer(pointsBoard)
+    const view = render(board('points'))
+    expect(await screen.findByText('Points W.')).toBeInTheDocument()
+    expect(String((global.fetch as jest.Mock).mock.calls[0][0])).toBe('/api/sisu/leaderboard?timeframe=week&metric=points')
+    view.rerender(board('setters'))
+    expect(await screen.findByText('Week W.')).toBeInTheDocument()
+    expect(screen.queryByText('Points W.')).toBeNull()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+  it('nobody has points: one plain line, not a list of zeros', async () => {
+    answer({ ...pointsBoard, all: pointsBoard.all.map((r) => ({ ...r, primary_metric: 0, rank: 1 })) })
+    render(board('points'))
+    expect(await screen.findByText('No points earned for this week yet.')).toBeInTheDocument()
+    expect(screen.queryByText('Points W.')).toBeNull()
+  })
+})

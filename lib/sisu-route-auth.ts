@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { readPrivatePhoto, type PhotoTarget } from '@/lib/entity-photo'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import type { ContestActor } from '@/lib/sisu-contest-rules'
@@ -38,3 +39,17 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
     return {}
   }
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** GET of a private Sisu photo: signed in, and the row is in the caller's own company. Kept a day by that browser only; a new photo has a new address. */
+export async function sendPrivatePhoto(ctx: SisuRouteContext, target: PhotoTarget, id: string): Promise<NextResponse> {
+  const r = UUID.test(id) ? await readPrivatePhoto(ctx.admin, ctx.orgId, target, id) : { ok: false as const, status: 404, error: 'No photo' }
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status, headers: { 'cache-control': 'no-store' } })
+  return new NextResponse(r.body, {
+    headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', vary: 'Cookie, Authorization', 'x-content-type-options': 'nosniff' },
+  })
+}
+
+/** The uploaded file of a photo POST (multipart, field `file`); null when there is none. Read only after the caller may change the photo. */
+export const uploadedPhoto = async (req: Request): Promise<unknown> => (await req.formData().catch(() => null))?.get('file') ?? null

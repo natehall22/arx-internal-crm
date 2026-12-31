@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { Avatar } from '@/components/team/TeamList'
 import { CountTo } from '@/components/ui/count-to'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
 import { Badge } from '@/components/ui/badge'
@@ -146,6 +147,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black text-ink ${r.value > 0 ? MEDALS[r.rank] ?? '' : ''}`}>
                   {r.rank}
                 </span>
+                {board.rows.some((x) => x.photoUrl) && <Avatar name={r.name} online={false} size="md" photo={r.photoUrl} />}
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-base font-semibold text-ink">{r.name}{r.isMe ? ' (you)' : ''}</span>
                   {r.team && <span className="block text-sm text-ink-muted">{r.team}</span>}

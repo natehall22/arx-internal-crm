@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
 import { requireAuthApi } from '@/lib/auth'
+import { loadPersonPhotos } from '@/lib/entity-photo'
 import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
@@ -33,6 +34,8 @@ type IncentivesResponse = {
   goal: UserIncentiveGoal | null
   activeSpiffs: HeatWithProgress[]
   asOf: string
+  /** App address of the caller's own photo (needs sign-in), or null. */
+  photo_url: string | null
 }
 
 /**
@@ -176,6 +179,7 @@ export async function GET() {
       goal,
       activeSpiffs,
       asOf: nowIso,
+      photo_url: (await loadPersonPhotos(admin, profile.org_id, [profile.id])).get(profile.id) ?? null,
     } satisfies IncentivesResponse)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Internal server error'

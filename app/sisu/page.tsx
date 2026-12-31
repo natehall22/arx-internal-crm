@@ -12,6 +12,7 @@ import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadPersonPhoto } from '@/lib/entity-photo'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -165,7 +166,7 @@ export default async function IncentivesPage() {
     }
   })
 
-  const [contestsOn, orgProfile] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id)])
+  const [contestsOn, orgProfile, photo] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id), loadPersonPhoto(admin, profile.org_id, profile.id)])
 
   // The person's points and how they earn them. The page never fails over this box: an unreadable one is left out.
   const points = contestsOn
@@ -186,6 +187,7 @@ export default async function IncentivesPage() {
           earnedBadges={earnedBadges}
           isSetterLike={isSetterLikeRole(profile.role)}
           orgProfile={clientOrgProfile(orgProfile)}
+          photo={photo}
           points={points ? <EarnPointsBox balance={points[0]} earn={points[1]} earnTop={topPlacePoints(points[1])} work={points[2]} timeZone={zone} /> : null}
           // Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
           // (their pages tell them what is waiting); reps and managers see nothing new.

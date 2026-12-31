@@ -8,11 +8,13 @@ import { cn } from '@/lib/cn'
 
 const HOME = '/admin/sisu/incentives'
 const POINTS = '/admin/sisu/points'
+const STORE = '/sisu/store/manage'
 const TABS = [
   { label: 'Heats', href: HOME, count: 'heats' },
   { label: 'Prizes to hand out', href: `${HOME}?tab=prizes` },
   { label: 'Contests', href: '/admin/sisu/contests' },
   { label: 'Points', href: POINTS },
+  { label: 'Prize store', href: STORE },
   { label: 'Badges', href: `${HOME}?tab=badges`, count: 'badges' },
   { label: 'Setter ramp', href: '/admin/sisu/setter-ramp' },
   { label: 'Accountability', href: '/admin/sisu/accountability' },
@@ -31,7 +33,7 @@ const subscribe = (l: () => void) => {
   return () => { listeners.delete(l) }
 }
 
-export default function SisuHubNav({ showIncentives = true, showPay = true, showPoints = false }: { showIncentives?: boolean; /** Owner / admin: what each action is worth. */ showPoints?: boolean; /** Payroll is on: Setter Ramp is a pay tool. */ showPay?: boolean }) {
+export default function SisuHubNav({ showIncentives = true, showPay = true, showPoints = false }: { showIncentives?: boolean; /** Owner / admin: what each action is worth, and the prize store. */ showPoints?: boolean; /** Payroll is on: Setter Ramp is a pay tool. */ showPay?: boolean }) {
   const pathname = usePathname()
   const searchTab = useSearchParams().get('tab')
   const shownCounts = useSyncExternalStore(subscribe, () => counts, () => null)
@@ -41,7 +43,7 @@ export default function SisuHubNav({ showIncentives = true, showPay = true, show
   useEffect(() => { setTapped(null) }, [current])
   // Setter Ramp is pay (weekly floor, commission rate): it stays when incentives are switched off. Bonus approval is
   // pay too and lives under Money → Bonuses (/admin/bonuses), not here.
-  const visibleTabs = TABS.filter((tab) => (tab.href === '/admin/sisu/setter-ramp' ? showPay : showIncentives && (tab.href !== POINTS || showPoints)))
+  const visibleTabs = TABS.filter((tab) => (tab.href === '/admin/sisu/setter-ramp' ? showPay : showIncentives && ((tab.href !== POINTS && tab.href !== STORE) || showPoints)))
 
   // On a phone the row scrolls: keep the current tab in view. Only the row moves, never the page.
   const row = useRef<HTMLElement>(null)

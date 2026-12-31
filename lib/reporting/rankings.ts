@@ -11,6 +11,7 @@ import { laneForPerson, type Lane } from '@/lib/people-lane'
 import { shouldShowUserOnTeamLeaderboard } from '@/lib/dashboard-team-leaderboard'
 import { startOfDay } from 'date-fns'
 import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { loadPointsEarned } from '@/lib/reporting/points-earned'
 import {
   fetchPeriodMetricRows,
   getContactDispositionIdSet,
@@ -27,6 +28,8 @@ import {
  * counts doors, sets, sits or sales on their own.
  *
  *  - Metrics are COUNTS only: doors, contacts, appointments set, appointments sat, sales. No revenue, no pay.
+ *  - `points` (2026-12-31) is a BOARD metric only: points earned in the period (lib/reporting/points-earned.ts). It is not in RANK_METRICS, so a
+ *    contest, a heat or points-for-work can never run on it (points for points). Same people, scopes and ties as every other board.
  *  - Ties share a rank (1, 1, 3); tied people are listed by name.
  *  - Movement: `previous_rank` = the rank on the same board with only what had happened before the start of the
  *    period's last day (today for a current period) — "where you stood this morning". A one-day period has none.
@@ -37,6 +40,9 @@ export type RankMetric = (typeof RANK_METRICS)[number]
 export function isRankMetric(v: unknown): v is RankMetric {
   return typeof v === 'string' && (RANK_METRICS as readonly string[]).includes(v)
 }
+
+export type BoardMetric = RankMetric | 'points'
+export const isBoardMetric = (v: unknown): v is BoardMetric => v === 'points' || isRankMetric(v)
 
 export { CLOSER_ROLES, laneForPerson, type Lane } from '@/lib/people-lane'
 
@@ -50,6 +56,8 @@ export type RankedRow = {
   set: number
   sat: number
   sales: number
+  /** Points earned in the period; only when the board is ranked by points. */
+  points?: number
   /** Dashboard only: inspections booked with this closer, and appointments on their calendar (counts). */
   inspectionsReceived: number
   calendar: number
@@ -73,7 +81,7 @@ export type Rankings = {
   movementWindow: 'today' | 'last_day' | null
   setters: RankedRow[]
   closers: RankedRow[]
-  /** Contests only (`entrantIds` given): every entrant on ONE board, ranked on `rankBy`, whatever their lane. */
+  /** Contests (`entrantIds` given) and the points board: everyone on ONE board, ranked on `rankBy`, whatever their lane. */
   all?: RankedRow[]
   /** Distinct deals in the period: sits company-wide, sales touching the people on this board. */
   sitOpportunities: number
@@ -125,7 +133,7 @@ export type RankArgs = {
   period: { start: Date; end: Date }
   timeZone: string
   /** Ranked metric for both boards; left out = setters on appointments set, closers on sales. */
-  rankBy?: RankMetric | null
+  rankBy?: BoardMetric | null
   /** `competitors` (Sisu): only people with a board lane. `everyone` (dashboard): every person, non-setters with closers. */
   roster: 'competitors' | 'everyone'
   /**
@@ -170,6 +178,9 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
   const movement = movementCutoff(args.period.start, args.period.end, args.timeZone, args.now)
   const before = movement.since ? periodRowsBefore(rows, movement.since) : null
 
+  const points =
+    args.rankBy === 'points' ? await loadPointsEarned(admin, { orgId: args.orgId, period: args.period, timeZone: args.timeZone, before: movement.since }) : null
+
   type Candidate = { person: OrgPerson; lane: Lane; stats: PeriodStats; prevStats: PeriodStats | null }
   const candidates: Candidate[] = []
   for (const person of people) {
@@ -197,13 +208,17 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
   }
 
   const board = (lane: Lane | null): RankedRow[] => {
-    const metric: RankMetric = args.rankBy ?? (lane === 'setters' ? 'set' : 'sales')
+    const metric: BoardMetric = args.rankBy ?? (lane === 'setters' ? 'set' : 'sales')
+    // Never below 0 on the board (owner, 2026-12-31): a correction larger than what was earned in this period shows 0.
+    const shown = (of: Map<string, number> | undefined, c: Candidate) => Math.max(0, of?.get(c.person.id) ?? 0)
+    const valueNow = (c: Candidate) => (metric === 'points' ? shown(points?.total, c) : metricOf(c.stats, metric))
+    const valueBefore = (c: Candidate) => (metric === 'points' ? shown(points?.before, c) : metricOf(c.prevStats as PeriodStats, metric))
     const mine = lane === null ? candidates : candidates.filter((c) => c.lane === lane)
     const name = (c: Candidate) => c.person.full_name || 'Unknown'
-    const nowRanks = assignRanks(mine.map((c) => ({ c, full_name: name(c), value: metricOf(c.stats, metric) })))
+    const nowRanks = assignRanks(mine.map((c) => ({ c, full_name: name(c), value: valueNow(c) })))
     const prevRank = new Map<string, number>()
     if (before) {
-      for (const r of assignRanks(mine.map((c) => ({ c, full_name: name(c), value: metricOf(c.prevStats as PeriodStats, metric) })))) {
+      for (const r of assignRanks(mine.map((c) => ({ c, full_name: name(c), value: valueBefore(c) })))) {
         prevRank.set(r.c.person.id, r.rank)
       }
     }
@@ -219,13 +234,14 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
         set: c.stats.inspectionsSet,
         sat: c.stats.sits,
         sales: c.stats.sales,
+        ...(points ? { points: valueNow(c) } : {}),
         inspectionsReceived: c.stats.inspectionsReceived,
         calendar: c.stats.calendar,
         primary_metric: value,
         rank,
         previous_rank: previous,
         rank_change: previous === null ? null : previous - rank,
-        primary_metric_previous: c.prevStats ? metricOf(c.prevStats, metric) : null,
+        primary_metric_previous: c.prevStats ? valueBefore(c) : null,
       }
     })
   }
@@ -240,7 +256,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     movementWindow: movement.window,
     setters: board('setters'),
     closers: board('closers'),
-    ...(args.entrantIds ? { all: board(null) } : {}),
+    ...(args.entrantIds || points ? { all: board(null) } : {}),
     sitOpportunities: rows.sits.length,
     saleOpportunities: salesInScope(rows, ids).length,
   }

@@ -15,7 +15,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { safePhotoUrl } from '@/lib/entity-photo'
+import { photoHref, safePhotoUrl, STORE_ITEM_PHOTO } from '@/lib/entity-photo'
 import { contestsAvailable, CONTESTS_UNAVAILABLE, loadCompetitors, writeSisuAudit } from '@/lib/sisu-contests-db'
 import { CONTEST_METRIC_LABELS, initialRedemptionStatus, isContestAdmin, nextRedemptionStatus, ordinal, pointsSummary, redemptionPointsKey, type ContestActor, type RedemptionAction, type RedemptionStatus } from '@/lib/sisu-contest-rules'
 import { sendSisuNotice } from '@/lib/sisu-heats'
@@ -32,6 +32,7 @@ export type StoreItem = {
   name: string
   points: number
   active: boolean
+  /** The photo's app address (needs sign-in), or null. */
   image_url?: string | null
   /** Total units ever offered; null = no limit. */
   stock?: number | null
@@ -115,24 +116,30 @@ export async function loadPoints(admin: SupabaseClient, orgId: string, userId: s
   return { ...(balances.get(userId) ?? NO_POINTS), history, recent }
 }
 
-/** The store's items. `extrasReady` false = migration 202612230100 is not applied (no photo / stock columns yet). */
-async function loadItems(admin: SupabaseClient, orgId: string): Promise<{ items: StoreItem[]; extrasReady: boolean }> {
+/** The store's items. `extrasReady` false = migration 202612230100 is not applied (no stock column yet); `photosReady` false = 202612311100 is not. */
+async function loadItems(admin: SupabaseClient, orgId: string): Promise<{ items: StoreItem[]; extrasReady: boolean; photosReady: boolean }> {
   const db = orgDb(admin, orgId)
   const read = (cols: string) => db.from('sisu_store_items').select(cols).order('points', { ascending: true }).order('name', { ascending: true })
   let extrasReady = true
-  let { data, error } = await read(`${ITEM_COLS}, image_url, stock`)
+  let photosReady = true
+  let { data, error } = await read(`${ITEM_COLS}, image_url, stock, photo_path`)
+  if (error && isMissingColumn(error, 'photo_path')) {
+    photosReady = false
+    ;({ data, error } = await read(`${ITEM_COLS}, image_url, stock`))
+  }
   if (error && (isMissingColumn(error, 'image_url') || isMissingColumn(error, 'stock'))) {
     extrasReady = false
+    photosReady = false
     ;({ data, error } = await read(ITEM_COLS))
   }
   if (error) throw new Error(error.message)
-  const items = ((data ?? []) as StoreItem[]).map((i) => ({ ...i, image_url: safePhotoUrl(i.image_url), stock: i.stock ?? null, left: null as number | null }))
+  const items = ((data ?? []) as Array<StoreItem & { photo_path?: string | null }>).map(({ photo_path, ...i }) => ({ ...i, image_url: photoHref(STORE_ITEM_PHOTO, orgId, i.id, photo_path) ?? safePhotoUrl(i.image_url), stock: i.stock ?? null, left: null as number | null }))
   const limited = items.filter((i) => i.stock !== null)
   if (limited.length) {
     const used = await usedStock(admin, orgId, limited.map((i) => i.id))
     for (const i of limited) i.left = Math.max(0, (i.stock as number) - (used.get(i.id) ?? 0))
   }
-  return { items, extrasReady }
+  return { items, extrasReady, photosReady }
 }
 
 async function usedStock(admin: SupabaseClient, orgId: string, itemIds: string[]): Promise<Map<string, number>> {
@@ -301,7 +308,7 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
   if (!(await contestsAvailable(admin, orgId))) return { available: false as const, message: CONTESTS_UNAVAILABLE }
   const db = orgDb(admin, orgId)
   const zone = await orgZone(admin, orgId)
-  const [{ items, extrasReady }, openRes, doneRes, { ledger, balances }, comp] = await Promise.all([
+  const [{ items, extrasReady, photosReady }, openRes, doneRes, { ledger, balances }, comp] = await Promise.all([
     loadItems(admin, orgId),
     // The queue list (display only); balances never come from it.
     db.from('sisu_prize_redemptions').select(REDEMPTION_COLS).in('status', ['requested', 'approved']).order('requested_at', { ascending: true }).limit(200),
@@ -355,6 +362,7 @@ export async function loadStoreManage(admin: SupabaseClient, orgId: string, acto
     timeZone: zone,
     canRunStore: mayRunStore(actor),
     extrasReady,
+    photosReady,
   }
 }
 
