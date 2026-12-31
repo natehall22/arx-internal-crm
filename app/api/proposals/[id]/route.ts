@@ -1,25 +1,18 @@
-import { satellitePhotoHidden } from '@/lib/lead-map-pin'
 import { lockedQuoteError } from '@/lib/contracts/terms'
-import { readSalesTaxSettings, readStoredTaxLines } from '@/lib/sales-tax'
 import { NextRequest, NextResponse } from 'next/server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { loadQuoteContext, zeroQuoteProblem } from '@/lib/quotes/load'
-import { quoteColor, settingsOfRow } from '@/lib/company-look'
-import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
-import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
-import { approvalAuthorizesWork, resolveOrgProfile } from '@/lib/org-profile'
-import { resolveProposalContent } from '@/lib/proposal-content'
 import { createClient } from '@supabase/supabase-js'
+import { loadProposalPageData, stripFinancingSensitiveFields } from '@/lib/proposal-page-data'
 import { PROPOSAL_DELETE_PRIVILEGED_ROLES } from '@/lib/proposal-delete-access'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { soldDealPin } from '@/lib/deal-own-pin'
-import { orgLogoHref } from '@/lib/files/files-object'
 
 export const dynamic = 'force-dynamic'
 
@@ -82,19 +75,6 @@ function normalizeText(value?: string | null) {
 /** What the rep is told when "Mark as presented or sent" finds the quote already moved on. */
 const ALREADY_MOVED: Record<string, string> = { accepted: 'Already approved', declined: 'Already declined', viewed: 'Already sent, and the customer opened it', sent: 'Already marked as sent', expired: 'This quote has expired' }
 
-const PRIVILEGED_FINANCING_ROLES = ['admin', 'operations', 'owner']
-
-function stripFinancingSensitiveFields<T extends Record<string, unknown>>(
-  proposal: T,
-  role: string | undefined
-): T {
-  if (PRIVILEGED_FINANCING_ROLES.includes(role || '')) return proposal
-  const next = { ...proposal }
-  delete next.dealer_fee_percent
-  delete next.dealer_fee_amount
-  return next as T
-}
-
 // GET - Get a single proposal with all details
 export async function GET(
   request: NextRequest,
@@ -132,101 +112,9 @@ export async function GET(
     }
     if (await proposalHiddenFrom(adminClient, profile, params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    // Get proposal with creator info
-    const { data: proposal, error: proposalError } = await adminClient
-      .from('proposals')
-      .select('*, users:created_by(full_name, email, phone)')
-      .eq('id', params.id)
-      .eq('org_id', profile.org_id)
-      .single()
-
-    if (proposalError || !proposal) {
-      return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
-    }
-
-    const proposalForClient = stripFinancingSensitiveFields(
-      proposal as Record<string, unknown>,
-      profile.role
-    )
-
-    // Asked now so it runs beside the reads below; short, so the page does not wait on the map.
-    const satelliteHidden = satellitePhotoHidden(proposal.customer_address, proposal.cover_image_url)
-
-    // Get company info
-    const { data: company } = await adminClient
-      .from('orgs')
-      .select(`${ORG_BRAND_COLUMNS}, logo_url, settings`)
-      .eq('id', profile.org_id)
-      .single()
-
-    // Get line items
-    const { data: lineItems } = await adminClient
-      .from('proposal_line_items')
-      .select('*')
-      .eq('proposal_id', params.id)
-      .order('sort_order')
-
-    // Get measurement data if opportunity exists
-    let measurement = null
-    if (proposal.opportunity_id) {
-      const { data: measurementData } = await adminClient
-        .from('roof_measurements')
-        .select('*')
-        .eq('opportunity_id', proposal.opportunity_id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-
-      measurement = measurementData
-    }
-
-    // This quote's own sale agreements: a signed one, else one still out for signature (voided ones are not read).
-    const { data: saleAgreements } = await adminClient
-      .from('order_form_contracts')
-      .select('id, status, pdf_url')
-      .eq('org_id', profile.org_id)
-      .eq('proposal_id', params.id)
-      .in('agreement_type', SALE_AGREEMENT_TYPES)
-      .in('status', ['completed', 'pending_customer'])
-      .order('created_at', { ascending: false })
-      .limit(20)
-    const agreements = (saleAgreements ?? []) as Array<{ status: string; pdf_url: string | null }>
-    const signedSaleAgreement = agreements.find((a) => a.status === 'completed')
-    const waitingAgreement = signedSaleAgreement ? null : agreements.find((a) => a.status === 'pending_customer')
-
-    const companyBrand = company ? resolveOrgBrand(company) : null
-    const orgProfile = resolveOrgProfile(company?.settings)
-    // The PDF's note is saved with the copy that goes out, so an unreadable switch is never guessed (one retry, then the page asks for a
-    // reload). A company with built-in contracts never reads it.
-    let approvalAuthorizes = false
-    if (companyBrand && approvalAuthorizesWork(orgProfile, true, usesOriginalCompanyAssets(companyBrand))) {
-      const read = () => readOrgFeatureSettings(adminClient, profile.org_id)
-      const switches = await read().catch(read).catch(() => null)
-      if (!switches) return NextResponse.json({ error: 'Could not load this just now. Please reload the page.' }, { status: 503 })
-      approvalAuthorizes = resolveOrgFeatures(switches, switches.entitlements).quoteApproval
-    }
-
-    return NextResponse.json({
-      // Sales tax switched off and none on this quote: no "Sales tax (exempt)" row on the page or PDF.
-      proposal: readSalesTaxSettings(company?.settings)?.enabled === false && !readStoredTaxLines(proposalForClient.tax_lines)?.length ? { ...proposalForClient, tax_exempt: false } : proposalForClient,
-      lineItems: lineItems || [],
-      satelliteHidden: await satelliteHidden,
-      // Logo as a link through the public logo route (the browser PDF builder fetches it), never a `files` public URL.
-      // `settings` is read only to find an older logo value; never send it to the browser.
-      // orgs has no website column: the website comes from the org brand (lib/org-brand, settings.brand → default).
-      company: company
-        ? { ...omitSettings(company), website: companyBrand?.website, ...(readSalesTaxSettings(company.settings)?.enabled === false ? { sales_tax_off: true } : {}), short_name: companyBrand?.shortName, original: companyBrand ? usesOriginalCompanyAssets(companyBrand) : false, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
-        : company,
-      rep: proposalForClient.users,
-      measurement,
-      // The words on the PDF's cover / process / why-us pages, resolved once here (lib/proposal-content.ts) so the snapshot holds what was shown.
-      content: resolveProposalContent(company, orgProfile, { approvalAuthorizes }),
-      quoteColor: quoteColor(settingsOfRow(company)),
-      has_completed_installation_contract: Boolean(signedSaleAgreement),
-      agreement: signedSaleAgreement ? { state: 'signed', pdfUrl: signedSaleAgreement.pdf_url } : waitingAgreement ? { state: 'waiting', pdfUrl: null } : null,
-      role: profile.role,
-      current_user_id: user.id,
-    })
+    const loaded = await loadProposalPageData(adminClient, profile, params.id)
+    if (!loaded.ok) return NextResponse.json({ error: loaded.error }, { status: loaded.status })
+    return NextResponse.json({ ...loaded.data, role: profile.role, current_user_id: user.id })
   } catch (error) {
     console.error('Proposal detail API error:', error)
     return NextResponse.json({ 
@@ -590,9 +478,4 @@ export async function DELETE(
       error: error instanceof Error ? error.message : 'Failed to delete proposal' 
     }, { status: 500 })
   }
-}
-
-function omitSettings<T extends { settings?: unknown }>(row: T): Omit<T, 'settings'> {
-  const { settings: _settings, ...rest } = row
-  return rest
 }

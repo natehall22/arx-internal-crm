@@ -25,6 +25,8 @@ export type UpdatesViewer = {
   /** The company has the late-job roll and roll counts (`lateRolls`). */
   rollsOn: boolean
   customerRecords: boolean
+  /** The company sends quote links customers approve online (`quoteApproval`). */
+  quoteLinks: boolean
   /** Their home screen offers "New quote". */
   newQuote: boolean
   /** Starter reports they may run (lib/reporting/offered.ts); empty without report access. */
@@ -74,6 +76,24 @@ const SCHEDULE_PICTURE: UpdatePictureSpec = {
 
 /** Newest first; updates of one day show in this order. */
 export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
+  {
+    id: 'email-proposal',
+    date: '2026-12-31',
+    kind: 'feature',
+    headline: 'Email a proposal with its PDF.',
+    sentence: 'Open one and tap the email button. Replies come to you, and the deal keeps a note of who it went to.',
+    href: '/opportunities',
+    linkLabel: 'Open deals',
+    for: (v) => !v.quoteLinks && !v.fieldRole && !v.crewOnly && v.pages.has('/opportunities'),
+    picture: {
+      art: 'list',
+      title: 'Email proposal',
+      rows: [
+        { label: 'To', note: 'sam@example.com' },
+        { label: 'Attached PDF', note: 'P-1001_Sam_Sample.pdf' },
+      ],
+    },
+  },
   {
     id: 'roll-late-job',
     date: '2026-12-31',

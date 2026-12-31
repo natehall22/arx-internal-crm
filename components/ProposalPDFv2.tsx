@@ -1,5 +1,4 @@
-'use client'
-
+// No 'use client': the browser download and the server's emailed copy (lib/quotes/email-proposal.ts) both render this.
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer'
 import { DEFAULT_ORG_BRAND } from '@/lib/org-brand'
 import {

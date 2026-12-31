@@ -20,11 +20,12 @@ import { companyAsksForCard } from '@/lib/online-payments/door-card'
 import { loadEmailLogo } from '@/lib/email-logo'
 import { saveCardLinkFor, type QuotePlanResult } from '@/lib/quotes/recurring-plans'
 
-export type SendResult = { ok: true } | { ok: false; error: string }
+/** `unknown` = the mail server never answered, so it may have gone out. */
+export type SendResult = { ok: true } | { ok: false; error: string; unknown?: boolean }
 
 type Attachment = { filename: string; content: Buffer; contentType: string }
 
-async function send(admin: SupabaseClient, orgId: string, to: string, build: (company: ReturnType<typeof companyIdentity>['company']) => { subject: string; heading: string; paragraphs: string[]; rows?: Array<{ label: string; value: string }>; button?: { label: string; href: string } | null; footnote?: string }, attachments: Attachment[] = []): Promise<SendResult> {
+async function send(admin: SupabaseClient, orgId: string, to: string, build: (company: ReturnType<typeof companyIdentity>['company']) => { subject: string; heading: string; paragraphs: string[]; rows?: Array<{ label: string; value: string }>; button?: { label: string; href: string } | null; footnote?: string }, attachments: Attachment[] = [], replyTo: string | null = null): Promise<SendResult> {
   const addr = normalizeEmail(to)
   if (!addr) return { ok: false, error: 'This customer has no usable email address.' }
   if (!emailChannel.available()) return { ok: false, error: 'Email is not set up on this server.' }
@@ -37,8 +38,8 @@ async function send(admin: SupabaseClient, orgId: string, to: string, build: (co
   const m = build(id.company)
   const { html, text } = renderCustomerEmail({ company: id.company, heading: m.heading, paragraphs: m.paragraphs, rows: m.rows, button: m.button, footnote: m.footnote, preheader: m.paragraphs[0] })
   const domain = id.from.address.split('@')[1] ?? 'localhost'
-  const out = await emailChannel.send(addr, { subject: m.subject, html, text, sms: '' }, { orgId, from: id.from, replyTo: id.company.email || null, messageId: `<quote-${randomUUID()}@${domain}>`, unsubscribeUrl: null, unsubscribePostUrl: null, ...(attachments.length ? { attachments } : {}) })
-  return out.ok ? { ok: true } : { ok: false, error: out.error }
+  const out = await emailChannel.send(addr, { subject: m.subject, html, text, sms: '' }, { orgId, from: id.from, replyTo: replyTo || id.company.email || null, messageId: `<quote-${randomUUID()}@${domain}>`, unsubscribeUrl: null, unsubscribePostUrl: null, ...(attachments.length ? { attachments } : {}) })
+  return out.ok ? { ok: true } : { ok: false, error: out.error, ...(out.unknown ? { unknown: true } : {}) }
 }
 
 function hi(name: string | null | undefined): string {
@@ -59,6 +60,23 @@ export async function sendQuoteLinkEmail(
     button: { label: `View and approve`, href: a.url },
     footnote: `This link works until ${exp}. Questions? Just reply to this email${c.phone ? ` or call ${c.phone}` : ''}.`,
   }))
+}
+
+/**
+ * A proposal emailed with its PDF (companies without online approval). The words are the rep's own, plain text; the layout
+ * escapes them. Replies go to the rep, else the company.
+ */
+export async function sendProposalPdfEmail(
+  admin: SupabaseClient,
+  orgId: string,
+  a: { to: string; message: string; proposalWord: string; pdf: Buffer; filename: string; replyTo: string | null }
+): Promise<SendResult> {
+  const word = a.proposalWord.toLowerCase()
+  return send(admin, orgId, a.to, (c) => ({
+    subject: `Your ${word} from ${c.name}`,
+    heading: `Your ${word} is attached`,
+    paragraphs: a.message.split(/\n{2,}/),
+  }), [{ filename: a.filename, content: a.pdf, contentType: 'application/pdf' }], a.replyTo)
 }
 
 export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: string, approval: ApprovalRow, to: string, pageUrl: string | null, copyUrl: string | null = null, plans: QuotePlanResult[] = [], attachments: Attachment[] = []): Promise<boolean> {

@@ -2585,6 +2585,14 @@ const SCREENS: Screen[] = [
     await p.route('**/api/opportunities/opp-harness/sale-credit', (route) => route.fulfill(json({ closerUserId: 'u1', setterUserId: '', isSelfGenerated: false, locked: false, canChange: true })))
     await p.route('**/api/users', (route) => route.fulfill(json({ users: [{ id: 'u1', full_name: 'Sam Closer' }, { id: 'u2', full_name: 'Riley Setter' }] })))
   } },
+  { name: 'proposal-email', path: '/dev-harness/proposal-email/harness-proposal', ready: 'text=Quote summary', mock: async (p) => {
+    const proposal = { id: 'harness-proposal', proposal_number: 'P-01001', customer_name: 'Sam Sample', customer_email: 'sam.sample.with.a.rather.long.address@example.test', customer_phone: '(704) 555-0100', customer_address: '12 Example Street, Concord NC', title: 'Roof replacement', status: 'draft', subtotal: 14200, discount_amount: 0, discount_percent: 0, tax_rate: 0, tax_amount: 0, total: 14200, financing_available: false, created_at: '2026-12-30T15:00:00Z', sent_at: null, opportunity_id: 'opp-harness', project_id: null, cover_image_url: null, inspection_notes: [] }
+    await p.route('**/api/proposals/harness-proposal', (route) => route.fulfill(json({ proposal, lineItems: [], company: { name: 'Example Exteriors', original: true }, measurement: null, content: null, rep: { full_name: 'Riley Rep' }, satelliteHidden: true, has_completed_installation_contract: false, agreement: null, role: 'admin', current_user_id: 'u1' })))
+    await p.route('**/api/proposals/harness-proposal/email', (route) => route.fulfill(json({ ok: true, canEmail: true, to: proposal.customer_email, seen: 0, last: null, filename: 'P-01001_Sam_Sample.pdf', message: 'Hi Sam,\n\nYour proposal is attached. Reply to this email with any questions.\n\nThank you,\nRiley Rep', problem: null })))
+  }, states: [{ name: 'sheet', run: async (p) => {
+    await p.locator('button:visible', { hasText: 'Email proposal' }).first().click()
+    await p.waitForSelector('[data-testid="email-attachment"]')
+  } }] },
   { name: 'proposal-snapshot-history', path: '/dev-harness/proposal-snapshot-history', ready: 'text=History: versions shown to the customer', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/snapshots**', (route) => route.fulfill(json({ snapshots: [
       { id: 's1', reason: 'pdf', createdAt: '2026-11-12T15:00:00.000Z', createdBy: 'u1', createdByName: 'Sam Closer with a rather long display name', total: 18432.5 },
