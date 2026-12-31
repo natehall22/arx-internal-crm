@@ -1,6 +1,6 @@
 # Multi-company: brand, host fence, org scope, plans, profiles, support access
 
-> Read this when you touch: `lib/auth.ts`, `middleware.ts`, `lib/company-host.ts`, `lib/org-*.ts`, `lib/supabase/org-db.ts`, `lib/industry-profiles.ts`, `lib/org-profile*.ts`, `lib/org-features.ts`, `lib/org-settings.ts`, `lib/support/`, `app/support/`, `lib/company-seed.ts`, `lib/demo-org.ts`, any `.from()` on a company table, any brand / time zone / address / host literal.
+> Read this when you touch: `lib/auth.ts`, `middleware.ts`, `lib/company-host.ts`, `lib/org-*.ts`, `lib/supabase/org-db.ts`, `lib/industry-profiles.ts`, `lib/org-profile*.ts`, `lib/org-features.ts`, `lib/org-settings.ts`, `lib/support/`, `app/support/`, `lib/company-seed.ts`, `lib/demo-org.ts`, `lib/hq/`, `app/hq/`, any `.from()` on a company table, any brand / time zone / address / host literal.
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
@@ -63,3 +63,11 @@ Layers: core → **industry profile** → company settings → roles/people. Def
 ## Demo company
 
 - **Demo company (2026-11-11).** `orgs.is_demo` (service-role only) marks the one fictional sales-demo org built by `npm run seed:company -- --demo`. `--reset` wipes ONLY a flagged org (`resetDemoOrg` + SQL `demo_reset_org`, dry-run by default; break-in test `lib/__tests__/demo-reset-breakin.test.ts`). Demo orgs never send real email/SMS (logged only), use Stripe test keys, a read-only AI connector, and no QuickBooks/Telnyx. Every send names its sending org: `getMailTransport(orgId)` (`lib/setter-email.ts`) is the ONE SMTP door and `isDemoSenderOrg` / `demoStatusOf` (`lib/demo-org.ts`) the one demo check (unknown status throws; a test fails on any org-less call). Tour: `docs/demo-walkthrough.md`.
+
+## HQ: the product owners' own address (2026-12-30, Nathan: "the CRM that runs the CRMs")
+
+- `hq.<APP_BASE_DOMAIN>` is where the owners of the product run it: customers, setup, check-in calls, new people. It is no company. **Off unless env `HQ_PEOPLE` names people** (auth user ids, comma separated; read only by `lib/hq/host.ts`), and never on a copy pinned with `DEPLOYMENT_ORG_ID`. `hq` is a reserved web name.
+- **On that address only HQ answers** (`lib/hq/middleware.ts`, called first in `middleware.ts`; null everywhere else). HQ pages and routes are "not found" on every company's address. `lib/__tests__/hq-host.test.ts` compares every company answer with HQ off and on.
+- **One gate, `lib/hq/access.ts`** (`requireHqPage` / `requireHqApi`), never `requireAuth`: HQ address, a confirmed cookie session, named in `HQ_PEOPLE`, an account with **no `users` row** (a company's admins can reset their own people's sign-in, so a company account can never be an HQ account), and two-step passed in this session, always. A new HQ page or route is picked up by `hq-access.test.ts` by itself.
+- **HQ sees account facts only.** `lib/hq/facts.ts` is the one file that reads company tables, a fixed list of columns (`hq-isolation.test.ts`). Never a customer, job, amount, message, file, or a person's name, email or phone. More = support access, which the company turns on.
+- HQ writes only its own tables (`hq_accounts`, `hq_notes`, `hq_people_requests`; migration `202612300900`, NOT applied; "not set up yet" without it), through `lib/hq/store.ts`. It never makes, changes, pauses or deletes a company: plans stay in `/support`, companies in `npm run seed:company`, bills outside the CRM.
