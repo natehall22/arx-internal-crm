@@ -79,6 +79,12 @@ export interface ReportDoc {
   addedAfterPdf?: Record<string, string>
   /** New reports: the summary page is dated with the day the PDF is built. */
   dateOnBuild?: true
+  /** The photos that get a full page each; the rest of the sorted ones go in the small-photo appendix. None = every photo full page. */
+  starred?: string[]
+  /** 'compact' = no divider pages. New reports; a report saved before keeps its pages until a photo is starred. */
+  layout?: 'compact'
+  /** photoId -> what the phone noticed: h = picture fingerprint (look-alikes), soft = looks blurry. */
+  flags?: Record<string, { h?: string; soft?: boolean }>
 }
 
 export interface ReportPhotoMeta {
@@ -150,6 +156,7 @@ export function seedReportDoc(prefill: SeedPrefill = {}, brand: OrgBrand = resol
     },
     guide: { include: true },
     dateOnBuild: true,
+    layout: 'compact',
     sections: [
       { id: uid(), dividerTitle: 'OVERVIEW', dividerSubtitle: '', headerLabel: 'OVERVIEW', photoIds: [] },
       { id: uid(), dividerTitle: 'FRONT', dividerSubtitle: '', headerLabel: 'FRONT', photoIds: [] },
@@ -218,6 +225,10 @@ export function normalizeReportDoc(raw: unknown, prefill: SeedPrefill = {}, bran
     takenAt: o.takenAt && typeof o.takenAt === 'object' ? o.takenAt : {},
     ...(o.addedAfterPdf && typeof o.addedAfterPdf === 'object' ? { addedAfterPdf: o.addedAfterPdf } : {}),
     ...(o.dateOnBuild ? { dateOnBuild: true as const } : {}),
+    // Added only when saved: a report from before them must open (and rebuild) as it was.
+    ...(Array.isArray(o.starred) ? { starred: o.starred } : {}),
+    ...(o.layout === 'compact' ? { layout: o.layout } : {}),
+    ...(o.flags && typeof o.flags === 'object' ? { flags: o.flags } : {}),
   }
 }
 
@@ -252,6 +263,16 @@ export function reportSlug(doc: ReportDoc, companyShortName: string, timeZone: s
 /** Original photos stay at least this long after the report's last change. */
 export const REPORT_PHOTO_RETENTION_DAYS = 30
 
+/** The newer layout: no divider pages, starred photos full size and the rest in an appendix. */
+export const isCompact = (doc: Partial<ReportDoc>): boolean => doc.layout === 'compact' || !!doc.starred?.length
+
+/** The photos the PDF's pages after the cover hold, in order. The older layout leaves the cover photo out of them. */
+export function bodyPhotoIds(doc: Partial<ReportDoc>): string[] {
+  const hero = doc.cover?.heroPhotoId ?? null
+  const compact = isCompact(doc)
+  return (doc.sections ?? []).flatMap((s) => s?.photoIds ?? []).filter((id) => compact || id !== hero)
+}
+
 /** The folder of a PDF says which saved version of the report it was built from ("" = not known; then its photos are never deleted). */
 export const pdfVersionFolder = (docUpdatedAt: unknown): string => {
   const ms = typeof docUpdatedAt === 'string' ? Date.parse(docUpdatedAt) : NaN
@@ -271,11 +292,11 @@ export function photosInSavedPdf<P extends { id: string }>(
   const version = pdfVersionFolder(report.doc_updated_at)
   if (!version || !report.pdf_photo_count || !report.pdf_storage_path?.includes(`/pdf/${version}`)) return []
   const doc = (report.doc ?? {}) as Partial<ReportDoc>
-  const hero = doc.cover?.heroPhotoId ?? null
-  const placed = (doc.sections ?? []).flatMap((s) => s?.photoIds ?? []).filter((id) => id !== hero)
+  const placed = bodyPhotoIds(doc)
   if (placed.length !== report.pdf_photo_count) return []
   const inPdf = new Set(placed)
-  return photos.filter((p) => inPdf.has(p.id))
+  // The cover photo's original stays, whatever page it is also on.
+  return photos.filter((p) => inPdf.has(p.id) && p.id !== doc.cover?.heroPhotoId)
 }
 
 /** A page left open on an older version sends a doc without the newer fields: what is saved stays. */
@@ -285,6 +306,9 @@ export function keepUnsentFields(sent: object, next: ReportDoc, stored: unknown)
   if (!('takenAt' in sent) && before.takenAt) kept.takenAt = before.takenAt
   if (!('addedAfterPdf' in sent) && before.addedAfterPdf) kept.addedAfterPdf = before.addedAfterPdf
   if (!('dateOnBuild' in sent) && before.dateOnBuild) kept.dateOnBuild = true
+  if (!('starred' in sent) && before.starred) kept.starred = before.starred
+  if (!('layout' in sent) && before.layout) kept.layout = before.layout
+  if (!('flags' in sent) && before.flags) kept.flags = before.flags
   return kept
 }
 

@@ -3,6 +3,7 @@
  * Same pipeline as the standalone builder: HEIC → JPEG, downscale to 1280px, q0.8,
  * rotation baked only at PDF export time.
  */
+import { BLURRY_UNDER, blurScore, fingerprint } from './photo-flags'
 import { readTakenAt } from './photo-meta'
 
 export interface ProcessedPhoto {
@@ -11,6 +12,7 @@ export interface ProcessedPhoto {
   height: number
   /** Date taken, read before the picture is redrawn (the redraw keeps no metadata, so no GPS either). */
   takenAt?: string | null
+  flags?: { h?: string; soft?: boolean }
 }
 
 function loadImageFromBlob(blob: Blob): Promise<{ im: HTMLImageElement; url: string }> {
@@ -64,6 +66,34 @@ export function renderToJpeg(
   return { bytes: b64ToBytes(dataUrl.split(',')[1]), width: cw, height: ch }
 }
 
+/** The picture drawn small and gray (luma), or null where a canvas can't be read back. */
+function gray(im: HTMLImageElement, width: number, height: number): number[] | null {
+  const cv = document.createElement('canvas')
+  cv.width = width
+  cv.height = height
+  const ctx = cv.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(im, 0, 0, width, height)
+  const d = ctx.getImageData(0, 0, width, height).data
+  const out = new Array<number>(width * height)
+  for (let i = 0; i < out.length; i++) out[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]
+  return out
+}
+
+/** Warnings for the sorting screen. Best effort: a failure says nothing. */
+function flagsOf(im: HTMLImageElement): ProcessedPhoto['flags'] {
+  try {
+    const print = gray(im, 9, 8)
+    const w = 320
+    const h = Math.max(3, Math.round((w * (im.naturalHeight || im.height)) / (im.naturalWidth || im.width)))
+    const big = gray(im, w, h)
+    if (!print || !big) return undefined
+    return { h: fingerprint(print), ...(blurScore(big, w, h) < BLURRY_UNDER ? { soft: true } : {}) }
+  } catch {
+    return undefined
+  }
+}
+
 /** File (JPEG/PNG/HEIC/…) → compressed JPEG ready for upload + embedding. */
 export async function processFile(file: File): Promise<ProcessedPhoto> {
   let blob: Blob = file
@@ -81,7 +111,7 @@ export async function processFile(file: File): Promise<ProcessedPhoto> {
   }
   const { im, url } = await loadImageFromBlob(blob)
   try {
-    return { ...renderToJpeg(im, 0, 1280, 0.8), takenAt }
+    return { ...renderToJpeg(im, 0, 1280, 0.8), takenAt, flags: flagsOf(im) }
   } finally {
     URL.revokeObjectURL(url)
   }

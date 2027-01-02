@@ -14,6 +14,7 @@ import {
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, roofSectionsAvailable } from '@/lib/org-profile'
+import { reportColors } from '@/lib/inspection-report/colors'
 import ReportBuilder from '@/components/inspection-report/ReportBuilder'
 
 // Full-screen phone-first builder (no CRM nav chrome — the rep is on a roof).
@@ -58,6 +59,7 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
   ])
   customerEmail = custRes.data?.email || leadRes.data?.email || null
   const brand = await getOrgBrand(admin, profile.org_id)
+  const { data: org } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
 
   return (
     <ReportBuilder
@@ -78,6 +80,7 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
       customerEmail={customerEmail}
       companyShortName={brand.shortName}
       useBundledLogo={usesOriginalCompanyAssets(brand)}
+      colors={reportColors(org?.settings, usesOriginalCompanyAssets(brand))}
     />
   )
 }

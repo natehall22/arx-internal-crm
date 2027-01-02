@@ -599,3 +599,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-31 · A new icon or decoration in a shared part reaches paper too: give it `print:hidden` and test it.
 - 2026-12-31 · A rule that reads a date change also reads its Undo. Run every Undo through the rule in both directions (later then back, earlier then back), plus past → past; an Undo that goes later looked like a roll and added one to the job.
 - 2026-12-31 · When a feature goes behind a switch, compare every shared helper's callers with main while it is OFF: a widened `canRollTrade` changed a second route nobody had gated.
+- 2026-12-31 · A "while there is a free place, start a worker" loop froze the page: a worker with nothing to take gave its place back before the loop checked again. Start one per waiting item, and run a new screen in a real browser before calling it built (the tests had not been run on it).

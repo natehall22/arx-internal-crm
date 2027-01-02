@@ -7,10 +7,15 @@ const mockNotify = jest.fn()
 const mockProcess = jest.fn()
 const mockUpload = jest.fn((..._a: unknown[]) => Promise.resolve({ ok: true, status: 200 }))
 let mockPending: unknown[] = []
+const mockStash = jest.fn(() => Promise.resolve())
 jest.mock('@/components/ui/toast', () => ({ toast: (m: string) => mockNotify(m) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 jest.mock('@/components/AddressAutocomplete', () => ({ __esModule: true, default: () => null }))
-jest.mock('@/components/PhotoLightbox', () => ({ __esModule: true, default: () => null }))
+// the viewer shows its footer for the open photo, which is all these tests need of it
+jest.mock('@/components/PhotoLightbox', () => ({
+  __esModule: true,
+  default: (p: { open: boolean; index: number; photos: { id: string }[]; footer: (e: { id: string }) => React.ReactNode }) => (p.open ? <div>{p.footer(p.photos[p.index])}</div> : null),
+}))
 jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgTimeZone: () => 'America/New_York' }))
 let mockViewer = 'ana'
 jest.mock('@/lib/canvass-device', () => ({ pageViewerId: () => mockViewer }))
@@ -19,7 +24,7 @@ jest.mock('@/lib/inspection-report/image-client', () => ({ processFile: (f: File
 jest.mock('@/lib/inspection-report/pending-store', () => ({
   listPendingPhotos: async () => mockPending,
   removePendingPhoto: async () => {},
-  stashPendingPhoto: async () => {},
+  stashPendingPhoto: () => mockStash(),
   uploadReportPhoto: (...a: unknown[]) => mockUpload(...a),
 }))
 
@@ -58,7 +63,8 @@ it('the first photo is uploading while the second is still being read', async ()
     .mockImplementationOnce(() => new Promise(() => {}))
   const { container } = show(seed, null)
   const input = container.querySelector('input[type=file][multiple]') as HTMLInputElement
-  await act(async () => { fireEvent.change(input, { target: { files: [new File(['a'], 'a.jpg'), new File(['b'], 'b.jpg')] } }) })
+  expect(input).toBeTruthy()
+  await act(async () => { fireEvent.change(input, { target: { files: [new File(['a'], 'a.jpg', { type: 'image/jpeg' }), new File(['b'], 'b.jpg', { type: 'image/jpeg' })] } }) })
   await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1))
 })
 
@@ -67,8 +73,15 @@ it('photos and words typed offline come back on their side with their caption', 
   localStorage.setItem('arx-report-draft:ana:r:old', JSON.stringify({ baseDoc: seed, doc: typed, sent: [] }))
   mockPending = [{ photoId: 'p1', bytes: new Uint8Array([1]), width: 1, height: 1 }]
   show(seed, null)
-  expect(await screen.findByDisplayValue('Front slope, north end')).toBeTruthy()
-  expect(screen.queryByText(/Unsorted/)).toBeNull()
+  await waitFor(() => expect(screen.getByTestId('photo-count').textContent).toBe('1 photo: all sorted'))
+  await waitFor(
+    () => {
+      const saved = (global.fetch as jest.Mock).mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).doc)
+      expect(saved[saved.length - 1]?.captions.p1).toBe('Front slope, north end')
+      expect(saved[saved.length - 1]?.sections[1].photoIds).toEqual(['p1'])
+    },
+    { timeout: 4000 }
+  )
 })
 
 const patched = () => (global.fetch as jest.Mock).mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).doc as ReportDoc)
@@ -95,14 +108,14 @@ it('words that lost to someone else are shown to copy, and kept until the person
   expect(localStorage.getItem('arx-report-kept:ana:r')).toBeNull()
 })
 
-it('reordering or deleting a section cannot get round the rebuild block', async () => {
+it('reordering or deleting a side cannot get round the rebuild block', async () => {
   show(withPhotos(['a', 'cleaned', 'b']), BASE, ['a', 'b'])
-  fireEvent.click(screen.getAllByText('More…')[0])
-  fireEvent.click(screen.getByText('↓ Later'))
+  fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }))
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[1].photoIds).toEqual(['b', 'cleaned', 'a'])
-  fireEvent.click(screen.getAllByText('Edit')[1])
-  await act(async () => { fireEvent.click(screen.getByText('Delete', { selector: 'button.ml-auto.px-3' })) })
+  fireEvent.click(screen.getByRole('button', { name: 'Front options' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete this side' })) })
   await act(async () => { fireEvent.click(screen.getByText('Rebuild PDF')) })
   expect(mockNotify.mock.calls.pop()?.[0]).toMatch(/1 photo in this report can no longer be opened/)
 })
@@ -116,3 +129,37 @@ it('a photo added after the PDF that never uploaded can be cleared, and only tha
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[1].photoIds).toEqual(['a', 'cleaned'])
 })
+
+it('photos dragged onto a side move there', async () => {
+  show({ ...seed, unsorted: ['a', 'b'] }, null, ['a', 'b'])
+  const dataTransfer = { types: ['application/x-report-photos'], files: [], getData: () => JSON.stringify(['a', 'b']) }
+  await act(async () => { fireEvent.drop(screen.getByTestId('side-2'), { dataTransfer }) })
+  expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: all sorted')
+  await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
+  expect(patched().pop()!.sections[2].photoIds).toEqual(['a', 'b'])
+})
+
+it('photos still being read are counted, warn on leaving, and hold a conflict reload', async () => {
+  let release: () => void = () => {}
+  mockProcess.mockImplementation((f: File) => (f.name === 'b.jpg' ? new Promise((r) => { release = () => r({ bytes: new Uint8Array(1), width: 1, height: 1 }) }) : Promise.resolve({ bytes: new Uint8Array(1), width: 1, height: 1 })))
+  global.fetch = jest.fn(async (_u: string, o?: { method?: string }) => ({ ok: o?.method !== 'PATCH', status: o?.method === 'PATCH' ? 409 : 200, json: async () => ({ report: { doc: { ...seed, footerLine: 'theirs' }, doc_updated_at: 'x' } }) })) as never
+  show(seed, null)
+  const file = (n: string) => new File(['x'], n, { type: 'image/jpeg' })
+  await act(async () => { fireEvent.change(screen.getByLabelText('Camera'), { target: { files: [file('a.jpg'), file('b.jpg')] } }) })
+  expect(screen.getByTestId('photo-count').textContent).toBe('1 photo: 0 sorted, 1 left · reading 1 more')
+  const leave = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leave)
+  expect(leave.defaultPrevented).toBe(true)
+  await waitFor(() => expect(mockNotify).toHaveBeenCalledWith(expect.stringMatching(/reloads once your photos are read/)), { timeout: 4000 })
+  await act(async () => { release() })
+  expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: 0 sorted, 2 left')
+})
+
+it('a phone whose storage never answers still reads the next photo', async () => {
+  mockStash.mockImplementationOnce(() => new Promise<void>(() => {}))
+  mockProcess.mockImplementation(async () => ({ bytes: new Uint8Array(1), width: 1, height: 1 }))
+  show(seed, null)
+  const file = (n: string) => new File(['x'], n, { type: 'image/jpeg' })
+  await act(async () => { fireEvent.change(screen.getByLabelText('Camera'), { target: { files: [file('a.jpg'), file('b.jpg')] } }) })
+  await waitFor(() => expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: 0 sorted, 2 left'), { timeout: 8000 })
+}, 15_000)

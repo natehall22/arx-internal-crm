@@ -19,7 +19,7 @@ const UNDO_CLASSES = {
 /** Inline: the second button outlined (44px tall comes from the Toaster-wide classes). */
 const UNDO_BUTTON_STYLES = { cancelButtonStyle: { border: '1px solid currentColor' } }
 
-export const toast = Object.assign((message: unknown) => sonnerToast(String(message ?? '')), {
+export const toast = Object.assign((message: unknown, opts?: { position: 'bottom-center' }) => sonnerToast(String(message ?? ''), opts), {
   success: (message: unknown) => sonnerToast.success(String(message ?? '')),
   error: (message: unknown) => sonnerToast.error(String(message ?? ''), { id: `err:${String(message ?? '')}`, duration: Infinity, closeButton: true }),
   /** A change that can be taken back: an Undo button for `ms` (default 10 s). Returns the toast id (dismiss it when undone another way). */

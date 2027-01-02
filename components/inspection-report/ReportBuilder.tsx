@@ -1,60 +1,39 @@
 'use client'
-import AddressAutocomplete from '@/components/AddressAutocomplete'
-import { clientLinkBase } from '@/lib/app-url'
-import { toast as notify } from '@/components/ui/toast'
 
 /**
- * Phone-first roof report builder. Ported from the standalone ARX Roof Report Builder,
- * now CRM-native: prefilled from the opportunity, photos + doc autosaved to the server,
- * PDF generated client-side (pdf-lib) and stored for email / share-link delivery.
- *
- * Desire path: the rep's only real work is photos + captions. Everything else is
- * prefilled and collapsed. Uploads queue and retry silently — usable on a roof with
- * one bar of signal; photos upload whenever signal returns.
+ * The roof report builder, phone first. Add every photo at once; they wait in "To sort", grouped by when they were taken; one tap
+ * puts a group on a side. Star the ones that get a full page (the rest go in a small-photo appendix). Words are given to many
+ * photos at once. No photo leaves the count: what is not sorted is always said. Saved as it goes; uploads retry by themselves.
+ * The rules live in lib/inspection-report (sorting, autosave, types); the colors are the company's look.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { uploadToSignedUrl } from '@/lib/supabase/client'
-import {
-  goneFromReport,
-  neverInPdf,
-  ReportDoc,
-  ReportSection,
-  reportSlug,
-  stampLeftOut,
-} from '@/lib/inspection-report/types'
-import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
-import { pageViewerId } from '@/lib/canvass-device'
-import { chipsForSection } from '@/lib/inspection-report/captions'
-import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/lib/inspection-report/pdf'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import PhotoTile, { DRAG_TYPE, StarIcon, type PhotoState } from '@/components/inspection-report/PhotoTile'
+import ReportDetails from '@/components/inspection-report/ReportDetails'
+import SendSheet from '@/components/inspection-report/SendSheet'
+import WordsSheet from '@/components/inspection-report/WordsSheet'
 import PhotoLightbox from '@/components/PhotoLightbox'
-import { processFile, reencodeJpeg } from '@/lib/inspection-report/image-client'
-import {
-  listPendingPhotos,
-  removePendingPhoto,
-  stashPendingPhoto,
-  uploadReportPhoto,
-} from '@/lib/inspection-report/pending-store'
+import { Button, Card, FileDropZone, toast } from '@/components/ui'
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { Button } from '@/components/ui'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { useOrgTimeZone } from '@/hooks/useOrgFeatures'
-import { formatDateLong } from '@/lib/format'
+import { clientLinkBase } from '@/lib/app-url'
+import { pageViewerId } from '@/lib/canvass-device'
+import { cn } from '@/lib/cn'
+import { formatDate, formatDateLong } from '@/lib/format'
+import { withTimeout } from '@/lib/host-handoff'
+import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
+import { chipsForSection } from '@/lib/inspection-report/captions'
+import type { ReportColors } from '@/lib/inspection-report/colors'
+import { processFile, reencodeJpeg } from '@/lib/inspection-report/image-client'
+import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/lib/inspection-report/pdf'
+import { listPendingPhotos, removePendingPhoto, stashPendingPhoto, uploadReportPhoto } from '@/lib/inspection-report/pending-store'
+import { lookAlikes } from '@/lib/inspection-report/photo-flags'
+import { addWords, allPhotoIds, countLine, groupByTime, moveTo, nudge, photoCounts, removePhotos, rotate, setStar, TO_SORT } from '@/lib/inspection-report/sorting'
+import { bodyPhotoIds, goneFromReport, neverInPdf, ReportDoc, ReportSection, reportSlug, stampLeftOut } from '@/lib/inspection-report/types'
 import { todayYmd } from '@/lib/timezone'
-
-const GOLD = '#B0904E'
-const CHARCOAL = '#2B2A28'
-const CREAM = '#F4ECDC'
-const DARKTEXT = '#2c2c2a'
-const LINE = '#e3ddcf'
-
-interface PhotoState {
-  id: string
-  url: string | null // objectURL (local) or signed URL (server)
-  width: number | null
-  height: number | null
-  uploaded: boolean
-  failed: boolean
-}
+import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 interface Props {
   reportId: string
@@ -71,9 +50,18 @@ interface Props {
   companyShortName: string
   /** The bundled report logo is the original company's: only it may print it (other companies get the wordmark). */
   useBundledLogo?: boolean
+  /** The PDF's colors (lib/inspection-report/colors); absent = the original company's. */
+  colors?: ReportColors
 }
 
-const uid = () => Math.random().toString(36).slice(2, 10)
+/** Notices sit above the bottom bar (app/globals.css), never over the header and its count. */
+const notify = (message: string) => toast(message, { position: 'bottom-center' })
+
+/** "LEFT SIDE" reads as "Left" on a button. */
+const sideName = (title: string) => {
+  const t = (title.trim() || 'Untitled').toLowerCase().replace(/ side$/, '')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
 
 export default function ReportBuilder(props: Props) {
   const timeZone = useOrgTimeZone()
@@ -97,24 +85,27 @@ export default function ReportBuilder(props: Props) {
   // The public link's token: "Turn off link" replaces it, and Copy link then copies the new one.
   const [shareToken, setShareToken] = useState(props.shareToken)
   const linkBusy = useRef(false) // armed before the first await: a double tap never turns off two links
-  const [toast, setToast] = useState<string | null>(null)
-  const [coverOpen, setCoverOpen] = useState(true)
-  const [summaryOpen, setSummaryOpen] = useState(false)
-
   // ---- refs for async flows ----
   const docRef = useRef(doc) // moved only by updateDoc, so it is never behind what was typed
-  const photosRef = useRef(photos)
-  photosRef.current = photos
+  const photosRef = useRef(photos) // moved only by setAll, so it is never behind the screen
   const bytesRef = useRef<Map<string, Uint8Array>>(new Map()) // local JPEG bytes (pending + PDF gen cache)
-  const uploadingRef = useRef(false)
+  const workersRef = useRef(0)
+  const claimedRef = useRef<Set<string>>(new Set())
   const lastPdfBytesRef = useRef<Uint8Array | null>(null)
   const deletedRef = useRef<Set<string>>(new Set()) // photos deleted while still in the upload queue
   const [missingIds, setMissingIds] = useState<string[]>([])
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg)
-    setTimeout(() => setToast(null), 3500)
+  const setAll = useCallback((next: Record<string, PhotoState>) => {
+    photosRef.current = next
+    setPhotos(next)
   }, [])
+  const patchPhoto = useCallback(
+    (id: string, patch: Partial<PhotoState>) => {
+      const p = photosRef.current[id]
+      if (p) setAll({ ...photosRef.current, [id]: { ...p, ...patch } })
+    },
+    [setAll]
+  )
 
   // ---------------- autosave (the rules live in lib/inspection-report/autosave) ----------------
   // Words kept on the phone are filed by person, report and tab.
@@ -141,9 +132,14 @@ export default function ReportBuilder(props: Props) {
         },
         onState: setSaveState,
         onConflict: () => {
+          // a reload now would drop the photos not read yet; what is typed meanwhile is kept on the phone
+          if (unreadCount.current) {
+            reloadAfterReading.current = true
+            notify('This report was changed on another device. It reloads once your photos are read.')
+            return
+          }
           notify('This report was changed on another device. Reloading to pick up the latest version.')
-          leavingRef.current = true
-          window.location.reload()
+          reload()
         },
         persist: (draft) => writeDraft(draftKey, draft),
       },
@@ -151,6 +147,12 @@ export default function ReportBuilder(props: Props) {
     )
   )
   const leavingRef = useRef(false)
+  const unreadCount = useRef(0) // picked and not yet held anywhere but in this page
+  const reloadAfterReading = useRef(false)
+  const reload = () => {
+    leavingRef.current = true
+    window.location.reload()
+  }
 
   const updateDoc = useCallback(
     (fn: (d: ReportDoc) => ReportDoc) => {
@@ -175,64 +177,47 @@ export default function ReportBuilder(props: Props) {
     }
   }, [saver])
 
-  // ---------------- photo upload queue ----------------
-  const pumpUploads = useCallback(async () => {
-    if (uploadingRef.current) return
-    uploadingRef.current = true
-    try {
-      // Sequential (kind to weak connections). `processed` guards against re-picking the
-      // same photo: photosRef only refreshes on render, which hasn't happened yet right
-      // after setPhotos — without it every photo would upload twice and a missing-bytes
-      // entry would spin this loop forever.
-      const processed = new Set<string>()
+  // ---------------- photo upload queue (three at a time) ----------------
+  const pumpUploads = useCallback(() => {
+    const worker = async () => {
       for (;;) {
-        const next = Object.values(photosRef.current).find(
-          (p) => !p.uploaded && !p.failed && !processed.has(p.id) && !deletedRef.current.has(p.id)
-        )
+        const next = Object.values(photosRef.current).find((p) => !p.uploaded && !p.failed && !claimedRef.current.has(p.id) && !deletedRef.current.has(p.id))
         if (!next) break
-        processed.add(next.id)
+        claimedRef.current.add(next.id)
         const bytes = bytesRef.current.get(next.id)
-        if (!bytes) {
-          setPhotos((m) => (m[next.id] ? { ...m, [next.id]: { ...m[next.id], failed: true } } : m))
-          continue
-        }
         try {
-          const res = await uploadReportPhoto(props.reportId, {
-            photoId: next.id,
-            bytes,
-            width: next.width,
-            height: next.height,
-          })
+          if (!bytes) throw new Error('no bytes')
+          const res = await uploadReportPhoto(props.reportId, { photoId: next.id, bytes, width: next.width, height: next.height })
           if (!res.ok) throw new Error(`upload ${res.status}`)
           void removePendingPhoto(props.reportId, next.id)
           if (deletedRef.current.has(next.id)) {
             // deleted while in flight — remove the row we just created
             void fetch(`/api/inspection-reports/${props.reportId}/photos/${next.id}`, { method: 'DELETE' })
-          } else {
-            setPhotos((m) => (m[next.id] ? { ...m, [next.id]: { ...m[next.id], uploaded: true } } : m))
-          }
+          } else patchPhoto(next.id, { uploaded: true })
         } catch {
-          setPhotos((m) => (m[next.id] ? { ...m, [next.id]: { ...m[next.id], failed: true } } : m))
+          patchPhoto(next.id, { failed: true })
+        } finally {
+          claimedRef.current.delete(next.id)
         }
       }
-    } finally {
-      uploadingRef.current = false
+      workersRef.current-- // in the same step as finding nothing, so a photo added next is never left waiting
     }
-  }, [props.reportId])
+    // One per photo still waiting, at most three. A worker with nothing to take gives its place back before this line runs again,
+    // so "while there is a free place" would never end.
+    let waiting = Object.values(photosRef.current).filter((p) => !p.uploaded && !p.failed && !claimedRef.current.has(p.id) && !deletedRef.current.has(p.id)).length
+    while (workersRef.current < 3 && waiting-- > 0) {
+      workersRef.current++
+      void worker()
+    }
+  }, [props.reportId, patchPhoto])
 
   // retry failed uploads on a timer and when connectivity returns
   useEffect(() => {
     const retry = () => {
-      let had = false
-      setPhotos((m) => {
-        const failed = Object.values(m).filter((p) => p.failed && bytesRef.current.has(p.id))
-        if (!failed.length) return m
-        had = true
-        const n = { ...m }
-        for (const p of failed) n[p.id] = { ...p, failed: false }
-        return n
-      })
-      if (had) setTimeout(() => void pumpUploads(), 50)
+      const failed = Object.values(photosRef.current).filter((p) => p.failed && bytesRef.current.has(p.id))
+      if (!failed.length) return
+      for (const p of failed) patchPhoto(p.id, { failed: false })
+      pumpUploads()
     }
     const iv = setInterval(retry, 10000)
     window.addEventListener('online', retry)
@@ -240,7 +225,7 @@ export default function ReportBuilder(props: Props) {
       clearInterval(iv)
       window.removeEventListener('online', retry)
     }
-  }, [pumpUploads])
+  }, [pumpUploads, patchPhoto])
 
   const pendingCount = Object.values(photos).filter((p) => !p.uploaded).length
 
@@ -266,9 +251,8 @@ export default function ReportBuilder(props: Props) {
         }
       }
       if (Object.keys(restored).length) {
-        photosRef.current = { ...restored, ...photosRef.current }
-        setPhotos((m) => ({ ...restored, ...m }))
-        setTimeout(() => void pumpUploads(), 100)
+        setAll({ ...restored, ...photosRef.current })
+        setTimeout(pumpUploads, 100)
       }
       // words and sides that never reached the server (typed offline, then the tab closed or the report changed elsewhere)
       let next = docRef.current
@@ -314,7 +298,7 @@ export default function ReportBuilder(props: Props) {
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       const uploading = Object.values(photosRef.current).some((p) => !p.uploaded)
-      if (!leavingRef.current && (uploading || saveStateRef.current !== 'saved')) {
+      if (!leavingRef.current && (unreadCount.current || uploading || saveStateRef.current !== 'saved')) {
         e.preventDefault()
         e.returnValue = ''
       }
@@ -323,177 +307,69 @@ export default function ReportBuilder(props: Props) {
     return () => window.removeEventListener('beforeunload', handler)
   }, [])
 
-  // A photo dropped just *outside* a section card is otherwise handled by the browser,
-  // which navigates the tab to the image file and takes the in-progress report with it.
-  // Section cards call stopPropagation on their own drops, so this only sees the misses.
-  useEffect(() => {
-    const swallow = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
-      // A section card already claimed this one by calling preventDefault. window is
-      // the last hop in the bubble path, so without this the 'none' below would
-      // overwrite the card's dropEffect — and a dragover that ends as 'none' means
-      // the browser never fires the drop at all.
-      if (e.defaultPrevented) return
-      e.preventDefault()
-      if (e.type === 'dragover') e.dataTransfer.dropEffect = 'none'
-    }
-    window.addEventListener('dragover', swallow)
-    window.addEventListener('drop', swallow)
-    return () => {
-      window.removeEventListener('dragover', swallow)
-      window.removeEventListener('drop', swallow)
-    }
-  }, [])
+  // ---------------- adding ----------------
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState({ done: 0, total: 0 })
+  const [unread, setUnread] = useState<string[]>([])
+  const addChain = useRef<Promise<void>>(Promise.resolve())
 
   const addFiles = useCallback(
-    async (fileList: FileList | File[] | null, sectionId: string) => {
+    (fileList: FileList | File[] | null, target: string) => {
       const files = fileList ? Array.from(fileList) : []
       if (!files.length) return
-      setBusy(`Processing ${files.length} photo${files.length > 1 ? 's' : ''}…`)
-      let done = 0
-      let failed = 0
-      for (const f of files) {
-        try {
-          const r = await processFile(f)
-          const id = crypto.randomUUID()
-          bytesRef.current.set(id, r.bytes)
-          void stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
-          const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
-          const added: PhotoState = { id, url, width: r.width, height: r.height, uploaded: false, failed: false }
-          photosRef.current = { ...photosRef.current, [id]: added }
-          setPhotos((m) => ({ ...m, [id]: added }))
-          updateDoc((d) => {
-            const sections = d.sections.map((s) =>
-              s.id === sectionId ? { ...s, photoIds: [...s.photoIds, id] } : s
-            )
-            return {
-              ...d,
-              sections,
-              captions: { ...d.captions, [id]: d.captions[id] || '' },
-              takenAt: r.takenAt ? { ...d.takenAt, [id]: r.takenAt } : d.takenAt,
-              addedAfterPdf: pdfAtRef.current ? { ...d.addedAfterPdf, [id]: pdfAtRef.current } : d.addedAfterPdf,
-              cover: d.cover.heroPhotoId ? d.cover : { ...d.cover, heroPhotoId: id },
-            }
-          })
-          done++
-          void pumpUploads() // send as they are ready, not after the last one
-          setBusy(`Processing photo ${done} of ${files.length}…`)
-        } catch (e) {
-          console.error('photo process failed', e)
-          failed++
-        }
-      }
-      setBusy(null)
-      void pumpUploads()
-      if (failed) {
-        showToast(`${failed} photo${failed > 1 ? 's' : ''} couldn't be read — try adding again`)
-      }
-    },
-    [props.reportId, pumpUploads, showToast, updateDoc]
-  )
-
-  // Full-size viewer. Keyed by photo id, not index, so a delete or a reorder while it
-  // is open can't silently swap which photo the rep is captioning.
-  const [viewerPid, setViewerPid] = useState<string | null>(null)
-
-  // Every live photo in reading order. Deliberately not `orderedPhotoIds()` — that one
-  // drops the cover photo and unsorted photos because it builds the PDF body, and both
-  // still need captions here.
-  const viewerEntries = useMemo(() => {
-    const entries: { id: string; src: string; rotation: number }[] = []
-    const push = (pid: string) => {
-      const url = photos[pid]?.url
-      if (url) entries.push({ id: pid, src: url, rotation: doc.rotations[pid] || 0 })
-    }
-    for (const sec of doc.sections) for (const pid of sec.photoIds) push(pid)
-    for (const pid of doc.unsorted) push(pid)
-    return entries
-  }, [doc.sections, doc.unsorted, doc.rotations, photos])
-
-  const viewerIndex = viewerPid ? viewerEntries.findIndex((e) => e.id === viewerPid) : -1
-
-  const deletePhoto = useCallback(
-    async (pid: string) => {
-      if (!(await confirmDialog({ title: 'Delete this photo?', destructive: true }))) return
-      const p = photosRef.current[pid]
-      updateDoc((d) => {
-        const captions = { ...d.captions }
-        delete captions[pid]
-        const rotations = { ...d.rotations }
-        delete rotations[pid]
-        const takenAt = { ...d.takenAt }
-        delete takenAt[pid]
-        const addedAfterPdf = { ...d.addedAfterPdf }
-        delete addedAfterPdf[pid]
-        return {
-          ...d,
-          takenAt,
-          addedAfterPdf,
-          sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => x !== pid) })),
-          unsorted: d.unsorted.filter((x) => x !== pid),
-          captions,
-          rotations,
-          cover: d.cover.heroPhotoId === pid ? { ...d.cover, heroPhotoId: null } : d.cover,
-        }
-      })
-      setPhotos((m) => {
-        const n = { ...m }
-        delete n[pid]
-        return n
-      })
-      bytesRef.current.delete(pid)
-      void removePendingPhoto(props.reportId, pid)
-      if (p?.url?.startsWith('blob:')) URL.revokeObjectURL(p.url)
-      if (p?.uploaded) {
-        // retry once — a dropped DELETE would leave an orphan row that resurfaces on reload
-        void fetch(`/api/inspection-reports/${props.reportId}/photos/${pid}`, { method: 'DELETE' }).then(
-          (r) => {
-            if (!r.ok && r.status !== 404) throw new Error('delete failed')
+      unreadCount.current += files.length
+      setReading((r) => ({ done: r.done, total: r.total + files.length }))
+      // one at a time, also across two adds: several 12 MP pictures decoded at once crash old phones
+      addChain.current = addChain.current.then(async () => {
+        for (const f of files) {
+          try {
+            if (!f.size) throw new Error('empty file')
+            const r = await processFile(f)
+            const id = crypto.randomUUID()
+            bytesRef.current.set(id, r.bytes)
+            // crash safety until upload confirms; a phone whose storage never answers must not stop the next photo
+            await withTimeout(stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height), 5000).catch(() => {})
+            const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
+            setAll({ ...photosRef.current, [id]: { id, url, width: r.width, height: r.height, uploaded: false, failed: false } })
+            updateDoc((d) => {
+              const side = d.sections.some((s) => s.id === target)
+              return {
+                ...d,
+                sections: d.sections.map((s) => (s.id === target ? { ...s, photoIds: [...s.photoIds, id] } : s)),
+                unsorted: side ? d.unsorted : [...d.unsorted, id],
+                takenAt: r.takenAt ? { ...d.takenAt, [id]: r.takenAt } : d.takenAt,
+                addedAfterPdf: pdfAtRef.current ? { ...d.addedAfterPdf, [id]: pdfAtRef.current } : d.addedAfterPdf,
+                flags: r.flags ? { ...d.flags, [id]: r.flags } : d.flags,
+                cover: d.cover.heroPhotoId ? d.cover : { ...d.cover, heroPhotoId: id },
+              }
+            })
+            pumpUploads() // send as they are ready, not after the last one
+          } catch (e) {
+            console.error('photo process failed', e)
+            setUnread((u) => [...u, f.name])
           }
-        ).catch(() => {
-          setTimeout(() => {
-            void fetch(`/api/inspection-reports/${props.reportId}/photos/${pid}`, { method: 'DELETE' }).catch(() => {})
-          }, 8000)
-        })
-      } else {
-        // still in the upload queue (or in flight) — flag it so the queue skips it, and the
-        // in-flight completion handler deletes the row it just created
-        deletedRef.current.add(pid)
-      }
+          setReading((r) => (r.done + 1 >= r.total ? { done: 0, total: 0 } : { ...r, done: r.done + 1 }))
+          if (!--unreadCount.current && reloadAfterReading.current) reload()
+        }
+      })
     },
-    [props.reportId, updateDoc]
+    [props.reportId, pumpUploads, setAll, updateDoc]
   )
 
-  const movePhoto = useCallback(
-    (pid: string, fromSectionId: string, toSectionId: string) => {
-      updateDoc((d) => ({
-        ...d,
-        unsorted: d.unsorted.filter((x) => x !== pid),
-        sections: d.sections.map((s) => {
-          const without = s.photoIds.filter((x) => x !== pid)
-          return s.id === toSectionId ? { ...s, photoIds: [...without, pid] } : { ...s, photoIds: without }
-        }),
-      }))
-    },
-    [updateDoc]
-  )
-
-  const nudgePhoto = useCallback(
-    (pid: string, sectionId: string, dir: -1 | 1) => {
-      updateDoc((d) => ({
-        ...d,
-        sections: d.sections.map((s) => {
-          if (s.id !== sectionId) return s
-          // step past only photos that render; the others (lost or cleaned up) keep their places and stay listed
-          const live = s.photoIds.filter((x) => photosRef.current[x])
-          const other = live[live.indexOf(pid) + dir]
-          if (live.indexOf(pid) < 0 || !other) return s
-          return { ...s, photoIds: s.photoIds.map((x) => (x === pid ? other : x === other ? pid : x)) }
-        }),
-      }))
-    },
-    [updateDoc]
-  )
+  // A file dropped anywhere else on the page lands in "To sort" (the browser would otherwise open it and leave the report).
+  useEffect(() => {
+    const catchDrop = (e: globalThis.DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      if (e.type === 'drop') addFiles(e.dataTransfer.files, TO_SORT)
+    }
+    window.addEventListener('dragover', catchDrop)
+    window.addEventListener('drop', catchDrop)
+    return () => {
+      window.removeEventListener('dragover', catchDrop)
+      window.removeEventListener('drop', catchDrop)
+    }
+  }, [addFiles])
 
   // ---------------- PDF generation ----------------
   const getOriginalBytes = useCallback(
@@ -520,11 +396,7 @@ export default function ReportBuilder(props: Props) {
           const data = await res.json()
           const fresh: Record<string, string | null> = {}
           for (const ph of data.photos || []) fresh[ph.id] = ph.url
-          setPhotos((m) => {
-            const n = { ...m }
-            for (const id in fresh) if (n[id]) n[id] = { ...n[id], url: fresh[id] }
-            return n
-          })
+          for (const id in fresh) patchPhoto(id, { url: fresh[id] })
           if (!fresh[pid]) return null
           const bytes = await fetchBytes(fresh[pid] as string)
           bytesRef.current.set(pid, bytes)
@@ -534,7 +406,7 @@ export default function ReportBuilder(props: Props) {
         }
       }
     },
-    [props.reportId]
+    [props.reportId, patchPhoto]
   )
 
   const generatePdf = useCallback(async () => {
@@ -558,6 +430,17 @@ export default function ReportBuilder(props: Props) {
       return
     }
     if (!allIds.length && !(await confirmDialog({ title: 'No photos added. Generate a cover-only PDF?' }))) return
+    const { left } = photoCounts(d, (id) => !!photosRef.current[id])
+    if (
+      left &&
+      !(await confirmDialog({
+        title: `${left} photo${left > 1 ? 's are' : ' is'} not sorted yet`,
+        description: `${left > 1 ? 'They' : 'It'} will not be in the PDF until put on a side.`,
+        confirmLabel: 'Build without',
+        cancelLabel: 'Keep sorting',
+      }))
+    )
+      return
     const stillUploading = Object.values(photosRef.current).filter((p) => !p.uploaded)
     if (stillUploading.length) {
       // not blocking — local bytes are used for the PDF; uploads continue in the background
@@ -591,6 +474,7 @@ export default function ReportBuilder(props: Props) {
           hasPhoto: (id) => !!photosRef.current[id],
           logoPng,
           companyShortName: props.companyShortName,
+          colors: props.colors,
           reportDate: formatDateLong(todayYmd(timeZone)),
           quality: t.q,
           maxSide: t.s,
@@ -684,24 +568,24 @@ export default function ReportBuilder(props: Props) {
           `This report is ${mb.toFixed(1)} MB — over Gmail's 25 MB limit even at maximum compression.\n\nIt saved to the CRM fine; send it with the share link instead of an attachment, or split the report.`
         )
       } else {
-        showToast(`PDF ready — ${mb.toFixed(1)} MB`)
+        notify(`PDF ready — ${mb.toFixed(1)} MB`)
       }
     } catch (e) {
       setBusy(null)
       console.error(e)
       notify('PDF generation failed: ' + (e instanceof Error ? e.message : 'unknown error'))
     }
-  }, [getOriginalBytes, props.reportId, pumpUploads, saver, showToast, pdfInfo])
+  }, [getOriginalBytes, props.reportId, props.colors, props.companyShortName, props.useBundledLogo, pumpUploads, saver, timeZone, pdfInfo])
 
   // Synchronous window.open inside the tap's call stack — iOS Safari blocks popups opened
   // after an await, so the redirect happens server-side (?redirect=1 → 302 to signed URL).
   const viewPdf = useCallback(() => {
     if (!pdfInfo) {
-      showToast('Build the PDF first')
+      notify('Build the PDF first')
       return
     }
     window.open(`/api/inspection-reports/${props.reportId}/pdf?redirect=1`, '_blank')
-  }, [pdfInfo, props.reportId, showToast])
+  }, [pdfInfo, props.reportId])
 
   const sharePdf = useCallback(async () => {
     const bytes = lastPdfBytesRef.current
@@ -719,17 +603,17 @@ export default function ReportBuilder(props: Props) {
     }
     // no local bytes (PDF built in a previous session) — plain navigation, popup-safe
     viewPdf()
-  }, [viewPdf])
+  }, [viewPdf, props.companyShortName, timeZone])
 
   const copyShareLink = useCallback(async () => {
     const url = `${clientLinkBase()}/r/${shareToken}`
     try {
       await navigator.clipboard.writeText(url)
-      showToast('Share link copied')
+      notify('Share link copied')
     } catch {
       prompt('Copy this link:', url)
     }
-  }, [shareToken, showToast])
+  }, [shareToken])
 
   // Kill a forwarded link: the old link stops opening for everyone; the next send / copy uses a new one.
   const turnOffShareLink = useCallback(async () => {
@@ -741,96 +625,317 @@ export default function ReportBuilder(props: Props) {
       const res = await fetch(`/api/inspection-reports/${props.reportId}/share-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: shareToken }) }).catch(() => null)
       const out = (res ? await res.json().catch(() => ({})) : {}) as { shareToken?: string; error?: string }
       if (!res?.ok || !out.shareToken) {
-        showToast(out.error || 'Couldn’t turn off the link')
+        notify(out.error || 'Couldn’t turn off the link')
         return
       }
       setShareToken(out.shareToken)
-      showToast('Link turned off. The old link no longer opens.')
+      notify('Link turned off. The old link no longer opens.')
     } finally {
       linkBusy.current = false
     }
-  }, [props.reportId, shareToken, showToast])
+  }, [props.reportId, shareToken])
 
-  // ---------------- derived ----------------
-  const totalPhotos = Object.keys(photos).length
-  const estMb = useMemo(() => {
-    let bytes = 0
-    for (const id of Object.keys(photos)) bytes += bytesRef.current.get(id)?.length ?? 300 * 1024
-    return bytes / 1048576
-  }, [photos])
+  // ---------------- sorting ----------------
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [wordsFor, setWordsFor] = useState<string[] | null>(null)
+  const [viewerPid, setViewerPid] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [undo, setUndo] = useState<{ label: string; back: [string, string[]][] } | null>(null)
+  const guardUntil = useRef(0)
+
+  const has = useCallback((id: string) => !!photos[id], [photos])
+  const live = (ids: string[]) => ids.filter(has)
+  const counts = photoCounts(doc, has)
+  const groups = groupByTime(live(doc.unsorted), doc.takenAt)
+  const starred = new Set(doc.starred ?? [])
+  /** Reading order: what is waiting first, then each side. */
+  const order = [...groups.flatMap((g) => g.ids), ...doc.sections.flatMap((s) => live(s.photoIds))]
+  const everywhere = [...order, ...allPhotoIds(doc).filter((id) => has(id) && !order.includes(id))]
+  const numberOf = new Map(everywhere.map((id, i) => [id, i + 1]))
+  const picked = everywhere.filter((id) => selected.has(id))
+  const starredPlaced = bodyPhotoIds(doc).filter((id) => has(id) && starred.has(id)).length
+  const twins = lookAlikes(everywhere, doc.flags)
+  const soft = everywhere.filter((id) => doc.flags?.[id]?.soft)
+  const sectionOf = (id: string) => doc.sections.find((s) => s.photoIds.includes(id))
+  const chipsFor = (ids: string[]) =>
+    Array.from(new Set(ids.flatMap((id) => chipsForSection(sectionOf(id) ?? { dividerTitle: 'front', headerLabel: '' }))))
+
+  const firstTaken = Object.entries(doc.takenAt ?? {}).filter(([id]) => has(id)).map(([, t]) => t.slice(0, 10)).sort()[0]
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s)
+      if (!n.delete(id)) n.add(id)
+      return n
+    })
+  const select = (ids: string[]) => setSelected((s) => new Set([...Array.from(s), ...ids]))
+  const clear = () => setSelected(new Set())
+
+  const move = (ids: string[], target: string) => {
+    const from = new Map<string, string[]>()
+    for (const id of ids) {
+      const at = sectionOf(id)?.id ?? TO_SORT
+      if (at !== target) from.set(at, [...(from.get(at) ?? []), id])
+    }
+    clear()
+    if (!from.size) return
+    updateDoc((d) => moveTo(d, ids, target))
+    const name = target === TO_SORT ? 'To sort' : sideName(doc.sections.find((s) => s.id === target)?.dividerTitle ?? '')
+    const n = Array.from(from.values()).reduce((a, l) => a + l.length, 0)
+    setUndo({ label: `${n} moved to ${name}`, back: Array.from(from) })
+  }
+  /** A whole group at once. The next group slides up under the finger, so a second tap straight after does nothing. */
+  const moveGroup = (ids: string[], target: string) => {
+    if (Date.now() < guardUntil.current) return
+    guardUntil.current = Date.now() + 500
+    move(ids, target)
+  }
+  const undoMove = () => {
+    if (!undo) return
+    updateDoc((d) => undo.back.reduce((next, [target, ids]) => moveTo(next, ids, target), d))
+    setUndo(null)
+  }
+  useEffect(() => {
+    if (!undo) return
+    const t = setTimeout(() => setUndo(null), 10_000)
+    return () => clearTimeout(t)
+  }, [undo])
+
+  const star = (ids: string[], on: boolean) => updateDoc((d) => setStar(d, ids, on))
+
+  const deletePhotos = useCallback(
+    async (ids: string[]) => {
+      if (!(await confirmDialog({ title: ids.length > 1 ? `Delete ${ids.length} photos?` : 'Delete this photo?', destructive: true }))) return
+      const before = photosRef.current
+      updateDoc((d) => removePhotos(d, ids))
+      setSelected(new Set())
+      setAll(Object.fromEntries(Object.entries(before).filter(([id]) => !ids.includes(id))))
+      for (const pid of ids) {
+        const p = before[pid]
+        bytesRef.current.delete(pid)
+        void removePendingPhoto(props.reportId, pid)
+        if (p?.url?.startsWith('blob:')) URL.revokeObjectURL(p.url)
+        // A photo still uploading: the queue skips it, and the one in flight deletes the row it just made.
+        if (!p?.uploaded) {
+          deletedRef.current.add(pid)
+          continue
+        }
+        const url = `/api/inspection-reports/${props.reportId}/photos/${pid}`
+        // retry once — a dropped DELETE would leave an orphan row that resurfaces on reload
+        void fetch(url, { method: 'DELETE' })
+          .then((r) => {
+            if (!r.ok && r.status !== 404) throw new Error('delete failed')
+          })
+          .catch(() => setTimeout(() => void fetch(url, { method: 'DELETE' }).catch(() => {}), 8000))
+      }
+    },
+    [props.reportId, setAll, updateDoc]
+  )
+
+  const deleteSide = async (s: ReportSection) => {
+    if (!(await confirmDialog({ title: `Delete the ${sideName(s.dividerTitle)} side?`, description: 'Its photos go back to "To sort".', destructive: true }))) return
+    updateDoc((d) => {
+      const moved = moveTo(d, d.sections.find((x) => x.id === s.id)?.photoIds ?? [], TO_SORT)
+      return { ...moved, sections: moved.sections.filter((x) => x.id !== s.id) }
+    })
+  }
+  const rename = (id: string, title: string) =>
+    updateDoc((d) => ({ ...d, sections: d.sections.map((s) => (s.id === id ? { ...s, dividerTitle: title, headerLabel: title } : s)) }))
+  const shiftSide = (idx: number, dir: -1 | 1) =>
+    updateDoc((d) => {
+      const arr = [...d.sections]
+      const j = idx + dir
+      if (j < 0 || j >= arr.length) return d
+      ;[arr[idx], arr[j]] = [arr[j], arr[idx]]
+      return { ...d, sections: arr }
+    })
+
+  // ---------------- drag and drop (computer) ----------------
+  const [over, setOver] = useState<string | null>(null)
+  const dragStart = (id: string) => (e: DragEvent) => {
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(selected.has(id) ? picked : [id]))
+    e.dataTransfer.effectAllowed = 'move'
+  }
+  const dropOn = (target: string) => ({
+    onDragOver: (e: DragEvent) => {
+      const types = e.dataTransfer?.types
+      if (!types || !(types.includes(DRAG_TYPE) || types.includes('Files'))) return
+      e.preventDefault()
+      setOver(target)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null)
+    },
+    onDrop: (e: DragEvent) => {
+      setOver(null)
+      const ids = e.dataTransfer.getData(DRAG_TYPE)
+      if (!ids && !e.dataTransfer.files.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (ids) move(JSON.parse(ids) as string[], target)
+      else addFiles(e.dataTransfer.files, target)
+    },
+  })
+
+  const tile = (id: string, starButton: boolean) => (
+    <PhotoTile
+      key={id}
+      photo={photos[id]}
+      number={numberOf.get(id) ?? 0}
+      rotation={doc.rotations[id] || 0}
+      selected={selected.has(id)}
+      starred={starred.has(id)}
+      hasWords={!!doc.captions[id]?.trim()}
+      warning={twins.has(id) ? 'Duplicate?' : doc.flags?.[id]?.soft ? 'Blurry?' : null}
+      cover={doc.cover.heroPhotoId === id}
+      onSelect={() => toggle(id)}
+      onOpen={() => setViewerPid(id)}
+      onStar={starButton ? () => star([id], !starred.has(id)) : undefined}
+      onDragStart={dragStart(id)}
+    />
+  )
+
+  const viewerEntries = everywhere.filter((id) => photos[id].url).map((id) => ({ id, src: photos[id].url as string, rotation: doc.rotations[id] || 0 }))
+  const viewerIndex = viewerPid ? viewerEntries.findIndex((e) => e.id === viewerPid) : -1
+
+  const viewerFooter = (entry: { id: string }) => {
+    const side = sectionOf(entry.id)
+    const caption = doc.captions[entry.id] || ''
+    const btn = 'flex min-h-tap shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink'
+    return (
+      <div className="space-y-2 rounded-ui bg-white p-2 text-ink">
+        <div className="grid grid-cols-3 gap-2 sm:flex">
+          <button type="button" aria-pressed={starred.has(entry.id)} onClick={() => star([entry.id], !starred.has(entry.id))} className={cn(btn, starred.has(entry.id) && '!bg-amber-300')}>
+            <StarIcon filled={starred.has(entry.id)} />
+            {starred.has(entry.id) ? 'Starred' : 'Star'}
+          </button>
+          <button type="button" onClick={() => updateDoc((d) => rotate(d, [entry.id]))} className={btn}>
+            Rotate
+          </button>
+          {side ? (
+            <>
+              <button type="button" onClick={() => updateDoc((d) => nudge(d, entry.id, -1, has))} className={btn}>
+                Earlier
+              </button>
+              <button type="button" onClick={() => updateDoc((d) => nudge(d, entry.id, 1, has))} className={btn}>
+                Later
+              </button>
+            </>
+          ) : null}
+          <button type="button" onClick={() => updateDoc((d) => ({ ...d, cover: { ...d.cover, heroPhotoId: entry.id } }))} className={btn}>
+            {doc.cover.heroPhotoId === entry.id ? 'On the cover' : 'Use as cover'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewerPid(null) // the question has to be on top
+              void deletePhotos([entry.id])
+            }}
+            className={cn(btn, '!text-red-800')}
+          >
+            Delete
+          </button>
+        </div>
+        <textarea
+          rows={2}
+          value={caption}
+          onChange={(e) => updateDoc((d) => ({ ...d, captions: { ...d.captions, [entry.id]: e.target.value } }))}
+          placeholder="Describe what this photo shows"
+          aria-label="Words for this photo"
+          className="w-full rounded-ui border border-gray-400 bg-white p-2 text-base text-ink"
+        />
+        <div className="flex gap-2 overflow-x-auto">
+          {chipsFor([entry.id]).map((c) => (
+            <button key={c} type="button" onClick={() => updateDoc((d) => addWords(d, [entry.id], c))} className={cn(btn, '!rounded-full !font-medium')}>
+              {c}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-4 items-center gap-2 sm:flex">
+          <span className="col-span-full shrink-0 text-ui-sm font-semibold">{side ? sideName(side.dividerTitle) : 'To sort'}. Move to</span>
+          {doc.sections
+            .filter((s) => s !== side)
+            .map((s) => (
+              <button key={s.id} type="button" onClick={() => move([entry.id], s.id)} className={cn(btn, '!px-1')}>
+                {sideName(s.dividerTitle)}
+              </button>
+            ))}
+        </div>
+      </div>
+    )
+  }
 
   // With a saved PDF only photos that were never in it can be cleared; before one, any missing entry.
   const clearable = pdfInfo ? neverInPdf(doc, missingIds, pdfInfo.generatedAt) : missingIds
-  const input16 = { fontSize: 16 } as const // iOS: prevents zoom-on-focus
+  const saveWords = saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Offline, will retry' : 'Saved ✓'
+  const statusWords = [reading.total ? `Reading photo ${reading.done + 1} of ${reading.total}` : '', pendingCount ? `${pendingCount} to upload` : '', saveWords].filter(Boolean).join(' · ')
+  const sideButtons = (onPick: (id: string) => void) => (
+    <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+      {doc.sections.map((s) => (
+        <Button key={s.id} variant="secondary" className="min-w-0 !px-2" onClick={() => onPick(s.id)}>
+          <span className="truncate">{sideName(s.dividerTitle)}</span>
+        </Button>
+      ))}
+    </div>
+  )
+  const grid = (ids: string[], starButton: boolean, cols: string): ReactNode => <div className={cn('grid grid-cols-3 gap-1.5', cols)}>{ids.map((id) => tile(id, starButton))}</div>
 
-  // ---------------- render ----------------
   return (
-    <div data-light-only className="min-h-screen pb-40" style={{ background: '#1f1e1c' }}>
-      {/* top bar */}
-      <header
-        className="sticky top-0 z-40 flex items-center gap-3 px-4 py-2.5"
-        style={{ background: CHARCOAL, borderBottom: `3px solid ${GOLD}` }}
-      >
-        <a
-          href={`/opportunities/${props.opportunityId}`}
-          className="rounded-md px-2 py-1 text-sm font-semibold"
-          style={{ color: CREAM, border: '1px solid #5a564e' }}
-        >
-          ‹ Back
-        </a>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-bold tracking-wide" style={{ color: CREAM }}>
-            <span style={{ color: GOLD }}>{props.companyShortName}</span> Roof Report
+    <div data-light-only data-report-builder className={cn('min-h-screen bg-theme-page text-ink', picked.length ? 'pb-80' : 'pb-44')}>
+      <header className="sticky top-0 z-30 border-b border-surface-line bg-surface">
+        <div className="mx-auto max-w-6xl px-4 py-2">
+          <div className="flex items-center gap-3">
+            <a
+              href={`/opportunities/${props.opportunityId}`}
+              onClick={(e) => {
+                if (!unreadCount.current) return
+                e.preventDefault()
+                const href = e.currentTarget.href
+                void confirmDialog({ title: `${unreadCount.current} photos are still being read. Leave and lose them?`, destructive: true }).then((ok) => {
+                  if (!ok) return
+                  leavingRef.current = true
+                  window.location.assign(href)
+                })
+              }}
+              className="flex min-h-tap shrink-0 items-center rounded-ui border border-gray-400 px-3 text-ui-base font-semibold text-ink">
+              ‹ Back
+            </a>
+            <div className="min-w-0 flex-1">
+              {/* eslint-disable-next-line no-restricted-syntax -- the one page title, in a slim sticky bar */}
+              <h1 className="truncate text-ui-lg font-semibold text-ink">Roof report</h1> {/* ui-ok: a slim sticky bar, no room for PageHeader */}
+              <p className="truncate text-ui-sm text-ink">{doc.propertyAddressHeader || 'No address'}</p>
+            </div>
+            {/* what is happening to the work: saved, uploading, reading */}
+            <p className="max-w-[8.5rem] shrink-0 text-right text-ui-sm text-ink" role="status">
+              {statusWords}
+            </p>
           </div>
-          <div className="truncate text-xs" style={{ color: '#cfc6b3' }}>
-            {doc.propertyAddressHeader || 'No address'}
-          </div>
-        </div>
-        <div className="text-right text-xs" style={{ color: '#cfc6b3' }}>
-          <div>
-            {totalPhotos} photo{totalPhotos !== 1 ? 's' : ''} · ~{estMb.toFixed(1)} MB
-          </div>
-          <div style={{ color: saveState === 'error' ? '#e6a85a' : '#cfc6b3' }}>
-            {pendingCount > 0
-              ? `${pendingCount} uploading…`
-              : saveState === 'saving'
-                ? 'Saving…'
-                : saveState === 'error'
-                  ? 'Offline — will retry'
-                  : 'Saved ✓'}
-          </div>
+          <p className="mt-2 text-ui-lg font-bold text-ink" data-testid="photo-count">
+            {reading.total ? `${counts.total ? `${countLine(counts)} · ` : ''}reading ${reading.total - reading.done} more` : countLine(counts)}
+          </p>
+          {counts.total ? (
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar */}
+              <div className="h-full rounded-full bg-theme-accent transition-[width]" style={{ width: `${(100 * counts.sorted) / counts.total}%` }} />
+            </div>
+          ) : null}
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-3 p-3">
-        {/* missing photo references — never hide data loss */}
+      <main className="mx-auto max-w-6xl space-y-3 p-3 sm:p-4">
         {missingIds.length > 0 ? (
-          <div
-            className="rounded-xl p-3 text-sm font-medium"
-            style={{ background: '#fdf3e3', border: '1px solid #e6a85a', color: '#7a4a12' }}
-          >
-            {missingIds.length} photo{missingIds.length > 1 ? 's' : ''} in this report{' '}
-            {missingIds.length > 1 ? 'are' : 'is'} not available here (not uploaded yet, or archived after the PDF was saved).
+          <div role="alert" className="rounded-ui border border-amber-500 bg-amber-50 p-3 text-ui-base font-medium text-ink">
+            {missingIds.length} photo{missingIds.length > 1 ? 's' : ''} in this report {missingIds.length > 1 ? 'are' : 'is'} not available here (not uploaded yet, or archived after the PDF was saved).
             {clearable.length ? (
               <>
-                {' '}
-                {pdfInfo
-                  ? `${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} not in the saved PDF and never uploaded.`
-                  : ''}{' '}
+                {pdfInfo ? ` ${clearable.length} of them ${clearable.length > 1 ? 'were' : 'was'} not in the saved PDF and never uploaded.` : ''}{' '}
                 If the phone that took {clearable.length > 1 ? 'them' : 'it'} still has {clearable.length > 1 ? 'them' : 'it'}, open the report there first.
                 <Button
                   variant="secondary"
                   size="sm"
                   className="mt-2 block"
                   onClick={() => {
-                    const dead = new Set(clearable)
-                    updateDoc((d) => ({
-                      ...d,
-                      sections: d.sections.map((s) => ({ ...s, photoIds: s.photoIds.filter((x) => !dead.has(x)) })),
-                      unsorted: d.unsorted.filter((x) => !dead.has(x)),
-                      cover: d.cover.heroPhotoId && dead.has(d.cover.heroPhotoId) ? { ...d.cover, heroPhotoId: null } : d.cover,
-                    }))
-                    setMissingIds((ids) => ids.filter((x) => !dead.has(x)))
+                    updateDoc((d) => removePhotos(d, clearable))
+                    setMissingIds((ids) => ids.filter((x) => !clearable.includes(x)))
                   }}
                 >
                   Clear {clearable.length} missing {clearable.length > 1 ? 'entries' : 'entry'}
@@ -840,14 +945,13 @@ export default function ReportBuilder(props: Props) {
             {pdfInfo && clearable.length < missingIds.length ? ' The saved PDF still has every photo it was built with.' : null}
           </div>
         ) : null}
-
         {keptWords.length ? (
-          <div role="alert" className="rounded-xl border border-amber-500 bg-amber-50 p-3 text-sm font-medium text-ink">
+          <div role="alert" className="rounded-ui border border-amber-500 bg-amber-50 p-3 text-ui-base font-medium text-ink">
             Someone else changed this report while your changes were waiting. Theirs is kept where you both changed the same words. Yours, to copy:
             {keptWords.map((k, i) => (
               <label key={i} className="mt-2 block">
-                <span className="block text-sm font-semibold text-ink">{k.label}</span>
-                <textarea readOnly rows={2} value={k.words} className="w-full rounded-md border border-gray-400 bg-white p-2 text-base text-ink" />
+                <span className="block text-ui-sm font-semibold text-ink">{k.label}</span>
+                <textarea readOnly rows={2} value={k.words} className="w-full rounded-ui border border-gray-400 bg-white p-2 text-base text-ink" />
               </label>
             ))}
             <Button
@@ -863,984 +967,275 @@ export default function ReportBuilder(props: Props) {
             </Button>
           </div>
         ) : null}
+        {unread.length ? (
+          <div role="alert" className="rounded-ui border border-red-300 bg-red-50 p-3 text-ui-base font-medium text-ink">
+            {unread.length} photo{unread.length > 1 ? 's' : ''} could not be read (or {unread.length > 1 ? 'were' : 'was'} empty) and {unread.length > 1 ? 'are' : 'is'} not in this report: {unread.join(', ')}. Add {unread.length > 1 ? 'them' : 'it'} again.
+            <Button variant="secondary" size="sm" className="mt-2 block" onClick={() => setUnread([])}>
+              OK
+            </Button>
+          </div>
+        ) : null}
 
-        {/* PDF status / actions */}
         {pdfInfo ? (
-          <div className="rounded-xl bg-white p-3" style={{ border: `1px solid ${LINE}` }}>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1 text-sm" style={{ color: DARKTEXT }}>
-                <strong>PDF ready</strong>
-                {pdfInfo.sizeBytes ? ` — ${(pdfInfo.sizeBytes / 1048576).toFixed(1)} MB` : ''}
-                {sentTo ? (
-                  <span className="block text-xs" style={{ color: '#55544f' }}>
-                    Last sent to {sentTo}
-                  </span>
-                ) : null}
-              </div>
-              <button
-                onClick={() => void viewPdf()}
-                className="rounded-lg px-3 py-2 text-sm font-semibold"
-                style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-              >
+          <Card className="p-3">
+            <p className="text-ui-base text-ink">
+              <strong>PDF ready</strong>
+              {pdfInfo.sizeBytes ? ` · ${(pdfInfo.sizeBytes / 1048576).toFixed(1)} MB` : ''}
+              {sentTo ? <span className="block text-ui-sm">Last sent to {sentTo}</span> : null}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={viewPdf}>
                 View
-              </button>
-              <button
-                onClick={() => void copyShareLink()}
-                className="rounded-lg px-3 py-2 text-sm font-semibold"
-                style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-              >
+              </Button>
+              <Button variant="secondary" onClick={() => void copyShareLink()}>
                 Copy link
-              </button>
-              <Button variant="secondary" size="sm" onClick={() => void turnOffShareLink()}>
+              </Button>
+              <Button variant="secondary" onClick={() => void turnOffShareLink()}>
                 Turn off link
               </Button>
-              <button
-                onClick={() => setSendOpen(true)}
-                className="rounded-lg px-3 py-2 text-sm font-bold"
-                style={{ background: CHARCOAL, color: CREAM }}
-              >
-                Email it
-              </button>
+              <Button onClick={() => setSendOpen(true)}>Email it</Button>
             </div>
-          </div>
+          </Card>
         ) : null}
 
-        {/* sections — the actual job, first */}
-        {doc.sections.map((s, idx) => (
-          <SectionCard
-            key={s.id}
-            section={s}
-            index={idx}
-            count={doc.sections.length}
-            doc={doc}
-            photos={photos}
-            onAddFiles={(files) => void addFiles(files, s.id)}
-            onCaption={(pid, v) => updateDoc((d) => ({ ...d, captions: { ...d.captions, [pid]: v } }))}
-            onRotate={(pid) =>
-              updateDoc((d) => ({
-                ...d,
-                rotations: { ...d.rotations, [pid]: ((d.rotations[pid] || 0) + 90) % 360 },
-              }))
-            }
-            onHero={(pid) => updateDoc((d) => ({ ...d, cover: { ...d.cover, heroPhotoId: pid } }))}
-            onOpen={setViewerPid}
-            onDelete={deletePhoto}
-            onMove={movePhoto}
-            onNudge={nudgePhoto}
-            onRename={(patch) =>
-              updateDoc((d) => ({
-                ...d,
-                sections: d.sections.map((x) => (x.id === s.id ? { ...x, ...patch } : x)),
-              }))
-            }
-            onNudgeSection={(dir) =>
-              updateDoc((d) => {
-                const arr = [...d.sections]
-                const j = idx + dir
-                if (j < 0 || j >= arr.length) return d
-                ;[arr[idx], arr[j]] = [arr[j], arr[idx]]
-                return { ...d, sections: arr }
-              })
-            }
-            onDeleteSection={async () => {
-              if (!(await confirmDialog({ title: 'Delete section? Its photos move to Unsorted.', destructive: true }))) return
-              updateDoc((d) => ({
-                ...d,
-                unsorted: [...d.unsorted, ...s.photoIds],
-                sections: d.sections.filter((x) => x.id !== s.id),
-              }))
-            }}
-          />
-        ))}
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-3">
+            <FileDropZone
+              converts
+              callerChecks
+              accept="image/*,.heic,.heif"
+              label="Add photos"
+              hint="Pick them all at once"
+              onFiles={(files) => addFiles(files, TO_SORT)}
+              className="[&>button]:!border-theme-accent [&>button]:!bg-surface"
+            />
+            <p className="hidden text-center text-ui-sm text-ink [@media(pointer:fine)]:block">Or drag them here.</p>
+            <input
+              ref={cameraRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              aria-label="Camera"
+              onChange={(e) => {
+                addFiles(e.target.files, TO_SORT)
+                e.target.value = ''
+              }}
+            />
+            <Button variant="secondary" className="w-full [@media(pointer:fine)]:hidden" onClick={() => cameraRef.current?.click()}>
+              Take a photo
+            </Button>
 
-        <button
-          onClick={() =>
-            updateDoc((d) => ({
-              ...d,
-              sections: [
-                ...d.sections,
-                { id: uid(), dividerTitle: 'NEW SECTION', dividerSubtitle: '', headerLabel: 'NEW SECTION', photoIds: [] },
-              ],
-            }))
-          }
-          className="w-full rounded-xl py-3 text-sm font-semibold"
-          style={{ border: '1px dashed #5a564e', color: '#cfc6b3' }}
-        >
-          + Add section
-        </button>
-
-        {/* unsorted photos (legacy / deleted-section fallout) */}
-        {doc.unsorted.filter((pid) => photos[pid]).length > 0 ? (
-          <div className="rounded-xl bg-white p-3" style={{ border: `1px solid ${LINE}` }}>
-            <div className="mb-2 text-sm font-bold" style={{ color: DARKTEXT }}>
-              Unsorted — not in the PDF until moved to a section
-            </div>
-            {doc.unsorted
-              .filter((pid) => photos[pid])
-              .map((pid) => (
-                <PhotoCard
-                  key={pid}
-                  pid={pid}
-                  sectionId="__unsorted__"
-                  doc={doc}
-                  photo={photos[pid]}
-                  onOpen={() => setViewerPid(pid)}
-                  onCaption={(v) => updateDoc((d) => ({ ...d, captions: { ...d.captions, [pid]: v } }))}
-                  onRotate={() =>
-                    updateDoc((d) => ({
-                      ...d,
-                      rotations: { ...d.rotations, [pid]: ((d.rotations[pid] || 0) + 90) % 360 },
-                    }))
-                  }
-                  onHero={() => updateDoc((d) => ({ ...d, cover: { ...d.cover, heroPhotoId: pid } }))}
-                  onDelete={() => deletePhoto(pid)}
-                  onMove={(to) => movePhoto(pid, '__unsorted__', to)}
-                  onNudge={() => {}}
-                  chips={[]}
-                />
-              ))}
+            {counts.total ? (
+              <Card className={cn('p-3', over === TO_SORT && 'ring-4 ring-accent')} {...dropOn(TO_SORT)}>
+                <h2 className="look-card-title text-ui-section font-semibold text-ink">To sort{counts.left ? ` (${counts.left})` : ''}</h2>
+                {!groups.length ? <p className="mt-1 text-ui-base text-ink">Every photo is on a side. Star the best ones: they are shown large.</p> : null}
+                {groups.map((g) => (
+                  <section key={g.key} className="mt-3 border-t border-surface-line pt-3 first-of-type:mt-1 first-of-type:border-t-0 first-of-type:pt-0">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h3 className="text-ui-base font-semibold text-ink">
+                        {g.time || 'No time on these'} · {g.ids.length} photo{g.ids.length > 1 ? 's' : ''}
+                      </h3>
+                      <Button variant="ghost" size="sm" onClick={() => select(g.ids)}>
+                        Select
+                      </Button>
+                    </div>
+                    <p className="mb-1 text-ui-sm text-ink">Put all {g.ids.length} on</p>
+                    {sideButtons((id) => moveGroup(g.ids, id))}
+                    <div className="mt-2">{grid(g.ids, false, 'sm:grid-cols-5 lg:grid-cols-4')}</div>
+                  </section>
+                ))}
+              </Card>
+            ) : null}
           </div>
-        ) : null}
 
-        {/* cover details — prefilled from the CRM; usually untouched */}
-        <div className="rounded-xl bg-white" style={{ border: `1px solid ${LINE}` }}>
-          <button
-            onClick={() => setCoverOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-bold"
-            style={{ color: DARKTEXT }}
-          >
-            <span>
-              Cover page
-              {doc.cover.subtitle.trim()
-                ? ` — ${doc.cover.subtitle.trim().slice(0, 48)}${doc.cover.subtitle.trim().length > 48 ? '…' : ''}`
-                : ' — no subtitle'}
-            </span>
-            <span>{coverOpen ? '▴' : '▾'}</span>
-          </button>
-          {coverOpen ? (
-            <div className="space-y-3 px-4 pb-4">
-              <Field label="Title">
-                <textarea
-                  rows={2}
-                  value={doc.cover.title}
-                  onChange={(e) => updateDoc((d) => ({ ...d, cover: { ...d.cover, title: e.target.value } }))}
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                />
-              </Field>
-              <Field label="Subtitle (shown on cover PDF — leave blank to hide)">
-                <input
-                  value={doc.cover.subtitle}
-                  onChange={(e) => updateDoc((d) => ({ ...d, cover: { ...d.cover, subtitle: e.target.value } }))}
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                  placeholder="e.g. Professional Roof Inspection"
-                />
-              </Field>
-              <Field label="Property address (page headers)">
-                <AddressAutocomplete
-                  mode="full"
-                  autoComplete="street-address"
-                  value={doc.propertyAddressHeader}
-                  onChange={(v) => updateDoc((d) => ({ ...d, propertyAddressHeader: v }))}
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                />
-              </Field>
-              {doc.cover.infoFields.map((f) => (
-                <div key={f.id} className="flex gap-2">
-                  <input
-                    value={f.label}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        cover: {
-                          ...d.cover,
-                          infoFields: d.cover.infoFields.map((x) =>
-                            x.id === f.id ? { ...x, label: e.target.value } : x
-                          ),
-                        },
-                      }))
-                    }
-                    className="w-2/5 rounded-md border p-2"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Label"
-                  />
-                  <input
-                    value={f.value}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        cover: {
-                          ...d.cover,
-                          infoFields: d.cover.infoFields.map((x) =>
-                            x.id === f.id ? { ...x, value: e.target.value } : x
-                          ),
-                        },
-                      }))
-                    }
-                    className="flex-1 rounded-md border p-2"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Blank = hidden"
-                  />
-                </div>
-              ))}
-              <button
-                onClick={() =>
-                  updateDoc((d) => ({
-                    ...d,
-                    cover: { ...d.cover, infoFields: [...d.cover.infoFields, { id: uid(), label: 'New Field', value: '' }] },
-                  }))
-                }
-                className="rounded-md px-3 py-1.5 text-sm"
-                style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-              >
-                + Add field
-              </button>
-              <Field label="Note (bottom of cover)">
-                <textarea
-                  rows={2}
-                  value={doc.cover.note}
-                  onChange={(e) => updateDoc((d) => ({ ...d, cover: { ...d.cover, note: e.target.value } }))}
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                />
-              </Field>
-            </div>
-          ) : null}
-        </div>
+          <div className="min-w-0 space-y-3">
+            {counts.total ? (
+              <Card className="p-3">
+                <p className="text-ui-base font-semibold text-ink" data-testid="page-split">
+                  {starredPlaced
+                    ? `${counts.fullPages} starred shown large · ${counts.appendix} in the small-photo appendix`
+                    : 'No stars yet: every sorted photo is shown large. Star the best ones and the rest go in a small-photo appendix.'}
+                </p>
+                {twins.size || soft.length ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {twins.size ? (
+                      <Button variant="secondary" size="sm" onClick={() => setSelected(new Set(twins))}>
+                        Select {twins.size} possible duplicate{twins.size > 1 ? 's' : ''}
+                      </Button>
+                    ) : null}
+                    {soft.length ? (
+                      <Button variant="secondary" size="sm" onClick={() => setSelected(new Set(soft))}>
+                        Select {soft.length} that look{soft.length > 1 ? '' : 's'} blurry
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </Card>
+            ) : null}
 
-        {/* summary page */}
-        <div className="rounded-xl bg-white" style={{ border: `1px solid ${LINE}` }}>
-          <button
-            onClick={() => setSummaryOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-bold"
-            style={{ color: DARKTEXT }}
-          >
-            <span>
-              Summary page {doc.summary.include ? '— included ✓' : '— off'}
-            </span>
-            <span>{summaryOpen ? '▴' : '▾'}</span>
-          </button>
-          {summaryOpen ? (
-            <div className="space-y-3 px-4 pb-4">
-              <label className="flex items-center gap-2 text-sm font-semibold" style={{ color: DARKTEXT }}>
-                <input
-                  type="checkbox"
-                  checked={doc.summary.include}
-                  onChange={(e) => updateDoc((d) => ({ ...d, summary: { ...d.summary, include: e.target.checked } }))}
-                  className="h-5 w-5"
-                />
-                Include summary page in PDF
-              </label>
-              <Field label="Page title (main heading)">
-                <input
-                  value={doc.summary.title}
-                  onChange={(e) =>
-                    updateDoc((d) => ({ ...d, summary: { ...d.summary, title: e.target.value } }))
-                  }
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                  placeholder="Summary & Basis for Inspection"
-                />
-              </Field>
-              <Field label="Page header (top bar on PDF)">
-                <input
-                  value={doc.summary.headerLabel}
-                  onChange={(e) =>
-                    updateDoc((d) => ({ ...d, summary: { ...d.summary, headerLabel: e.target.value } }))
-                  }
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                  placeholder="SUMMARY & BASIS FOR INSPECTION"
-                />
-              </Field>
-              {doc.summary.blocks.map((b) => (
-                <div key={b.id} className="rounded-lg border p-2" style={{ borderColor: LINE }}>
-                  <input
-                    value={b.heading}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        summary: {
-                          ...d.summary,
-                          blocks: d.summary.blocks.map((x) => (x.id === b.id ? { ...x, heading: e.target.value } : x)),
-                        },
-                      }))
-                    }
-                    className="mb-1 w-full rounded-md border p-2 font-semibold"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Heading"
-                  />
-                  <textarea
-                    rows={3}
-                    value={b.body}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        summary: {
-                          ...d.summary,
-                          blocks: d.summary.blocks.map((x) => (x.id === b.id ? { ...x, body: e.target.value } : x)),
-                        },
-                      }))
-                    }
-                    className="w-full rounded-md border p-2"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Your words (blank = not printed)"
-                  />
-                </div>
-              ))}
-              <div className="text-xs font-bold uppercase" style={{ color: '#55544f' }}>
-                Request box
-              </div>
-              <Field label="Request box title">
-                <input
-                  value={doc.summary.requestTitle}
-                  onChange={(e) =>
-                    updateDoc((d) => ({ ...d, summary: { ...d.summary, requestTitle: e.target.value } }))
-                  }
-                  className="w-full rounded-md border p-2"
-                  style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                  placeholder="Request"
-                />
-              </Field>
-              {doc.summary.requestItems.map((it) => (
-                <div key={it.id} className="rounded-lg border p-2" style={{ borderColor: LINE }}>
-                  <input
-                    value={it.subhead}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        summary: {
-                          ...d.summary,
-                          requestItems: d.summary.requestItems.map((x) =>
-                            x.id === it.id ? { ...x, subhead: e.target.value } : x
-                          ),
-                        },
-                      }))
-                    }
-                    className="mb-1 w-full rounded-md border p-2 font-semibold"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Sub-heading"
-                  />
-                  <textarea
-                    rows={3}
-                    value={it.body}
-                    onChange={(e) =>
-                      updateDoc((d) => ({
-                        ...d,
-                        summary: {
-                          ...d.summary,
-                          requestItems: d.summary.requestItems.map((x) =>
-                            x.id === it.id ? { ...x, body: e.target.value } : x
-                          ),
-                        },
-                      }))
-                    }
-                    className="w-full rounded-md border p-2"
-                    style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
-                    placeholder="Your words (blank = not printed)"
-                  />
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
+            {doc.sections.map((s, idx) => {
+              const ids = live(s.photoIds)
+              const stars = ids.filter((id) => starred.has(id)).length
+              return (
+                <Card key={s.id} className={cn('p-3', over === s.id && 'ring-4 ring-accent')} {...dropOn(s.id)} data-testid={`side-${idx}`}>
+                  <div className="flex items-center gap-2">
+                    {renaming === s.id ? (
+                      <input
+                        autoFocus
+                        aria-label="Name of this side"
+                        value={s.dividerTitle}
+                        onChange={(e) => rename(s.id, e.target.value)}
+                        onBlur={() => setRenaming(null)}
+                        onKeyDown={(e) => e.key === 'Enter' && setRenaming(null)}
+                        className="min-h-tap min-w-0 flex-1 rounded-ui border border-gray-400 bg-white px-3 text-base text-ink"
+                      />
+                    ) : (
+                      <h2 className="look-card-title min-w-0 flex-1 text-ui-section font-semibold text-ink">
+                        {sideName(s.dividerTitle)}{' '}
+                        <span className="text-ui-base font-normal">
+                          {ids.length ? `· ${ids.length} photo${ids.length > 1 ? 's' : ''}${stars ? ` · ${stars} starred` : ''}` : '· no photos yet'}
+                        </span>
+                      </h2>
+                    )}
+                    <MoreMenu
+                      label={`${sideName(s.dividerTitle)} options`}
+                      icon={<span aria-hidden="true">⋯</span>}
+                      items={[
+                        { key: 'select', label: 'Select all', onSelect: () => select(ids), disabled: !ids.length },
+                        { key: 'rename', label: 'Rename', onSelect: () => setRenaming(s.id) },
+                        { key: 'up', label: 'Move side up', onSelect: () => shiftSide(idx, -1), disabled: idx === 0 },
+                        { key: 'down', label: 'Move side down', onSelect: () => shiftSide(idx, 1), disabled: idx === doc.sections.length - 1 },
+                        { key: 'delete', label: 'Delete this side', onSelect: () => void deleteSide(s) },
+                      ]}
+                    />
+                  </div>
+                  {stars ? (
+                    <Button variant="ghost" size="sm" className="mt-1 !px-0 underline" onClick={() => select(ids.filter((id) => starred.has(id)))}>
+                      Select the {stars} starred
+                    </Button>
+                  ) : null}
+                  {ids.length ? <div className="mt-2">{grid(ids, true, 'sm:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6')}</div> : null}
+                </Card>
+              )
+            })}
 
-        {/* homeowner's guide (two static pages appended to the PDF) */}
-        <div className="rounded-xl bg-white" style={{ border: `1px solid ${LINE}` }}>
-          <div className="flex w-full items-center justify-between px-4 py-3">
-            <span className="text-sm font-bold" style={{ color: DARKTEXT }}>
-              Homeowner&apos;s guide {doc.guide?.include !== false ? '— included ✓' : '— off'}
-            </span>
-            <label className="flex items-center gap-2 text-sm font-semibold" style={{ color: DARKTEXT }}>
-              <input
-                type="checkbox"
-                checked={doc.guide?.include !== false}
-                onChange={(e) => updateDoc((d) => ({ ...d, guide: { include: e.target.checked } }))}
-                className="h-5 w-5"
-              />
-              Include
-            </label>
-          </div>
-          <div className="px-4 pb-3 text-xs" style={{ color: '#55544f' }}>
-            Two educational pages at the end of the PDF: questions to ask any roofer, shingle types
-            &amp; impact ratings, red flags, and NC homeowner rights. Turn off for carrier-facing
-            reinspection packets.
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={() =>
+                updateDoc((d) => ({
+                  ...d,
+                  sections: [...d.sections, { id: crypto.randomUUID(), dividerTitle: 'NEW SIDE', dividerSubtitle: '', headerLabel: 'NEW SIDE', photoIds: [] }],
+                }))
+              }
+            >
+              Add a side
+            </Button>
+
+            <ReportDetails doc={doc} update={updateDoc} photoDate={firstTaken ? formatDate(firstTaken) : null} />
           </div>
         </div>
       </main>
 
-      {/* bottom action bar */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-40 p-3"
-        style={{ background: 'linear-gradient(transparent, #1f1e1c 30%)' }}
-      >
-        <div className="mx-auto flex max-w-3xl gap-2">
-          <button
-            onClick={() => void generatePdf()}
-            className="flex-1 rounded-xl py-4 text-base font-bold shadow-lg"
-            style={{ background: GOLD, color: CHARCOAL }}
-          >
-            {pdfInfo ? 'Rebuild PDF' : 'Build PDF'}
-          </button>
-          {pdfInfo ? (
-            <button
-              onClick={() => void sharePdf()}
-              className="rounded-xl px-5 py-4 text-base font-bold shadow-lg"
-              style={{ background: CHARCOAL, color: CREAM, border: `1px solid ${GOLD}` }}
-            >
-              Share
-            </button>
+      <BottomBar inlineAt="never" className="block">
+        <div className="mx-auto max-w-3xl space-y-2">
+          {undo && !picked.length ? (
+            <div className="flex items-center justify-between gap-2 text-ui-base font-semibold text-ink">
+              <span>{undo.label}</span>
+              <Button variant="secondary" size="sm" onClick={undoMove}>
+                Undo
+              </Button>
+            </div>
           ) : null}
+          {picked.length ? (
+            <>
+              <div className="flex gap-2 overflow-x-auto" data-testid="selection-sides">
+                {doc.sections.map((sec) => (
+                  <Button key={sec.id} variant="secondary" className="shrink-0" onClick={() => move(picked, sec.id)}>
+                    {sideName(sec.dividerTitle)}
+                  </Button>
+                ))}
+              </div>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+                <Button variant="ghost" className="!px-2" onClick={clear} aria-label={`Clear ${picked.length} selected`}>
+                  Clear {picked.length}
+                </Button>
+                <Button className="!px-2" onClick={() => (star(picked, !picked.every((id) => starred.has(id))), clear())}>
+                  <StarIcon filled={picked.every((id) => starred.has(id))} />
+                  {picked.every((id) => starred.has(id)) ? 'Unstar' : 'Star'}
+                </Button>
+                <Button className="!px-2" onClick={() => setWordsFor(picked)}>Add words</Button>
+                <MoreMenu
+                  items={[
+                    { key: 'rotate', label: 'Rotate', onSelect: () => updateDoc((d) => rotate(d, picked)) },
+                    ...(picked.length === 1 ? [{ key: 'cover', label: 'Use as cover', onSelect: () => updateDoc((d) => ({ ...d, cover: { ...d.cover, heroPhotoId: picked[0] } })) }] : []),
+                    { key: 'unsort', label: 'Back to To sort', onSelect: () => move(picked, TO_SORT) },
+                    { key: 'delete', label: 'Delete', onSelect: () => void deletePhotos(picked) },
+                  ]}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="flex gap-2">
+              <Button size="lg" className="flex-1" onClick={() => void generatePdf()} disabled={!!reading.total || !!busy}>
+                {reading.total ? 'Reading photos…' : pdfInfo ? 'Rebuild PDF' : 'Build PDF'}
+              </Button>
+              {pdfInfo ? (
+                <Button size="lg" variant="secondary" onClick={() => void sharePdf()}>
+                  Share
+                </Button>
+              ) : null}
+            </div>
+          )}
         </div>
-      </div>
+      </BottomBar>
 
-      {/* busy overlay */}
       {busy ? (
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3"
-          style={{ background: 'rgba(31,30,28,.82)', color: CREAM }}
-        >
-          <div className="px-6 text-center text-base">{busy}</div>
-          <div className="h-1.5 w-60 overflow-hidden rounded-full" style={{ background: '#4a463f' }}>
-            <div className="h-full w-2/5 animate-pulse rounded-full" style={{ background: GOLD }} />
+        <div role="status" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-white/95 px-6 text-center">
+          <p className="text-ui-lg font-semibold text-ink">{busy}</p>
+          <div className="h-2 w-60 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar */}
+            <div className="h-full w-2/5 animate-pulse rounded-full bg-theme-accent" />
           </div>
         </div>
       ) : null}
 
-      {/* toast */}
-      {toast ? (
-        <div
-          className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-sm font-semibold shadow-xl"
-          style={{ background: CHARCOAL, color: CREAM, border: `1px solid ${GOLD}` }}
-        >
-          {toast}
-        </div>
-      ) : null}
-
       {sendOpen ? (
-        <SendModal
+        <SendSheet
           reportId={props.reportId}
           defaultTo={sentTo || props.customerEmail || ''}
           onClose={() => setSendOpen(false)}
           onSent={(to) => {
             setSentTo(to)
             setSendOpen(false)
-            showToast(`Sent to ${to}`)
+            notify(`Sent to ${to}`)
           }}
         />
       ) : null}
 
-      {/* Captioning happens here as much as in the list: the thumbnail is too small to
-          tell a hail bruise from a scuff, and reopening per photo made that a chore. */}
+      {wordsFor ? (
+        <WordsSheet
+          count={wordsFor.length}
+          chips={chipsFor(wordsFor)}
+          onClose={() => setWordsFor(null)}
+          onAdd={(words) => {
+            updateDoc((d) => addWords(d, wordsFor, words))
+            setWordsFor(null)
+            clear()
+            notify(`Words added to ${wordsFor.length} photo${wordsFor.length > 1 ? 's' : ''}`)
+          }}
+        />
+      ) : null}
+
       <PhotoLightbox
         photos={viewerEntries}
         open={viewerIndex >= 0}
         index={viewerIndex < 0 ? 0 : viewerIndex}
         onClose={() => setViewerPid(null)}
         onIndexChange={(i) => setViewerPid(viewerEntries[i]?.id ?? null)}
-        footer={(entry) => {
-          const section = doc.sections.find((sec) => sec.photoIds.includes(entry.id))
-          const chips = section ? chipsForSection(section) : []
-          const caption = doc.captions[entry.id] || ''
-          return (
-            <div className="rounded-lg bg-black/60 p-3">
-              <div className="mb-2 flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-white/60">
-                  {section?.dividerTitle || 'Unsorted'}
-                </span>
-                <button
-                  onClick={() =>
-                    updateDoc((d) => ({
-                      ...d,
-                      rotations: { ...d.rotations, [entry.id]: ((d.rotations[entry.id] || 0) + 90) % 360 },
-                    }))
-                  }
-                  className="ml-auto rounded-md px-2.5 py-1.5 text-xs font-semibold text-white/90"
-                  style={{ border: '1px solid rgba(255,255,255,.25)' }}
-                >
-                  ⟳ Rotate
-                </button>
-              </div>
-              <textarea
-                rows={2}
-                value={caption}
-                onChange={(e) =>
-                  updateDoc((d) => ({ ...d, captions: { ...d.captions, [entry.id]: e.target.value } }))
-                }
-                placeholder="Describe what this photo shows…"
-                className="w-full rounded-md border p-2"
-                style={{ fontSize: 16, borderColor: 'rgba(255,255,255,.25)', background: '#fff', color: DARKTEXT }}
-              />
-              {chips.length ? (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {chips.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() =>
-                        updateDoc((d) => {
-                          const prev = d.captions[entry.id] || ''
-                          return { ...d, captions: { ...d.captions, [entry.id]: prev ? `${prev}; ${c}` : c } }
-                        })
-                      }
-                      className="min-h-[44px] rounded-full px-3 py-2 text-sm"
-                      style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          )
-        }}
+        imageMaxHeight="max(30dvh, calc(100dvh - 440px))"
+        footer={viewerFooter}
       />
-    </div>
-  )
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-bold uppercase tracking-wide" style={{ color: '#55544f' }}>
-        {label}
-      </span>
-      {children}
-    </label>
-  )
-}
-
-/** Finder often hands over HEIC with an empty MIME type, hence the extension fallback. */
-function isImageFile(f: File) {
-  return f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)
-}
-
-function SectionCard(props: {
-  section: ReportSection
-  index: number
-  count: number
-  doc: ReportDoc
-  photos: Record<string, PhotoState>
-  onAddFiles: (files: FileList | File[] | null) => void
-  onCaption: (pid: string, v: string) => void
-  onRotate: (pid: string) => void
-  onHero: (pid: string) => void
-  onDelete: (pid: string) => void
-  onMove: (pid: string, from: string, to: string) => void
-  onNudge: (pid: string, sectionId: string, dir: -1 | 1) => void
-  onOpen: (pid: string) => void
-  onRename: (patch: Partial<ReportSection>) => void
-  onNudgeSection: (dir: -1 | 1) => void
-  onDeleteSection: () => void
-}) {
-  const { section: s, doc, photos } = props
-  const [editOpen, setEditOpen] = useState(false)
-  const [dragOver, setDragOver] = useState(false)
-  const cameraRef = useRef<HTMLInputElement>(null)
-  const libraryRef = useRef<HTMLInputElement>(null)
-  // dragenter/dragleave also fire for every child element, so track nesting depth
-  // instead of toggling a boolean — otherwise the highlight flickers across the card.
-  const dragDepth = useRef(0)
-  const chips = chipsForSection(s)
-  const livePhotoIds = s.photoIds.filter((pid) => photos[pid])
-
-  const { onAddFiles } = props
-  const handleDrop = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault()
-      e.stopPropagation()
-      dragDepth.current = 0
-      setDragOver(false)
-      // a drop carries whatever the OS will hand over — other photos alongside a PDF,
-      // a folder, a text clipping
-      const dropped = Array.from(e.dataTransfer?.files ?? [])
-      if (!dropped.length) return
-      const images = dropped.filter(isImageFile)
-      // nothing recognizable? pass the originals through anyway so addFiles' existing
-      // "couldn't be read" toast fires — silence just looks like a broken drop target
-      onAddFiles(images.length ? images : dropped)
-    },
-    [onAddFiles]
-  )
-
-  return (
-    <div
-      className="overflow-hidden rounded-xl bg-white transition-colors"
-      style={{
-        border: `1px solid ${dragOver ? GOLD : LINE}`,
-        boxShadow: dragOver ? `0 0 0 3px ${GOLD}33` : undefined,
-      }}
-      onDragEnter={(e) => {
-        if (!e.dataTransfer?.types.includes('Files')) return
-        e.preventDefault()
-        dragDepth.current += 1
-        setDragOver(true)
-      }}
-      onDragOver={(e) => {
-        if (!e.dataTransfer?.types.includes('Files')) return
-        // without preventDefault the browser refuses the drop and opens the image
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-      }}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (dragDepth.current === 0) setDragOver(false)
-      }}
-      onDrop={handleDrop}
-    >
-      <div className="flex items-center gap-2 px-3 py-2.5" style={{ background: '#fbfaf6', borderBottom: `1px solid ${LINE}` }}>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-bold" style={{ color: DARKTEXT }}>
-            {s.dividerTitle || '(untitled section)'}
-          </div>
-          <div className="truncate text-xs" style={{ color: '#55544f' }}>
-            {livePhotoIds.length} photo{livePhotoIds.length !== 1 ? 's' : ''}
-            {s.dividerSubtitle ? ` · ${s.dividerSubtitle}` : ''}
-          </div>
-        </div>
-        <button
-          onClick={() => setEditOpen((v) => !v)}
-          className="rounded-md px-2.5 py-1.5 text-xs font-semibold"
-          style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-        >
-          {editOpen ? 'Done' : 'Edit'}
-        </button>
-      </div>
-
-      {editOpen ? (
-        <div className="space-y-2 px-3 py-2" style={{ background: '#fbfaf6' }}>
-          <input
-            value={s.dividerTitle}
-            onChange={(e) => props.onRename({ dividerTitle: e.target.value })}
-            className="w-full rounded-md border p-2 font-semibold"
-            style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-            placeholder="Section name"
-          />
-          <input
-            value={s.dividerSubtitle}
-            onChange={(e) => props.onRename({ dividerSubtitle: e.target.value })}
-            className="w-full rounded-md border p-2"
-            style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-            placeholder="Subtitle"
-          />
-          <input
-            value={s.headerLabel}
-            onChange={(e) => props.onRename({ headerLabel: e.target.value })}
-            className="w-full rounded-md border p-2"
-            style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-            placeholder="Page header"
-          />
-          <div className="flex gap-2">
-            <button onClick={() => props.onNudgeSection(-1)} disabled={props.index === 0} className="rounded-md px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink" style={props.index === 0 ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}>
-              ↑ Move up
-            </button>
-            <button onClick={() => props.onNudgeSection(1)} disabled={props.index === props.count - 1} className="rounded-md px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink" style={props.index === props.count - 1 ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}>
-              ↓ Move down
-            </button>
-            <button onClick={props.onDeleteSection} className="ml-auto rounded-md px-3 py-1.5 text-sm font-semibold" style={{ border: '1px solid #e3c7c2', color: '#b3402f' }}>
-              Delete
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="space-y-2 p-3">
-        {/* the two ways photos arrive: live from the roof, or picked after */}
-        <div className="flex gap-2">
-          <button
-            onClick={() => cameraRef.current?.click()}
-            className="flex-1 rounded-lg py-3 text-sm font-bold"
-            style={{ background: CHARCOAL, color: CREAM }}
-          >
-            📷 Camera
-          </button>
-          <button
-            onClick={() => libraryRef.current?.click()}
-            className="flex-1 rounded-lg py-3 text-sm font-bold"
-            style={{ border: `1.5px solid ${CHARCOAL}`, color: DARKTEXT }}
-          >
-            🖼 Photo library
-          </button>
-          <input
-            ref={cameraRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            onChange={(e) => {
-              props.onAddFiles(e.target.files)
-              e.target.value = ''
-            }}
-          />
-          <input
-            ref={libraryRef}
-            type="file"
-            accept="image/*,.heic,.heif"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              props.onAddFiles(e.target.files)
-              e.target.value = ''
-            }}
-          />
-        </div>
-
-        {/* desktop only — dragging does not exist on the phones reps use in the field */}
-        <p
-          className="hidden text-center text-xs sm:block"
-          style={{ color: dragOver ? GOLD : '#55544f' }}
-        >
-          {dragOver ? 'Drop to add photos' : 'or drag photos here'}
-        </p>
-
-        {livePhotoIds.map((pid) => (
-          <PhotoCard
-            key={pid}
-            pid={pid}
-            sectionId={s.id}
-            doc={doc}
-            photo={photos[pid]}
-            chips={chips}
-            onOpen={() => props.onOpen(pid)}
-            onCaption={(v) => props.onCaption(pid, v)}
-            onRotate={() => props.onRotate(pid)}
-            onHero={() => props.onHero(pid)}
-            onDelete={() => props.onDelete(pid)}
-            onMove={(to) => props.onMove(pid, s.id, to)}
-            onNudge={(dir) => props.onNudge(pid, s.id, dir)}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function PhotoCard(props: {
-  pid: string
-  sectionId: string
-  doc: ReportDoc
-  photo: PhotoState
-  chips: string[]
-  onCaption: (v: string) => void
-  onRotate: () => void
-  onHero: () => void
-  onDelete: () => void
-  onMove: (toSectionId: string) => void
-  onNudge: (dir: -1 | 1) => void
-  onOpen: () => void
-}) {
-  const { pid, doc, photo } = props
-  const caption = doc.captions[pid] || ''
-  const rotation = doc.rotations[pid] || 0
-  const isHero = doc.cover.heroPhotoId === pid
-  const [moreOpen, setMoreOpen] = useState(false)
-
-  return (
-    <div className="rounded-lg border p-2" style={{ borderColor: LINE, background: '#fff' }}>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={props.onOpen}
-          disabled={!photo.url}
-          title={photo.url ? 'View larger' : undefined}
-          aria-label="View photo larger"
-          className="relative h-24 w-24 flex-none overflow-hidden rounded-md"
-          /* contrast-ok: photo thumbnail placeholder, no text */
-          style={{ background: '#eee' }}
-        >
-          {photo.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={photo.url}
-              alt=""
-              className="h-full w-full object-cover"
-              style={{ transform: `rotate(${rotation}deg)` }}
-            />
-          ) : null}
-          {/* no url means the signed link didn't come back — the viewer has no entry
-              for it, so don't advertise an expand that would do nothing */}
-          {photo.url ? (
-            <span
-              className="absolute right-1 bottom-1 rounded px-1 text-[10px] font-bold"
-              style={{ background: 'rgba(43,42,40,.75)', color: CREAM }}
-              aria-hidden
-            >
-              ⤢
-            </span>
-          ) : null}
-          {isHero ? (
-            <span
-              className="absolute bottom-1 left-1 rounded px-1 text-[10px] font-bold"
-              style={{ background: 'rgba(43,42,40,.9)', color: CREAM }}
-            >
-              COVER
-            </span>
-          ) : null}
-          {!photo.uploaded ? (
-            <span
-              className="absolute right-1 top-1 rounded px-1 text-[10px] font-bold"
-              style={{ background: photo.failed ? '#b3402f' : 'rgba(43,42,40,.9)', color: CREAM }}
-            >
-              {photo.failed ? 'RETRYING' : 'UPLOADING'}
-            </span>
-          ) : null}
-        </button>
-        <div className="min-w-0 flex-1">
-          <textarea
-            rows={2}
-            value={caption}
-            onChange={(e) => props.onCaption(e.target.value)}
-            placeholder="Caption…"
-            className="w-full rounded-md border p-2"
-            style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-          />
-          <div className="mt-1 flex flex-wrap gap-1">
-            {props.chips.map((c) => (
-              <button
-                key={c}
-                onClick={() => props.onCaption(caption ? `${caption}; ${c}` : c)}
-                className="min-h-[44px] rounded-full px-3 py-2 text-sm"
-                style={{ background: '#F1E9D7', color: DARKTEXT, border: `1px solid ${LINE}` }}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <button onClick={props.onRotate} className="rounded-md px-2.5 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
-          ⟳ Rotate
-        </button>
-        <button
-          onClick={props.onHero}
-          className="rounded-md px-2.5 py-1.5 text-xs font-semibold"
-          style={isHero ? { background: GOLD, color: CHARCOAL } : { border: `1px solid ${LINE}`, color: DARKTEXT }}
-        >
-          ★ Cover
-        </button>
-        {props.sectionId !== '__unsorted__' ? (
-          <button onClick={() => setMoreOpen((v) => !v)} className="rounded-md px-2.5 py-1.5 text-xs font-semibold" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
-            More…
-          </button>
-        ) : null}
-        {doc.sections
-          .filter((section) => section.id !== props.sectionId)
-          .map((section) => (
-            <button
-              key={section.id}
-              onClick={() => props.onMove(section.id)}
-              className="rounded-md px-2.5 py-1.5 text-xs font-semibold"
-              style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
-              title={`Move to ${section.dividerTitle || 'untitled section'}`}
-            >
-              {section.dividerTitle || '(untitled)'}
-            </button>
-          ))}
-        <button onClick={props.onDelete} className="ml-auto rounded-md px-2.5 py-1.5 text-xs font-semibold" style={{ border: '1px solid #e3c7c2', color: '#b3402f' }}>
-          Delete
-        </button>
-      </div>
-      {moreOpen ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {props.sectionId !== '__unsorted__' ? (
-            <>
-              <button onClick={() => props.onNudge(-1)} className="rounded-md px-2.5 py-1.5 text-xs" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
-                ↑ Earlier
-              </button>
-              <button onClick={() => props.onNudge(1)} className="rounded-md px-2.5 py-1.5 text-xs" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
-                ↓ Later
-              </button>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function SendModal(props: {
-  reportId: string
-  defaultTo: string
-  onClose: () => void
-  onSent: (to: string) => void
-}) {
-  const [to, setTo] = useState(props.defaultTo)
-  const [message, setMessage] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const send = async () => {
-    setSending(true)
-    setError(null)
-    try {
-      const res = await fetch(`/api/inspection-reports/${props.reportId}/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: to.trim(), message }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data?.error || 'Send failed')
-      props.onSent(to.trim())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Send failed')
-      setSending(false)
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" style={{ background: 'rgba(31,30,28,.7)' }}>
-      <div className="w-full max-w-md rounded-t-2xl bg-white p-4 sm:rounded-2xl">
-        <div className="mb-3 text-base font-bold" style={{ color: DARKTEXT }}>
-          Email the report
-        </div>
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
-          To
-        </label>
-        <input
-          type="email"
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          placeholder="customer@email.com"
-          className="mb-3 w-full rounded-md border p-2.5"
-          style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-        />
-        <label className="mb-1 block text-xs font-bold uppercase" style={{ color: '#55544f' }}>
-          Note (optional)
-        </label>
-        <textarea
-          rows={3}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          placeholder="Added to the top of the email"
-          className="mb-3 w-full rounded-md border p-2.5"
-          style={{ fontSize: 16, borderColor: LINE, color: DARKTEXT }}
-        />
-        {error ? (
-          <div className="mb-3 rounded-md px-3 py-2 text-sm font-semibold" style={{ background: '#fdecea', color: '#b3402f' }}>
-            {error}
-          </div>
-        ) : null}
-        <div className="flex gap-2">
-          <button
-            onClick={props.onClose}
-            disabled={sending}
-            className="flex-1 rounded-lg py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-200 disabled:text-ink"
-            style={sending ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => void send()}
-            disabled={sending || !to.includes('@')}
-            className="flex-1 rounded-lg py-3 text-sm font-bold disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-            style={sending || !to.includes('@') ? undefined : { background: GOLD, color: CHARCOAL }}
-          >
-            {sending ? 'Sending…' : 'Send'}
-          </button>
-        </div>
-      </div>
     </div>
   )
 }

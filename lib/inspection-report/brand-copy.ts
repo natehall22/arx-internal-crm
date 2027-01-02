@@ -23,12 +23,12 @@ export function reportFooterContact(brand: OrgBrand, phone: string): string {
   return [brand.website, phone, brand.email].filter(Boolean).join('   |   ')
 }
 
-/** Email header wordmark: short name plain, the rest of the name in gold (falls back to the whole name). */
-export function reportEmailHeaderHtml(brand: OrgBrand): string {
+/** Email header wordmark: short name plain, the rest of the name in the accent color (falls back to the whole name). */
+export function reportEmailHeaderHtml(brand: OrgBrand, accent = '#B0904E'): string {
   const rest = brandNameRest(brand)
   return rest === null
     ? escapeHtml(brand.name)
-    : `${escapeHtml(brand.shortName)} <span style="color:#B0904E;">${escapeHtml(rest)}</span>`
+    : `${escapeHtml(brand.shortName)} <span style="color:${accent};">${escapeHtml(rest)}</span>`
 }
 
 /** Small print under the email body. */
