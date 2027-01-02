@@ -124,19 +124,6 @@ it('the automatic small-order charge is a line, so the lists add up to the total
   expect(screen.getByTestId('builder-total').textContent).toContain('$13,592.86')
 })
 
-it('a number reads with commas until it is typed in, and what is saved is the number', async () => {
-  lines = [row('p', 'Pavers', 'sqft', 12000.55, 2, { category: 'General' })]
-  await open()
-  const box = screen.getByLabelText('Quantity of Pavers') as HTMLInputElement
-  expect(box.value).toBe('12,000.55')
-  fireEvent.focus(box)
-  expect(box.value).toBe('12000.55')
-  fireEvent.change(box, { target: { value: '13,500' } })
-  fireEvent.blur(box)
-  expect(box.value).toBe('13,500')
-  expect(((await save()).lineItems as Row[])[0].quantity).toBe(13500)
-})
-
 it('"No roof" with an empty price book still shows the way forward', async () => {
   types = [{ id: 't1', name: 'Architectural', price_per_square: 451.2, is_default: true }]
   search = 'opportunity_id=o1'
@@ -148,4 +135,24 @@ it('"No roof" with an empty price book still shows the way forward', async () =>
   tap(/^Step \d, Items/)
   expect(screen.getByTestId('no-price-items').textContent).toContain('No roof on this quote')
   expect(screen.getByRole('button', { name: 'Go to Add-ons' })).toBeTruthy()
+})
+
+it('one of two ridge caps comes back with Undo', async () => {
+  lines = [LINES[0], LINES[1], row('b2', 'Ridge Cap Shingles', 'square', 0.5, 0)]
+  await open()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Remove Ridge Cap Shingles' })[0])
+  act(() => { (toast.undo as jest.Mock).mock.calls[0][1]() })
+  expect(cards()).toHaveLength(3)
+})
+
+it('the small-order charge on an add-on item is in the add-ons group of the Internal Breakdown, not lost', async () => {
+  items = []
+  extra = { adders: [{ id: 'sod', name: 'Sod pallet', category: 'Sod', unit: 'pallet', unit_price: 200, is_adder: true, visibility: 'all', small_order: { belowQty: 5, price: 75, label: 'Small order charge' } }] }
+  lines = [LINES[0], row('s', 'Sod pallet', 'pallet', 3, 200, { pricebook_item_id: 'sod', category: 'Sod', is_adder: true })]
+  await open()
+  tap(/^Step \d, Review/)
+  const box = screen.getByTestId('staff-breakdown').textContent
+  expect(box).toContain('Small order charge')
+  expect(box).toContain('Base Project Price$12,917.86')
+  expect(box).toContain('Total Add-Ons$675.00')
 })

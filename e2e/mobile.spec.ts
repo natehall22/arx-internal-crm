@@ -3393,7 +3393,7 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
   await expect(page.getByTestId('builder-total')).toContainText('$14,349.26') // 722.50 + 187.50 + 12,345.67, and 8.25% tax
   await page.getByRole('button', { name: 'Options for Clean-up' }).click()
   await page.getByTestId('chosen-lines').getByLabel('Taxable').locator('visible=true').uncheck()
-  await expect(page.getByRole('button', { name: 'Options for Clean-up' })).toContainText('Options · Not taxed')
+  await expect(page.getByTestId('item-row').filter({ hasText: 'Clean-up' })).toContainText('Not taxed')
   for (const theme of ['light', 'dark']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
     const small = await page.getByTestId('chosen-lines').locator('button:visible, input:not([type=checkbox]):visible, label:visible').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.right > window.innerWidth }).map((e) => e.getAttribute('aria-label') || e.textContent))
@@ -3401,6 +3401,53 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
     await expectNoSidewaysScroll(page)
   }
 })
+
+// Real taps and keys over a selected number: what is typed is the whole number, on one row with its price, nothing cut.
+for (const width of [320, 375]) {
+  test(`quote builder line boxes at ${width}px / real typing replaces the number, quantity and price share a row`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await mockApi(page)
+    await asLawnCompany(page)
+    await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+      role: 'admin', roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [], pricebookItems: [],
+      opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+    })))
+    await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+    await expect(page.getByPlaceholder('John Smith')).toHaveValue('Pat Lee')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByLabel('Line name').fill('Patio pavers')
+    await page.getByLabel('Line unit').fill('sq ft')
+    await page.getByLabel('Line quantity').fill('8')
+    await page.getByLabel('Line price').fill('100')
+    await page.getByLabel('Line name').press('Enter')
+    const qty = page.getByLabel('Quantity of Patio pavers')
+    const rate = page.getByLabel('Rate of Patio pavers')
+    const oneRow = async () => {
+      const [q, r] = [(await qty.boundingBox())!, (await rate.boundingBox())!]
+      expect(Math.abs(q.y - r.y)).toBeLessThan(4)
+      expect(r.x).toBeGreaterThan(q.x + q.width)
+      // A number box's scrollWidth says nothing, so the digits are measured in its own font against the room inside it.
+      const cut = await page.getByTestId('item-row').locator('input[type=number]').evaluateAll((els) => (els as HTMLInputElement[]).map((e) => {
+        const cs = getComputedStyle(e)
+        const pen = document.createElement('canvas').getContext('2d')!
+        pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+        return { value: e.value, needs: Math.ceil(pen.measureText(e.value).width), has: Math.floor(e.getBoundingClientRect().width - [cs.paddingLeft, cs.paddingRight, cs.borderLeftWidth, cs.borderRightWidth].reduce((n, v) => n + parseFloat(v), 0)) }
+      }).filter((b) => b.needs > b.has))
+      expect(cut).toEqual([])
+      await expectNoSidewaysScroll(page)
+    }
+    for (const [box, typed, value] of [[qty, '$1,200', '1200'], [qty, '12000.55', '12000.55'], [rate, '1234.50', '1234.50']] as const) {
+      await box.blur()
+      await box.tap()
+      await page.keyboard.type(typed)
+      await expect(box).toHaveValue(value)
+      await oneRow()
+    }
+    await rate.blur()
+    await page.getByTestId('item-row').screenshot({ path: `test-results/line-boxes-${width}.png` })
+    await expect(page.getByTestId('line-total')).toHaveText('$14,814,678.98')
+  })
+}
 
 // The Undo after a removal never sits on Total or Continue, so going on cannot put the line back.
 for (const width of [320, 375, 768]) {

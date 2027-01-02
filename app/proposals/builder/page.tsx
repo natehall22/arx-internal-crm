@@ -1377,7 +1377,9 @@ function ProposalBuilder() {
 
   /** The Undos offered after removals; they go away with the step, so none can put a line back into a quote that has moved on. */
   const undoToasts = useRef<Array<string | number>>([])
-  const dismissUndos = () => { for (const id of undoToasts.current.splice(0)) toast.dismiss(id) }
+  /** An Undo belongs to the step and measurement it was offered on: one tapped after that does nothing. */
+  const undoRound = useRef(0)
+  const dismissUndos = () => { undoRound.current++; for (const id of undoToasts.current.splice(0)) toast.dismiss(id) }
   useEffect(() => dismissUndos, [step])
   // The Undo sits above the bar at the bottom, whatever the bar's height is: it must never cover Total or Continue (app/globals.css).
   useEffect(() => {
@@ -1395,11 +1397,13 @@ function ProposalBuilder() {
     const at = lineItems.findIndex((l) => l.id === id)
     const gone = lineItems[at]
     if (gone && !gone.auto_kind) {
+      const round = undoRound.current
       undoToasts.current.push(toast.undo(`Removed: ${gone.name}`, () => {
+        if (round !== undoRound.current) return
         if (isBaseLine(gone)) setBaseRemoved(false)
         setLineItems((prev) => {
-          // Never twice: not a second base price, nor a second automatic cap, beside one added since.
-          if (prev.some((l) => l.id === gone.id || (isBaseLine(gone) && isBaseLine(l)) || (capKind(gone) !== null && capKind(l) === capKind(gone)))) return prev
+          // Never twice: not this line again, nor a second base price beside one added since.
+          if (prev.some((l) => l.id === gone.id || (isBaseLine(gone) && isBaseLine(l)))) return prev
           const next = [...prev]
           next.splice(Math.min(at, next.length), 0, gone)
           return next
@@ -1912,7 +1916,7 @@ function ProposalBuilder() {
   const goAddPrice = () => {
     const onBase = !simple && ['admin', 'operations'].includes(userRole) && pricebookItems.length > 0
     flushSync(() => setStep(onBase ? 4 : 5)) // drawn at once, so the focus is still inside the tap and a phone opens its keyboard
-    const unpriced = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-rate]')).find((i) => !(Number(i.value.replace(/,/g, '')) > 0))
+    const unpriced = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-rate]')).find((i) => !(Number(i.value) > 0))
     const box = unpriced ?? document.querySelector<HTMLInputElement>('[data-testid="typed-line"] input[aria-label="Line name"]')
     // No box to type into (nothing unpriced and no typed lines): the step's heading, never the top of the page.
     const target = box ?? document.querySelector<HTMLElement>('[data-step-heading]')
@@ -3095,10 +3099,10 @@ function ProposalBuilder() {
                 </div>
 
                 {/* Adders breakdown */}
-                {lineItems.filter(i => i.is_adder).length > 0 && (
+                {lineItems.some(onAddOns) && (
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-ink">{rw('Add-Ons Included:', `${t(orgProfile, 'addOns')} Included:`)}</p>
-                    {lineItems.filter(i => i.is_adder).map((item) => {
+                    {lineItems.filter(onAddOns).map((item) => {
                       const isPercent = isPercentageItem(item)
                       return (
                       <div key={item.id} className="flex justify-between text-sm pl-4">
@@ -3114,7 +3118,7 @@ function ProposalBuilder() {
                     <div className="flex justify-between py-2 border-t border-amber-200">
                       <span className="text-ink">{rw('Total Add-Ons', `Total ${t(orgProfile, 'addOns')}`)}</span>
                       <span className="font-medium text-ink">
-                        {formatMoney(countedLineItems.filter((l) => l.is_adder).reduce((sum, l) => sum + shownLineCents(l, lineItems), 0) / 100)}
+                        {formatMoney(countedLineItems.filter(onAddOns).reduce((sum, l) => sum + shownLineCents(l, lineItems), 0) / 100)}
                       </span>
                     </div>
                   </div>
