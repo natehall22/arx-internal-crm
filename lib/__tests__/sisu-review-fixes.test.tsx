@@ -10,6 +10,7 @@ import { badgeCriteriaHint } from '@/lib/sisu-badges'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }), usePathname: () => '/sisu', useSearchParams: () => new URLSearchParams() }))
 jest.mock('@/components/sisu/WinScreen', () => ({ __esModule: true, default: () => null }))
+jest.mock('@/lib/company-look-server', () => ({ loadRequestSisuCss: async () => ':root{--theme-sisu-dark:#24357a}' }))
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { org_id: 'org-lawn' } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/org-profile', () => {
@@ -56,5 +57,6 @@ it('every Sisu page has the company’s words', async () => {
   }
   render(await SisuLayout({ children: <Hint /> }))
   await act(async () => {})
+  expect(Array.from(document.querySelectorAll('style'), (s) => s.textContent)).toContain(':root{--theme-sisu-dark:#24357a}')
   expect(screen.getByText(/Set your first/).textContent).toBe('Set your first estimate visit')
 })

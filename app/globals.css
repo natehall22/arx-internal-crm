@@ -779,7 +779,7 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .medal-bronze { background-color: #e0a36b; }
 
 /* ── Sisu boards (components/sisu/look/). Every color comes from the company's own look; with no look set these are neutral. ── */
-/* --theme-sisu-dark / --theme-sisu-accent are the company's two colors, already checked for contrast (lib/company-look.ts `sisuColors`). */
+/* --theme-sisu-dark / --theme-sisu-accent are the company's two colors, already checked for contrast (lib/company-look.ts `sisuColors`), set by the Sisu layouts only. */
 .sisu-art, .sisu-face, .sisu-panel, .sisu-vs { --sisu-base: var(--theme-sisu-dark, #23292c); --sisu-accent: var(--theme-sisu-accent, #e6c877); }
 .sisu-art { background-color: #090807; color: #fff; }
 .sisu-picture { position: absolute; top: 0; bottom: 0; right: 0; z-index: -1; aspect-ratio: 3 / 2; }

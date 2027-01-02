@@ -9,7 +9,7 @@ import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
 import WinScreen from '@/components/sisu/WinScreen'
 import { HARNESS_FACE, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, harnessSisuState } from '@/e2e/fixtures'
-import { lookStyle, type CompanyLook } from '@/lib/company-look'
+import { lookStyle, sisuStyle, type CompanyLook } from '@/lib/company-look'
 
 const LOOKS: Record<string, CompanyLook> = {
   navy: { preset: 'custom', primary: '#24357a', accent: '#f4bf45', card: '#f4f6fa' },
@@ -41,7 +41,7 @@ function harnessWin() {
 }
 
 export default function SisuLook({ page = 'contest', state = 'live', colors }: { page?: string; state?: string; colors?: string }) {
-  const style = colors && LOOKS[colors] ? (lookStyle(LOOKS[colors]) as CSSProperties) : undefined
+  const style = colors && LOOKS[colors] ? ({ ...lookStyle(LOOKS[colors]), ...sisuStyle(LOOKS[colors]) } as CSSProperties) : undefined
   const frame = page === 'contests' || page === 'board' ? 'max-w-7xl' : 'max-w-5xl'
   return (
     <div data-look={style ? 'themed' : undefined} style={style} className="min-h-screen bg-surface-subtle text-ink">
