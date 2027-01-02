@@ -20,7 +20,7 @@ describe('sales tax off: the customer PDF', () => {
   it('leaves a company with tax on as before', () => expect(text(quote(0, 0))).toContain('Tax (0%)'))
   it('the page is told only when the setting is off, and the builder hides the rate box then', () => {
     const src = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
-    expect(src('app/api/proposals/[id]/route.ts')).toContain('enabled === false ? { sales_tax_off: true } : {}')
+    expect(src('lib/proposal-page-data.ts')).toContain('enabled === false ? { sales_tax_off: true } : {}')
     expect(src('app/proposals/builder/page.tsx')).toContain('taxRateIds === null ? (chargesTax || (savedQuote?.taxRate ?? 0) > 0) && (')
   })
 })

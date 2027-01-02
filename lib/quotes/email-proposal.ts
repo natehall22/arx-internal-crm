@@ -47,7 +47,7 @@ type Note = { n: number; body: string; created_at: string }
 
 async function sendNotes(admin: SupabaseClient, orgId: string, proposalId: string): Promise<Note[] | null> {
   const ids = Array.from({ length: SENDS_MAX }, (_, n) => noteId(proposalId, n))
-  const { data, error } = await orgDb(admin, orgId).from('activities').select('id, body, created_at').in('id', ids)
+  const { data, error } = await orgDb(admin, orgId).from('activities').select('id, body, created_at').in('id', ids) // id-list-ok: the few note ids this sheet made
   if (error) return null
   return ((data ?? []) as Array<{ id: string; body: string | null; created_at: string }>)
     .map((r) => ({ n: ids.indexOf(r.id), body: r.body ?? '', created_at: r.created_at }))
@@ -85,7 +85,7 @@ async function problemWith(admin: SupabaseClient, orgId: string, proposal: Recor
   if (projectError) return unread
   const projectIds = ((projects ?? []) as Array<{ id: string }>).map((p) => p.id)
   if (projectIds.length > 0) {
-    const { data: jobs, error: jobError } = await db.from('production_jobs').select('status').in('project_id', projectIds)
+    const { data: jobs, error: jobError } = await db.from('production_jobs').select('status').in('project_id', projectIds) // id-list-ok: the projects of one deal
     if (jobError) return unread
     const rows = (jobs ?? []) as Array<{ status: string | null }>
     if (rows.length > 0 && rows.every((j) => j.status === 'cancelled')) return { status: 409, error: 'The job on this deal was cancelled.' }

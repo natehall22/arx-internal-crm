@@ -82,6 +82,8 @@ test('too few leads to notice a silence is said', () => {
 
 test('the words, on the company’s own day', () => {
   const tz = 'America/New_York'
+  // Day words drop the year only within the current one, so the clock is pinned to the test's own day.
+  jest.useFakeTimers({ now: NOW })
   expect(doorStatus(src(), [], null, tz).words).toBe('Never used')
   // 2 AM on the 4th in London is the evening of the 3rd at the company.
   expect(doorStatus(src({ last_lead_at: '2026-12-04T02:00:00Z' }), [], null, tz).words).toBe('Working. Last lead Dec 3')
@@ -90,6 +92,7 @@ test('the words, on the company’s own day', () => {
   expect(doorStatus(off, currentTroubles(rows, [off], NOW), null, tz).words).toBe('Turning leads away since Dec 7 (12 tries)')
   expect(doorStatus(off, [], null, tz)).toEqual({ state: 'off', words: 'Off. Last lead Nov 1' })
   expect(doorStatus(src({ webhook_enabled: false, request_page: true }), [], null, tz).state).toBe('never')
+  jest.useRealTimers()
 })
 
 test('someone who tried three times is one person with everything they wrote', () => {
