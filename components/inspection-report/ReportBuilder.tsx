@@ -998,7 +998,7 @@ export default function ReportBuilder(props: Props) {
           </Card>
         ) : null}
 
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-3">
             <FileDropZone
               converts
