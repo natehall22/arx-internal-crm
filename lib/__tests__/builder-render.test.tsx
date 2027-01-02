@@ -9,7 +9,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
   const profile = jest.requireActual('@/lib/org-profile').resolveOrgProfile({})
   return { useOrgFeatures: () => features, useOrgProfile: () => profile, useOrgBrandNames: () => ({ original: false }), useRoofingWord: () => (a: string) => a }
 })
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), undo: jest.fn(), dismiss: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
 

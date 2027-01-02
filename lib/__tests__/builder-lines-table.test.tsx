@@ -14,7 +14,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
   const brand = { name: 'Green Acres', legalName: 'Green Acres LLC', shortName: 'Green Acres' }
   return { useOrgFeatures: () => (simple ? a : b), useOrgProfile: () => (simple ? lawn : roof), useOrgBrandNames: () => brand, useOrgTimeZone: () => 'America/New_York', useRoofingWord: () => (x: string) => x }
 })
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), undo: jest.fn(), dismiss: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
 import { shownLineCents } from '@/lib/proposals/builder-total'
@@ -83,13 +83,16 @@ it('Enter on half a line adds nothing; an item with sizes asks which', async () 
 it('moving a line changes the order saved and nothing else; the first has no Up and the last no Down', async () => {
   await open(); tap('Continue')
   for (const n of ['A', 'B', 'C']) { type('Line name', n); type('Line price', '10'); enter() }
+  tap('Reorder')
   tap('Move C up')
   expect(names()).toEqual(['A', 'C', 'B'])
   tap('Move A down')
   expect(names()).toEqual(['C', 'A', 'B'])
   expect((screen.getByLabelText('Move C up') as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByLabelText('Move B down') as HTMLButtonElement).disabled).toBe(true)
+  tap('Done reordering')
   tap('Remove A')
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove B')
   const { lineItems, proposal } = await save()
   expect(lineItems.map((l) => l.name)).toEqual(['C', 'B'])
   expect(proposal.total).toBe(20)
@@ -111,6 +114,7 @@ it('roofing: a base line moves only among base lines, and an add-on is picked by
   data = { ...base, opportunity: null, adders: [item('g1', 'Seamless gutters', 'lf', 10, { is_adder: true, adder_category: 'Gutters' })], existingProposal: { proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_email: 'p@example.com', customer_phone: '1', customer_address: '1 Main St', total: 300 }, lineItems: [row('l1', 'Shingles', false), row('l2', 'Vent', true), row('l3', 'Ridge', false)] } }
   render(<Builder />)
   await screen.findByRole('heading', { name: 'Project Items' })
+  tap('Reorder')
   tap('Move Ridge up')
   expect(names()).toEqual(['Ridge', 'Shingles'])
   tap(/^Continue/)

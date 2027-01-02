@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useLeaveWarning } from '@/hooks/useLeaveWarning'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
@@ -40,6 +41,7 @@ import { Field, Input, inputClass, Select, Textarea } from '@/components/ui/fiel
 import { PageHeader } from '@/components/ui/page-header'
 import { usePhone } from '@/components/ui/more-menu'
 import { canEditProposalSettings } from '@/lib/price-list-access'
+import { PRICE_BOOK_HREF } from '@/lib/admin-tabs'
 import { cn } from '@/lib/cn'
 import FastStartSheet, { type FastStartDone } from '@/components/proposals/FastStartSheet'
 import { tripChargeDue } from '@/lib/quote-margin'
@@ -1246,6 +1248,15 @@ function ProposalBuilder() {
   const shownQty = (n: number) => formatQty(Math.round(n * 100) / 100)
   /** The unit as its narrow column has room for. */
   const shortUnit = (unit: string) => (isPerSquareUnit(unit) ? rw('sq', getUnitLabel(unit)) : getUnitLabel(unit))
+  /** The automatic ridge / hip cap lines the builder writes at $0 (ordering quantities, by their own name once saved). */
+  const capKind = (l: LineItem) => (l.is_adder || l.pricebook_item_id ? null : l.id === 'ridge-cap-auto' || l.name === RIDGE_CAP_LINE_NAME ? 'ridge' : l.id === 'hip-cap-auto' || l.name === HIP_CAP_LINE_NAME ? 'hip' : null)
+  /** The roof is one price (the roofing type's): with that line counted on the quote, its $0 caps are part of it, not missing a price. */
+  const roofPriced = squaresOn && lineItems.some((l) => !l.is_adder && !capKind(l) && isCountedLine(l) && /roof|shingle/i.test(l.category) && isPerSquareUnit(l.unit) && Number(l.quantity) > 0 && Number(l.unit_price) > 0)
+  const isIncluded = (l: LineItem) => roofPriced && capKind(l) !== null && !Number(l.unit_price)
+  /** Which step's list a line shows on. An automatic charge goes where its item is, so each list adds up to what the total counts. */
+  const onAddOns = (l: LineItem) => (l.auto_kind && l.small_order_item_id ? itemsById.get(l.small_order_item_id)?.is_adder === true : l.is_adder)
+  /** What a list adds up to, over the lines the total counts (before tax and discount). Display only. */
+  const listTotal = (label: string, inList: (l: LineItem) => boolean) => ({ label, value: formatMoney(lineItems.filter((l) => inList(l) && isCountedLine(l)).reduce((n, l) => n + shownLineCents(l, lineItems), 0) / 100) })
   /** One line of a list as the table draws it. `base` = the main lines of a roofing quote: every one has a quantity box, down to 0. */
   const lineRow = (item: LineItem, inList: (l: LineItem) => boolean, base = false): QuoteLineRow => {
     const isAuto = item.auto_kind === 'small_order'
@@ -1256,7 +1267,7 @@ function ProposalBuilder() {
     const taxShown = taxRateIds !== null && salesTax?.enabled && !customerTaxExempt
     const list = lineItems.filter((l) => !l.auto_kind && inList(l))
     const at = list.findIndex((l) => l.id === item.id)
-    const boxed = base || (!isPercent && !isAuto)
+    const boxed = !isAuto && (base || !isPercent)
     const min = base ? 0 : 0.01
     const stale = base && editingProposalId ? staleSquareLines.find(l => l.id === item.id) : undefined
     return {
@@ -1266,6 +1277,7 @@ function ProposalBuilder() {
       unit: isPercent || item.unit === 'percent' ? 'percent' : shortUnit(item.unit),
       rate: isPercent || item.unit === 'percent' ? `${item.unit_price}%` : formatUnitPrice(item.unit_price),
       amount: formatMoney(amount),
+      zero: isIncluded(item) ? 'Included' : !Number(item.unit_price) ? 'No price' : null,
       option: item.is_optional ? (item.optional_default_on ? 'in' : 'out') : null,
       qtyText: isAuto ? 'Added automatically' : '',
       qty: boxed ? {
@@ -1363,7 +1375,41 @@ function ProposalBuilder() {
     </AddLineRow>
   )
 
+  /** The Undos offered after removals; they go away with the step, so none can put a line back into a quote that has moved on. */
+  const undoToasts = useRef<Array<string | number>>([])
+  /** An Undo belongs to the step and measurement it was offered on: one tapped after that does nothing. */
+  const undoRound = useRef(0)
+  const dismissUndos = () => { undoRound.current++; for (const id of undoToasts.current.splice(0)) toast.dismiss(id) }
+  useEffect(() => dismissUndos, [step])
+  // The Undo sits above the bar at the bottom, whatever the bar's height is: it must never cover Total or Continue (app/globals.css).
+  useEffect(() => {
+    const bar = barRef.current?.closest<HTMLElement>('.fixed')
+    if (!bar) return
+    const root = document.documentElement
+    const set = () => root.style.setProperty('--builder-bar-clear', `${Math.max(0, window.innerHeight - bar.getBoundingClientRect().top) + 8}px`)
+    set()
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(set)
+    watch?.observe(bar)
+    window.addEventListener('resize', set)
+    return () => { watch?.disconnect(); window.removeEventListener('resize', set); root.style.removeProperty('--builder-bar-clear') }
+  }, [loading, step])
   const removeLineItem = (id: string) => {
+    const at = lineItems.findIndex((l) => l.id === id)
+    const gone = lineItems[at]
+    if (gone && !gone.auto_kind) {
+      const round = undoRound.current
+      undoToasts.current.push(toast.undo(`Removed: ${gone.name}`, () => {
+        if (round !== undoRound.current) return
+        if (isBaseLine(gone)) setBaseRemoved(false)
+        setLineItems((prev) => {
+          // Never twice: not this line again, nor a second base price beside one added since.
+          if (prev.some((l) => l.id === gone.id || (isBaseLine(gone) && isBaseLine(l)))) return prev
+          const next = [...prev]
+          next.splice(Math.min(at, next.length), 0, gone)
+          return next
+        })
+      }))
+    }
     if (isBaseLine({ id })) setBaseRemoved(true)
     setLineItems(prev => prev.filter(item => item.id !== id || item.auto_kind)) // an automatic charge goes when its item's quantity no longer owes it
     setQuantityDrafts(prev => {
@@ -1840,8 +1886,8 @@ function ProposalBuilder() {
     setLineItems(prev => prev.filter(l => !isBaseLine(l) && l.category !== 'Tear-off' && l.id !== 'ridge-cap-auto' && l.id !== 'hip-cap-auto'))
   }
 
-  const isBase = (l: LineItem) => !l.is_adder
-  const isChosen = (l: LineItem) => simple || l.is_adder
+  const isBase = (l: LineItem) => !onAddOns(l)
+  const isChosen = (l: LineItem) => simple || onAddOns(l)
   const missingCustomer = [
     !form.customer_name?.trim() && 'name',
     squaresOn && !form.customer_email?.trim() && 'email',
@@ -1879,7 +1925,7 @@ function ProposalBuilder() {
   }
   /** Some lines priced and others at $0: said quietly beside Save, never blocking. */
   const unpricedNote = () => {
-    const n = [...lineItems, ...recurringLines].filter((l) => !Number(l.unit_price)).length
+    const n = [...lineItems.filter((l) => !isIncluded(l)), ...recurringLines].filter((l) => !Number(l.unit_price)).length
     return n === 0 ? undefined : n === 1 ? '1 line has no price' : `${n} lines have no price`
   }
   const stepButtons: { hint?: string; bad?: boolean; /** The hint is a way to the fix. */ go?: () => void; buttons: ReactNode } =
@@ -2061,6 +2107,7 @@ function ProposalBuilder() {
               onClick={() => {
                 const nr = Number(newerMeasurement.ridges_lf || 0)
                 const nh = Number(newerMeasurement.hips_lf || 0)
+                dismissUndos() // an Undo from before the new measurement would bring back old quantities
                 setLineItems((prev) => rebaseCapLines(prev, {
                   cap: ridgeHipCapOrderSummary({ ridges_lf: nr, hips_lf: nh }),
                   ridgesLf: nr,
@@ -2087,14 +2134,19 @@ function ProposalBuilder() {
 
         {/* Measurement Summary Banner */}
         {measurementData && roofingOr(orgProfile, true, false) && step > 1 && (
-          <p className="text-ui-sm text-ink" data-testid="measurement-banner">
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-ui-sm" data-testid="measurement-banner">
             {[
-              squaresOn && (bannerSquares.value || urlSquares) ? `${bannerSquares.value || urlSquares} ${rw('sq', 'units')}${bannerSquares.withWaste ? ' w/ waste' : ''}` : null,
-              measurementData.total_area_sqft ? `${Math.round(measurementData.total_area_sqft).toLocaleString('en-US')} sq ft` : null,
-              measurementData.predominant_pitch ? `${measurementData.predominant_pitch} pitch` : null,
-            ].filter(Boolean).join(' · ')}
-            {measurementData.facet_count ? <span className="max-[399px]:hidden"> · {measurementData.facet_count} sections</span> : null}
-          </p>
+              { l: bannerSquares.withWaste ? rw('Squares w/ waste', 'Area w/ waste') : rw('Squares', 'Area'), v: squaresOn ? bannerSquares.value || urlSquares : null },
+              { l: 'Area', v: measurementData.total_area_sqft ? `${Math.round(measurementData.total_area_sqft).toLocaleString('en-US')} sq ft` : null },
+              { l: 'Pitch', v: measurementData.predominant_pitch },
+              { l: 'Sections', v: measurementData.facet_count },
+            ].filter((f) => f.v).map((f) => (
+              <div key={f.l} className="flex items-baseline gap-1.5 whitespace-nowrap">
+                <dt className="text-ink-muted">{f.l}</dt>
+                <dd className="font-semibold tabular-nums text-ink">{f.v}</dd>
+              </div>
+            ))}
+          </dl>
         )}
         {step > 1 && <SoldOverCheck check={soldOver} />}
         {measurementData && roofingOr(orgProfile, true, false) && step === 1 && (
@@ -2542,9 +2594,16 @@ function ProposalBuilder() {
               {/* Admin/Ops view - can see and edit line items */}
               {['admin', 'operations'].includes(userRole) ? (
                 <>
-                  <QuoteLines label="Project items" rows={lineItems.filter((l) => isBase(l) && !l.auto_kind).map((l) => lineRow(l, isBase, true))} />
+                  <QuoteLines label="Project items" rows={lineItems.filter(isBase).map((l) => lineRow(l, isBase, true))} total={listTotal('Items subtotal', isBase)} />
                   {lineItems.some((l) => isBase(l) && !l.auto_kind) ? null : <p className="py-4 text-ink">No items added yet</p>}
-                  {pricebookItems.length > 0 ? addRow(pricebookItems, false) : <p className="text-ui-sm text-ink">No price-book items yet. Add them in Admin → Pricing & Costs → Pricebook Items.</p>}
+                  {pricebookItems.length > 0 ? addRow(pricebookItems, false) : roofingTypes.length > 0 && !withoutRoof ? null : (
+                    // Only when nothing can price the job here: with a roofing type on the quote, the type is the price and no price-book item is needed.
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="no-price-items">
+                      <p className="text-ui-sm text-ink">{withoutRoof ? 'No roof on this quote. Add the other work on the next step. ' : ''}Your price book has no items for this step.</p> {/* roofing-ok: "No roof" exists only on the roofing profile's squares step */}
+                      {withoutRoof ? <Button type="button" variant="secondary" onClick={() => setStep(5)}>{rw('Go to Add-ons', `Go to ${t(orgProfile, 'addOns')}`)}</Button> : null}
+                      {canEditProposalSettings(userRole) ? <Button asChild variant="secondary"><Link href={PRICE_BOOK_HREF}>Add price book items</Link></Button> : null}
+                    </div>
+                  )}
                 </>
               ) : (
                 /* Sales Rep view - only sees total, not line items */
@@ -2599,7 +2658,7 @@ function ProposalBuilder() {
                 </p>
               )}
               <div data-testid="chosen-lines">
-                <QuoteLines label={simple ? 'On this quote' : rw('Selected Add-Ons', `Selected ${t(orgProfile, 'addOns')}`)} rows={lineItems.filter(isChosen).map((l) => lineRow(l, isChosen))} />
+                <QuoteLines label={simple ? 'On this quote' : rw('Selected Add-Ons', `Selected ${t(orgProfile, 'addOns')}`)} rows={lineItems.filter(isChosen).map((l) => lineRow(l, isChosen))} total={listTotal(simple ? 'Items subtotal' : rw('Add-ons subtotal', `${t(orgProfile, 'addOns')} subtotal`), isChosen)} />
               </div>
               {simple || listItems.length > 0 ? addRow(listItems, simple) : null}
             </Card>
@@ -3040,10 +3099,10 @@ function ProposalBuilder() {
                 </div>
 
                 {/* Adders breakdown */}
-                {lineItems.filter(i => i.is_adder).length > 0 && (
+                {lineItems.some(onAddOns) && (
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-ink">{rw('Add-Ons Included:', `${t(orgProfile, 'addOns')} Included:`)}</p>
-                    {lineItems.filter(i => i.is_adder).map((item) => {
+                    {lineItems.filter(onAddOns).map((item) => {
                       const isPercent = isPercentageItem(item)
                       return (
                       <div key={item.id} className="flex justify-between text-sm pl-4">
@@ -3059,7 +3118,7 @@ function ProposalBuilder() {
                     <div className="flex justify-between py-2 border-t border-amber-200">
                       <span className="text-ink">{rw('Total Add-Ons', `Total ${t(orgProfile, 'addOns')}`)}</span>
                       <span className="font-medium text-ink">
-                        {formatMoney(countedLineItems.filter((l) => l.is_adder).reduce((sum, l) => sum + shownLineCents(l, lineItems), 0) / 100)}
+                        {formatMoney(countedLineItems.filter(onAddOns).reduce((sum, l) => sum + shownLineCents(l, lineItems), 0) / 100)}
                       </span>
                     </div>
                   </div>

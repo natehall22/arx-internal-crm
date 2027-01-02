@@ -593,6 +593,8 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 @media (max-width: 767px) {
   [data-sonner-toaster][data-y-position='bottom'] { bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important; }
 }
+/* Quote builder: the Undo toast clears the fixed bar (Total, Continue), whose height the page reports. */
+body:has([data-testid='builder-bar']) [data-sonner-toaster][data-y-position='bottom'] { bottom: var(--builder-bar-clear, 12rem) !important; }
 /* Phone, Not assigned sheet open while the Undo toast shows: the toast drops to the foot of the sheet and the sheet keeps
    that room clear, so it never sits on a card. */
 @media (max-width: 639px) {

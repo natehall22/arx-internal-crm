@@ -18,7 +18,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
     useRoofingWord: () => (a: string) => a,
   }
 })
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), undo: jest.fn(), dismiss: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
 import { ConfirmHost } from '@/components/ui/confirm-dialog'
