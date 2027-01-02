@@ -11,7 +11,7 @@ import { PanelFact } from '@/components/ui/side-panel'
 import { JobProgressNext } from '@/components/job/JobSections'
 import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
 
-const NAMES = Object.keys(TINTS)
+const NAMES = Object.entries(TINTS).filter(([, t]) => 'light' in t).map(([n]) => n)
 
 it('every surface reads at 4.5:1 for small gray text', () => {
   for (const muted of [PEARL_SAGE.muted, '#6b7280']) {

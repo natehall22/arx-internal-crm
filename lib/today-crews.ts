@@ -121,20 +121,33 @@ async function loadThinVisits(admin: SupabaseClient, orgId: string, span: { from
   }))
 }
 
+/** THE rule for which jobs are on a day: bookings that start on it, and dated jobs no such booking covers. Pure. */
+function dayJobs(items: CrewWorkItems, today: string) {
+  // A booking shows on the day it starts (unchanged from the first Today's crews).
+  const bookings = items.bookings.filter((b) => b.start === today)
+  const covered = new Set(bookings.map((b) => b.jobId))
+  return { bookings, jobs: items.jobs.filter((j) => j.day === today && !covered.has(j.id)) }
+}
+
+/** The jobs today, by the Today page's own rule (the Projects page's "Today's jobs" box). Company days. Throws on a failed read. */
+export async function loadTodaysJobIds(admin: SupabaseClient, orgId: string, timeZone: string, now = new Date()): Promise<string[]> {
+  const today = ymdInZone(now, timeZone)
+  const { bookings, jobs } = dayJobs(await loadCrewWork(admin, orgId, { servicePlans: false }, { from: today, to: today }), today)
+  return Array.from(new Set([...bookings.map((b) => b.jobId), ...jobs.map((j) => j.id)]))
+}
+
+/** Only the ids of jobs this person's board lists (already cut to their own by `filterJobsForPerson`): an id is a fact too. */
+export function onBoard(ids: string[], jobs: ReadonlyArray<{ id: string }>): string[] {
+  const listed = new Set(jobs.map((j) => j.id))
+  return ids.filter((id) => listed.has(id))
+}
+
 /** One day's rows (time, where, trade · crew, pill) and its status counts: Today's crews and the pulse's Today view. Pure. */
 export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayCrewRow[]; total: number; counts: PulseCounts } {
   const rows: TodayCrewRow[] = []
-  const covered = new Set<string>()
-  // A booking shows on the day it starts (unchanged from the first Today's crews).
-  for (const b of items.bookings) {
-    if (b.start !== today) continue
-    covered.add(b.jobId)
-    rows.push({ id: b.id, time: b.time, where: b.where, crew: b.crew, pill: b.pill, href: `/ops/jobs/${b.jobId}`, trade: b.trade })
-  }
-  for (const j of items.jobs) {
-    if (j.day !== today || covered.has(j.id)) continue
-    rows.push({ id: `job-${j.id}`, time: null, where: j.where, crew: 'No crew assigned', pill: j.pill, href: `/ops/jobs/${j.id}` })
-  }
+  const day = dayJobs(items, today)
+  for (const b of day.bookings) rows.push({ id: b.id, time: b.time, where: b.where, crew: b.crew, pill: b.pill, href: `/ops/jobs/${b.jobId}`, trade: b.trade })
+  for (const j of day.jobs) rows.push({ id: `job-${j.id}`, time: null, where: j.where, crew: 'No crew assigned', pill: j.pill, href: `/ops/jobs/${j.id}` })
   const counts = emptyPulseCounts()
   for (const r of rows) counts[r.pill] += 1
   // A service company's visits today, one row per crew (or person): how many are left and done.

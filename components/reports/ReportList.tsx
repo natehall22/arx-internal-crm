@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { ChevronDown, Mail, Search } from 'lucide-react'
 
+import { useBoxColors } from '@/components/ui/box-symbol'
 import { Input } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
 
@@ -24,6 +25,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
   layout?: 'rows' | 'page'
   folding?: boolean
 }) {
+  const soft = useBoxColors()
   const [query, setQuery] = useState('')
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const q = query.trim().toLowerCase()
@@ -42,7 +44,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
         {shown.map((g, at) => {
           const open = !folding || !!q || (opened[g.name] ?? (home ? g.name === home : at === 0 || (at === 1 && shown[0].name === 'Saved')))
           return (
-            <section key={g.name} data-tint={page ? GROUP_TINT[g.name] ?? 'stone' : undefined} className={cn(page && 'look-card rounded-card border border-surface-line bg-surface p-2 shadow-card')}>
+            <section key={g.name} data-tint={page ? (soft ? 'stone' : GROUP_TINT[g.name] ?? 'stone') : undefined} className={cn(page && 'look-card rounded-card border border-surface-line bg-surface p-2 shadow-card')}>
               {folding && !q ? (
                 <button type="button" aria-expanded={open} onClick={() => setOpened((o) => ({ ...o, [g.name]: !open }))} className="flex min-h-[44px] w-full items-center justify-between border-0 bg-transparent px-2 text-left text-ui-base font-semibold text-ink">
                   <span>{g.name} <span className="font-normal text-ink-muted">{g.items.length}</span></span>

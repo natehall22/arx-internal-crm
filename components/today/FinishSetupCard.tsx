@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
+import { Named } from '@/components/ui/box-symbol'
 import type { FinishSetupItem } from '@/lib/finish-setup'
 
 /** How many steps are shown before "More setup". */
@@ -37,7 +38,7 @@ export default function FinishSetupCard({ items, folded = false }: { items: Fini
       <div className="flex items-center gap-4">
         <GoalRing share={done / items.length} label={`${done} of ${items.length} setup steps done`} />
         <div>
-          <h2 className="text-ui-lg font-bold text-ink">Get set up</h2>
+          <h2 className="text-ui-lg font-bold text-ink"><Named meaning="waiting">Get set up</Named></h2>
           <p className="text-ui-sm font-semibold text-ink">{done} of {items.length} done</p>
         </div>
       </div>

@@ -4,17 +4,18 @@ import { verifyCronSecret } from '@/lib/cron-auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   DEFAULT_MAX_NEW_TILES,
-  DEFAULT_RECENT_DAYS,
   claimNextTile,
   completeTile,
   createTileUploadTarget,
   failTile,
   planLidarTiles,
+  saveIndex,
+  storageIndexCache,
+  unpackIndex,
 } from '@/lib/lidar/ingest-queue'
 import { LIDAR_BUILDINGS_BUCKET, lidarStoragePath } from '@/lib/lidar/sources'
 
 export const dynamic = 'force-dynamic'
-// The plan action may download tile indexes (a few MB each) from USGS.
 export const maxDuration = 300
 
 /**
@@ -24,8 +25,11 @@ export const maxDuration = 300
  * never holds the Supabase service key: it claims a tile here, PUTs the encoded tile to the
  * one-time signed URL this returns, then reports back. Bearer CRON_SECRET, like every cron.
  *
- *   { action: 'plan', catchUp? }                         → { queued, deferred, errors } (queues tiles for deals/leads/measurements
- *                                                          touched in the last 3 days; catchUp = every row, once)
+ *   { action: 'indexes' }                                → { wanted } county indexes to fetch, in order (this route never
+ *                                                          asks USGS: it refuses Vercel)
+ *   { action: 'index', workunit, gz }                    → saves a fetched tile list (base64 gzip JSON) after checks
+ *   { action: 'plan' }                                   → { queued, deferred, errors, warnings } (queues tiles for every
+ *                                                          deal/lead/measurement no tile covers yet, from saved indexes)
  *   { action: 'claim' }                                  → { tile, upload } | { tile: null }
  *   { action: 'complete', id, totalPoints, buildingPoints, storedBytes }
  *   { action: 'fail', id, error }
@@ -42,11 +46,22 @@ export async function POST(request: Request) {
   }
   const db = createServiceClient()
 
+  if (body.action === 'indexes') {
+    const res = await planLidarTiles(db, { indexListOnly: true })
+    return NextResponse.json({ wanted: res.wantedIndexes })
+  }
+
+  if (body.action === 'index') {
+    let skipped = 0
+    const refused = await saveIndex(storageIndexCache(db), body.workunit, unpackIndex(body.gz), (n) => (skipped = n))
+    if (refused) return NextResponse.json({ error: refused }, { status: 422 })
+    return NextResponse.json({ ok: true, skipped })
+  }
+
   if (body.action === 'plan') {
     // Same planner as `npm run lidar:ingest -- plan`; idempotent and bounded, so safe to call every hour.
-    const since = body.catchUp === true ? undefined : new Date(Date.now() - DEFAULT_RECENT_DAYS * 86_400_000)
-    const res = await planLidarTiles(db, { since, maxNewTiles: DEFAULT_MAX_NEW_TILES })
-    return NextResponse.json({ queued: res.queued, deferred: res.deferred, errors: res.errors })
+    const res = await planLidarTiles(db, { maxNewTiles: DEFAULT_MAX_NEW_TILES })
+    return NextResponse.json({ queued: res.queued, deferred: res.deferred, errors: res.errors, warnings: res.warnings })
   }
 
   if (body.action === 'claim') {

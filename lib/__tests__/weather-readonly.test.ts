@@ -86,7 +86,7 @@ it('a dated job with no trade crew yet counts on its day, so the card never says
   rows.work_orders = []
   rows.sub_contractors = []
   const data = await loadSchedule('2026-12-24', '2026-12-30', false, { readOnly: true })
-  expect(data.scheduled).toMatchObject([{ job_id: 'j1', trade: 'roofing', scheduled_date: '2026-12-28', install_days: 2, assigned_sub_id: null, can_roll: false }])
+  expect(data.scheduled).toMatchObject([{ job_id: 'j1', trade: 'roofing', scheduled_date: '2026-12-28', install_days: 2, assigned_sub_id: null }])
   const days = ['2026-12-28', '2026-12-29']
   expect(workByDay(days, data.scheduled, []).map((w) => [w.day, w.job])).toEqual([['2026-12-28', 'j1'], ['2026-12-29', 'j1']])
   // The schedule page itself is unchanged: it creates the crew first and adds nothing of its own.

@@ -66,6 +66,18 @@ Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover rep
   public repo). The runner never holds the service key: it claims/completes through
   `/api/cron/lidar-ingest` (CRON_SECRET) and uploads to a one-time signed URL. Needs repo variable
   `LIDAR_INGEST_URL`. Queue logic lives once in `lib/lidar/ingest-queue.ts` for both workers.
+  **Loading rules (2026-12-31):** every deal and measurement is wanted until a tile covers it (no recent window); a lead
+  that is not a deal counts for `LEAD_WINDOW_DAYS` (14) from the day it was made (the old lead backlog is not loaded).
+  Deals and measurements outrank any number of leads, across all counties, and raise a waiting tile's priority.
+  County indexes are fetched by the worker only (USGS refuses the Vercel route), one at a time (Retry-After honoured,
+  start rotates hourly), and handed to the route, which checks them (`saveIndex`: known county, boxes inside it, links
+  under its own USGS folder, never empty or far smaller than the saved copy) and keeps them in the bucket under
+  `_index/` (30 days; points with no tile are remembered there). The planner reads those copies only.
+  A tile with a bad box is skipped (over 20% of them refuses the list). A genuinely smaller index is refused by the 80%
+  rule: delete the saved `_index/<workunit>.json.gz` to clear it.
+  The run ends red when an address could not be planned (county names only: logs are public). A failed tile waits
+  30 minutes, after 3 tries gets one a day, and a 404 is never asked again. Tile downloads: 4 ranges x 2 tiles.
+  The measure badge says "laser data not loaded yet" only when a tile exists for the address and is not loaded.
 
 - **Geometry:** `lib/lidar/roof-planes.ts` — RANSAC planes over 7 fixed seeds, medoid run (one run's
   lines swing ±20% with the random samples); 0.5 m label grid in the house's own frame; lines typed in

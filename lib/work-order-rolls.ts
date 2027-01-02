@@ -3,12 +3,15 @@
  * crew's next working day, with an optional reason. The writes live in lib/work-order-roll.ts (which calls the EXISTING move
  * writers); the counter and the move log in lib/work-order-moves-db.ts.
  *
- * Working days are Mon–Fri (the one definition, `isWorkday` in lib/job-schedule.ts). The company has no holiday list or
- * per-crew work week yet, so a holiday counts as a working day. Dates are bare 'YYYY-MM-DD' (org time zone) — date-only math,
+ * A roll lands on a working day: Mon–Fri (the one definition, `isWorkday` in lib/job-schedule.ts) and not a company holiday
+ * (`companyHolidays`, lib/company-holidays.ts, the company's own list). There is no per-crew work week yet.
+ * Holidays, the late-crew roll, "a later move counts" and the Undo rule all need the company's `lateRolls` switch
+ * (lib/org-features.ts, off by default). `holidays` null = the switch is off: Mon–Fri only. Dates are bare 'YYYY-MM-DD' (org time zone) — date-only math,
  * so a daylight-saving change cannot shift a roll.
  */
-import { addWorkdays, isWorkday, nextWorkdayOnOrAfter } from '@/lib/job-schedule'
-import { calendarDaySpan } from '@/lib/job-trades'
+import { companyHolidays, type CompanyHolidaySettings } from '@/lib/company-holidays'
+import { nextWorkdayOnOrAfter } from '@/lib/job-schedule'
+import { INSTALL_DAY_OPTIONS, calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export const ROLL_REASONS = ['site_not_ready', 'weather', 'builder_asked', 'other'] as const
@@ -31,17 +34,26 @@ export type MoveKind = 'roll' | 'shift' | 'move' | 'auto_roll'
 /** The moves "Rolled N×" counts. The ONE place that says so (loadWorkOrderRollCounts filters on it). */
 export const COUNTED_ROLL_KIND: MoveKind = 'roll'
 
+/** The first day on or after `ymd` that is neither a weekend nor a company holiday. */
+function companyWorkdayOnOrAfter(ymd: string, holidays: CompanyHolidaySettings | null): string {
+  let day = nextWorkdayOnOrAfter(ymd)
+  if (!holidays) return day
+  // Looked up a month ahead, so next year's New Year observed on 31 December is in the list too.
+  while (companyHolidays(holidays, day, addDaysYmd(day, 31))[day]) day = nextWorkdayOnOrAfter(addDaysYmd(day, 1))
+  return day
+}
+
 /** The nightly carry-over lands on the first working day on or after today (never tomorrow when today is a workday: it was due earlier). */
-export function autoRollTargetDay(today: string): string {
-  return nextWorkdayOnOrAfter(today)
+export function autoRollTargetDay(today: string, holidays: CompanyHolidaySettings | null): string {
+  return companyWorkdayOnOrAfter(today, holidays)
 }
 
 /**
  * The nightly carry-over lands a JOB's crew on the next working day AFTER today — never today, so a sub is not surprised the same
  * morning (visits keep `autoRollTargetDay`).
  */
-export function autoRollTradeTargetDay(today: string): string {
-  return rollTargetDay(today, today)
+export function autoRollTradeTargetDay(today: string, holidays: CompanyHolidaySettings | null): string {
+  return rollTargetDay(today, today, holidays)
 }
 
 /** Job states whose crew work the nightly run may move (an allow-list: complete, collected, cancelled, on hold and anything new never move). */
@@ -72,10 +84,8 @@ export function parseRollReason(v: unknown): RollReason | null | { error: string
  * The day a roll lands on: the next working day AFTER the later of the scheduled day and today (work still sitting on a day
  * that already passed rolls forward from today, never into the past).
  */
-export function rollTargetDay(scheduled: string, today: string): string {
-  const base = scheduled > today ? scheduled : today
-  // A workday rolls to the next workday; a weekend day to the coming Monday.
-  return isWorkday(base) ? addWorkdays(base, 1) : nextWorkdayOnOrAfter(base)
+export function rollTargetDay(scheduled: string, today: string, holidays: CompanyHolidaySettings | null): string {
+  return companyWorkdayOnOrAfter(addDaysYmd(scheduled > today ? scheduled : today, 1), holidays)
 }
 
 /** "Rolled 3×" for the job page / crew row; null when never rolled. */
@@ -84,8 +94,32 @@ export function rolledLabel(count: number | null | undefined): string | null {
   return n > 0 ? `Rolled ${n}×` : null
 }
 
+/**
+ * THE rule for what a person's date change counts as (the Change window, a drag, the Move sheet, the AI: every move that is not a
+ * Roll tap, a rain shift or the nightly run). Moving unfinished work LATER once its day has come, to today or after, is a roll;
+ * changing a future day, moving it earlier, or correcting one past day to another is a plain move. Only job crews, only where
+ * rolls are on, and never an Undo (`moveCountsAsRoll`, lib/install-schedule-assign.ts).
+ */
+export function personMoveKind(from: string, to: string, today: string): 'roll' | 'move' {
+  return from <= today && to > from && to >= today ? 'roll' : 'move'
+}
+
+/** The roll filter of a list (work orders, Projects): one set of buckets. */
+export const ROLLED_FILTER_OPTIONS = [
+  { value: 'none', label: 'Never rolled' },
+  { value: 'few', label: 'Rolled 1–2×' },
+  { value: 'many', label: 'Rolled 3+×' },
+]
+export const rolledBucket = (count: number | null | undefined): 'none' | 'few' | 'many' => ((count ?? 0) >= 3 ? 'many' : (count ?? 0) > 0 ? 'few' : 'none')
+
 export type MoveHistoryEntry = {
+  /** The company's day the move was made. */
+  day?: string
+  /** The crew's trade, when the list covers a whole job. */
+  trade?: string
   id: string
+  /** One of the rolls "Rolled N×" adds up (not an Undone one). */
+  counted?: boolean
   from: string | null
   to: string | null
   reason: RollReason | null
@@ -94,13 +128,26 @@ export type MoveHistoryEntry = {
   at: string
 }
 
+type CrewDays = { status: string; scheduled_date: string | null; install_days: unknown }
+
 /**
- * May this trade work order be rolled now? Scheduled, with a day, and not a multi-day crew already past its first day
- * (rolling the START of a crew that is on day 2+ would move work already done).
+ * May a person roll this trade work order now? Scheduled, with a day, and not a multi-day crew in the MIDDLE of its days (rolling
+ * its start would move work already done). One whose last day has passed can be rolled, saying how many days are left.
  */
-export function canRollTrade(t: { status: string; scheduled_date: string | null; install_days: unknown }, today: string): boolean {
+export function canRollTrade(t: CrewDays, today: string): boolean {
   if (t.status !== 'scheduled' || !t.scheduled_date) return false
-  return !(calendarDaySpan(t.install_days) > 1 && t.scheduled_date < today)
+  const midway = calendarDaySpan(t.install_days) > 1 && t.scheduled_date < today && !needsDaysLeft(t, today)
+  return !midway
+}
+
+/** A crew of more than one day whose LAST day has passed: rolling its full length again is wrong, so a roll must say the days left. */
+export function needsDaysLeft(t: { scheduled_date: string | null; install_days: unknown }, today: string): boolean {
+  return !!t.scheduled_date && calendarDaySpan(t.install_days) > 1 && tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < today
+}
+
+/** The days-left answers: the scheduler's own lengths, never more than the crew was booked for. */
+export function daysLeftOptions(installDays: unknown): InstallDays[] {
+  return INSTALL_DAY_OPTIONS.filter((d) => d <= installDaysOrDefault(installDays))
 }
 
 /** The last calendar day a trade work order is booked on (a 1½ / 2 day crew spans two consecutive dates; the invite does the same). */

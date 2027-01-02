@@ -10,7 +10,8 @@ import { BoardColumns, type BoardColumn } from '@/components/ui/board'
 import { TradeChip, TradeDot } from '@/components/ui/trade-chip'
 import { useState } from 'react'
 
-import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
+import { COLLECT_STAGE_SOFT_CLASS, alertClass, statusClass, type StatusKey } from '@/lib/color-code'
+import { useBoxColors } from '@/components/ui/box-symbol'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
@@ -27,6 +28,7 @@ import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-s
 import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { cn } from '@/lib/cn'
+import { rolledLabel } from '@/lib/work-order-rolls'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { boardJobCollection } from '@/lib/job-status'
 import { COST_STATE_LABEL, jobCostState } from '@/lib/job-cost-state'
@@ -85,8 +87,12 @@ export type WorkListContext = {
   filtering?: boolean
   /** The Developments page opens for this person: development cards link to it. */
   canOpenDevelopments?: boolean
+  /** `lateRolls` is on: the list can sort by rolls. A row or card says "Rolled N×" whenever the job carries a count. */
+  rolls?: boolean
   /** Open a job in the side panel. Left out = rows go to the job page. */
   onOpen?: (jobId: string) => void
+  /** A phone with category colors on: the shorter card. */
+  phoneCards?: boolean
 }
 
 const GAP_SHORT: Record<string, string> = { 'No crew assigned': 'No crew' }
@@ -296,6 +302,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       )}
     </Link>
   )
+  const rolledText = rolledLabel(job.roll_count)
+  const rolled = rolledText ? <span data-testid="rolled" className="inline-flex w-fit whitespace-nowrap rounded-full bg-[#ffedd5] px-2.5 py-0.5 text-ui-sm font-semibold text-[#7c2d12]">{rolledText}</span> : null
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
   // The link names the job's day, so the schedule opens on it.
   const board = ctx.scheduleHref ?? '/ops/schedule'
@@ -312,6 +320,46 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </span>
   ) : null
   const shared = { 'data-job-id': job.id, 'data-stuck': stuck ? 'true' : undefined, onClick: openJob }
+
+  // Phone, category colors on: name and number on one line, type, address, then the status with ONE button, and the rest in one row.
+  if (layout === 'card' && ctx.phoneCards) {
+    const scheduleButton = action && needsSchedule(job, group) && job.status !== 'on_hold'
+    return (
+      <li {...shared} data-phone-card className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface px-3 py-2.5 text-[15px] leading-5 text-ink shadow-card">
+        <div className="flex min-w-0 items-start gap-2">
+          <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={`${name} ${job.job_number}`} className="-my-3 block min-h-tap min-w-0 flex-1 break-words py-3 text-[1.0625rem] font-bold">
+            {lot ? <LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} underClass="font-normal" stacked /> : name}
+          </Link>
+          <span className="shrink-0 whitespace-nowrap tabular-nums">{job.job_number}</span>
+        </div>
+        {first ? (
+          <p className="flex min-w-0 items-start gap-1.5" title={job.trades!.map((t) => t.label).join(', ')} data-job-trade>
+            <span className="flex h-[1lh] shrink-0 items-center"><TradeDot slug={first.slug} list={ctx.tradeList} /></span>
+            <span className="min-w-0 break-words">{first.label}{rest.length ? <span className="font-semibold"> <span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}</span>
+          </p>
+        ) : null}
+        {address}
+        {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} /> : null}
+        {costGap ? <p className="text-ui-sm" data-cost-gap>{costGap}</p> : null}
+        {status || date || action || rolled ? (
+          <div className="flex min-h-tap min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm" data-phone-status>
+            {status ? <div className="flex min-w-0">{status}</div> : null}
+            {rolled}
+            {date ? <span className="shrink-0">{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center rounded-ui underline underline-offset-4">{date}</Link> : date}</span> : null}
+            {/* Schedule is the next step on a job with no date or crew, so it is the solid button. */}
+            {action ? <div className="ml-auto flex shrink-0 [&>*]:!px-4">{scheduleButton ? <button type="button" onClick={() => ctx.onSchedule(job)} className={MONEY_BUTTON}>Schedule</button> : action}</div> : null}
+          </div>
+        ) : null}
+        {price || owner || contact ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            {price}
+            {owner}
+            {contact}
+          </div>
+        ) : null}
+      </li>
+    )
+  }
 
   if (layout === 'card') {
     return (
@@ -334,6 +382,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
             {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center justify-end rounded-ui underline underline-offset-4 [@media(pointer:fine)]:min-h-0 [@media(pointer:fine)]:min-w-0">{date}</Link> : date}</span> : null}
           </div>
         ) : null}
+        {rolled}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
         {costGap ? <p className="text-ui-sm text-ink" data-cost-gap>{costGap}</p> : null}
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
@@ -374,6 +423,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       </div>
       <div className={cn('order-3 min-w-0 empty:hidden xl:order-none xl:empty:block', job.catch_up && 'basis-full xl:basis-auto')}>
         {status ? <div className="flex min-w-0">{status}</div> : null}
+        {rolled ? <div className="mt-1 flex">{rolled}</div> : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1 xl:truncate" /> : null}
       </div>
       <div className={cn('order-2 ml-auto text-right xl:order-none xl:ml-0', !price && 'hidden xl:block')}>{price}</div>
@@ -462,17 +512,23 @@ export function WorkList({
   stuck?: boolean
 }) {
   // The table's own order (date or price); off = most urgent first, as the board.
-  const [sort, setSort] = useState<{ by: 'date' | 'price'; down: boolean } | null>(null)
+  const [sort, setSort] = useState<{ by: 'date' | 'price' | 'rolled'; down: boolean } | null>(null)
+  // Category colors on: the To collect stage is orange.
+  const softColors = useBoxColors()
+  const stageBar = (key: WorkGroupKey) => (softColors && key === 'to_collect' ? COLLECT_STAGE_SOFT_CLASS : statusClass(STAGE_STATUS[key]).solid)
   const sorted = (jobs: OpsBoardJob[]) => {
     if (!sort || view !== 'list') return jobs
-    const key = (j: OpsBoardJob) => (sort.by === 'date' ? (j.scheduled_date ?? '') : Number(j.sale_amount ?? 0))
-    // Jobs with no date or price stay at the end either way.
+    const key = (j: OpsBoardJob) => (sort.by === 'date' ? (j.scheduled_date ?? '') : Number((sort.by === 'price' ? j.sale_amount : j.roll_count) ?? 0))
+    // Jobs with no date, price or roll stay at the end either way.
     return [...jobs].sort((a, b) => Number(!key(a)) - Number(!key(b)) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (sort.down ? -1 : 1))
   }
-  const sortButton = (by: 'date' | 'price', label: string, className?: string) => (
+  const sortButton = (by: 'date' | 'price' | 'rolled', label: string, className?: string) => (
     <button
       type="button"
-      onClick={() => setSort((s) => (s?.by !== by ? { by, down: by === 'price' } : s.down === (by === 'price') ? { by, down: !s.down } : null))}
+      onClick={() => {
+        const first = by !== 'date' // money and rolls: most first
+        setSort((s) => (s?.by !== by ? { by, down: first } : s.down === first ? { by, down: !s.down } : null))
+      }}
       aria-label={`Sort by ${label.toLowerCase()}${sort?.by === by ? `, now ${sort.down ? 'high to low' : 'low to high'}` : ''}`}
       className={cn('inline-flex min-h-9 items-center gap-1 rounded-ui font-semibold hover:underline', className)}
     >
@@ -505,7 +561,7 @@ export function WorkList({
         label: stageLabel(g),
         emptyLine: EMPTY_LINE[g.key],
         note: STAGE_NOTE[g.key],
-        color: statusClass(STAGE_STATUS[g.key]).solid,
+        color: stageBar(g.key),
         count: g.jobs.length,
         total: shownTotal(g),
         fold: g.key === 'done' ? { open: doneOpen, onToggle: onDoneToggle, note: doneNote(doneOlder) } : undefined,
@@ -517,7 +573,7 @@ export function WorkList({
   const layout = view === 'board' ? 'card' : 'row'
   const heading = (g: WorkGroup<OpsBoardJob>) => (
     <>
-      <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', statusClass(STAGE_STATUS[g.key]).solid)} />
+      <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', stageBar(g.key))} />
       {stageLabel(g)}
       <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{g.jobs.length}</span>
       {shownTotal(g) ? <span data-testid="column-total" className="text-ui-sm font-medium tabular-nums">{shownTotal(g)}</span> : null}
@@ -550,7 +606,7 @@ export function WorkList({
   return (
     <div data-testid="job-table" className="look-card rounded-card border border-surface-line bg-surface shadow-card">
       <div data-testid="table-head" className={cn('sticky top-[3.75rem] z-10 hidden rounded-t-card bg-surface px-4 py-0.5 text-ui-sm font-semibold text-ink', TABLE_COLS)}>
-        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}<span>Status</span>{sortButton('price', 'Price', 'justify-self-end')}<span>Owner</span><span />
+        <span>Customer</span><span className="hidden min-[1700px]:block">Address</span><span>Work</span>{sortButton('date', 'Date', 'justify-self-start')}{ctx.rolls ? <span className="flex flex-wrap items-center gap-x-2">Status{sortButton('rolled', 'Rolled')}</span> : <span>Status</span>}{sortButton('price', 'Price', 'justify-self-end')}<span>Owner</span><span />
       </div>
       {sections}
     </div>

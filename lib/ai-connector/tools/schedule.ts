@@ -20,6 +20,7 @@ import { recordScopeOf, customerHiddenFrom, recordHiddenFrom, workOrderInScope }
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { visitMessageOutlook, type VisitMessageOutlook } from '@/lib/customer-messages-db'
 import { assignInstallTradeAsStaff, staffAssignRefusal } from '@/lib/install-schedule-assign'
+import { justMoved, moveCountsAsRoll } from '@/lib/work-order-moves-db'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
 import { formatWallClock12h, HALF_DAY_START_VALUES, parseInstallDays } from '@/lib/job-trades'
 import { resolveOpsAccess } from '@/lib/ops-access'
@@ -323,7 +324,11 @@ export const scheduleJobCrew = writeTool({
       if (stopped) throw new ToolError('bad_input', stopped.error, 'papers_out_of_date')
       const papers = papersNote(g.crew.name, await crewPapers(ctx.admin, ctx.orgId, g.crew.id), lastWorkDay(g.day, g.length))
       if (papers) warnings.unshift(`${papers}.`)
-      if (g.dayChanged && g.trade.scheduled_date) warnings.push('The move is kept in the job\'s change history.')
+      if (g.dayChanged && g.trade.scheduled_date) {
+        warnings.push('The move is kept in the job\'s change history.')
+        // A change put straight back is an Undo: it takes the roll off again instead of adding one.
+        if ((await moveCountsAsRoll(ctx.admin, ctx.orgId, g.trade.scheduled_date, g.day)) && !(await justMoved(ctx.admin, ctx.orgId, g.trade.id, g.day, g.trade.scheduled_date))) warnings.push('This move counts as a roll: the job shows “Rolled” one more time.')
+      }
       warnings.push(`${NO_CUSTOMER_MESSAGE} If the customer uses the customer portal, it shows the new date.`)
       return {
         title: 'Schedule a crew for a job',

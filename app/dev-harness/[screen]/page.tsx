@@ -1052,7 +1052,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, fundingPlan: false, tradePapers: false, tradeBills: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, lateRolls: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, fundingPlan: false, tradePapers: false, tradeBills: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
         </div>
       )
     case 'org-features-plan': {
@@ -1294,7 +1294,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const setter = searchParams?.who === 'setter'
       const viewer: UpdatesViewer = {
         pages: new Set(setter ? ['/today', '/canvass', '/team'] : ['/today', '/canvass', '/team', '/ops/schedule', '/customers', '/my-pay', '/reports']),
-        fieldRole: setter, crewOnly: false, canvassToday: false, opensToday: !setter, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
+        fieldRole: setter, crewOnly: false, canvassToday: false, opensToday: !setter, leadsCrew: !setter, canEditJobs: !setter, rollsOn: !setter, customerRecords: !setter, newQuote: !setter,
         reports: new Set(setter ? [] : ['profit-by-builder']), canExport: !setter,
       }
       return (
@@ -2077,7 +2077,7 @@ function BoardDemo() {
   return (
     <AtOps>
       {q.get('look') === 'none' ? null : <HarnessLook preset="pearl_sage" />}
-      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
+      <OpsClient initialJobs={jobs as never} initialTodayJobIds={(jobs as Array<{ id: string }>).slice(0, 2).map((j) => j.id)} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
     </AtOps>
   )
 }

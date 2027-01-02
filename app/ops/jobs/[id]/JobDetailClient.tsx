@@ -41,6 +41,10 @@ import Nav from '@/components/Nav'
 import Link from 'next/link'
 import FixSpotlight from '@/components/needs-you/FixSpotlight'
 import JobTradesCard, { type JobTradeView } from '@/components/ops/JobTradesCard'
+import MoveHistory from '@/components/schedule/MoveHistory'
+import RollButton, { postRoll } from '@/components/schedule/RollButton'
+import { formatDateWeekday } from '@/lib/format'
+import { jobAllowsAutoRoll } from '@/lib/work-order-rolls'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import { summaryOutstandingCents } from '@/lib/job-payments'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
@@ -786,6 +790,12 @@ export default function JobDetailClient({
   /** The one materials answer (supplier orders first, stored status as the fallback). */
   const [tradesLoaded, setTradesLoaded] = useState(false)
   const [tradesFailed, setTradesFailed] = useState(false)
+  /** "Rolled N×" for the whole job (0 = none, or the company has no rolls). */
+  const [jobRolls, setJobRolls] = useState(0)
+  /** Where the header's "Rolled N×" opens its history: below the address, the full width. */
+  const [rollPanel, setRollPanel] = useState<HTMLDivElement | null>(null)
+  /** Bumped after the header rolled a crew: the crews card reads again, and the page follows it. */
+  const [reloadTradesAsk, setReloadTradesAsk] = useState(0)
   const [materialsState, setMaterialsState] = useState<MaterialsState>(() =>
     deriveMaterialsState({ stored: initialJob.materials_status })
   )
@@ -1204,6 +1214,26 @@ export default function JobDetailClient({
   useEffect(() => { if (tabGone) showJobTab('overview') }, [tabGone, showJobTab])
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
+  // Roll in the header: one late crew rolls right here, more than one opens the crews. The server says who may and to which day.
+  const lateCrews = jobAllowsAutoRoll(job) ? liveTrades.filter((t) => t.roll_late) : []
+  const oneLate = lateCrews.length === 1 && lateCrews[0].can_roll && lateCrews[0].roll_to ? lateCrews[0] : null
+  const headerRoll = oneLate ? (
+    <RollButton
+      key={oneLate.id}
+      label={`Roll to ${formatDateWeekday(oneLate.roll_to!)}`}
+      days={oneLate.roll_days}
+      onRoll={async (reason, daysLeft) => {
+        const out = await postRoll(oneLate, reason, daysLeft)
+        if (out.ok) {
+          toast.success(`${oneLate.label} rolled to ${formatDateWeekday(out.to)}`)
+          setReloadTradesAsk((n) => n + 1)
+        }
+        return out
+      }}
+    />
+  ) : lateCrews.length > 1 && lateCrews.some((t) => t.can_roll) ? (
+    <Button type="button" variant="secondary" onClick={() => goToCrews()}>Roll</Button>
+  ) : null
 
   // Every "mark complete" and "mark collected" (the job's buttons, the paid banner, the file header) comes through the two
   // below. The payments are read again first: a figure from before a payment (or an undone one) would open the wrong window.
@@ -1844,6 +1874,7 @@ export default function JobDetailClient({
 
   const statusChips = (
     <>
+                {jobRolls > 0 ? <MoveHistory key={jobRolls} jobId={job.id} rolls={jobRolls} panel={rollPanel} late={orgFeatures.lateRolls} /> : null}
                 {materialsWaiting && materialsState.key === 'not_ordered' ? <Badge tone="warning">Materials not ordered</Badge> : null}
                 {job.priority && job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
@@ -1959,11 +1990,12 @@ export default function JobDetailClient({
           <>
             <FixSpotlight jobId={job.id} open={openFixSpot} />
             {chipsSlot ? createPortal(<>{statusChips}{methodAndTrade}</>, chipsSlot) : null}
-            {actionsSlot ? createPortal(<div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-fix={boxFixSpots}>{leadButton}{otherButtons}</div>, actionsSlot) : null}
+            {actionsSlot ? createPortal(<div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-fix={boxFixSpots}>{leadButton}{otherButtons}{headerRoll}</div>, actionsSlot) : null}
             {jobSlot ? createPortal(
               <>
                 {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
                 {job.customer ? null : <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={null} inCustomerFile />}
+                {orgFeatures.lateRolls ? <div ref={setRollPanel} className="empty:hidden" /> : null}
                 {cancelledBox}
                 {lotStages ? <JobProgressNext status={job.status} materialsStep={materialsStep} stages={lotStages} next={null} shortLabels /> : null}
                 {lotLines}
@@ -2027,6 +2059,7 @@ export default function JobDetailClient({
                 <p className="text-ui-base text-ink">No address</p>
               )}
               </>}
+              {orgFeatures.lateRolls ? <div ref={setRollPanel} className="empty:hidden" /> : null}
             </div>
             {compact ? null : (
               <div className="flex flex-wrap items-center gap-2 max-md:hidden lg:justify-end">
@@ -2066,6 +2099,7 @@ export default function JobDetailClient({
                 <>
                   {leadButton}
                   {otherButtons}
+                  {headerRoll}
                 </>
               }
               shortLabels={embedded}
@@ -2196,6 +2230,8 @@ export default function JobDetailClient({
             <div data-job-tab="crews">
               <JobTradesCard
               scheduleAsk={scheduleAsk}
+                reloadAsk={reloadTradesAsk}
+                onJobRolls={setJobRolls}
                 data-fix="no_install_date install_past_due crew_past_due crew_not_done trade_done_no_photos"
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}

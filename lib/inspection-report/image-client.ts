@@ -3,11 +3,14 @@
  * Same pipeline as the standalone builder: HEIC → JPEG, downscale to 1280px, q0.8,
  * rotation baked only at PDF export time.
  */
+import { readTakenAt } from './photo-meta'
 
 export interface ProcessedPhoto {
   bytes: Uint8Array
   width: number
   height: number
+  /** Date taken, read before the picture is redrawn (the redraw keeps no metadata, so no GPS either). */
+  takenAt?: string | null
 }
 
 function loadImageFromBlob(blob: Blob): Promise<{ im: HTMLImageElement; url: string }> {
@@ -74,10 +77,11 @@ export async function heicToJpeg(file: File, quality = 0.9): Promise<File> {
 
 /** File (JPEG/PNG/HEIC/…) → compressed JPEG ready for upload + embedding. */
 export async function processFile(file: File): Promise<ProcessedPhoto> {
+  const takenAt = await file.arrayBuffer().then((b) => readTakenAt(new Uint8Array(b))).catch(() => null)
   const blob: Blob = isHeicFile(file) ? await heicToJpeg(file) : file
   const { im, url } = await loadImageFromBlob(blob)
   try {
-    return renderToJpeg(im, 0, 1280, 0.8)
+    return { ...renderToJpeg(im, 0, 1280, 0.8), takenAt }
   } finally {
     URL.revokeObjectURL(url)
   }
