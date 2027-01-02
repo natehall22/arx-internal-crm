@@ -72,6 +72,18 @@ it('not on the board yet, and a different role is not compared', async () => {
   expect(owner.next).toBeNull()
 })
 
+it('a deal signed twice counts in every period either signature falls in, as the leaderboard counts it', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-16T18:00:00Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+  try {
+    const signed = (at: string) => ({ ...sale(1, ANN), signed_at: at })
+    mockDb = seed({ rpt_sales: [signed('2026-12-02T15:00:00Z'), signed('2026-12-16T15:00:00Z')] })
+    const periods = (await page(ANN, BOB))!.periods!
+    expect([periods.day.value, periods.week.value, periods.month.value]).toEqual([1, 1, 1])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
 it('another team: the default (team) board has no place for them, the company-wide one a contest asks for does', async () => {
   mockDb = seed({ users: [{ ...person(ANN, 'sales_rep', 'Ann Lee'), manager_user_id: OWN }, { ...person(BOB, 'sales_rep', 'Bob Ray'), manager_user_id: SET }, person(SET, 'manager', 'Sue Set'), person(OWN, 'manager', 'Ola Own')] })
   const at = async (scope: 'national' | null) => (await loadPersonPage(mockDb.client as never, ORG, { id: BOB, role: 'sales_rep' }, ANN, { scope, points: false }))!.periods!.month

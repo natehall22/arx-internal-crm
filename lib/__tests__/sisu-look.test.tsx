@@ -12,7 +12,7 @@ import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
 import { BANNER_KEYS, bannerArtUrl, bannerFor, countdownParts, nextStep, topThree } from '@/lib/sisu-look'
 import { isPublicPath } from '@/lib/public-paths'
-import { SISU_DEFAULT_COLORS, contrast, lookStyle, sisuColors } from '@/lib/company-look'
+import { SISU_DEFAULT_COLORS, contrast, lookStyle, sisuColors, sisuStyle } from '@/lib/company-look'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }), usePathname: () => '/sisu', useSearchParams: () => new URLSearchParams() }))
 
@@ -171,6 +171,8 @@ describe('company colors on the boards', () => {
         expect(contrast(a, dark)).toBeGreaterThanOrEqual(4.5)
       }
     }
-    expect(lookStyle({ preset: 'custom', primary: '#24357a', accent: '#f4bf45' })['--theme-sisu-dark']).toBe('#24357a')
+    expect(sisuStyle({ preset: 'custom', primary: '#24357a', accent: '#f4bf45' })['--theme-sisu-dark']).toBe('#24357a')
+    // Every other screen's style carries nothing of Sisu's.
+    expect(Object.keys(lookStyle({ preset: 'navy_gold' })).filter((k) => k.includes('sisu'))).toEqual([])
   })
 })

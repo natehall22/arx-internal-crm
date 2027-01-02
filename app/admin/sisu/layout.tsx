@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { requireAuth } from '@/lib/auth'
+import { loadRequestSisuCss } from '@/lib/company-look-server'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { getOrgFeatures } from '@/lib/org-features-server'
@@ -27,6 +28,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
   return (
     // Light page (2026-12-16, Sisu Phase 2).
     <div className="min-h-screen bg-surface-subtle text-ink">
+      <style>{await loadRequestSisuCss()}</style>
       <Nav />
       <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3">
         <SettingsBackLink className="mb-3" />

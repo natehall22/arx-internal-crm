@@ -106,7 +106,7 @@ export async function loadPersonPage(
   // One read covering all three periods (a week can start before its month), cut per period.
   const ranges = PERIODS.map(([, timeframe]) => getDateRangeForTimeFrame(timeframe, zone, false))
   const read = onBoard
-    ? await fetchPeriodMetricRows(admin, { orgId, startIso: new Date(Math.min(...ranges.map((r) => r.start.getTime()))).toISOString(), endIso: new Date(Math.max(...ranges.map((r) => r.end.getTime()))).toISOString() })
+    ? await fetchPeriodMetricRows(admin, { orgId, keepRepeats: true, startIso: new Date(Math.min(...ranges.map((r) => r.start.getTime()))).toISOString(), endIso: new Date(Math.max(...ranges.map((r) => r.end.getTime()))).toISOString() })
     : null
   const boards = read
     ? await Promise.all(

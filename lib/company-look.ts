@@ -835,15 +835,20 @@ export function sisuColors(look: CompanyLook): { dark: string; accent: string } 
   return { dark, accent }
 }
 
+/** Sisu's two colors as CSS variables. Set by the Sisu layouts only, so no other screen's style changes. */
+export function sisuStyle(look: CompanyLook): Record<string, string> {
+  const { dark, accent } = sisuColors(look)
+  return { '--theme-sisu-dark': dark, '--theme-sisu-accent': accent }
+}
+
 /** The style to put on <html> (or a preview box): CSS variable → color. Empty for Plain. */
 export function lookStyle(look: CompanyLook): Record<string, string> {
   const v = themeVars(look)
   if (!v) return {}
   // Small gray text on a tint: Pearl & Sage's own muted, else Tailwind's gray-500, the palest the app writes with.
   const muted = look.preset === 'pearl_sage' ? PEARL_SAGE.muted : '#6b7280'
-  const sisu = sisuColors(look)
   const soft = softColorsOn(look)
-  return { '--theme-sisu-dark': sisu.dark, '--theme-sisu-accent': sisu.accent, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(soft ? INK : muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT, soft), ...lookColors(look)?.palette }
+  return { ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], v[k]])), ...tintVars(soft ? INK : muted, { light: v.accentInk, dark: v.accentInkDark }, look.preset === 'pearl_sage' ? PEARL_SAGE.red : RED_TEXT, soft), ...lookColors(look)?.palette }
 }
 
 /** The hex colors the iPhone app draws with (GET /api/mobile/capabilities `look`). Straight from themeVars (the one mapping); gradients are built in the app from these stops. */
@@ -863,7 +868,7 @@ export function plainLookStyle(): Record<string, string> {
   // Palette variables go back to their fallbacks too (a Plain preview inside a page whose look sets them).
   const palette = Object.fromEntries(Object.keys(PEARL_PALETTE).map((k) => [k, 'initial']))
   const tints = Object.fromEntries(Object.keys(tintVars(INK)).map((k) => [k, 'initial']))
-  return { '--theme-sisu-dark': 'initial', '--theme-sisu-accent': 'initial', ...palette, ...tints, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
+  return { ...palette, ...tints, ...Object.fromEntries((Object.keys(VAR_NAMES) as Array<keyof ThemeVars>).map((k) => [VAR_NAMES[k], PLAIN_VARS[k]])) }
 }
 
 /** A CSS `var()` with the Plain fallback, for inline SVG paint and the Tailwind tokens. */

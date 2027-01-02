@@ -65,7 +65,7 @@ export function saleKeyOf(r: Row): string | null {
  */
 export async function fetchPeriodMetricRows(
   admin: SupabaseClient,
-  args: { orgId: string; startIso: string; endIso: string; timeBasis?: DoorTimeBasis; /** Read only these lists (the others come back empty): a trend line needs one of them, not every door. */ only?: ReadonlyArray<keyof PeriodMetricRows> }
+  args: { orgId: string; startIso: string; endIso: string; timeBasis?: DoorTimeBasis; /** A wide read to be cut with `periodRowsBetween`, which counts each deal once per period: keep every row of it here. */ keepRepeats?: boolean; /** Read only these lists (the others come back empty): a trend line needs one of them, not every door. */ only?: ReadonlyArray<keyof PeriodMetricRows> }
 ): Promise<PeriodMetricRows> {
   const { orgId, startIso, endIso } = args
   const wants = (k: keyof PeriodMetricRows) => !args.only || args.only.includes(k)
@@ -114,29 +114,25 @@ export async function fetchPeriodMetricRows(
 
   // One sale per opportunity for agreements (a split cash/finance deal has two signed agreements), one per approval for a
   // soft wash (`saleKeyOf`). Rows come oldest first, so the kept row is when the deal was first signed.
-  const saleSeen = new Set<string>()
   const saleRows: PeriodMetricRows['sales'] = []
   for (const r of sales) {
     const key = saleKeyOf(r)
-    if (!key || saleSeen.has(key)) continue
-    saleSeen.add(key)
+    if (!key) continue
     const soft = isSoftWashSaleRow(r)
     saleRows.push({ key, opportunity_id: s(r.opportunity_id) ?? s(r.contract_id) ?? key, soft_wash: soft, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.signed_at) ?? startIso })
   }
-  const sitSeen = new Set<string>()
   const sitRows: PeriodMetricRows['sits'] = []
   for (const r of sits) {
     const key = s(r.opportunity_id)
-    if (!key || sitSeen.has(key)) continue
-    sitSeen.add(key)
+    if (!key) continue
     sitRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.sat_at) ?? startIso })
   }
 
   return {
     doors: doors.map((d) => ({ user_id: u(d.user_id), disposition: d.disposition, at: d.at })),
     sets: sets.map((r) => ({ id: s(r.appointment_id) ?? undefined, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.set_at) ?? startIso })),
-    sits: sitRows,
-    sales: saleRows,
+    sits: args.keepRepeats ? sitRows : oncePer(sitRows, (r) => r.opportunity_id),
+    sales: args.keepRepeats ? saleRows : oncePer(saleRows, (r) => r.key),
     calendar: calendar
       .filter((r) => !s(r.outcome_not_recorded_at))
       .flatMap((r) => {
@@ -144,6 +140,18 @@ export async function fetchPeriodMetricRows(
         return id ? [{ closer_user_id: id, at: s(r.scheduled_for) ?? startIso }] : []
       }),
   }
+}
+
+/** The first row of each key (rows come oldest first): one sale, one sit per deal in the period they were read or cut for. */
+function oncePer<T>(rows: T[], keyOf: (row: T) => string | undefined): T[] {
+  const seen = new Set<string>()
+  return rows.filter((r) => {
+    const key = keyOf(r)
+    if (!key) return true
+    const first = !seen.has(key)
+    seen.add(key)
+    return first
+  })
 }
 
 /** The same rows cut to what had happened before `cutoffIso` (rank "as of this morning" for movement). */
@@ -156,7 +164,7 @@ export function periodRowsBetween(rows: PeriodMetricRows, startIso: string | nul
   const from = startIso ? Date.parse(startIso) : -Infinity
   const to = Date.parse(endIso)
   const cut = <T extends { at: string }>(list: T[]) => list.filter((r) => Date.parse(r.at) >= from && Date.parse(r.at) < to)
-  return { doors: cut(rows.doors), sets: cut(rows.sets), sits: cut(rows.sits), sales: cut(rows.sales), calendar: cut(rows.calendar) }
+  return { doors: cut(rows.doors), sets: cut(rows.sets), sits: oncePer(cut(rows.sits), (r) => r.opportunity_id), sales: oncePer(cut(rows.sales), (r) => r.key), calendar: cut(rows.calendar) }
 }
 
 export function countContacts(doors: PeriodMetricRows['doors'], contactDispositionIdSet: Set<string>): number {

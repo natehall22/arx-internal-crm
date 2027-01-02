@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { unverifiedTokenSubject } from '@/lib/auth'
 import { currentRequestCompanyInput, getRequestHostFence } from '@/lib/company-host-server'
 import { categoryColorVars } from '@/lib/color-code'
-import { DEFAULT_LOOK_PRESET, lookStyle, readCompanyLook, settingsOfRow, softColorsOn } from '@/lib/company-look'
+import { DEFAULT_LOOK_PRESET, lookStyle, readCompanyLook, settingsOfRow, sisuStyle, softColorsOn } from '@/lib/company-look'
 import { isHqHost } from '@/lib/hq/host'
 import { perRequest } from '@/lib/per-request'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
@@ -44,6 +44,15 @@ export const loadRequestLookStyle = perRequest(async (): Promise<Record<string, 
   if (isHqHost(currentRequestCompanyInput().host)) return lookStyle({ preset: DEFAULT_LOOK_PRESET })
   return lookStyle(readCompanyLook(await loadRequestOrgSettings()))
 })
+
+/**
+ * The Sisu layouts' `<style>`: the company's two Sisu colors on :root, so pop-ups (drawn outside the layout) get them too.
+ * Both are hex from `sisuColors`.
+ */
+export async function loadRequestSisuCss(): Promise<string> {
+  const look = readCompanyLook(isHqHost(currentRequestCompanyInput().host) ? null : await loadRequestOrgSettings())
+  return `:root{${Object.entries(sisuStyle(look)).map(([k, v]) => `${k}:${v}`).join(';')}}`
+}
 
 /** Category colors with symbols are on for the signed-in company (same settings read). False on any failed read. */
 export const loadRequestSoftColors = perRequest(async (): Promise<boolean> => {
