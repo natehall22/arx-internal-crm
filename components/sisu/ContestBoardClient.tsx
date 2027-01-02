@@ -3,44 +3,52 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { CountTo } from '@/components/ui/count-to'
+import { LeaderHero, onTop } from '@/components/sisu/look/leader'
+import { Countdown, Hero, HeroPill, NextStep, PrizePanel, RankRow, SisuFace, ringFor, Versus, WinnerPanel, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { LiveLine, YourRace } from '@/components/sisu/look/race'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
-import { Badge } from '@/components/ui/badge'
-import { Card } from '@/components/ui/card'
-import { FillBar } from '@/components/ui/fill-bar'
 import { MoreMenu } from '@/components/ui/more-menu'
-import { PageHeader } from '@/components/ui/page-header'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { timeRemainingLabel } from '@/lib/incentive-metrics'
-import { CONTEST_PHASE_WORDS as PHASE_WORDS, contestWhen, phaseNow } from '@/lib/sisu-contest-display'
+import { CONTEST_PHASE_WORDS as PHASE_WORDS, contestWhen, phaseNow, type ContestPhase } from '@/lib/sisu-contest-display'
 import type { ContestBoard } from '@/lib/sisu-contests-db'
+import { matchup } from '@/lib/sisu-badges'
+import { BOARD_UNITS, firstName, nextStep, type Ranked, type Unit } from '@/lib/sisu-look'
+import { contestResult, listNames } from '@/lib/sisu-win'
 
 const POLL_MS = 30_000
 
-/** Places 1, 2, 3: gold, silver, bronze (app/globals.css: fixed fills with dark figures, readable in light and dark). */
-const MEDALS: Record<number, string> = { 1: 'medal-gold', 2: 'medal-silver', 3: 'medal-bronze' }
+const toPerson = (r: ContestBoard['rows'][number]): Person => ({ id: r.userId, name: r.name, value: r.value, rank: r.rank, photo: r.photoUrl, isMe: r.isMe, note: r.team })
 
-/** "3 doors behind Bartholomew": the gap to the person just above, in the contest's own count. */
-function gapLine(rows: ContestBoard['rows'], me: ContestBoard['rows'][number], unit: string): string {
-  if (me.value <= 0) return ''
-  const same = rows.find((r) => r.userId !== me.userId && r.value === me.value)
-  const above = rows.filter((r) => r.value > me.value).sort((a, b) => a.value - b.value)[0]
-  if (!above) return same ? `Tied for the lead with ${same.name.split(' ')[0]}` : 'In the lead'
-  const gap = above.value - me.value
-  const word = /^\S+s$/.test(unit) ? ` ${(gap === 1 ? unit.slice(0, -1) : unit).toLowerCase()}` : ''
-  return `${gap.toLocaleString('en-US')}${word} behind ${above.name.split(' ')[0]}`
+const whatCounts = (b: ContestBoard) => b.metricLabel.toLowerCase()
+
+function tagline(b: ContestBoard): string {
+  if (b.format === 'team') return `The team with the most ${whatCounts(b)} wins`
+  if (b.format === 'season' && !b.parent) return 'Weekly heats crown a champion'
+  return `Most ${whatCounts(b)} wins`
+}
+
+function howToWin(b: ContestBoard): string[] {
+  const when = contestWhen(b.startsAt, b.endsAt, b.timeZone)
+  if (b.format === 'season' && !b.parent) return [`${when}.`, 'Each weekly heat: 1st = 3 season points, 2nd = 2, 3rd = 1.', 'Most season points wins. A tie goes to the higher season total.']
+  if (b.format === 'team') return [`Most ${whatCounts(b)} as a team, ${when}.`, 'Everyone who puts at least 1 on the board shares the win.', 'A tie for first: both teams win.']
+  return [`Most ${whatCounts(b)}, ${when}.`, 'A tie for first: everyone tied wins.']
 }
 
 /**
- * The live contest board (phone first, light): names, ranks and counts only (no money on a board). Shared motion
- * (components/ui/count-to.tsx, use-rank-slide.ts): every count counts up from 0 on every open and from the old value when a poll brings a new one. Rows slide from the order you last saw
- * (localStorage `sisu-contest:<contest>:order`, the only thing remembered). Polls every 30 s while the contest is live.
+ * The live contest board (phone first): the leader on a dark stage with "Your race" and the newest gain under them, then
+ * everyone else; before it starts, with nobody on the board, with teams or with two people, the banner. Names, ranks and counts
+ * only (no money on a board). Counts count up from 0 on every open and from the old value when a poll brings a new one; rows
+ * slide from the order you last saw (localStorage `sisu-contest:<contest>:order`, the only thing remembered). Polls every
+ * 30 s while the contest is live.
  */
 export default function ContestBoardClient({ contestId, initial }: { contestId: string; initial?: { available: boolean; message?: string; board?: ContestBoard } }) {
   const [data, setData] = useState(initial ?? null)
   const [error, setError] = useState<string | null>(null)
-  const listRef = useRef<HTMLOListElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [openPerson, personPage] = usePersonPage()
 
   const load = useCallback(async () => {
     try {
@@ -65,7 +73,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
     return () => clearInterval(t)
   }, [board?.phase, load])
 
-  useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `sisu-contest:${contestId}:order`)
+  useRankSlide(rootRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `sisu-contest:${contestId}:order`)
 
   const cancel = async () => {
     if (!(await confirmDialog({ title: 'Cancel this contest?', description: 'Nobody wins: no places, points, prizes or cash.', confirmLabel: 'Cancel contest', cancelLabel: 'Keep it', destructive: true }))) return
@@ -80,105 +88,265 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   if (data && !data.available) return <p className="rounded-ui border border-amber-200 bg-amber-50 p-4 text-base text-amber-950">{data.message}</p>
   if (!board) return <p className="p-4 text-base text-ink-muted">Loading…</p>
 
-  const phase = phaseNow(board.phase, board.startsAt, board.endsAt)
-  const top = Math.max(1, ...board.rows.map((r) => r.value))
+  // A name or photo opens that person, with their number and place in this contest.
+  const onPerson = (id: string) => {
+    const r = board.rows.find((x) => x.userId === id)
+    if (!r) return
+    const meId = board.rows.find((x) => x.isMe)?.userId ?? ''
+    openPerson({
+      // A contest crosses teams, so places come from the company-wide board.
+      scope: 'national',
+      id,
+      name: r.name,
+      photo: r.photoUrl,
+      from: {
+        period: null,
+        label: `in ${board.name}`,
+        place: r.value > 0 ? r.rank : null,
+        value: r.value,
+        unit: BOARD_UNITS[board.metric],
+        matchup: matchup(board.rows.map((x) => ({ id: x.userId, name: x.name, value: x.value, photo: x.photoUrl })), id, meId),
+      },
+    })
+  }
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        className="pb-0"
-        title={board.name}
-        subtitle={`${board.formatLabel} · ${board.metricLabel}`}
-        more={board.canCancel ? <MoreMenu items={[{ key: 'cancel', label: 'Cancel contest', onSelect: () => void cancel() }]} /> : undefined}
+    <div ref={rootRef} className="space-y-4">
+      {onStage(board, phaseNow(board.phase, board.startsAt, board.endsAt)) ? <Stage board={board} onPerson={onPerson} /> : <Banner board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} onPerson={onPerson} />}
+      <Board board={board} phase={phaseNow(board.phase, board.startsAt, board.endsAt)} onCancel={() => void cancel()} onPerson={onPerson} />
+      {personPage}
+    </div>
+  )
+}
+
+const leadersOf = (board: ContestBoard) => onTop(board.rows, (r) => r.value)
+/** The dark stage: a live race between people, with a number on the board. Teams and rep vs rep keep their two sides. */
+const onStage = (board: ContestBoard, phase: ContestPhase) => phase === 'live' && !board.teams && board.rows.length > 2 && leadersOf(board).length > 0
+
+/** "2 days left"; inside the last day, hours and minutes. */
+const timeLeftWords = (endsAt: string) => timeRemainingLabel(endsAt).replace(/^(\d+)d left$/, (_, d) => `${d} ${d === '1' ? 'day' : 'days'} left`)
+
+/** The leader, the viewer's race and the newest gain. */
+function Stage({ board, onPerson }: { board: ContestBoard; onPerson: (id: string) => void }) {
+  const unit: Unit = BOARD_UNITS[board.metric]
+  // A season is ranked by weekly places, so its totals say neither the margin nor how to pass anyone.
+  const season = board.format === 'season' && !board.parent
+  const leaders = leadersOf(board)
+  const next = board.rows.find((r) => !leaders.includes(r))
+  const me = board.rows.find((r) => r.isMe)
+  const ranked = board.rows.map((r) => ({ id: r.userId, name: r.name, value: r.value, rank: r.rank, photo: r.photoUrl }))
+  const race = !season && me ? <YourRace rows={ranked} meId={me.userId} unit={unit} timeLeft={timeLeftWords(board.endsAt)} onTap={onPerson} /> : null
+  return (
+    <div>
+      <LeaderHero
+        leaders={leaders.map(toPerson)}
+        margin={season || !next ? null : leaders[0].value - next.value}
+        unit={unit}
+        onTap={onPerson}
+        top={
+          <header className="flex flex-col items-center gap-1 pt-1">
+            <h1 className="break-words text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{board.name}</h1> {/* ui-ok: the title sits on the dark stage, where PageHeader cannot go */}
+            {board.format === 'blitz' && !board.parent && Date.parse(board.endsAt) - Date.now() < 86_400_000 ? (
+              <Countdown until={board.endsAt} seconds label="Time left" />
+            ) : (
+              <p suppressHydrationWarning className="sisu-accent-text text-2xl font-extrabold">{timeLeftWords(board.endsAt)}</p>
+            )}
+          </header>
+        }
       />
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-      <Card className="p-4">
-        <p className="text-[28px] font-bold leading-tight tabular-nums text-ink">{phase === 'live' ? timeRemainingLabel(board.endsAt) : PHASE_WORDS[phase]}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-ink">
-          {phase === 'live' && <Badge tone="success">Live</Badge>}
-          {contestWhen(board.startsAt, board.endsAt, board.timeZone)}
-        </p>
-        {phase === 'ended' && <p className="mt-1 text-base font-semibold text-ink">Results soon.</p>}
-        {board.parent && (
-          <p className="mt-2 text-sm text-ink">
-            Part of <Link className="font-semibold text-brand-700 underline" href={`/sisu/contests/${board.parent.id}`}>{board.parent.name}</Link>
-          </p>
-        )}
-        {board.myReward && <p className="mt-3 rounded-ui bg-emerald-50 p-3 text-base font-semibold text-emerald-950">You won: {board.myReward}</p>}
-        {board.rewards.length > 0 && (
-          <ul className="mt-3 flex flex-wrap gap-2" aria-label="Rewards">
-            {board.rewards.map((r) => (
-              <li key={r.place} className={`rounded-full border border-surface-line px-3 py-1 text-sm ${MEDALS[r.place] ?? 'bg-surface-subtle text-ink'}`}>
-                <span className="font-bold">#{r.place}</span> {r.label}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-
-      {board.teams && (
-        <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Teams">
-          <h2 className="text-lg font-bold text-ink">Teams</h2>
-          <ol className="mt-2 divide-y divide-surface-line">
-            {board.teams.map((t) => (
-              <li key={t.teamManagerId} className="flex min-h-[44px] items-center gap-3 py-2">
-                <span className="w-8 text-lg font-black text-ink">{t.rank}</span>
-                <span className="min-w-0 flex-1 break-words text-base text-ink">{t.name}</span>
-                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={t.value} /></span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Standings">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-lg font-bold text-ink">Standings</h2>
-          <span className="text-sm text-ink-muted">{board.valueLabel}</span>
+      {race || board.latest ? (
+        <div className="sisu-cream keep-light relative -mt-3 space-y-3 rounded-card p-4">
+          {race}
+          {board.latest ? (
+            <div className={race ? 'border-t border-surface-line pt-3' : ''}>
+              <LiveLine gain={board.latest} asOf={board.asOf} onTap={onPerson} />
+            </div>
+          ) : null}
         </div>
-        {board.rows.length === 0 ? (
-          <p className="mt-2 text-base text-ink-muted">{board.phase === 'cancelled' ? 'This contest was cancelled.' : 'Nobody has entered yet.'}</p>
-        ) : (
-          <ol ref={listRef} className="mt-2 divide-y divide-surface-line">
-            {board.rows.map((r) => (
-              <li key={r.userId} data-rank-key={r.userId} className={`flex min-h-[56px] items-center gap-3 px-2 py-2 ${r.isMe ? 'bg-brand-50' : ''}`}>
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black text-ink ${r.value > 0 ? MEDALS[r.rank] ?? '' : ''}`}>
-                  {r.rank}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-base font-semibold text-ink">{r.name}{r.isMe ? ' (you)' : ''}</span>
-                  {r.team && <span className="block text-sm text-ink-muted">{r.team}</span>}
-                  <FillBar share={r.value / top} className="mt-1 h-2 w-full" barClassName="bg-theme-accent-fill" />
-                  {r.isMe && board.phase !== 'settled' && gapLine(board.rows, r, board.valueLabel) ? <span className="mt-1 block text-sm font-medium text-ink">{gapLine(board.rows, r, board.valueLabel)}</span> : null}
-                </span>
-                {r.place && <Badge tone="warning">#{r.place}</Badge>}
-                <span className="text-lg font-black tabular-nums text-ink"><CountTo value={r.value} /></span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      ) : null}
+    </div>
+  )
+}
 
-      {board.weeks.length > 0 && (
-        <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Weekly heats">
-          <h2 className="text-lg font-bold text-ink">Weekly heats</h2>
-          <p className="text-sm text-ink-muted">1st = 3 season points, 2nd = 2, 3rd = 1.</p>
-          <ul className="mt-2 divide-y divide-surface-line">
-            {board.weeks.map((w) => (
-              <li key={w.id}>
-                <Link href={`/sisu/contests/${w.id}`} className="flex min-h-[44px] items-center justify-between gap-2 py-2 text-base text-ink">
-                  <span className="min-w-0 break-words font-semibold">{w.name}</span>
-                  <span className="shrink-0 text-sm text-ink-muted">{PHASE_WORDS[w.phase]}</span>
-                </Link>
+function Banner({ board, phase, onPerson }: { board: ContestBoard; phase: ContestPhase; onPerson: (id: string) => void }) {
+  const art = board.banner ?? 'trophy'
+  // A team's face is not a person.
+  if (phase === 'settled') return <WinnerPanel art={art} kicker={`${board.name} · Finished`} {...contestResult(board)} onTap={board.teams ? undefined : onPerson} />
+  const counting = phase === 'live' || phase === 'upcoming'
+  return (
+    <Hero art={art} layout="stack" label="Contest" className={phase === 'cancelled' ? 'grayscale' : ''}>
+      {/* The roof runs across the lower left of its picture, so there the words sit at the top. */}
+      <div className={`relative -mt-10 flex flex-col items-start gap-2 p-4 lg:mt-0 lg:min-h-[22rem] lg:max-w-[55%] lg:gap-3 lg:p-8 ${art === 'roofline' ? 'lg:justify-start' : 'lg:justify-end'}`}>
+        <HeroPill live={phase === 'live'}>{phase === 'live' ? 'LIVE' : phase === 'upcoming' ? 'Starts soon' : phase === 'ended' ? 'Ended' : PHASE_WORDS[phase]}</HeroPill>
+        <h1 className="break-words text-3xl font-black leading-tight lg:text-5xl">{board.name}</h1> {/* ui-ok: the title sits on the banner art, where PageHeader cannot go */}
+        <p className="text-base font-semibold lg:text-xl">{tagline(board)}</p>
+        {counting ? (
+          <Countdown until={phase === 'live' ? board.endsAt : board.startsAt} seconds={board.format === 'blitz'} label={phase === 'live' ? 'Time left' : 'Starts in'} />
+        ) : (
+          <p className="text-base">{contestWhen(board.startsAt, board.endsAt, board.timeZone)}</p>
+        )}
+      </div>
+    </Hero>
+  )
+}
+
+/** The 1st place prize in its own clean panel under the banner, with its photo when a store prize has the same name. */
+function ContestPrize({ board }: { board: ContestBoard }) {
+  const top = board.rewards.find((r) => r.place === 1)
+  if (!top) return null
+  return <PrizePanel image={board.prize?.imageUrl} eyebrow="First place" title={top.label} />
+}
+
+function Board({ board, phase, onCancel, onPerson }: { board: ContestBoard; phase: ContestPhase; onCancel: () => void; onPerson: (id: string) => void }) {
+  const unit: Unit = BOARD_UNITS[board.metric]
+  const season = board.format === 'season' && !board.parent
+  const me = board.rows.find((r) => r.isMe)
+  const scored = board.rows.some((r) => r.value > 0)
+  const finished = phase === 'settled'
+  const ranked: Ranked[] = board.rows.map((r) => ({ id: r.userId, name: r.name, value: r.value, rank: r.rank }))
+
+  // What to do next, where there is no stage: teams and rep vs rep. A season's totals can't say how to move.
+  let step: { lead: string; rest: string } | null = null
+  if (phase === 'live' && me && board.teams) {
+    const mine = board.teams.find((t) => t.name === me.team)
+    if (mine) step = nextStep(board.teams.map((t) => ({ id: t.teamManagerId, name: t.name === mine.name ? t.name : t.name.replace(/’s team$|'s team$/, ''), value: t.value, rank: t.rank })), mine.teamManagerId, unit)
+    if (step) step = { lead: step.lead.replace(/^You’re/, 'Your team is'), rest: step.rest.replace('puts you ahead', 'puts your team ahead') }
+  } else if (phase === 'live' && me && !season && !onStage(board, phase)) step = nextStep(ranked, me.userId, unit)
+
+  const teams = board.teams
+  const duel = !teams && board.rows.length === 2 && !finished
+  // The leaders are on the stage above; nobody else is crowned here.
+  const stage = onStage(board, phase)
+  const staged = new Set(stage ? leadersOf(board).map((r) => r.userId) : [])
+  const winnerIds = new Set(finished && !teams ? contestResult(board).winners.map((w) => w.id) : [])
+  const rest = duel ? [] : board.rows.filter((r) => !staged.has(r.userId) && !winnerIds.has(r.userId))
+
+  const standings = board.rows.length > 0 && phase !== 'cancelled'
+  const listTitle = <h2 className="px-4 pt-3 text-lg font-bold text-ink">Standings</h2>
+  const caption = season ? 'Ranked by weekly heat places. The number is the season total.' : board.valueLabel
+
+  const head = teams ? (
+    <section className={`${sisuCard} flex flex-col`} aria-label="Teams">
+      <h2 className="px-4 pt-3 text-lg font-bold text-ink">Teams</h2>
+      {teams.length === 2 ? (
+        <Versus unit={unit} sides={teams.map((t) => ({ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl, note: `${t.members} ${t.members === 1 ? 'person' : 'people'}` }))} />
+      ) : (
+        <ol className="px-2 pb-2">
+          {teams.map((t) => <RankRow key={t.teamManagerId} person={{ id: t.teamManagerId, name: t.name, value: t.value, rank: t.rank, photo: t.photoUrl }} />)}
+        </ol>
+      )}
+    </section>
+  ) : duel ? (
+    <section className={sisuCard} aria-label="Standings">
+      {listTitle}
+      <p className="px-4 text-base text-ink">{!scored && phase === 'live' ? 'It just started. Who scores first?' : caption}</p>
+      <Versus unit={unit} sides={board.rows.map((r) => ({ ...toPerson(r), note: null }))} onTap={onPerson} />
+    </section>
+  ) : null
+
+  const list = standings && !duel && rest.length > 0 ? (
+    <section className={`${sisuCard} overflow-hidden`} aria-label="Standings">
+      {listTitle}
+      <p className="px-4 text-base text-ink">{phase === 'live' && !scored ? 'It just started. Who scores first?' : phase === 'upcoming' ? `${board.rows.length} in` : caption}</p>
+      <ol className="px-2 pb-1 pt-1">
+        {rest.map((r) => (
+          <RankRow key={r.userId} person={toPerson(r)} showRank={scored && phase !== 'upcoming'} ring={stage || finished ? ringFor(r.rank, r.value) : undefined} onTap={() => onPerson(r.userId)} />
+        ))}
+      </ol>
+    </section>
+  ) : null
+
+  return (
+    <>
+      {phase === 'ended' ? (
+        <div role="status" className="sisu-next rounded-card border border-theme-accent bg-white px-4 py-3 text-base text-ink"> {/* ui-ok: the same accent-tinted notice as the next-step line */}
+          <span className="font-bold">Results being checked.</span> The winner shows here when they are in.
+        </div>
+      ) : null}
+      {phase === 'cancelled' ? <p className={`${sisuCard} p-4 text-base text-ink`}>This contest was cancelled. Nobody wins: no places, points, prizes or cash.</p> : null}
+      {!stage && phase === 'live' && board.latest ? <div className={`${sisuCard} px-4 py-3 text-ink`}><LiveLine gain={board.latest} asOf={board.asOf} onTap={onPerson} /></div> : null}
+      {board.myReward ? <p className="rounded-card border border-emerald-600 bg-emerald-50 px-4 py-3 text-base font-bold text-emerald-950">You won: {board.myReward}</p> : null}
+      {phase !== 'cancelled' && (step || board.rewards.some((r) => r.place === 1)) ? (
+        <div className="grid grid-cols-1 gap-4">
+          {step ? <NextStep {...step} /> : null}
+          <ContestPrize board={board} />
+        </div>
+      ) : null}
+      {standings ? (
+        <div className={`grid grid-cols-1 items-stretch gap-4 ${head && list ? 'lg:grid-cols-2' : ''}`}>
+          {head}
+          {list}
+        </div>
+      ) : phase !== 'cancelled' ? (
+        <p className={`${sisuCard} p-4 text-base text-ink`}>Nobody has entered yet.</p>
+      ) : null}
+      {board.weeks.length > 0 ? <Weeks board={board} /> : null}
+      <About board={board} onCancel={onCancel} />
+    </>
+  )
+}
+
+/** A season's weekly heats: who took each one, the one running now, and the ones to come. */
+function Weeks({ board }: { board: ContestBoard }) {
+  return (
+    <section aria-label="Weekly heats">
+      <h2 className="text-lg font-bold text-ink">Weekly heats</h2>
+      <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {board.weeks.map((w, i) => {
+          const phase = phaseNow(w.phase, w.startsAt, w.endsAt)
+          const winners = w.winners ?? []
+          const daysLeft = Math.max(1, Math.ceil((Date.parse(w.endsAt) - Date.now()) / 86_400_000))
+          return (
+            <li key={w.id}>
+              <Link href={`/sisu/contests/${w.id}`} aria-label={w.name} className={`${sisuCard} flex h-full min-h-[8rem] flex-col items-center justify-center gap-2 p-3 text-center ${phase === 'live' ? 'ring-2 ring-emerald-600' : ''}`}>
+                <span className="text-sm font-semibold text-ink">Week {i + 1}{phase === 'live' ? ' · Live' : ''}</span>
+                {winners.length ? (
+                  <SisuFace name={winners[0].name} photo={winners[0].photoUrl} ring="gold" />
+                ) : (
+                  <span aria-hidden="true" className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-dashed border-gray-500 text-lg font-black text-ink">{phase === 'settled' ? '–' : '?'}</span>
+                )}
+                <span className="break-words text-base font-bold text-ink">
+                  {winners.length ? listNames(winners.map((x) => firstName(x.name))) : phase === 'live' ? `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left` : PHASE_WORDS[phase]}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** How to win, what each place gets, and where this contest sits. */
+function About({ board, onCancel }: { board: ContestBoard; onCancel: () => void }) {
+  return (
+    <div className={`grid grid-cols-1 items-stretch gap-4 ${board.rewards.length ? 'lg:grid-cols-2' : ''}`}>
+      <section className={`${sisuCard} p-4`} aria-label="How to win">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg font-bold text-ink">How to win</h2>
+          {board.canCancel ? <MoreMenu items={[{ key: 'cancel', label: 'Cancel contest', onSelect: onCancel }]} /> : null}
+        </div>
+        <p className="text-sm font-semibold text-ink">{board.formatLabel} · {board.metricLabel}</p>
+        {howToWin(board).map((l) => <p key={l} className="mt-1 text-base text-ink">{l}</p>)}
+        {board.parent ? (
+          <p className="mt-2 text-base text-ink">
+            Part of <Link className="inline-flex min-h-[44px] items-center font-semibold underline" href={`/sisu/contests/${board.parent.id}`}>{board.parent.name}</Link>
+          </p>
+        ) : null}
+      </section>
+      {board.rewards.length > 0 ? (
+        <section className={`${sisuCard} p-4`} aria-label="Prizes">
+          <h2 className="text-lg font-bold text-ink">Prizes</h2>
+          <ul className="mt-1 divide-y divide-surface-line" aria-label="Rewards">
+            {board.rewards.map((r) => (
+              <li key={r.place} className="flex min-h-[52px] items-center gap-3 py-2 text-base text-ink">
+                <span aria-label={`Place ${r.place}`} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-black ${r.place <= 3 ? `sisu-medallion sisu-metal-${ringFor(r.place, 1)}` : 'border border-surface-line'}`}>{r.place}</span>
+                <span className="min-w-0 break-words font-semibold">{r.label}</span>
               </li>
             ))}
           </ul>
         </section>
-      )}
-
-      </div>
-      </div>
+      ) : null}
     </div>
   )
 }

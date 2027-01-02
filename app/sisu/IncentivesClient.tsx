@@ -1,17 +1,27 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ChevronRight, Flame, Medal, SlidersHorizontal, Trophy } from 'lucide-react'
+import { ChevronRight, Lock, SlidersHorizontal } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
+import { PhotoField } from '@/components/ui/photo-field'
 import { Segmented } from '@/components/ui/segmented'
-import { useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
-import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
+import { Avatar } from '@/components/team/TeamList'
+import { NextStep, RankRow, sisuCard, type Person } from '@/components/sisu/look/pieces'
+import { BOARD_UNITS, firstName, nextStep, shortName } from '@/lib/sisu-look'
+import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import type { ClientOrgProfile } from '@/lib/org-profile'
+import { BadgeBox, BadgeMedal, EarnedTrophyBadge } from '@/components/sisu/badges'
+import { LeaderHero, onTop } from '@/components/sisu/look/leader'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
+import { SisuProfileContext, useSisuWords } from '@/components/sisu/words'
+import { badgeCriteriaHint, badgeProgressOf, matchup } from '@/lib/sisu-badges'
 import { CASH_ASK_OFFICE, isContestAdmin } from '@/lib/sisu-contest-rules'
+import { POINTS_WAIT_DAYS } from '@/lib/sisu-work-points'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -28,15 +38,10 @@ import {
   computeOnPaceStatus,
   formatPayoutOnPayroll,
 } from '@/lib/incentive-metrics'
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { cn } from '@/lib/cn'
-import { formatDate } from '@/lib/format'
-import { heatDay } from '@/lib/sisu-heat-input'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
 import { previousRankOrder } from '@/lib/count-motion'
-import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { LEADERBOARD_SCOPES, type LeaderboardScope } from '@/lib/dashboard-member-scope'
 import {
   TIME_FRAMES,
@@ -44,27 +49,6 @@ import {
   TIME_FRAME_SELECT_LABELS,
   type TimeFrame,
 } from '@/lib/time-frames'
-
-/**
- * The company's words on this screen (industry profile): roofing keeps "Setters", "Closers" and "Inspections Set" exactly; a
- * service company reads "Field reps", "Salespeople" and its own appointment word (the same helpers as the dashboard scoreboard).
- * No provider (harness, tests) = roofing.
- */
-export const SisuProfileContext = createContext<ClientOrgProfile | null>(null)
-type SisuWords = { lane: (tab: string) => string; inspectionsSet: string; inspections: string; inspection: string; inspectionsTitle: string }
-export function sisuWords(p: ClientOrgProfile | null): SisuWords {
-  const rw = (roofing: string, other: string) => roofingOr(p, roofing, other)
-  return {
-    lane: (tab) => (tab === 'setters' ? rw('Setters', 'Field reps') : rw('Closers', 'Salespeople')),
-    inspectionsSet: inspectionsSetLabel(p),
-    inspections: rw('inspections', `${t(p, 'inspection').toLowerCase()}s`),
-    inspection: rw('inspection', t(p, 'inspection').toLowerCase()),
-    inspectionsTitle: rw('Inspections', `${t(p, 'inspection')}s`),
-  }
-}
-function useSisuWords(): SisuWords {
-  return sisuWords(useContext(SisuProfileContext))
-}
 
 function DataRecencyLabel({ asOf }: { asOf: Date | string | null | undefined }) {
   if (!asOf) return null
@@ -87,254 +71,6 @@ function OnPaceChip({ onPace, label }: { onPace: boolean | null; label: string }
     >
       {onPace ? 'On pace' : 'Behind pace'} · {label}
     </span>
-  )
-}
-
-// ─── Icon helpers ──────────────────────────────────────────────────────────────
-
-const BADGE_ICONS: Record<string, string> = {
-  star: '⭐',
-  fire: '🔥',
-  trophy: '🏆',
-  lightning: '⚡',
-  diamond: '💎',
-  crown: '👑',
-  rocket: '🚀',
-  target: '🎯',
-  medal: '🥇',
-  shield: '🛡️',
-}
-
-function badgeEmoji(iconKey: string): string {
-  return BADGE_ICONS[iconKey] ?? '🏅'
-}
-
-type ProfileBadge = {
-  id: string
-  badge_id: string
-  awarded_at: string
-  by_hand: boolean
-  note: string | null
-  incentive_badges: Pick<BadgeWithEarned, 'name' | 'description' | 'icon_key' | 'color_hex' | 'image_url' | 'criteria_type' | 'criteria_value'>
-}
-
-function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
-  if (entry.rank === 1) return 'medal-gold'
-  if (entry.rank === 2) return 'medal-silver'
-  if (entry.rank === 3) return 'medal-bronze'
-  if (isCurrentUser) return 'bg-brand-700 text-white'
-  return 'bg-gray-200 text-gray-700'
-}
-
-function formatRoleLabel(role: string) {
-  return role.replace(/_/g, ' ')
-}
-
-const GIVEN = 'Given by a manager'
-
-/**
- * What a badge takes, in one sentence. The badge's own description wins. "Knock ..." while it is still to get, "Knocked ..."
- * once the app awarded it from the count. A rule nothing counts by itself (app/api/sisu/sync) says a manager gives it,
- * after a description too: otherwise "10 of 10" could sit there and never arrive.
- */
-export function badgeCriteriaHint(badge: BadgeWithEarned, words: SisuWords = sisuWords(null)): string {
-  const n = Number(badge.criteria_value ?? 0)
-  const byManager = (rule: string) => `${rule.replace(/[.!\s]+$/, '')}. A manager gives this one.`
-  const own = badge.description?.trim()
-  // What the app counts by itself (app/api/sisu/sync): the firsts, and the two milestones once they have a number.
-  const appCounts = badge.criteria_type.startsWith('first_') || (n > 0 && (badge.criteria_type === 'doors_knocked_milestone' || badge.criteria_type === 'closed_sales_milestone'))
-  if (own) return appCounts ? own : byManager(own)
-  const counted = badge.earned && !badge.by_hand
-  const sales = n === 1 ? 'sale' : 'sales'
-  switch (badge.criteria_type) {
-    case 'first_inspection_set':
-      return counted ? `Set a first ${words.inspection}` : `Set your first ${words.inspection}`
-    case 'first_closed_sale':
-      return counted ? 'Closed a first sale' : 'Close your first sale'
-    case 'doors_knocked_milestone':
-      return n > 0 ? `${counted ? 'Knocked' : 'Knock'} ${n} doors in one week` : GIVEN
-    case 'closed_sales_milestone':
-      return n > 0 ? `${counted ? 'Closed' : 'Close'} ${n} ${sales} in one month` : GIVEN
-    case 'inspections_set_milestone':
-      return n > 0 ? byManager(`Set ${n} ${n === 1 ? words.inspection : words.inspections} in one week`) : GIVEN
-    case 'streak_weekly_inspections':
-      return n > 0 ? byManager(`Hit the weekly ${words.inspection} goal ${n} weeks in a row`) : GIVEN
-    case 'streak_weekly_sales':
-      return n > 0 ? byManager(`Hit the weekly sales goal ${n} weeks in a row`) : GIVEN
-    case 'close_rate_threshold':
-      return n > 0 ? byManager(`Reach a ${n}% close rate`) : GIVEN
-    default:
-      return GIVEN
-  }
-}
-
-/** Every badge on screen: the card is a button that opens what the badge is, what it takes and, once earned, whose and when. */
-function BadgeBox({ badge, whose, progress, className, style, children }: {
-  badge: BadgeWithEarned
-  /** Who earned it ("you" on your own screen). */
-  whose: string
-  /** How far along the viewer is, for one of their own still to get. */
-  progress?: string | null
-  className: string
-  style?: CSSProperties
-  children: ReactNode
-}) {
-  const words = useSisuWords()
-  const zone = useOrgTimeZone()
-  const rule = badgeCriteriaHint(badge, words)
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <button type="button" aria-label={`About the ${badge.name} badge`} className={cn(className, 'min-h-tap focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent')} style={style}>
-          {children}
-        </button>
-      </DialogTrigger>
-      <DialogContent title={badge.name} titleClassName="break-words" showClose className="sm:max-w-sm">
-        <div className="flex flex-col items-center gap-3 break-words text-center text-ui-base text-ink">
-          <BadgeIcon badge={badge} size="lg" dimmed={!badge.earned} />
-          <p className="font-semibold">{rule}</p>
-          {badge.earned ? (
-            <>
-              <p>Earned by {whose}{badge.awarded_at ? ` on ${formatDate(heatDay(badge.awarded_at, zone))}` : ''}</p>
-              {badge.by_hand && rule !== GIVEN ? <p>{GIVEN}</p> : null}
-              {badge.note?.trim() ? <p>Note: {badge.note}</p> : null}
-            </>
-          ) : (
-            <>
-              <p>Not earned yet</p>
-              {progress ? <p className="tabular-nums">{progress}</p> : null}
-            </>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function EarnedTrophyBadge({ badge, whose }: { badge: BadgeWithEarned; whose: string }) {
-  const zone = useOrgTimeZone()
-  return (
-    <BadgeBox
-      badge={badge}
-      whose={whose}
-      className="min-w-0 rounded-2xl border p-3 sm:p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-white to-surface-subtle"
-      style={{
-        borderColor: `${badge.color_hex}66`,
-        boxShadow: `0 0 20px ${badge.color_hex}20`,
-      }}
-    >
-      <span
-        className="block rounded-full ring-2 p-0.5"
-        style={{ boxShadow: `0 0 12px ${badge.color_hex}40`, outlineColor: `${badge.color_hex}4D` }}
-      >
-        <BadgeIcon badge={badge} size="lg" />
-      </span>
-      <span className="w-full text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</span>
-      {badge.awarded_at && <span className="text-sm text-amber-800">Earned {formatDate(heatDay(badge.awarded_at, zone))}</span>}
-      <span className="text-ui-sm font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
-        EARNED
-      </span>
-    </BadgeBox>
-  )
-}
-
-export function RepProfileModal({
-  entry,
-  onClose,
-}: {
-  entry: LeaderboardEntry
-  onClose: () => void
-}) {
-  const [badges, setBadges] = useState<ProfileBadge[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setError(false)
-
-    fetch(`/api/sisu/badges?userId=${encodeURIComponent(entry.user_id)}`, {
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to load badges')
-        return res.json()
-      })
-      .then((data: { badges?: ProfileBadge[] }) => {
-        setBadges(data.badges ?? [])
-      })
-      .catch((err: unknown) => {
-        // Ignore abort — modal was closed before fetch completed.
-        if (err instanceof Error && err.name === 'AbortError') return
-        setError(true)
-      })
-      .finally(() => {
-        setLoading(false)
-      })
-
-    return () => {
-      controller.abort()
-    }
-  }, [entry.user_id])
-
-  const bubbleClass = rankBubbleClass(entry, false)
-  const badgeCount = entry.badge_count ?? 0
-  const words = useSisuWords()
-  const showDoors = useOrgFeatures().canvassing
-  const primaryLabel = isSetterLikeRole(entry.role) ? words.inspectionsTitle : 'Sales'
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent title="Rep profile" showClose className="gap-0 max-h-[85dvh]">
-        <div className="mt-3 flex items-center gap-3 mb-5">
-          <div
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-black ${bubbleClass}`}
-          >
-            #{entry.rank}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-lg font-black text-ink">{entry.full_name}</p>
-            <span className="inline-flex mt-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-sm font-semibold capitalize text-ink">
-              {formatRoleLabel(entry.role)}
-            </span>
-          </div>
-        </div>
-
-        <div className={`grid gap-2 mb-6 ${showDoors ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <StatChip label={primaryLabel} value={entry.primary_metric} />
-          {showDoors && <StatChip label="Doors" value={entry.doors_knocked} />}
-          <StatChip label="Badges" value={badgeCount} />
-        </div>
-
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-black text-ink"><Trophy aria-hidden className="h-4 w-4" />Trophy Case</h3>
-
-        {loading ? (
-          <div className="grid grid-cols-3 gap-3">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="rounded-2xl border border-surface-line bg-white p-4 h-32 animate-pulse"
-              />
-            ))}
-          </div>
-        ) : error ? (
-          <p className="text-sm text-gray-600 italic">Could not load badges.</p>
-        ) : badges.length === 0 ? (
-          <p className="text-sm text-gray-600 italic">No badges yet — on the climb.</p>
-        ) : (
-          <div className="grid grid-cols-3 gap-3">
-            {badges.map((b) => (
-              <EarnedTrophyBadge
-                key={b.id}
-                whose={entry.full_name}
-                badge={{ ...b.incentive_badges, id: b.badge_id, org_id: '', is_active: true, sort_order: 0, created_at: '', updated_at: '', earned: true, awarded_at: b.awarded_at, by_hand: b.by_hand, note: b.note }}
-              />
-            ))}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -449,7 +185,7 @@ function ThisWeekHero({
             #<CountTo value={myRankEntry.rank} instant /> {words.lane(roleTab)}
             {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null ? (
               <span className="font-medium">
-                {' '}· <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
+                {' '}· <CountTo value={gapBehind} instant /> behind {firstName(personAbove.full_name)}
               </span>
             ) : null}
             {myRankEntry.rank === 1 ? <span className="font-medium"> · Leading the pack</span> : null}
@@ -505,6 +241,8 @@ function cashWonFromHeats(heats: HeatWithProgress[]): number {
     .reduce((sum, h) => sum + (h.payout_amount ?? h.reward_amount ?? 0), 0)
 }
 type LeaderboardRoleTab = 'setters' | 'closers'
+/** The two lanes, or everyone on one board by points earned. */
+type BoardTab = LeaderboardRoleTab | 'points'
 
 type LeaderboardEntry = {
   user_id: string
@@ -517,11 +255,14 @@ type LeaderboardEntry = {
   /** Server-computed movement (lib/reporting/rankings.ts): previous rank − rank; null = nothing to compare. */
   rank_change?: number | null
   previous_rank?: number | null
+  photo_url?: string | null
 }
 
 type LeaderboardResponse = {
   setters: LeaderboardEntry[]
   closers: LeaderboardEntry[]
+  /** The points board (metric=points). */
+  all?: LeaderboardEntry[]
   asOf?: string
   scope?: LeaderboardScope
   /** 'today' while the period runs, 'last_day' for a past period, null when there is no movement. */
@@ -586,8 +327,9 @@ function leaderboardPeriodLabel(filter: LeaderboardFilter) {
 async function fetchLeaderboard(
   filter: LeaderboardFilter,
   signal?: AbortSignal,
+  byPoints = false,
 ): Promise<LeaderboardResponse | null> {
-  const response = await fetch(`/api/sisu/leaderboard?${leaderboardFilterQuery(filter)}`, {
+  const response = await fetch(`/api/sisu/leaderboard?${leaderboardFilterQuery(filter)}${byPoints ? '&metric=points' : ''}`, {
     method: 'POST',
     signal,
   })
@@ -600,6 +342,7 @@ async function fetchLeaderboard(
     ...json,
     setters: json.setters.map(normalizeLeaderboardEntry),
     closers: json.closers.map(normalizeLeaderboardEntry),
+    ...(json.all ? { all: json.all.map(normalizeLeaderboardEntry) } : {}),
   }
 }
 
@@ -642,41 +385,9 @@ function isLeaderboardResponse(value: unknown): value is LeaderboardResponse {
     Array.isArray(row.setters) &&
     Array.isArray(row.closers) &&
     row.setters.every(isLeaderboardEntry) &&
-    row.closers.every(isLeaderboardEntry)
+    row.closers.every(isLeaderboardEntry) &&
+    (row.all === undefined || (Array.isArray(row.all) && row.all.every(isLeaderboardEntry)))
   )
-}
-
-function privateDisplayName(fullName: string) {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'Unknown'
-  if (parts.length === 1) return parts[0]
-
-  const firstName = parts[0]
-  const lastInitial = parts[parts.length - 1]?.charAt(0).toUpperCase()
-  return lastInitial ? `${firstName} ${lastInitial}.` : firstName
-}
-
-function firstNameOnly(fullName: string) {
-  return fullName.trim().split(/\s+/).filter(Boolean)[0] ?? 'Unknown'
-}
-
-/** How far along the viewer is, for the badges the app can count; null for the rest. */
-function badgeProgress(badge: BadgeWithEarned, metrics: LiveMetrics, words: SisuWords): string | null {
-  if (badge.earned) return null
-  const n = Number(badge.criteria_value ?? 0)
-  if (badge.criteria_type === 'first_inspection_set') return `You: ${Math.min(metrics.inspectionsSet, 1)} of 1`
-  if (badge.criteria_type === 'first_closed_sale') return `You: ${Math.min(metrics.closedSales, 1)} of 1`
-  if (n <= 0) return null
-  switch (badge.criteria_type) {
-    case 'doors_knocked_milestone':
-      return `You: ${metrics.doorsKnockedForBadge} of ${n} doors (your better week of this one and last)`
-    case 'closed_sales_milestone':
-      return `You: ${metrics.closedSalesMonth} of ${n} sales (your better month of this one and last)`
-    case 'inspections_set_milestone':
-      return `You: ${metrics.inspectionsSet} of ${n} ${words.inspections} this week`
-    default:
-      return null
-  }
 }
 
 // ─── SPIFF card ───────────────────────────────────────────────────────────────
@@ -830,51 +541,20 @@ function SpiffsSection({
 
 // ─── Badge grid ───────────────────────────────────────────────────────────────
 
-function BadgeIcon({
-  badge,
-  size,
-  dimmed,
-}: {
-  badge: BadgeWithEarned
-  size: 'sm' | 'lg'
-  dimmed?: boolean
-}) {
-  const emoji = badgeEmoji(badge.icon_key)
-  const dim = size === 'lg' ? 'w-14 h-14 text-3xl' : 'w-12 h-12 text-2xl'
-
-  if (badge.image_url) {
-    return (
-      <span
-        className={`${dim} block rounded-full overflow-hidden flex-shrink-0 ${dimmed ? 'grayscale opacity-80' : ''}`}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={badge.image_url}
-          alt={badge.name}
-          className="h-full w-full object-cover object-center"
-        />
-      </span>
-    )
-  }
-
-  return (
-    <span
-      className={`${dim} rounded-full flex items-center justify-center shadow-inner ${dimmed ? 'grayscale opacity-80 bg-gray-200' : ''}`}
-      style={dimmed ? undefined : { backgroundColor: `${badge.color_hex}33`, outline: `2px solid ${badge.color_hex}55` }}
-    >
-      {emoji}
-    </span>
-  )
+/** How far along the viewer is, for the badges the app counts; null for the rest. */
+function myProgress(badge: BadgeWithEarned, metrics: LiveMetrics) {
+  if (badge.earned) return null
+  return badgeProgressOf(badge, { doorsWeek: metrics.doorsKnocked, salesMonth: metrics.closedSalesMonth, salesEver: metrics.closedSales, apptsEver: metrics.inspectionsSet })
 }
 
 function BadgeItem({ badge, metrics }: { badge: BadgeWithEarned; metrics: LiveMetrics }) {
   const words = useSisuWords()
 
   return (
-    <BadgeBox badge={badge} whose="you" progress={badgeProgress(badge, metrics, words)} className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
+    <BadgeBox badge={badge} whose="you" progress={myProgress(badge, metrics)} className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
       <span className="relative block">
-        <BadgeIcon badge={badge} size="sm" dimmed />
-        <span className="absolute inset-0 flex items-center justify-center text-sm">🔒</span>
+        <BadgeMedal badge={badge} dim className="h-14 w-14" />
+        <Lock aria-hidden className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full border border-gray-500 bg-white p-1 text-ink" />
       </span>
       <span className="w-full text-sm font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</span>
       <span className="text-sm text-gray-600 leading-tight break-words line-clamp-3">{badgeCriteriaHint(badge, words)}</span>
@@ -944,87 +624,6 @@ function LeaderboardSkeleton() {
   )
 }
 
-function LeaderboardRow({
-  entry,
-  maxPrimaryMetric,
-  isCurrentUser,
-  primaryLabel,
-  gapToNext,
-  isHustleAward,
-  onTap,
-  rankKey,
-}: {
-  /** The row's id for the rank slide (useRankSlide). */
-  rankKey: string
-  entry: LeaderboardEntry
-  maxPrimaryMetric: number
-  isCurrentUser: boolean
-  primaryLabel: string
-  gapToNext: number
-  isHustleAward: boolean
-  onTap: () => void
-}) {
-  const barPct = maxPrimaryMetric > 0 ? (entry.primary_metric / maxPrimaryMetric) * 100 : 0
-  const bubbleClass = rankBubbleClass(entry, isCurrentUser)
-  const badgeCount = entry.badge_count ?? 0
-
-  return (
-    <button
-      type="button"
-      data-rank-key={rankKey}
-      onClick={onTap}
-      className={`${isCurrentUser ? '' : 'look-card '}group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
-        isCurrentUser
-          ? 'border-brand-600 bg-brand-50'
-          : 'border-surface-line bg-white'
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black ${bubbleClass}`}
-        >
-          #{entry.rank}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 min-w-0">
-              <p className="truncate text-base font-bold text-ink">
-                {privateDisplayName(entry.full_name)}
-              </p>
-              {isHustleAward && (
-                <span className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-sm font-medium text-orange-800">
-                  <Flame aria-hidden className="h-3.5 w-3.5" />Hustle
-                </span>
-              )}
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} /></p>
-              <p className="text-sm capitalize text-ink">{primaryLabel}</p>
-              {entry.rank > 1 && gapToNext > 0 && (
-                <p className="mt-0.5 text-sm tabular-nums text-ink">
-                  <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
-                </p>
-              )}
-            </div>
-          </div>
-          <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-theme-accent-fill" />
-          <p className="mt-1.5 text-sm tabular-nums text-ink">
-            <CountTo value={entry.doors_knocked} /> doors knocked
-          </p>
-          {badgeCount > 0 && (
-            <span className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-ink">
-              <Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
-            </span>
-          )}
-        </div>
-        <span className="shrink-0 text-sm text-ink max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
-          →
-        </span>
-      </div>
-    </button>
-  )
-}
-
 type LeaderboardViewTab = 'rankings' | 'movers'
 
 function LeaderboardMoverRow({
@@ -1061,7 +660,7 @@ function LeaderboardMoverRow({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-ink">
-            {privateDisplayName(entry.full_name)}
+            {shortName(entry.full_name)}
           </p>
           <p className="mt-0.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.primary_metric} /> {primaryLabel}
@@ -1138,13 +737,15 @@ export function LeaderboardSection({
   setActiveRoleTab,
   currentUserId,
   leaderboardAsOf,
+  showPoints = true,
 }: {
+  showPoints?: boolean
   /** Default ("this week") leaderboard loaded by the page — reused so the default view costs no extra fetch. */
   leaderboard: LeaderboardResponse | null
   loading: boolean
   error: boolean
-  activeRoleTab: LeaderboardRoleTab
-  setActiveRoleTab: (tab: LeaderboardRoleTab) => void
+  activeRoleTab: BoardTab
+  setActiveRoleTab: (tab: BoardTab) => void
   currentUserId: string
   leaderboardAsOf: Date | null
 }) {
@@ -1152,18 +753,22 @@ export function LeaderboardSection({
   const [viewTab, setViewTab] = useState<LeaderboardViewTab>('rankings')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [showFullList, setShowFullList] = useState(false)
-  const [profileEntry, setProfileEntry] = useState<LeaderboardEntry | null>(null)
+  const [openPerson, personPage] = usePersonPage(currentUserId)
   const [filter, setFilter] = useState<LeaderboardFilter>(DEFAULT_LEADERBOARD_FILTER)
   const [filtered, setFiltered] = useState<{
+    /** The question this answers: an answer to another one is never drawn. */
+    key: string
     data: LeaderboardResponse | null
     asOf: Date | null
     loading: boolean
     error: boolean
   } | null>(null)
 
+  const byPoints = activeRoleTab === 'points'
   const isDefaultFilter =
-    filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
+    !byPoints && filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
   const filterKey = leaderboardFilterKey(filter)
+  const askKey = byPoints ? `points:${filterKey}` : filterKey
   const periodLabel = leaderboardPeriodLabel(filter)
   // How many choices differ from the first look, so a closed Filter button says it is on.
   const changed = (filter.timeFrame !== 'week' ? 1 : 0) + (filter.scope ? 1 : 0) + (viewTab !== 'rankings' ? 1 : 0)
@@ -1179,16 +784,18 @@ export function LeaderboardSection({
 
     const controller = new AbortController()
     setFiltered((current) => ({
+      key: askKey,
       data: current?.data ?? null,
       asOf: current?.asOf ?? null,
       loading: true,
       error: false,
     }))
 
-    fetchLeaderboard(filter, controller.signal)
+    fetchLeaderboard(filter, controller.signal, byPoints)
       .then((data) => {
         if (controller.signal.aborted) return
         setFiltered({
+          key: askKey,
           data,
           asOf: data?.asOf ? new Date(data.asOf) : new Date(),
           loading: false,
@@ -1197,16 +804,16 @@ export function LeaderboardSection({
       })
       .catch(() => {
         if (controller.signal.aborted) return
-        setFiltered({ data: null, asOf: null, loading: false, error: true })
+        setFiltered({ key: askKey, data: null, asOf: null, loading: false, error: true })
       })
 
     return () => controller.abort()
-    // filterKey collapses the three filter fields into one dependency.
+    // askKey collapses the filter fields and the points choice into one dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, isDefaultFilter])
+  }, [askKey, isDefaultFilter])
 
   const activeData = isDefaultFilter ? leaderboard : filtered?.data ?? null
-  const activeLoading = isDefaultFilter ? loading : filtered?.loading ?? true
+  const activeLoading = isDefaultFilter ? loading : filtered?.key === askKey ? filtered.loading : true
   const activeError = isDefaultFilter ? error : filtered?.error ?? false
   const activeAsOf = isDefaultFilter ? leaderboardAsOf : filtered?.asOf ?? null
 
@@ -1218,7 +825,7 @@ export function LeaderboardSection({
   // every render, re-running the effect, calling setRankDeltas, forcing a re-render,
   // recomputing a new `rows` again — an infinite render loop (confirmed via a real
   // jest run: React's "Maximum update depth exceeded" warning, then a heap OOM crash).
-  const rows = useMemo(() => activeData?.[activeRoleTab] ?? [], [activeData, activeRoleTab])
+  const rows = useMemo(() => (activeRoleTab === 'points' ? activeData?.all : activeData?.[activeRoleTab]) ?? [], [activeData, activeRoleTab])
   const currentUserEntry = rows.find((entry) => entry.user_id === currentUserId)
   const neighborhoodRows =
     currentUserEntry != null && !showFullList
@@ -1229,11 +836,10 @@ export function LeaderboardSection({
       : rows
 
   const boardKey = `${activeRoleTab}:${filterKey}`
-  const maxPrimaryMetric = Math.max(0, ...rows.map((entry) => entry.primary_metric))
   const hasActivity = rows.some(
-    (entry) => entry.primary_metric > 0 || entry.doors_knocked > 0,
+    (entry) => entry.primary_metric > 0 || (!byPoints && entry.doors_knocked > 0),
   )
-  const primaryLabel = activeRoleTab === 'setters' ? 'set' : 'sales'
+  const primaryLabel = byPoints ? 'points' : activeRoleTab === 'setters' ? 'set' : 'sales'
 
   useEffect(() => {
     setShowFullList(false)
@@ -1242,18 +848,12 @@ export function LeaderboardSection({
   // Rank slide: the rankings glide from the order this person last saw on this board; a first look slides from the server's
   // `previous_rank` (rank before the movement window, lib/reporting/rankings.ts). Only the rows drawn take part (the neighborhood).
   const listRef = useRef<HTMLElement | null>(null)
-  const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? neighborhoodRows : []
+  // First place stands in the panel above the list; it is not repeated in it.
+  const leaders = onTop(rows, (r) => r.primary_metric)
+  const listRows = neighborhoodRows.filter((r) => !leaders.includes(r))
+  const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? listRows : []
   const startOrder = previousRankOrder(shownRows.map((e) => ({ id: e.user_id, previous_rank: e.previous_rank })))
   useRankSlide(listRef, `${boardKey}|${shownRows.map((e) => e.user_id).join(',')}`, `${currentUserId}:sisu:${boardKey}:order`, startOrder ? [startOrder] : null)
-
-  // Hustle award: rep with most doors knocked who isn't already #1
-  const hustleUserId: string | null = (() => {
-    if (rows.length === 0) return null
-    const sorted = [...rows].sort((a, b) => b.doors_knocked - a.doors_knocked)
-    const top = sorted[0]
-    if (!top || top.rank === 1) return null
-    return top.user_id
-  })()
 
   // Top Movers: the server's rank now vs the rank at the start of the period's last day (today while it runs).
   const movementWindow = activeData?.movementWindow ?? null
@@ -1269,23 +869,61 @@ export function LeaderboardSection({
   const activeScope: LeaderboardScope | null = filter.scope ?? activeData?.scope ?? null
   // A period that has ended can't be "first" any more.
   const periodEnded = activeData?.endDate ? Date.parse(activeData.endDate) <= Date.now() : false
+  const unit = BOARD_UNITS[byPoints ? 'points' : activeRoleTab === 'setters' ? 'set' : 'sales']
+  const step = !periodEnded && viewTab === 'rankings' && !activeLoading && !activeError && hasActivity
+    ? nextStep(rows.map((e) => ({ id: e.user_id, name: e.full_name, value: e.primary_metric, rank: e.rank })), currentUserId, unit)
+    : null
+  const climbed = currentUserEntry?.rank_change ?? 0
+  const asPerson = (e: LeaderboardEntry): Person => ({ id: e.user_id, name: e.full_name, value: e.primary_metric, rank: e.rank, photo: e.photo_url, isMe: e.user_id === currentUserId })
+  const open = (id: string) => {
+    const e = rows.find((r) => r.user_id === id)
+    if (!e) return
+    const tf = filter.timeFrame
+    openPerson({
+      id,
+      name: e.full_name,
+      photo: e.photo_url,
+      points: byPoints,
+      scope: activeScope,
+      from: {
+        period: tf === 'today' ? 'day' : tf === 'week' || tf === 'month' ? tf : null,
+        label: periodLabel,
+        place: e.primary_metric > 0 ? e.rank : null,
+        value: e.primary_metric,
+        unit,
+        matchup: matchup(rows.map((r) => ({ id: r.user_id, name: r.full_name, value: r.primary_metric, photo: r.photo_url })), id, currentUserId),
+      },
+    })
+  }
+  const listShown = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity && isFilterReady(filter)
+  const nextBest = rows.find((r) => !leaders.includes(r))
+  const tabs = (
+    <div role="group" aria-label="Quick period" className="sisu-tabs flex w-full max-w-sm gap-1 rounded-full p-1">
+      {(['today', 'week', 'month'] as const).map((tf) => (
+        <button key={tf} type="button" aria-pressed={filter.timeFrame === tf} onClick={() => setFilter({ ...filter, timeFrame: tf })} className={`min-h-[44px] flex-1 rounded-full px-3 text-lg font-extrabold ${filter.timeFrame === tf ? 'sisu-tab-on' : ''}`}>
+          {tf === 'today' ? 'Day' : tf === 'week' ? 'Week' : 'Month'}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
-    <section ref={listRef} className="max-w-[56rem] space-y-4">
+    <section ref={listRef} className="max-w-[60rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented label="Leaderboard group" value={activeRoleTab} items={(['setters', 'closers'] as const).map((tab) => ({ value: tab, label: words.lane(tab) }))} onChange={setActiveRoleTab} />
+        <Segmented label="Leaderboard group" value={activeRoleTab} items={[...(['setters', 'closers'] as const).map((tab) => ({ value: tab as BoardTab, label: words.lane(tab) })), ...(showPoints ? [{ value: 'points' as BoardTab, label: 'Points' }] : [])]} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
           <SlidersHorizontal aria-hidden className="h-4 w-4" />{changed > 0 ? `Filter (${changed})` : 'Filter'}
         </Button>
       </div>
       {/* What is showing, so a closed Filter never hides why the list looks the way it does. */}
-      <p className="text-ui-sm font-medium">
+      <p className="text-ui-sm font-medium text-ink">
         <span className="capitalize">{periodLabel}</span>
         {activeScope ? ` · ${SCOPE_LABELS[activeScope]}` : ''}
         {viewTab === 'movers' ? ' · Top Movers' : ''}
         {activeAsOf != null && !activeLoading ? ` · Updated ${formatDataRecency(activeAsOf)}` : ''}
       </p>
+      {byPoints && <p className="text-ui-sm text-ink">Points earned in this period. Spending them never moves you down. Points for work are added about {POINTS_WAIT_DAYS} days after the day worked.</p>}
       {filtersOpen && (
         <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Segmented label="Leaderboard scope" value={(activeScope ?? '') as LeaderboardScope} items={LEADERBOARD_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} onChange={(scope) => setFilter({ ...filter, scope })} />
@@ -1301,80 +939,75 @@ export function LeaderboardSection({
         </Card>
       )}
 
-      {!isFilterReady(filter) ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
-          Pick a start and end date to see that range.
-        </div>
-      ) : activeLoading ? (
-        <LeaderboardSkeleton />
-      ) : activeError ? (
-        <div className="rounded-2xl border border-surface-line bg-white p-6 text-center text-sm font-semibold text-gray-700">
-          Leaderboard unavailable
-        </div>
-      ) : rows.length === 0 || !hasActivity ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
-          {periodEnded ? `No activity for ${periodLabel}.` : `No activity for ${periodLabel} yet. Be the first.`}
-        </div>
-      ) : viewTab === 'movers' ? (
-        <div className="space-y-2">
-          {!hasMoverData && (
-            <p className="pb-1 text-center text-sm text-ink">
-              {movementWindow === null ? 'Movement shows on periods longer than a day.' : `No rank changes ${moverWindowLabel} yet.`}
-            </p>
-          )}
-          {moverRows.map(({ entry, delta }) => (
-            <LeaderboardMoverRow
-              key={entry.user_id}
-              entry={entry}
-              delta={delta}
-              primaryLabel={primaryLabel}
-              isCurrentUser={entry.user_id === currentUserId}
-              windowLabel={moverWindowLabel}
-            />
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="space-y-2">
-            {neighborhoodRows.map((entry) => {
-              const aboveEntry = rows.find((r) => r.rank === entry.rank - 1)
-              const gapToNext = aboveEntry ? aboveEntry.primary_metric - entry.primary_metric : 0
-              return (
-                <LeaderboardRow
-                  key={entry.user_id}
-                  rankKey={entry.user_id}
-                  entry={entry}
-                  maxPrimaryMetric={maxPrimaryMetric}
-                  isCurrentUser={entry.user_id === currentUserId}
-                  primaryLabel={primaryLabel}
-                  gapToNext={gapToNext}
-                  isHustleAward={entry.user_id === hustleUserId}
-                  onTap={() => setProfileEntry(entry)}
-                />
-              )
-            })}
-          </div>
-
-          {currentUserEntry != null && rows.length > neighborhoodRows.length && (
-            <button
-              type="button"
-              onClick={() => setShowFullList((current) => !current)}
-              className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-brand-700 transition hover:border-brand-700 hover:text-ink"
-            >
-              {showFullList
-                ? 'Show my neighborhood'
-                : `View full leaderboard (${rows.length} reps)`}
-            </button>
-          )}
-        </>
-      )}
-
-      {profileEntry != null && (
-        <RepProfileModal
-          entry={profileEntry}
-          onClose={() => setProfileEntry(null)}
+      <div className={`grid grid-cols-1 items-start gap-4 ${listShown ? 'lg:grid-cols-2' : ''}`}>
+        <LeaderHero
+          top={tabs}
+          leaders={listShown ? leaders.map(asPerson) : []}
+          margin={nextBest ? (leaders[0]?.primary_metric ?? 0) - nextBest.primary_metric : null}
+          unit={unit}
+          onTap={open}
         />
-      )}
+        {!isFilterReady(filter) ? (
+          <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
+            Pick a start and end date to see that range.
+          </div>
+        ) : activeLoading ? (
+          <LeaderboardSkeleton />
+        ) : activeError ? (
+          <div className="rounded-2xl border border-surface-line bg-white p-6 text-center text-sm font-semibold text-gray-700">
+            Leaderboard unavailable
+          </div>
+        ) : rows.length === 0 || !hasActivity ? (
+          <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
+            {byPoints ? `No points earned for ${periodLabel}${periodEnded ? '' : ' yet'}.` : periodEnded ? `No activity for ${periodLabel}.` : `No activity for ${periodLabel} yet. Be the first.`}
+          </div>
+        ) : viewTab === 'movers' ? (
+          <div className="space-y-2">
+            {!hasMoverData && (
+              <p className="pb-1 text-center text-sm text-ink">
+                {movementWindow === null ? 'Movement shows on periods longer than a day.' : `No rank changes ${moverWindowLabel} yet.`}
+              </p>
+            )}
+            {moverRows.map(({ entry, delta }) => (
+              <LeaderboardMoverRow
+                key={entry.user_id}
+                entry={entry}
+                delta={delta}
+                primaryLabel={primaryLabel}
+                isCurrentUser={entry.user_id === currentUserId}
+                windowLabel={moverWindowLabel}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-4">
+            {step ? <NextStep lead={climbed > 0 && step.lead ? `${step.lead.replace(/\.$/, '')}, up ${climbed}.` : step.lead} rest={step.rest} /> : null}
+            {listRows.length ? (
+              <ol aria-label="Standings" className="sisu-cream keep-light rounded-t-3xl rounded-b-card px-2 py-1 shadow-card">
+                {listRows.map((entry) => {
+                  // Nobody is placed at 0; a week of knocking with nothing else yet shows the doors.
+                  const none = entry.primary_metric <= 0
+                  const doors = none && !byPoints ? entry.doors_knocked : 0
+                  return <RankRow key={entry.user_id} person={{ ...asPerson(entry), name: shortName(entry.full_name), ...(doors ? { value: doors } : {}) }} noRank={none} unit={doors ? (doors === 1 ? 'door' : 'doors') : undefined} onTap={() => open(entry.user_id)} arrow />
+                })}
+              </ol>
+            ) : null}
+            {currentUserEntry != null && rows.length > neighborhoodRows.length && (
+              <button
+                type="button"
+                onClick={() => setShowFullList((current) => !current)}
+                className="min-h-[44px] w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-ink transition hover:border-accent"
+              >
+                {showFullList
+                  ? 'Show my neighborhood'
+                  : `View full leaderboard (${rows.length} reps)`}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {personPage}
     </section>
   )
 }
@@ -1395,7 +1028,7 @@ function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDis
       <div className="max-w-lg mx-auto rounded-2xl bg-emerald-50 border border-emerald-600 p-5 shadow-md">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-2xl mb-1">🎉</p>
+            <BadgeMedal badge={{ icon_key: 'trophy' }} className="mb-1 h-12 w-12" />
             <p className="font-black text-ink text-lg">You hit it.</p>
             <p className="text-emerald-800 text-sm mt-1">
               You qualified for <strong>{heat.name}</strong>.{' '}
@@ -1424,6 +1057,10 @@ interface IncentivesClientProps {
   links?: ReactNode
   /** The "How you earn points" box (My Sisu). */
   points?: ReactNode
+  /** Your own photo; null = photos are not set up yet, so there is no control for it. */
+  photo?: { url: string | null } | null
+  /** false = this company does not use points: no Points tab (`pointsInUse`, decided on the server). */
+  showPoints?: boolean
 }
 
 export default function IncentivesClient({
@@ -1436,6 +1073,8 @@ export default function IncentivesClient({
   orgProfile,
   links,
   points,
+  photo,
+  showPoints = true,
 }: IncentivesClientProps) {
   const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
@@ -1448,7 +1087,7 @@ export default function IncentivesClient({
     'manager', 'sales_manager', 'setter_manager', 'regional_manager',
     'regional_setter_manager', 'admin', 'owner', 'operations',
   ].includes(profile.role ?? '')
-  const [leaderboardRoleTab, setLeaderboardRoleTab] = useState<LeaderboardRoleTab>(
+  const [leaderboardRoleTab, setLeaderboardRoleTab] = useState<BoardTab>(
     isSetterLike ? 'setters' : isManager ? 'setters' : 'closers',
   )
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
@@ -1579,6 +1218,12 @@ export default function IncentivesClient({
             canSetGoals={isContestAdmin(profile)}
           />
           <div className="flex min-w-0 flex-col gap-4">
+            {photo ? (
+              <Card className="p-4">
+                <PhotoField layout="thumb" heic endpoint="/api/sisu/people/me/photo" name={profile.full_name || 'me'} imageUrl={photo.url} canEdit picture={(url) => <Avatar name={profile.full_name || 'You'} online={false} size="xl" photo={url} />} />
+                <p className="mt-2 text-ui-sm text-ink">Your photo shows on the leaderboard and in contests. Only people at your company can see it.</p>
+              </Card>
+            ) : null}
             {points}
             <SpiffsSection spiffs={activeSpiffs} syncing={syncingHeats} flashingSpiffIds={flashingSpiffIds} />
             <BadgesSection badges={earnedBadges} metrics={liveMetrics} />
@@ -1592,6 +1237,7 @@ export default function IncentivesClient({
           activeRoleTab={leaderboardRoleTab}
           setActiveRoleTab={setLeaderboardRoleTab}
           currentUserId={profile.id}
+          showPoints={showPoints}
           leaderboardAsOf={leaderboardAsOf}
         />
       )}

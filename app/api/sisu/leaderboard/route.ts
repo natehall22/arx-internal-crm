@@ -4,8 +4,10 @@ import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getCustomDateRange, getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { isCalendarDateString, isTimeFrame } from '@/lib/time-frames'
 import { isLeaderboardScope, type LeaderboardScope } from '@/lib/dashboard-member-scope'
-import { isRankMetric, rankReps, type RankedRow, type RankMetric } from '@/lib/reporting/rankings'
+import { isBoardMetric, rankReps, type BoardMetric, type RankedRow } from '@/lib/reporting/rankings'
+import { loadPersonPhotos } from '@/lib/entity-photo'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { refuseSubLogin } from '@/lib/sisu-route-auth'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -29,11 +31,17 @@ type LeaderboardEntry = {
   previous_rank: number | null
   rank_change: number | null
   primary_metric_previous: number | null
+  /** App address of the person's photo (needs sign-in, like this route), or null. */
+  photo_url: string | null
+  /** Points earned in the period; only with metric=points. */
+  points?: number
 }
 
 type LeaderboardResponse = {
   setters: LeaderboardEntry[]
   closers: LeaderboardEntry[]
+  /** Only with metric=points: setters and closers on one board, ranked together. */
+  all?: LeaderboardEntry[]
   timeframe: string
   startDate: string
   endDate: string
@@ -41,12 +49,12 @@ type LeaderboardResponse = {
   scope: LeaderboardScope
   /** Region only: no regional manager above the viewer, so the top of their chain stood in. */
   scopeFallback: boolean
-  metric: RankMetric | null
+  metric: BoardMetric | null
   movementWindow: 'today' | 'last_day' | null
   movementSince: string | null
 }
 
-function toEntry(row: RankedRow, badges: Map<string, number>): LeaderboardEntry {
+function toEntry(row: RankedRow, badges: Map<string, number>, photos: Map<string, string>): LeaderboardEntry {
   return {
     user_id: row.user_id,
     full_name: row.full_name,
@@ -62,6 +70,8 @@ function toEntry(row: RankedRow, badges: Map<string, number>): LeaderboardEntry 
     previous_rank: row.previous_rank,
     rank_change: row.rank_change,
     primary_metric_previous: row.primary_metric_previous,
+    photo_url: photos.get(row.user_id) ?? null,
+    ...(row.points === undefined ? {} : { points: row.points }),
   }
 }
 
@@ -74,6 +84,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const orgId = authContext.profile.org_id
+    const sub = refuseSubLogin(authContext.profile)
+    if (sub) return sub
     const featureOff = await orgFeatureOffResponse(orgId, 'incentives')
     if (featureOff) return featureOff
 
@@ -89,7 +101,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid scope' }, { status: 400 })
     }
     const rawMetric = searchParams.get('metric')
-    if (rawMetric != null && !isRankMetric(rawMetric)) {
+    if (rawMetric != null && !isBoardMetric(rawMetric)) {
       return NextResponse.json({ error: 'Invalid metric' }, { status: 400 })
     }
     const timeframe = rawTimeframe ?? 'week'
@@ -117,11 +129,13 @@ export async function POST(request: NextRequest) {
       scope: rawScope as LeaderboardScope | null,
       period: dateRange,
       timeZone: zone,
-      rankBy: rawMetric as RankMetric | null,
+      rankBy: rawMetric as BoardMetric | null,
       roster: 'competitors',
     })
 
     const memberIds = [...ranked.setters, ...ranked.closers].map((r) => r.user_id)
+    const photos = await loadPersonPhotos(admin, orgId, memberIds)
+    const entry = (r: RankedRow) => toEntry(r, badgeCountByUserId, photos)
     const badgeCountByUserId = new Map<string, number>()
     if (memberIds.length > 0) {
       const { data: badgeRows, error: badgeCountError } = await admin
@@ -135,15 +149,16 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({
-      setters: ranked.setters.map((r) => toEntry(r, badgeCountByUserId)),
-      closers: ranked.closers.map((r) => toEntry(r, badgeCountByUserId)),
+      setters: ranked.setters.map(entry),
+      closers: ranked.closers.map(entry),
+      ...(ranked.all ? { all: ranked.all.map(entry) } : {}),
       timeframe,
       startDate: ranked.start,
       endDate: ranked.end,
       asOf: new Date().toISOString(),
       scope: ranked.scope,
       scopeFallback: ranked.scopeFallback,
-      metric: (rawMetric as RankMetric | null) ?? null,
+      metric: (rawMetric as BoardMetric | null) ?? null,
       movementWindow: ranked.movementWindow,
       movementSince: ranked.movementSince,
     } satisfies LeaderboardResponse)

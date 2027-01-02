@@ -1,5 +1,6 @@
 'use client'
 
+import { BadgeMedal } from '@/components/sisu/badges'
 import { useState, useEffect, useCallback } from 'react'
 import type {
   Heat,
@@ -61,25 +62,6 @@ function statusBadge(status: HeatStatus) {
 }
 
 /** A badge's picture, or its own color with the first two letters of its icon key. */
-function BadgeDot({ image, name, color, iconKey }: { image: string | null; name: string; color: string; iconKey: string }) {
-  if (image) {
-    return (
-      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={image} alt={name} className="h-full w-full object-cover object-center" />
-      </div>
-    )
-  }
-  return (
-    <div
-      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-      style={{ backgroundColor: color }} // contrast-ok: the badge's own color, white letters on it
-    >
-      {iconKey.slice(0, 2).toUpperCase()}
-    </div>
-  )
-}
-
 // ─── main component ───────────────────────────────────────────────────────────
 
 interface Props {
@@ -573,7 +555,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
             {badges.map((b) => (
               <div key={b.id} data-tint="none" className={cn(BOX, 'flex flex-col p-4')}>
                 <div className="mb-3 flex items-start gap-3">
-                  <BadgeDot image={b.image_url} name={b.name} color={b.color_hex} iconKey={b.icon_key} />
+                  <BadgeMedal badge={b} className="h-12 w-12" />
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-ui-base font-semibold text-ink">{b.name}</p>
                     <p className="mt-0.5 text-ui-sm text-ink-muted">
@@ -669,7 +651,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
         <DialogContent {...STAYS_OPEN} title={editingBadge ? 'Edit Badge' : 'New Badge'} className={PHONE_FIELDS}>
           {/* preview */}
           <div className="flex items-center gap-3 rounded-box bg-inset p-3">
-            <BadgeDot image={badgeImagePreview} name="Badge preview" color={badgeForm.color_hex || '#F59E0B'} iconKey={badgeForm.icon_key} />
+            <BadgeMedal badge={{ icon_key: badgeForm.icon_key, image_url: badgeImagePreview }} className="h-16 w-16" />
             <div className="min-w-0">
               <p className="break-words text-ui-base font-semibold text-ink">{badgeForm.name || 'Badge name'}</p>
               <p className="text-ui-sm text-ink-muted">Preview</p>
@@ -680,7 +662,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab: tab =
           {editingBadge && (
             <div>
               <p className="mb-1.5 text-ui-sm font-semibold text-ink">
-                Badge image <span className="font-normal text-ink-muted">(optional, replaces color circle)</span>
+                Badge image <span className="font-normal text-ink-muted">(optional, replaces the medal)</span>
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <FileDropZone

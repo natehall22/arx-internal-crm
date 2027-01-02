@@ -1,5 +1,6 @@
 'use client'
 
+import { initialsOf } from '@/lib/team-status'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 /** Bits shared by the rep store (StoreClient) and Manage store (StoreManageClient). Display only: no points math here. */
@@ -40,11 +41,8 @@ export function StatusChip({ status }: { status: string }) {
 export function PrizeImage({ url, name, className, dim }: { url?: string | null; name: string; className: string; dim?: boolean }) {
   if (url) return <img src={url} alt="" loading="lazy" className={`${className} bg-white object-cover ${dim ? 'opacity-50 grayscale' : ''}`} />
   return (
-    <div aria-hidden="true" className={`${className} flex items-center justify-center bg-theme-page text-ink`}>
-      <svg className="h-1/2 max-h-14 w-1/2 max-w-14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <title>{name}</title>
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-      </svg>
+    <div aria-hidden="true" className={`sisu-panel ${className} flex items-center justify-center text-base font-bold`}>
+      {initialsOf(name)}
     </div>
   )
 }

@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-31 · A private picture may be kept by the browser only at an address that changes with the picture (`?v=`); `me` and addresses with no or an old version get no-store. Test all three.
+- 2026-12-31 · A route on the service client skips `sub_user_deny`: test every new route that shows people with a subcontractor's own login (role `sub`).
+- 2026-12-31 · A pixel limit bounds one picture, not several at once: measure peak memory with 3 at the same time, and draw them one by one.
+- 2026-12-31 · Put ids from the address in small letters before comparing them as text: Swift sends UUIDs in capitals.
 - 2026-12-31 · USGS refused the Vercel route (429, timeouts) while the GitHub runner got through, and only the live run showed it. Before building a download into a serverless route, ask where it will run from and whether that address is served; keep the fetch where it already works.
 - 2026-12-31 · Widening what a queue wants can bury the urgent work under a backlog and multiply cost. Count the backlog first, rank across all groups before any cap, raise items already queued, and test one urgent item against more than a capful of others.
 - 2026-12-31 · A background job that only looks at recently touched rows drops whatever failed for good, and a green run hid it for nine days. Select by what is still missing, end red when wanted work was not done, and test a failure then an old record.

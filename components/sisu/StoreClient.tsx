@@ -4,12 +4,14 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import EarnPointsBox from '@/components/sisu/EarnPointsBox'
-import { accentFill, card, linkBtn, newRequestKey, plainHeader, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
+import { PrizeArt, sisuCard } from '@/components/sisu/look/pieces'
+import { Sweeps } from '@/components/sisu/look/sweeps'
+import { accentFill, linkBtn, newRequestKey, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
-import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
+import { chasedPrize, readChase, writeChase } from '@/lib/sisu-chase'
 import type { EarnInfo } from '@/lib/sisu-work-points-db'
 import type { ActivityRow, CanGet, EarnContest, LedgerRow, NextPrize, Redemption, StoreItem } from '@/lib/sisu-store-db'
 
@@ -49,7 +51,10 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
   const [data, setData] = useState<StorePayload | null>(initial ?? null)
   const [sending, setSending] = useState<string | null>(null)
   const [allActivity, setAllActivity] = useState(false)
+  const [picked, setPicked] = useState<string | null>(null)
   const busy = useRef(false)
+  const mineRef = useRef<HTMLElement>(null)
+  useEffect(() => setPicked(readChase()), [])
   const keys = useRef(new Map<string, string>())
   const load = useCallback(async () => {
     const res = await fetch('/api/sisu/store', { cache: 'no-store' })
@@ -108,77 +113,64 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
 
   const prizes = data.items.filter((i) => i.active)
   const { points, next, earn, timeZone } = data
-  const canGet = data.canGet ?? null
+  const mine = chasedPrize(prizes, picked, data.canGet?.id, next?.id)
+  const others = prizes.filter((p) => p.id !== mine?.id)
+  const have = Math.max(0, points.available)
+  const chase = (id: string) => {
+    setPicked(id)
+    writeChase(id)
+    mineRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }
   const activity = data.activity ?? []
   const shownActivity = allActivity ? activity : activity.slice(0, ACTIVITY_SHOWN)
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        className={plainHeader}
-        title="Prize store"
-        actions={
-          data.canEditItems ? (
-            <Link href="/sisu/store/manage" className="inline-flex min-h-[44px] items-center gap-2 rounded-ui px-2 text-base font-semibold text-ink underline-offset-4 hover:underline" aria-label={data.waiting ? `Manage store, ${data.waiting} waiting` : 'Manage store'}>
-              <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.3 4.3c.4-1.8 3-1.8 3.4 0a1.7 1.7 0 002.6 1.1c1.6-1 3.4.8 2.4 2.4a1.7 1.7 0 001 2.6c1.8.4 1.8 3 0 3.4a1.7 1.7 0 00-1 2.6c1 1.6-.8 3.4-2.4 2.4a1.7 1.7 0 00-2.6 1c-.4 1.8-3 1.8-3.4 0a1.7 1.7 0 00-2.6-1c-1.6 1-3.4-.8-2.4-2.4a1.7 1.7 0 00-1-2.6c-1.8-.4-1.8-3 0-3.4a1.7 1.7 0 001-2.6c-1-1.6.8-3.4 2.4-2.4a1.7 1.7 0 002.6-1.1z M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+      <div>
+      <section ref={mineRef} aria-label="My prize" className="sisu-panel sisu-deep relative isolate scroll-mt-4 overflow-hidden rounded-card p-4 pb-8 shadow-card sm:p-8 sm:pb-10">
+        <Sweeps className="top-32 h-80" />
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-lg font-semibold">Prize store</h1> {/* ui-ok: the title sits on the dark panel, where PageHeader cannot go */}
+          {data.canEditItems ? (
+            <Link href="/sisu/store/manage" className="sisu-glass inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-base font-semibold" aria-label={data.waiting ? `Manage store, ${data.waiting} waiting` : 'Manage store'}>
               Manage
               {!!data.waiting && <span className={`inline-flex min-w-[1.5rem] justify-center rounded-full px-1.5 text-sm font-bold ${accentFill}`}>{data.waiting}</span>} {/* ui-ok: a count bubble on the link, not a status pill */}
             </Link>
-          ) : undefined
-        }
-      />
-
-      <section aria-label="Your points" className="look-plain rounded-ui border border-surface-line border-l-4 border-l-theme-accent-fill bg-white p-5 shadow-sm">
-        <p className="text-sm font-bold text-ink">Your points</p>
-        {/* One line box: the big number and "to spend" share a text baseline (no flex, so nothing re-aligns them). */}
-        <p className="mt-1 text-ink">
-          <span className="align-baseline text-6xl font-black leading-none tabular-nums"><CountTo value={points.available} /></span>
-          <span className="ml-2 align-baseline text-lg font-semibold">to spend</span>
-        </p>
-        {points.held > 0 && <p className="mt-2 text-base text-ink">{pts(points.held)} held on open requests · {pts(points.balance)} total</p>}
-        {canGet && (
-          <div className="mt-4 flex items-center gap-3 border-t border-surface-line pt-4">
-            <PrizeImage url={canGet.image_url} name={canGet.name} className="h-16 w-16 shrink-0 rounded-ui" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-ink">You can get</p>
-              <p className="break-words text-lg font-bold leading-snug text-ink">{canGet.name}</p>
-            </div>
-            <button type="button" disabled={sending !== null} onClick={() => request(canGet)} className={`${primaryBtn} shrink-0`}>{sending === canGet.id ? 'Sending…' : 'Request'}</button>
-          </div>
-        )}
-        {next && (
-          <div className="mt-4 flex items-center gap-3 border-t border-surface-line pt-4">
-            <PrizeImage url={next.image_url} name={next.name} className="h-16 w-16 shrink-0 rounded-ui" />
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-base font-semibold text-ink">Next: {next.name}</p>
-              <p className="text-xl font-bold tabular-nums text-ink">{pts(next.need)} to go</p>
-              <FillBar share={next.pct / 100} className="mt-1 h-2" barClassName="bg-theme-accent-fill" />
-            </div>
-          </div>
-        )}
-        {!canGet && !next && prizes.some((i) => i.left !== 0) && <p className="mt-3 text-base font-semibold text-ink">You have enough for any prize here.</p>}
+          ) : null}
+        </div>
+        <div className="mx-auto flex max-w-md flex-col items-center text-center">
+          <section aria-label="Your points" className="mt-1">
+            <p className="text-base">
+              <span className="text-xl font-bold tabular-nums"><CountTo value={have} /></span> points to spend
+            </p>
+            {points.held > 0 && <p className="text-sm">{pts(points.held)} held on open requests · {pts(points.balance)} total</p>}
+          </section>
+          {mine ? <MyPrize it={mine} have={have} sending={sending} onRequest={request} /> : <p className="mt-6 text-2xl font-extrabold">No prizes yet</p>}
+        </div>
       </section>
-
-      <EarnPointsBox work={data.work} earn={earn} earnTop={data.earnTop} timeZone={timeZone} />
-
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <section aria-label="Prizes">
-        <h2 className="text-lg font-bold text-ink">Prizes</h2>
+      <section aria-label="Prizes" className="sisu-cream keep-light relative -mt-4 rounded-card p-4">
         {prizes.length === 0 ? (
-          <div className={`${card} mt-2 text-center`}>
-            <PrizeImage name="Prizes coming" className="mx-auto h-16 w-16 rounded-full" />
-            <p className="mt-3 text-base font-bold text-ink">No prizes yet</p>
-            <p className="text-base text-ink">Your points are saved until there are.</p>
+          <div className="flex flex-col items-center py-4 text-center">
+            <p className="text-base">Your points are saved until there are prizes.</p>
             {data.canEditItems && <Link href="/sisu/store/manage" className={`${primaryBtn} mt-3 inline-flex items-center`}>Add the first prize</Link>}
           </div>
+        ) : others.length ? (
+          <>
+            <h2 className="text-xl font-extrabold">More prizes</h2>
+            <p className="text-sm">Tap one to make it your prize.</p>
+            <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              {others.map((it) => <PrizeTile key={it.id} it={it} onPick={chase} />)}
+            </ul>
+          </>
         ) : (
-          <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {prizes.map((it) => <PrizeCard key={it.id} it={it} sending={sending} onRequest={request} />)}
-          </ul>
+          <p className="text-base">That is the only prize so far.</p>
         )}
       </section>
+      </div>
 
-      <section id="activity" className={`${card} scroll-mt-4`} aria-label="Activity">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
+      <section id="activity" className={`${sisuCard} scroll-mt-4 p-4`} aria-label="Activity">
         <h2 className="text-lg font-bold text-ink">Activity</h2>
         {activity.length === 0 ? (
           <p className="mt-2 text-base text-ink">Points you earn and prizes you ask for show here.</p>
@@ -214,42 +206,61 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           <button type="button" onClick={() => setAllActivity(!allActivity)} className={`${linkBtn} mt-1`}>{allActivity ? 'Show less' : `See all (${activity.length})`}</button>
         )}
       </section>
+
+      <EarnPointsBox work={data.work} earn={earn} earnTop={data.earnTop} timeZone={timeZone} />
+      </div>
       </div>
     </div>
   )
 }
 
 /**
- * One prize, one card shape: a 4:3 picture area (the photo, or the company's flat tint with a gift mark), name, points, then the
- * action slot: Request when they can get it, a thin bar and "N to go" when short, an "Out of stock" chip (dimmed photo) when gone.
+ * The prize being chased, large: photo (or a quiet dark tile with its name), "760 of 4,000 points", one slim bar, and the
+ * one Request button on the page, only when it can be asked for.
  */
-function PrizeCard({ it, sending, onRequest }: { it: StoreItem; sending: string | null; onRequest: (it: StoreItem) => void }) {
+function MyPrize({ it, have, sending, onRequest }: { it: StoreItem; have: number; sending: string | null; onRequest: (it: StoreItem) => void }) {
   const out = it.left === 0
   const short = it.short ?? 0
   return (
-    <li className="look-card look-plain flex min-w-0 flex-col overflow-hidden rounded-ui border border-surface-line bg-white shadow-sm">
-      <PrizeImage url={it.image_url} name={it.name} dim={out} className="aspect-[4/3] w-full" />
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <p className="break-words text-base font-bold leading-snug text-ink">{it.name}</p>
-        <p className="text-base font-semibold tabular-nums text-ink">
-          {pts(it.points)} pts
-          {!out && it.left != null && it.left <= 5 ? <span className="font-bold"> · {it.left} left</span> : null}
+    <>
+      <p className="mt-4 text-3xl font-extrabold tracking-tight">My prize</p>
+      <h2 className="sisu-gold-num max-w-full break-words text-4xl font-extrabold leading-tight tracking-tight">{it.name}</h2>
+      <PrizeArt url={it.image_url} name={it.name} dim={out} fade className="mt-4 aspect-square w-full max-w-[17rem] rounded-card" />
+      <div className="mt-4 w-full">
+        <p className="text-left text-xl font-semibold">
+          <span className="sisu-gold-num text-4xl font-extrabold tabular-nums"><CountTo value={Math.min(have, it.points)} /></span> of {pts(it.points)} points
         </p>
-        <div className="mt-auto pt-1">
+        <FillBar share={it.points > 0 ? have / it.points : 1} className="sisu-track mt-2 h-2.5" barClassName="sisu-bar" />
+        {!out && it.left != null && it.left <= 5 ? <p className="mt-2 text-base font-semibold">{it.left} left</p> : null}
+        <div className="mt-3">
           {it.myOpen ? (
-            <a href="#activity" className={`${slotChip} whitespace-nowrap`}>{it.myOpen === 'approved' ? 'Approved' : 'Requested'}</a>
+            <a href="#activity" className={slotChip}>{it.myOpen === 'approved' ? 'Approved' : 'Requested'}</a>
           ) : out ? (
             <p className={slotChip}>Out of stock</p>
           ) : short === 0 ? (
-            <button type="button" disabled={sending !== null} onClick={() => onRequest(it)} className={`${primaryBtn} w-full`}>{sending === it.id ? 'Sending…' : 'Request'}</button>
+            <button type="button" disabled={sending !== null} onClick={() => onRequest(it)} className="sisu-tab-on min-h-[52px] w-full rounded-full text-xl font-extrabold">{sending === it.id ? 'Sending…' : 'Request'}</button>
           ) : (
-            <div className="flex min-h-[44px] flex-col justify-center">
-              <p className="text-base font-semibold tabular-nums text-ink">{pts(short)} to go</p>
-              <FillBar share={(it.pct ?? 0) / 100} className="mt-1 h-1.5" barClassName="bg-theme-accent-fill" />
-            </div>
+            <p className="text-base font-semibold tabular-nums">{pts(short)} to go</p>
           )}
         </div>
       </div>
+    </>
+  )
+}
+
+/** One of the other prizes: its picture, name and where you stand. Tapping it makes it "My prize". */
+function PrizeTile({ it, onPick }: { it: StoreItem; onPick: (id: string) => void }) {
+  const out = it.left === 0
+  const short = it.short ?? 0
+  const state = it.myOpen ? (it.myOpen === 'approved' ? 'Approved' : 'Requested') : out ? 'Out of stock' : short === 0 ? 'You can get it' : `${pts(short)} to go`
+  return (
+    <li className="min-w-0">
+      <button type="button" onClick={() => onPick(it.id)} className="block w-full rounded-ui text-center">
+        <PrizeArt url={it.image_url} name={it.name} dim={out} className="aspect-square w-full rounded-ui" />
+        <span className="mt-1 block break-words text-base font-bold leading-snug">{it.name}</span>
+        <span className="block text-sm tabular-nums">{pts(it.points)} pts</span>
+        <span className="block text-sm font-semibold">{state}</span>
+      </button>
     </li>
   )
 }

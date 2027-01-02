@@ -10,15 +10,15 @@ import Nav from '@/components/Nav'
 import { buttonVariants } from '@/components/ui/button'
 import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
-import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadPersonPhoto } from '@/lib/entity-photo'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
 import EarnPointsBox from '@/components/sisu/EarnPointsBox'
 import { loadEarn, loadPoints, topPlacePoints } from '@/lib/sisu-store-db'
-import { loadEarnInfo } from '@/lib/sisu-work-points-db'
+import { loadEarnInfo, pointsInUse } from '@/lib/sisu-work-points-db'
 import { contestsAvailable } from '@/lib/sisu-contests-db'
 import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -54,15 +54,12 @@ export default async function IncentivesPage() {
     countUserSales(admin, profile.org_id, profile.id, weekRange),
   ])
 
-  const [closedSalesMonth, doorsKnockedForBadge] = await Promise.all([
-    countSalesForBadgeAward(admin, profile.org_id, profile.id, zone),
-    countDoorsForBadgeAward(admin, profile.org_id, profile.id, zone),
-  ])
+  // The running month: only that can still reach a monthly badge.
+  const closedSalesMonth = await countUserSales(admin, profile.org_id, profile.id, getDateRangeForTimeFrame('month', zone))
 
   const liveMetrics: LiveMetrics = {
     inspectionsSet,
     doorsKnocked,
-    doorsKnockedForBadge,
     closedSales,
     closedSalesMonth,
   }
@@ -165,7 +162,7 @@ export default async function IncentivesPage() {
     }
   })
 
-  const [contestsOn, orgProfile] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id)])
+  const [contestsOn, orgProfile, photo, showPoints] = await Promise.all([contestsAvailable(admin, profile.org_id), loadOrgProfile(admin, profile.org_id), loadPersonPhoto(admin, profile.org_id, profile.id), pointsInUse(admin, profile.org_id)])
 
   // The person's points and how they earn them. The page never fails over this box: an unreadable one is left out.
   const points = contestsOn
@@ -186,6 +183,8 @@ export default async function IncentivesPage() {
           earnedBadges={earnedBadges}
           isSetterLike={isSetterLikeRole(profile.role)}
           orgProfile={clientOrgProfile(orgProfile)}
+          photo={photo}
+          showPoints={showPoints}
           points={points ? <EarnPointsBox balance={points[0]} earn={points[1]} earnTop={topPlacePoints(points[1])} work={points[2]} timeZone={zone} /> : null}
           // Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
           // (their pages tell them what is waiting); reps and managers see nothing new.

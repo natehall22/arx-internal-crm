@@ -61,6 +61,7 @@ export function harnessProfile(id: string, viewer: 'owner' | 'field' | 'self' = 
     out.crew = { members: CREW_MEMBERS.map((m) => ({ name: HARNESS_DIRECTORY.entries.find((e) => e.id === m)!.name, status: STATUS[m].status, hours: field ? null : STATUS[m].hours })), photos: field ? null : [] }
   }
   if (entry.kind !== 'staff') return out
+  out.photo = { url: null, canEdit: !field }
   out.presence = STATUS[entry.id]?.status ?? null
   // A field tech sees no hours, their own included (hours are payroll admins only).
   out.hours = field || (self && entry.detail === 'Field Tech') ? null : (STATUS[entry.id]?.hours ?? null)

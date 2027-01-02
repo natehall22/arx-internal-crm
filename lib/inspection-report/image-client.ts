@@ -94,21 +94,21 @@ function flagsOf(im: HTMLImageElement): ProcessedPhoto['flags'] {
   }
 }
 
+export function isHeicFile(file: File): boolean {
+  return file.type === 'image/heic' || file.type === 'image/heif' || /\.hei[cf]$/i.test(file.name || '')
+}
+
+/** THE browser HEIC → JPEG converter (iPhone photos; most browsers cannot open them). */
+export async function heicToJpeg(file: File, quality = 0.9): Promise<File> {
+  const { default: heic2any } = await import('heic2any')
+  const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality })
+  return new File([Array.isArray(converted) ? converted[0] : converted], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+}
+
 /** File (JPEG/PNG/HEIC/…) → compressed JPEG ready for upload + embedding. */
 export async function processFile(file: File): Promise<ProcessedPhoto> {
-  let blob: Blob = file
   const takenAt = await file.arrayBuffer().then((b) => readTakenAt(new Uint8Array(b))).catch(() => null)
-  const name = (file.name || '').toLowerCase()
-  const isHeic =
-    file.type === 'image/heic' ||
-    file.type === 'image/heif' ||
-    name.endsWith('.heic') ||
-    name.endsWith('.heif')
-  if (isHeic) {
-    const { default: heic2any } = await import('heic2any')
-    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 })
-    blob = Array.isArray(converted) ? converted[0] : converted
-  }
+  const blob: Blob = isHeicFile(file) ? await heicToJpeg(file) : file
   const { im, url } = await loadImageFromBlob(blob)
   try {
     return { ...renderToJpeg(im, 0, 1280, 0.8), takenAt, flags: flagsOf(im) }

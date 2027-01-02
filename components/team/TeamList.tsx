@@ -12,10 +12,11 @@ export const TEAM_TONE: Record<TeamStatusTone, string> = { green: 'text-green-80
 const SIZES = { sm: 'h-9 w-9 text-ui-sm', md: 'h-11 w-11 text-ui-base', xl: 'h-20 w-20 text-2xl' }
 
 /** Initials on a soft accent circle (one calm color for everyone), or a glyph for a company or crew. */
-export function Avatar({ name, online, idle, size, glyph }: { name: string; online: boolean; /** The app is open but they are not working: a blue dot, never the working green. */ idle?: boolean; size: keyof typeof SIZES; glyph?: ReactNode }) {
+export function Avatar({ name, online, idle, size, glyph, photo }: { name: string; /** Their photo's app address; the initials stay underneath, so one that does not load still shows who it is. */ photo?: string | null; online: boolean; /** The app is open but they are not working: a blue dot, never the working green. */ idle?: boolean; size: keyof typeof SIZES; glyph?: ReactNode }) {
   return (
     <span className={cn('look-avatar relative inline-flex shrink-0 items-center justify-center rounded-full bg-accent-soft font-semibold text-ink', SIZES[size])}>
       {glyph ?? <span>{initialsOf(name)}</span>}
+      {photo ? <img src={photo} alt="" loading="lazy" className="absolute inset-0 h-full w-full rounded-full object-cover" /> : null}
       {online ? <span aria-label="Screen open" title="Screen open" className={cn('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface', idle ? 'bg-blue-600' : 'bg-green-600')} /> : null}
     </span>
   )

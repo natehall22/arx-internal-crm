@@ -7,11 +7,11 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { FillBar } from '@/components/ui/fill-bar'
 import { PageHeader } from '@/components/ui/page-header'
-import { PhotoField } from '@/components/ui/photo-field'
+import { PHOTOS_NOT_READY } from '@/lib/photos-copy'
+import { ACCEPT_WITH_HEIC, PhotoField, readyPhoto } from '@/components/ui/photo-field'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
-import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import type { Redemption, StoreItem } from '@/lib/sisu-store-db'
 
 type Row = Redemption & { who: string }
@@ -30,6 +30,8 @@ export type ManagePayload =
       timeZone: string
       canRunStore: boolean
       extrasReady: boolean
+      /** false = the photo update (202612311100) is not applied: no photo control. */
+      photosReady?: boolean
     }
 
 /** Sends one change, says what happened, reloads. True when it was saved. */
@@ -205,15 +207,16 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
         </div>
         <button type="button" aria-label={`Edit ${it.name}`} onClick={() => setOpen(open === it.id ? null : it.id)} className={secondaryBtn}>{open === it.id ? 'Close' : 'Edit'}</button>
       </div>
-      {open === it.id && <PrizeForm item={it} extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />}
+      {open === it.id && <PrizeForm item={it} extras={data.extrasReady} photos={data.photosReady !== false} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />}
     </li>
   )
   return (
     <>
       {!data.extrasReady && <p className="rounded-ui border border-surface-line bg-white p-3 text-base text-ink">Photos, stock limits, costs and point adjustments turn on after one database update that is waiting for the owner to approve.</p>}
+      {data.extrasReady && data.photosReady === false && <p className="rounded-ui border border-surface-line bg-white p-3 text-base text-ink">{PHOTOS_NOT_READY}</p>}
       {data.budget && <Budget budget={data.budget} send={send} />}
       {open === 'new' ? (
-        <PrizeForm extras={data.extrasReady} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />
+        <PrizeForm extras={data.extrasReady} photos={data.photosReady !== false} money={money} send={send} reload={reload} onDone={() => setOpen(null)} />
       ) : (
         <button type="button" onClick={() => setOpen('new')} className={`${primaryBtn} w-full`}>+ New prize</button>
       )}
@@ -236,7 +239,7 @@ function Prizes({ data, send, reload }: { data: Ready; send: Send; reload: () =>
 }
 
 /** Add or edit one prize. A new prize's photo is picked here and uploaded right after the prize exists. */
-function PrizeForm({ item, extras, money, send, reload, onDone }: { item?: StoreItem; extras: boolean; money: boolean; send: Send; reload: () => Promise<void>; onDone: () => void }) {
+function PrizeForm({ item, extras, photos, money, send, reload, onDone }: { item?: StoreItem; extras: boolean; photos: boolean; money: boolean; send: Send; reload: () => Promise<void>; onDone: () => void }) {
   const [name, setName] = useState(item?.name ?? '')
   const [points, setPoints] = useState(item ? String(item.points) : '')
   const [left, setLeft] = useState(item?.left != null ? String(item.left) : '')
@@ -271,10 +274,15 @@ function PrizeForm({ item, extras, money, send, reload, onDone }: { item?: Store
       const r = await send(body(active), done)
       if (!r.ok) return
       if (photo && r.id) {
-        const form = new FormData()
-        form.append('file', await shrinkFileForUpload(photo))
-        const res = await fetch(`/api/sisu/store/items/${r.id}/image`, { method: 'POST', body: form })
-        if (!res.ok) toast.error((await res.json().catch(() => ({}))).error || 'The prize was saved, but the photo did not upload.')
+        // The prize is saved by now, so whatever happens to its photo is said, and the form still closes (a second save would add the prize twice).
+        try {
+          const form = new FormData()
+          form.append('file', await readyPhoto(photo))
+          const res = await fetch(`/api/sisu/store/items/${r.id}/image`, { method: 'POST', body: form })
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error)
+        } catch (e) {
+          toast.error(`The prize was saved, but not its photo. ${e instanceof Error ? e.message : ''}`.trim())
+        }
         await reload()
       }
       onDone()
@@ -293,13 +301,13 @@ function PrizeForm({ item, extras, money, send, reload, onDone }: { item?: Store
       }}
     >
       {!item && <h2 className="text-lg font-bold text-ink">New prize</h2>}
-      {extras &&
+      {photos &&
         (item ? (
-          <PhotoField endpoint={`/api/sisu/store/items/${item.id}/image`} name={item.name} imageUrl={item.image_url ?? null} canEdit hint="One photo, shown to your reps" onChange={() => void reload()} />
+          <PhotoField endpoint={`/api/sisu/store/items/${item.id}/image`} name={item.name} imageUrl={item.image_url ?? null} canEdit heic hint="One photo, shown to your reps" onChange={() => void reload()} />
         ) : (
           <div className="space-y-2">
-            {preview && <img src={preview} alt="" className="h-32 w-32 rounded-ui object-cover" />}
-            <FileDropZone multiple={false} converts accept="image/jpeg,image/png,image/webp,image/gif" compact={!!photo} label={photo ? 'Change photo' : 'Drop a photo here or tap to choose'} onFiles={pick} />
+            {preview && <img src={preview} alt="" onError={() => setPreview(null)} className="h-32 w-32 rounded-ui object-cover" />}
+            <FileDropZone multiple={false} converts accept={ACCEPT_WITH_HEIC} compact={!!photo} label={photo ? (preview ? 'Change photo' : `${photo.name} · tap to change`) : 'Drop a photo here or tap to choose'} onFiles={pick} />
           </div>
         ))}
       <label className="block text-sm font-semibold text-ink">

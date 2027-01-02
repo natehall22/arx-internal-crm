@@ -4,7 +4,9 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
-import { Badge } from '@/components/ui/badge'
+import { Hero, HeroPill, SisuFace, sisuCard } from '@/components/sisu/look/pieces'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
+import { BOARD_UNITS } from '@/lib/sisu-look'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
@@ -40,6 +42,12 @@ const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phas
 
 export default function ContestsClient({ initial }: { initial?: ContestsPayload }) {
   const [data, setData] = useState<ContestsPayload | null>(initial ?? null)
+  const [openPerson, personPage] = usePersonPage()
+  const onPerson = (c: ContestListItem) => {
+    const l = c.leader
+    if (!l?.userId || !c.metric) return
+    openPerson({ id: l.userId, name: l.name, photo: l.photoUrl, scope: 'national', from: { period: null, label: `in ${c.name}`, place: 1, value: l.value, unit: BOARD_UNITS[c.metric] } })
+  }
   const [open, setOpen] = useState(false)
   const load = useCallback(async () => {
     const res = await fetch('/api/sisu/contests', { cache: 'no-store' })
@@ -55,6 +63,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
   if (!data.available) return <p className="rounded-ui border border-amber-200 bg-amber-50 p-4 text-base text-amber-950">{data.message}</p>
   const tz = data.form?.timeZone ?? 'UTC'
 
+  const ordered = liveFirst(data.contests)
   return (
     <div className="space-y-4">
       <PageHeader
@@ -71,33 +80,57 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         primary={data.form?.canCreate && !open ? <Button onClick={() => setOpen(true)}>New contest</Button> : undefined}
       />
       {open && data.form && <div className="max-w-2xl"><CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} /></div>}
-      {data.contests.length === 0 ? (
-        <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink-muted">No contests right now.</p>
+      {ordered.length === 0 ? (
+        <div className={`${sisuCard} flex flex-col items-center gap-2 px-4 py-10 text-center`}>
+          <p className="text-lg font-bold text-ink">No contests right now.</p>
+          <p className="text-base text-ink">The next one shows here.</p>
+        </div>
       ) : (
-        <ul className={`grid gap-3 md:grid-cols-2 ${data.contests.length > 2 ? 'xl:grid-cols-3' : ''}`} aria-label="Contests">
-          {liveFirst(data.contests).map(({ c, phase }) => {
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-label="Contests">
+          {ordered.map(({ c, phase }, i) => {
+            // The first contest leads, full width. A card left alone on the last row is full width too.
+            const big = i === 0 || (i === ordered.length - 1 && i % 2 === 1)
             return (
-            <li key={c.id}>
-              <Link href={`/sisu/contests/${c.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-4 shadow-card hover:border-accent">
-                <span className="flex flex-wrap items-start justify-between gap-2">
-                  <span className="min-w-[13rem] flex-1 break-words text-lg font-bold text-ink">{c.name}</span>
-                  <Badge tone={phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</Badge>
-                </span>
-                <span className="mt-1 block text-sm text-ink">
-                  {c.formatLabel} · {c.metricLabel} · {c.entrants} in{c.entered ? ' · you’re in' : ''}
-                </span>
-                <span className="mt-1 block text-sm text-ink">{contestWhen(c.startsAt, c.endsAt, tz)}</span>
-                {c.leader || c.prize ? (
-                  <span className="mt-2 block break-words text-base font-semibold text-ink">
-                    {[c.leader ? `${phase === 'settled' ? 'Winner' : 'Leader'}: ${c.leader.name}, ${c.leader.value.toLocaleString('en-US')}` : null, c.prize ? `Prize: ${c.prize}` : null].filter(Boolean).join(' · ')}
-                  </span>
-                ) : null}
-              </Link>
-            </li>
+              <li key={c.id} className={big ? 'md:col-span-2' : ''}>
+                <ContestCard c={c} phase={phase} timeZone={tz} big={big} onPerson={onPerson} />
+              </li>
             )
           })}
         </ul>
       )}
+    </div>
+  )
+}
+
+function ContestCard({ c, phase, timeZone, big, onPerson }: { c: ContestListItem; phase: ContestListItem['phase']; timeZone: string; big: boolean; onPerson: (c: ContestListItem) => void }) {
+  return (
+    // The whole card opens the contest (a link laid over it); the leader, on top of that link, opens the person.
+    <div className={`${sisuCard} relative flex h-full flex-col overflow-hidden hover:border-accent ${big ? 'lg:flex-row' : ''}`}>
+      <Link href={`/sisu/contests/${c.id}`} aria-label={c.name} className="absolute inset-0 z-[1] rounded-card" />
+      <Hero art={c.banner ?? 'trophy'} layout="stack" className={`!rounded-none !shadow-none ${big ? 'lg:w-3/5' : 'sisu-card-art'}`}>
+        <div className={`relative flex flex-col items-start gap-2 p-4 ${big ? 'lg:min-h-[18rem] lg:max-w-[60%] lg:justify-end lg:p-6' : ''}`}>
+          <HeroPill live={phase === 'live'}>{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</HeroPill>
+          <span className={`break-words font-black leading-tight ${big ? 'text-3xl lg:text-4xl' : 'text-2xl'}`}>{c.name}</span>
+        </div>
+      </Hero>
+      <div className={`flex flex-1 flex-col justify-center gap-2 p-4 ${big ? 'lg:p-6' : ''}`}>
+        <span className="text-base font-semibold text-ink">
+          {c.formatLabel} · {c.metricLabel} · {c.entrants} in{c.entered ? ' · you’re in' : ''}
+        </span>
+        <span className="text-base text-ink">{contestWhen(c.startsAt, c.endsAt, timeZone)}</span>
+        {c.leader ? (
+          <button type="button" onClick={() => onPerson(c)} className="relative z-[2] flex min-h-[44px] items-center gap-3 self-start rounded-ui pt-1 text-left">
+            <SisuFace name={c.leader.name} photo={c.leader.photoUrl} ring="gold" />
+            <span className="min-w-0 break-words text-lg font-bold text-ink">{phase === 'settled' ? 'Winner' : 'Leader'}: {c.leader.name}, {c.leader.value.toLocaleString('en-US')}</span>
+          </button>
+        ) : null}
+        {c.prize ? (
+          <span className="flex items-center gap-3">
+            {c.prizeImageUrl ? <img src={c.prizeImageUrl} alt="" loading="lazy" width={56} height={56} className="h-14 w-14 shrink-0 rounded-ui border border-surface-line bg-white object-cover" /> : null}
+            <span className="min-w-0 break-words text-base text-ink"><span className="font-bold">1st place:</span> {c.prize}</span>
+          </span>
+        ) : null}
+      </div>
     </div>
   )
 }

@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PhotoField } from '@/components/ui/photo-field'
 
 const mockShrink = jest.fn()
+const mockHeic = jest.fn()
+jest.mock('heic2any', () => ({ __esModule: true, default: (o: unknown) => mockHeic(o) }))
 jest.mock('@/lib/photo-shrink', () => ({ shrinkFileForUpload: (f: File) => mockShrink(f) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 
@@ -52,5 +54,29 @@ describe('PhotoField', () => {
     await waitFor(() => expect(screen.getByText('Only one photo is kept, so the first one was used')).toBeInTheDocument())
     expect(screen.getByText('Only one photo is kept, so the first one was used').getAttribute('role')).toBe('status')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  describe('iPhone HEIC (heic), a person’s round picture (picture)', () => {
+    const heic = () => new File(['x'], 'IMG_1.HEIC', { type: '' })
+    const round = (url: string | null) => <span data-testid="face">{url ?? 'initials'}</span>
+    beforeEach(() => mockShrink.mockImplementation(async (f: File) => f)) // a browser that cannot open HEIC hands it back
+    it('converts it before sending; the picture and buttons follow the answer (photo_url)', async () => {
+      mockHeic.mockResolvedValue(new Blob(['j'], { type: 'image/jpeg' }))
+      global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ photo_url: '/api/sisu/people/u/photo?v=2' }) })) as never
+      const { container } = render(<PhotoField layout="thumb" heic endpoint="/api/x" name="Rex" imageUrl={null} canEdit picture={round} />)
+      expect(container.querySelector('input')?.accept).toContain('image/heic')
+      pick(container, heic())
+      await waitFor(() => expect(screen.getByTestId('face').textContent).toBe('/api/sisu/people/u/photo?v=2'))
+      const sent = ((global.fetch as jest.Mock).mock.calls[0][1].body as FormData).get('file') as File
+      expect([sent.type, sent.name]).toEqual(['image/jpeg', 'IMG_1.jpg'])
+      expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    })
+    it('one that cannot be opened says so and sends nothing', async () => {
+      mockHeic.mockRejectedValue(new Error('ERR_LIBHEIF'))
+      const { container } = render(<PhotoField layout="thumb" heic endpoint="/api/x" name="Rex" imageUrl={null} canEdit picture={round} />)
+      pick(container, heic())
+      expect((await screen.findByRole('alert')).textContent).toMatch(/could not be opened here/)
+      expect(global.fetch).not.toHaveBeenCalled()
+    })
   })
 })

@@ -777,3 +777,81 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .medal-gold { background-color: #f2c94c; }
 .medal-silver { background-color: #cfd4da; }
 .medal-bronze { background-color: #e0a36b; }
+
+/* ── Sisu boards (components/sisu/look/). Every color comes from the company's own look; with no look set these are neutral. ── */
+/* --theme-sisu-dark / --theme-sisu-accent are the company's two colors, already checked for contrast (lib/company-look.ts `sisuColors`). */
+.sisu-art, .sisu-face, .sisu-panel, .sisu-vs { --sisu-base: var(--theme-sisu-dark, #23292c); --sisu-accent: var(--theme-sisu-accent, #e6c877); }
+.sisu-art { background-color: #090807; color: #fff; }
+.sisu-picture { position: absolute; top: 0; bottom: 0; right: 0; z-index: -1; aspect-ratio: 3 / 2; }
+.sisu-picture img { width: 100%; height: 100%; object-fit: cover; }
+/* The art's own left side is near black; this fades its edge into the banner so no seam shows. */
+.sisu-picture::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #090807 0%, rgba(9, 8, 7, 0.35) 30%, transparent 55%); }
+.sisu-stack .sisu-picture { position: relative; aspect-ratio: 8 / 5; width: 100%; }
+.sisu-stack .sisu-picture img { object-position: right 60%; }
+.sisu-stack .sisu-picture::after { background: linear-gradient(0deg, #090807 0%, rgba(9, 8, 7, 0.5) 8%, transparent 24%); }
+@media (min-width: 1024px) {
+  .sisu-stack .sisu-picture { position: absolute; width: auto; aspect-ratio: 3 / 2; }
+  .sisu-stack .sisu-picture img { object-position: center; }
+  .sisu-stack .sisu-picture::after { background: linear-gradient(90deg, #090807 0%, rgba(9, 8, 7, 0.35) 30%, transparent 55%); }
+}
+/* A grid card stays stacked on a wide screen too. */
+@media (min-width: 1024px) {
+  .sisu-card-art .sisu-picture { position: relative; width: 100%; aspect-ratio: 8 / 5; }
+  .sisu-card-art .sisu-picture img { object-position: right 60%; }
+  .sisu-card-art .sisu-picture::after { background: linear-gradient(0deg, #090807 0%, rgba(9, 8, 7, 0.5) 8%, transparent 24%); }
+}
+@media (max-width: 639px) {
+  /* A narrow banner has no room for words beside the art: the art gets its own band above them, whole. */
+  .sisu-side .sisu-picture { position: relative; width: 100%; aspect-ratio: 2 / 1; }
+  .sisu-side .sisu-picture img { object-fit: contain; object-position: right center; }
+  .sisu-side .sisu-picture::after { background: linear-gradient(90deg, #090807 25%, transparent 50%), linear-gradient(0deg, #090807 0%, transparent 25%); }
+  /* The winner's face and name are the picture here: the art is only a trace behind them. */
+  .sisu-behind .sisu-picture img { opacity: 0.2 !important; }
+}
+.sisu-behind .sisu-picture { left: 0; aspect-ratio: auto; }
+.sisu-behind .sisu-picture img { object-position: right center; opacity: 0.55; }
+.sisu-behind .sisu-picture::after { background: radial-gradient(ellipse at 50% 45%, rgba(9, 8, 7, 0.5), transparent 75%); }
+.sisu-glass { background: rgba(9, 8, 7, 0.72); border: 1px solid color-mix(in srgb, var(--sisu-accent) 70%, #fff); color: #fff; }
+.sisu-live { background: #156a44; color: #fff; }
+/* The dark panel: mixed far enough toward black that white text reads on any company color. */
+.sisu-panel { background: linear-gradient(180deg, var(--sisu-base), color-mix(in srgb, var(--sisu-base) 62%, #000)); color: #fff; }
+.sisu-accent-text { color: var(--sisu-accent); }
+.sisu-face { background: color-mix(in srgb, var(--sisu-base) 80%, #000); color: #fff; }
+/* Thin metal rings and medallions. */
+.sisu-ring { padding: 3px; }
+.sisu-metal-none { background: rgba(127, 137, 148, 0.45); }
+.sisu-metal-gold { background: linear-gradient(140deg, #f7e3a8, #b98a2e 45%, #f3d98f 70%, #8f6718); }
+.sisu-metal-silver { background: linear-gradient(140deg, #fff, #9aa3a8 45%, #eef1f2 70%, #7d868b); }
+.sisu-metal-bronze { background: linear-gradient(140deg, #efc6a2, #a56c42 45%, #dfae86 70%, #8a5832); }
+.sisu-medallion { color: #15181a; border: 2px solid #15181a; }
+.sisu-medallion.sisu-metal-none { background: #d5d9de; }
+.sisu-vs { background: #fff; color: #15181a; }
+.sisu-next { background-image: linear-gradient(color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent), color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 24%, transparent)); }
+/* Leaderboard, person page and badges: the company's dark pulled almost to black with a soft vignette, light sweeps in the
+   accent, warm cream underneath, gold on what is chosen. */
+.sisu-panel.sisu-deep { background: radial-gradient(110% 55% at 50% 22%, color-mix(in srgb, var(--sisu-base) 62%, #000) 0%, transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--sisu-base) 46%, #000), color-mix(in srgb, var(--sisu-base) 30%, #000)); }
+.sisu-sweeps { color: var(--sisu-accent); }
+.sisu-fade { -webkit-mask-image: radial-gradient(closest-side, #000 58%, transparent 100%); mask-image: radial-gradient(closest-side, #000 58%, transparent 100%); }
+.sisu-cream { --sisu-base: var(--theme-sisu-dark, #23292c); background: #faf6ee; color: #141a2b; }
+/* Big accent numbers in a light metal; the solid accent is what shows where clipping is not supported. */
+.sisu-gold-num { color: var(--sisu-accent); }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .sisu-gold-num { background-image: linear-gradient(180deg, color-mix(in srgb, var(--sisu-accent) 45%, #fff) 10%, var(--sisu-accent) 55%, color-mix(in srgb, var(--sisu-accent) 82%, #000) 92%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+}
+.sisu-tab-on, .sisu-dot-on { background: linear-gradient(180deg, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 62%, #fff), var(--theme-sisu-accent, #e6c877) 75%); color: #15181a; }
+.sisu-tabs { background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.28); }
+.sisu-picked { background: rgba(255, 255, 255, 0.1); border-radius: 12px; }
+.sisu-zero-one { position: absolute; top: -0.5rem; left: 50%; transform: translateX(-50%); z-index: -1; font-size: 14rem; font-weight: 800; font-style: italic; line-height: 1; letter-spacing: 0.01em; padding-right: 0.06em; white-space: nowrap; color: transparent; -webkit-text-stroke: 3px color-mix(in srgb, var(--sisu-accent) 85%, transparent); user-select: none; pointer-events: none; }
+.sisu-brushed { display: inline-block; padding: 4px; background: conic-gradient(from 210deg, #f7e3a8, #b98a2e, #fbe9ae, #8f6718, #e9c96f, #fff0bd, #a97a22, #f7e3a8); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 26px color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 30%, transparent); }
+.sisu-brushed > .sisu-ring { padding: 0; background: none; }
+.sisu-glow { filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 26px color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 55%, transparent)); }
+.sisu-floor { -webkit-box-reflect: below 2px linear-gradient(transparent 68%, rgba(0, 0, 0, 0.3)); }
+.sisu-shelf { scrollbar-width: none; }
+.sisu-shelf::-webkit-scrollbar { display: none; }
+/* "Your race", "My prize" and the win screen: one gold bar, a dark and a light track, one pass of light. */
+.sisu-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 78%, #000), var(--theme-sisu-accent, #e6c877) 60%, color-mix(in srgb, var(--theme-sisu-accent, #e6c877) 55%, #fff)); background-color: var(--theme-sisu-accent, #e6c877); }
+.sisu-track { background: rgba(255, 255, 255, 0.18); }
+.sisu-track-light { background: rgba(20, 26, 43, 0.12); }
+@keyframes sisu-sweep-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.sisu-sweep-once { animation: sisu-sweep-in 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) 0.15s both; }
+@media (prefers-reduced-motion: reduce) { .sisu-sweep-once { animation: none; } }
