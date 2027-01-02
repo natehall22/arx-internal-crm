@@ -11,7 +11,7 @@ import { Hammer, MapPin } from 'lucide-react'
 import * as React from 'react'
 
 import { Card } from '@/components/ui/card'
-import { ForecastProblem, Sky, WARN_TONE, WarningLine } from '@/components/weather/WeatherBits'
+import { ForecastProblem, Sky, WARN_TONE, WarningLine, markFor } from '@/components/weather/WeatherBits'
 import { useForecast, useWeatherCompany, type CompanyAnswer, type ForecastState } from '@/components/weather/useForecast'
 import { cn } from '@/lib/cn'
 import { isWeekend } from '@/lib/dispatch-week'
@@ -47,9 +47,12 @@ export default function WeatherCard({ className, visits = false }: { className?:
   const problem = forecast.state === 'error' || company.state === 'error' ? 'failed' : forecast.state === 'ready' && forecast.data.status !== 'ok' ? forecast.data.status : null
   const rows = facts && !problem ? outlooks(facts, forecast, work) : null
   const top = rows ? topWarning(rows) : null
+  // The card's sky follows today: light blue, grayer blue when it rains, storms or snows. Only with a forecast on screen.
+  const todaySky = rows?.[0]?.forecast?.icon
+  const sky = problem ? undefined : todaySky === 'rain' || todaySky === 'storm' || todaySky === 'snow' ? 'wet' : 'clear'
   return (
     <section aria-label="Weather and work" className={cn('min-w-0 [container-type:inline-size]', className)} data-testid="weather-card">
-      <Card className={cn('px-4 sm:px-5', !problem && 'pb-2.5 pt-1.5')}>
+      <Card data-sky-tint={sky} data-tint={sky ? 'none' : undefined} className={cn('px-4 sm:px-5', !problem && 'pb-2.5 pt-1.5')}>
         {problem ? (
           <ForecastProblem status={problem} canSetAddress={facts?.canSetAddress === true} />
         ) : (
@@ -119,6 +122,7 @@ function spoken(row: DayOutlook, today: string, off: boolean, holiday: boolean):
 
 function DayColumn({ row, today, off, holiday }: { row: DayOutlook; today: string; off: boolean; holiday: boolean }) {
   const warning = row.warnings[0]
+  const mark = markFor(row)
   return (
     <li className="min-w-0">
       <a
@@ -126,10 +130,10 @@ function DayColumn({ row, today, off, holiday }: { row: DayOutlook; today: strin
         data-testid="weather-day"
         aria-label={spoken(row, today, off, holiday)}
         aria-current={row.day === today ? 'date' : undefined}
-        className={cn('flex min-h-tap h-full flex-col items-center gap-[3px] rounded-[8px] py-px text-ui-sm leading-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', warning ? WARN_TONE(warning.strong) : 'text-ink hover:bg-surface-subtle')}
+        className={cn('flex min-h-tap h-full flex-col items-center gap-[3px] rounded-[8px] border py-px text-ui-sm leading-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', warning ? WARN_TONE(warning.strong) : 'border-transparent text-ink hover:bg-surface-subtle')}
       >
         <span className="font-bold">{row.day === today ? 'Today' : WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)}</span>
-        <span className="flex h-5 items-center">{row.forecast?.icon ? <Sky icon={row.forecast.icon} strokeWidth={2} className={cn(warning && 'text-inherit')} /> : null}</span>
+        <span className="flex h-5 items-center"><Sky icon={mark} strokeWidth={2} /></span>
         <span className="h-[15px] font-semibold tabular-nums">{row.forecast && row.forecast.high !== null ? `${row.forecast.high}°` : ''}</span>
         <span className="flex min-h-[15px] w-0 min-w-full flex-wrap items-center justify-center gap-x-1.5 whitespace-nowrap">
           {row.jobs ? (

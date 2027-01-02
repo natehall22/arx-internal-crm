@@ -1,20 +1,31 @@
-import { ChevronRight, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { ChevronRight, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, TriangleAlert, Wind, type LucideIcon } from 'lucide-react'
 
 import type { ForecastState } from '@/components/weather/useForecast'
 import { cn } from '@/lib/cn'
 import { statusClass } from '@/lib/color-code'
 import { dayHref, topWarning, type DayForecast, type DayOutlook, type SkyIcon } from '@/lib/weather-work'
 
-const ICONS: Record<SkyIcon, [LucideIcon, string]> = {
+/** What the icon slot can show: the sky, or wind on a day the company's wind limit is the news. */
+export type WeatherMark = SkyIcon | 'wind'
+
+const ICONS: Record<WeatherMark, [LucideIcon, string]> = {
   sun: [Sun, 'Sunny'], partly: [CloudSun, 'Partly cloudy'], cloud: [Cloud, 'Cloudy'], rain: [CloudRain, 'Rain'],
   storm: [CloudLightning, 'Storms'], // roofing-ok: the weather itself, every company
-  snow: [CloudSnow, 'Snow or ice'], fog: [CloudFog, 'Fog'],
+  snow: [CloudSnow, 'Snow or ice'], fog: [CloudFog, 'Fog'], wind: [Wind, 'Windy'],
 }
 
-export function Sky({ icon, className, strokeWidth = 1.75 }: { icon: SkyIcon | null | undefined; className?: string; strokeWidth?: number }) {
+/** A dry day over the wind limit (booked or not) shows wind; rain, storms and snow keep their own icon. */
+export function markFor(outlook: Pick<DayOutlook, 'forecast' | 'warnings' | 'over'>): WeatherMark | null {
+  const icon = outlook.forecast?.icon ?? null
+  const windy = outlook.warnings.some((w) => w.key === 'wind') || outlook.over?.word === 'Wind'
+  return windy && icon !== 'rain' && icon !== 'storm' && icon !== 'snow' ? 'wind' : icon
+}
+
+/** `data-sky` picks the icon's color: the ONE weather color table is in app/globals.css ("Weather colors"). */
+export function Sky({ icon, className, strokeWidth = 1.75 }: { icon: WeatherMark | null | undefined; className?: string; strokeWidth?: number }) {
   if (!icon) return null
   const [Icon, label] = ICONS[icon]
-  return <Icon role="img" aria-label={label} className={cn('h-5 w-5 shrink-0 text-ink', className)} strokeWidth={strokeWidth} />
+  return <Icon role="img" aria-label={label} data-sky={icon} className={cn('h-5 w-5 shrink-0 text-ink', className)} strokeWidth={strokeWidth} />
 }
 
 /** "54° / 38°"; a missing side is left blank. */
@@ -51,12 +62,13 @@ export function WarningLine({ top }: { top: ReturnType<typeof topWarning> }) {
 export function DayWeather({ outlook, className, stack = false }: { outlook: DayOutlook | undefined; className?: string; stack?: boolean }) {
   if (!outlook?.forecast) return null
   const { forecast } = outlook
+  const mark = markFor(outlook)
   const worst = outlook.warnings[0]
   // Under 400px it always takes its own line under the date.
   const box = cn('flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')
   const facts = (
     <>
-      <Sky icon={forecast.icon} className="h-4 w-4" />
+      <Sky icon={mark} className="h-4 w-4" />
       {stack ? (
         <span className="flex basis-full flex-col items-center leading-tight tabular-nums">
           {forecast.high === null ? null : <span>{forecast.high}°</span>}
