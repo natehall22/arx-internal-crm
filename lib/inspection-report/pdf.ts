@@ -276,7 +276,7 @@ function drawPhotoPage(
   caption: string,
   pageNum: number,
   fonts: Fonts
-) {
+): string[] {
   page.drawRectangle({ x: 0, y: 0, width: PW, height: PH, color: C.white })
   drawInnerHeader(page, doc, section.headerLabel, fonts)
   drawInnerFooter(page, doc, pageNum, fonts)
@@ -286,22 +286,40 @@ function drawPhotoPage(
   let drawW = maxW
   let drawH = drawW * (img.height / img.width)
   if (drawH > maxH) { drawH = maxH; drawW = drawH * (img.width / img.height) }
-  const block_h = drawH + 26
-  const top = band_top - (band_h - block_h) / 2
+  const lines = (caption || '').trim() ? wrapText(caption.trim(), fonts.reg, 10.5, band_w - 40) : []
+  let top = band_top - (band_h - drawH - 26) / 2
+  // Words that would run off the page: the photo moves to the top, and what still does not fit goes on the next page.
+  if (top - drawH - 18 - (lines.length - 1) * 14 < WORDS_BOTTOM) {
+    if (drawH > 400) { drawW *= 400 / drawH; drawH = 400 }
+    top = band_top
+  }
   const imgTop = top
   const imgBottom = top - drawH
   const imgX = cx - drawW / 2
   page.drawImage(img, { x: imgX, y: imgBottom, width: drawW, height: drawH })
   page.drawRectangle({ x: imgX, y: imgTop - 21, width: 96, height: 21, color: C.charcoal })
   page.drawText(`PHOTO ${globalIndex} / ${total}`, { x: imgX + 10, y: imgTop - 14, size: 9, font: fonts.bold, color: C.cream })
-  if ((caption || '').trim()) {
-    const lines = wrapText(caption.trim(), fonts.reg, 10.5, band_w - 40)
-    let y = imgBottom - 18
-    for (const ln of lines) {
-      drawCentered(page, ln, y, fonts.reg, 10.5, C.body)
-      y -= 14
-    }
+  let y = imgBottom - 18
+  let n = 0
+  for (; n < lines.length && y >= WORDS_BOTTOM; n++, y -= 14) drawCentered(page, lines[n], y, fonts.reg, 10.5, C.body)
+  return lines.slice(n)
+}
+
+/** The lowest line of words above the page footer. */
+const WORDS_BOTTOM = 68
+
+/** The rest of one photo's words, on as many pages as they need. */
+function drawMoreWords(doc: PDFDocument, rdoc: ReportDoc, header: string, label: string, words: string[], pageNo: number, fonts: Fonts): number {
+  const lines = wrapText(words.join(' '), fonts.reg, 10.5, 464)
+  for (let i = 0; i < lines.length; ) {
+    const page = doc.addPage([PW, PH])
+    pageNo++
+    drawInnerHeader(page, rdoc, header, fonts)
+    drawInnerFooter(page, rdoc, pageNo, fonts)
+    page.drawText(S(`${label} (continued)`), { x: 54, y: 706, size: 9, font: fonts.bold, color: C.charcoal })
+    for (let y = 686; i < lines.length && y >= WORDS_BOTTOM; i++, y -= 14) page.drawText(lines[i], { x: 54, y, size: 10.5, font: fonts.reg, color: C.body })
   }
+  return pageNo
 }
 
 /** Words longer than this many lines give their photo a page to itself. */
@@ -341,8 +359,10 @@ function drawAppendix(
   const COLS = 3, W = 160, H = 120, GAP = 12, TOP = 716, BOTTOM = 68, LINE = 10
   let page: PDFPage | null = null
   let y = TOP
+  const over: { label: string; words: string[] }[] = []
   for (let i = 0; i < photos.length; i += COLS) {
-    const row = photos.slice(i, i + COLS).map((p) => ({ ...p, lines: wrapText(p.caption, fonts.reg, 8, W).slice(0, 50) }))
+    const row = photos.slice(i, i + COLS).map((p) => ({ ...p, lines: wrapText(p.caption, fonts.reg, 8, W) }))
+    row.forEach((p, k) => { if (p.lines.length > 50) over.push({ label: `A${i + k + 1}  ${p.section}`, words: p.lines.splice(50) }) })
     const height = H + 16 + Math.max(...row.map((p) => p.lines.length)) * LINE + GAP
     if (!page || y - height < BOTTOM) {
       page = doc.addPage([PW, PH])
@@ -363,6 +383,7 @@ function drawAppendix(
     }
     y -= height
   }
+  for (const o of over) pageNo = drawMoreWords(doc, rdoc, 'APPENDIX - ALL OTHER PHOTOS', o.label, o.words, pageNo, fonts)
   return pageNo
 }
 
@@ -745,7 +766,8 @@ export async function buildReportPdf(opts: BuildPdfOptions): Promise<Uint8Array>
         drawPairPage(pg, rdoc, full.slice(i, i + 2), s, total, pageNo, fonts)
         i += 2
       } else {
-        drawPhotoPage(pg, rdoc, full[i].img, s, full[i].index, total, full[i].caption, pageNo, fonts)
+        const rest = drawPhotoPage(pg, rdoc, full[i].img, s, full[i].index, total, full[i].caption, pageNo, fonts)
+        if (rest.length) pageNo = drawMoreWords(doc, rdoc, s.headerLabel, `PHOTO ${full[i].index} / ${total}`, rest, pageNo, fonts)
         i += 1
       }
     }

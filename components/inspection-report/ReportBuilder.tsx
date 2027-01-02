@@ -22,6 +22,7 @@ import { clientLinkBase } from '@/lib/app-url'
 import { pageViewerId } from '@/lib/canvass-device'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateLong } from '@/lib/format'
+import { withTimeout } from '@/lib/host-handoff'
 import { createReportSaver, draftPrefix, type KeptWords, readDrafts, readKept, recoverDraft, type SaveState, writeDraft, writeKept } from '@/lib/inspection-report/autosave'
 import { chipsForSection } from '@/lib/inspection-report/captions'
 import type { ReportColors } from '@/lib/inspection-report/colors'
@@ -326,7 +327,8 @@ export default function ReportBuilder(props: Props) {
             const r = await processFile(f)
             const id = crypto.randomUUID()
             bytesRef.current.set(id, r.bytes)
-            await stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
+            // crash safety until upload confirms; a phone whose storage never answers must not stop the next photo
+            await withTimeout(stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height), 5000).catch(() => {})
             const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
             setAll({ ...photosRef.current, [id]: { id, url, width: r.width, height: r.height, uploaded: false, failed: false } })
             updateDoc((d) => {
@@ -1027,7 +1029,7 @@ export default function ReportBuilder(props: Props) {
             {counts.total ? (
               <Card className={cn('p-3', over === TO_SORT && 'ring-4 ring-accent')} {...dropOn(TO_SORT)}>
                 <h2 className="look-card-title text-ui-section font-semibold text-ink">To sort{counts.left ? ` (${counts.left})` : ''}</h2>
-                {!groups.length ? <p className="mt-1 text-ui-base text-ink">Every photo is on a side. Star the best ones: they get a full page each.</p> : null}
+                {!groups.length ? <p className="mt-1 text-ui-base text-ink">Every photo is on a side. Star the best ones: they are shown large.</p> : null}
                 {groups.map((g) => (
                   <section key={g.key} className="mt-3 border-t border-surface-line pt-3 first-of-type:mt-1 first-of-type:border-t-0 first-of-type:pt-0">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -1052,8 +1054,8 @@ export default function ReportBuilder(props: Props) {
               <Card className="p-3">
                 <p className="text-ui-base font-semibold text-ink" data-testid="page-split">
                   {starredPlaced
-                    ? `${counts.fullPages} starred get a full page · ${counts.appendix} in the small-photo appendix`
-                    : 'No stars yet: every sorted photo gets a full page. Star the best ones and the rest go in a small-photo appendix.'}
+                    ? `${counts.fullPages} starred shown large · ${counts.appendix} in the small-photo appendix`
+                    : 'No stars yet: every sorted photo is shown large. Star the best ones and the rest go in a small-photo appendix.'}
                 </p>
                 {twins.size || soft.length ? (
                   <div className="mt-2 flex flex-wrap gap-2">

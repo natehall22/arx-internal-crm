@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /** Sorting a roof report's photos: none is ever lost, the appendix holds the rest, and each company gets its own colors. */
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFPage } from 'pdf-lib'
 import { ORIGINAL_COLORS, reportColors } from '@/lib/inspection-report/colors'
 import { contrast } from '@/lib/company-look'
 import { buildReportPdf } from '@/lib/inspection-report/pdf'
@@ -83,4 +83,22 @@ it('the original company keeps its colors; another company gets its own, dark en
 it('an Undo never brings a deleted photo back', () => {
   const d = removePhotos(moveTo(waiting, ['p1', 'p2'], front), ['p1'])
   expect(allPhotoIds(moveTo(d, ['p1', 'p2'], TO_SORT))).not.toContain('p1')
+})
+
+it('words too long for the page carry on to the next one: every word is drawn, on the page', async () => {
+  const words = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `${tag}${i}`)
+  const drawn = jest.spyOn(PDFPage.prototype, 'drawText')
+  const sorted = moveTo(waiting, ['p1', 'p2'], front)
+  const docs: ReportDoc[] = [
+    { ...sorted, captions: { p1: words('full', 300).join(' ') } }, // an older report's page
+    { ...setStar(sorted, ['p1'], true), layout: 'compact', captions: { p1: words('full', 300).join(' '), p2: words('small', 900).join(' ') } },
+  ]
+  for (const doc of docs) {
+    drawn.mockClear()
+    await pages(doc)
+    const seen = new Set(drawn.mock.calls.filter(([, o]) => (o?.y ?? 0) >= 44).flatMap(([t]) => String(t).split(' ')))
+    const all = Object.values(doc.captions).join(' ').split(' ')
+    expect(all.filter((w) => !seen.has(w))).toEqual([])
+  }
+  drawn.mockRestore()
 })

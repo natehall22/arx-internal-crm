@@ -7,6 +7,7 @@ const mockNotify = jest.fn()
 const mockProcess = jest.fn()
 const mockUpload = jest.fn((..._a: unknown[]) => Promise.resolve({ ok: true, status: 200 }))
 let mockPending: unknown[] = []
+const mockStash = jest.fn(() => Promise.resolve())
 jest.mock('@/components/ui/toast', () => ({ toast: (m: string) => mockNotify(m) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 jest.mock('@/components/AddressAutocomplete', () => ({ __esModule: true, default: () => null }))
@@ -23,7 +24,7 @@ jest.mock('@/lib/inspection-report/image-client', () => ({ processFile: (f: File
 jest.mock('@/lib/inspection-report/pending-store', () => ({
   listPendingPhotos: async () => mockPending,
   removePendingPhoto: async () => {},
-  stashPendingPhoto: async () => {},
+  stashPendingPhoto: () => mockStash(),
   uploadReportPhoto: (...a: unknown[]) => mockUpload(...a),
 }))
 
@@ -153,3 +154,12 @@ it('photos still being read are counted, warn on leaving, and hold a conflict re
   await act(async () => { release() })
   expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: 0 sorted, 2 left')
 })
+
+it('a phone whose storage never answers still reads the next photo', async () => {
+  mockStash.mockImplementationOnce(() => new Promise<void>(() => {}))
+  mockProcess.mockImplementation(async () => ({ bytes: new Uint8Array(1), width: 1, height: 1 }))
+  show(seed, null)
+  const file = (n: string) => new File(['x'], n, { type: 'image/jpeg' })
+  await act(async () => { fireEvent.change(screen.getByLabelText('Camera'), { target: { files: [file('a.jpg'), file('b.jpg')] } }) })
+  await waitFor(() => expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: 0 sorted, 2 left'), { timeout: 8000 })
+}, 15_000)
