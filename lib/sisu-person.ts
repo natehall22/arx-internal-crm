@@ -46,7 +46,7 @@ async function contestWins(admin: SupabaseClient, orgId: string, userId: string)
   const { data: firsts, error } = await db.from('sisu_contest_entrants').select('contest_id').eq('user_id', userId).eq('rank', 1).gt('value', 0)
   // Contests not set up yet (or unreadable): no list, never a failed page.
   if (error || !firsts?.length) return []
-  const { data } = await db.from('sisu_contests').select('name, ends_at').in('id', (firsts as Array<{ contest_id: string }>).map((f) => f.contest_id)).eq('status', 'settled').is('parent_id', null).order('ends_at', { ascending: false })
+  const { data } = await db.from('sisu_contests').select('name, ends_at').in('id', (firsts as Array<{ contest_id: string }>).map((f) => f.contest_id)).eq('status', 'settled').is('parent_id', null).order('ends_at', { ascending: false }) // id-list-ok: the contests one person won
   return ((data ?? []) as Array<{ name: string; ends_at: string }>).map((c) => ({ name: c.name, endsAt: c.ends_at }))
 }
 

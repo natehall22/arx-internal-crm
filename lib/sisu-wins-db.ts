@@ -26,7 +26,7 @@ export async function loadUnseenWin(admin: SupabaseClient, orgId: string, viewer
   const seen = new Set(seenWins(uiPrefs))
   const ids = ((data ?? []) as Array<{ id: string }>).map((c) => c.id).filter((id) => !seen.has(id))
   if (!ids.length) return null
-  const entrants = await db.from('sisu_contest_entrants').select('contest_id, user_id, value').in('contest_id', ids)
+  const entrants = await db.from('sisu_contest_entrants').select('contest_id, user_id, value').in('contest_id', ids) // id-list-ok: contests settled in the last 14 days
   if (entrants.error) return null
   const rows = (entrants.data ?? []) as Array<{ contest_id: string; user_id: string; value: number | string | null }>
   // Mine, and somebody scored.
