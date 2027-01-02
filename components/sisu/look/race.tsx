@@ -46,11 +46,11 @@ export function YourRace({ rows, meId, unit, timeLeft, onTap }: { rows: Racer[];
 }
 
 /** The newest real gain in this contest. */
-export function LiveLine({ gain, asOf }: { gain: LiveGain; asOf: string }) {
+export function LiveLine({ gain, asOf, onTap }: { gain: LiveGain; asOf: string; onTap: (id: string) => void }) {
   return (
-    <p aria-label="Latest" className="flex items-center gap-2 text-base font-semibold">
+    <button type="button" onClick={() => onTap(gain.id)} className="flex min-h-[44px] w-full items-center gap-2 rounded-ui text-left text-base font-semibold">
       <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-600" />
       <span className="min-w-0 break-words">{gain.name} {gain.did}, {agoWords(gain.at, asOf)}</span>
-    </p>
+    </button>
   )
 }

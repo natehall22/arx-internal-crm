@@ -8,7 +8,7 @@ import type { PeriodMetricRows } from '@/lib/reporting/period-metrics'
 import { creditedRows } from '@/lib/reporting/period-metrics'
 import type { RankMetric } from '@/lib/reporting/rankings'
 
-export type LiveGain = { name: string; did: string; at: string }
+export type LiveGain = { id: string; name: string; did: string; at: string }
 
 const DID: Partial<Record<RankMetric, string>> = {
   doors: 'knocked a door',
@@ -42,5 +42,5 @@ export function latestGain(
     }
   }
   const name = best ? names.get(best.id)?.trim().split(/\s+/)[0] : null
-  return best && name ? { name, did, at: new Date(best.at).toISOString() } : null
+  return best && name ? { id: best.id, name, did, at: new Date(best.at).toISOString() } : null
 }

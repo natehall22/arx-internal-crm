@@ -1790,6 +1790,10 @@ export function harnessSisuState(state: string, opts: { banner?: string; prizePh
       latest: { name: 'Dana', did: 'sold a job', at: at(-2 / 60) },
     })
   }
+  // A big field with the viewer in 27th place.
+  if (state === '27th') {
+    Object.assign(board, { rows: Array.from({ length: 30 }, (_, i) => SISU_ROW(i === 26 ? 'u1' : `u${i + 2}`, i === 26 ? 'Riley Morgan' : `Person ${String.fromCharCode(65 + (i % 26))}. Number${i + 1}`, i + 1, 40 - i, { isMe: i === 26, photoUrl: HARNESS_FACE(i === 26 ? 'u1' : `u${(i % 5) + 2}`) })) })
+  }
   return { available: true, board }
 }
 export const HARNESS_SISU_CONTESTS = {

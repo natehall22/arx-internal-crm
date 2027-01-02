@@ -103,7 +103,7 @@ describe('the live line', () => {
   const gain = (rows: Partial<PeriodMetricRows>, metric: 'sales' | 'sat' | 'doors' = 'sales') => latestGain({ ...none(), ...rows }, ranked, metric, new Set(), names, NOW)
 
   it('the newest gain of somebody in the contest: first name, what, when', () => {
-    expect(gain({ sales: [sale(LUIS, null, '2026-12-15T20:00:00Z', 1), sale(DANA, null, '2026-12-15T21:58:00Z', 2), sale(OUTSIDER, null, '2026-12-15T21:59:00Z', 3)] })).toEqual({ name: 'Dana', did: 'sold a job', at: '2026-12-15T21:58:00.000Z' })
+    expect(gain({ sales: [sale(LUIS, null, '2026-12-15T20:00:00Z', 1), sale(DANA, null, '2026-12-15T21:58:00Z', 2), sale(OUTSIDER, null, '2026-12-15T21:59:00Z', 3)] })).toEqual({ id: DANA, name: 'Dana', did: 'sold a job', at: '2026-12-15T21:58:00.000Z' })
     expect(agoWords('2026-12-15T21:58:00Z', NOW.toISOString())).toBe('2 min ago')
   })
   it('a sale two people share names the closer', () => {
@@ -117,10 +117,10 @@ describe('the live line', () => {
   it('comes with the board, from this company’s rows only, and only while live', async () => {
     ;(fetchPeriodMetricRows as jest.Mock).mockReset().mockResolvedValue({ ...none(), sales: [sale(DANA, null, '2026-12-15T21:58:00.000Z')] })
     const board = await loadContestBoard(world().client, ORG, viewer, C1, NOW)
-    expect(board?.latest).toEqual({ name: 'Dana', did: 'sold a job', at: '2026-12-15T21:58:00.000Z' })
+    expect(board?.latest).toEqual({ id: DANA, name: 'Dana', did: 'sold a job', at: '2026-12-15T21:58:00.000Z' })
     expect((fetchPeriodMetricRows as jest.Mock).mock.calls.length).toBe(1)
     expect((fetchPeriodMetricRows as jest.Mock).mock.calls[0][1].orgId).toBe(ORG)
-    expect(JSON.stringify(board?.latest)).not.toMatch(/\$|d1/)
+    expect(JSON.stringify(board?.latest)).not.toMatch(/\$|"d1"/)
     expect((await loadContestBoard(world({ ends_at: '2026-12-15T21:59:00.000Z' }).client, ORG, viewer, C1, NOW))?.latest).toBeNull()
     expect(await loadContestBoard(world().client, 'org-2', viewer, C1, NOW)).toBeNull()
   })

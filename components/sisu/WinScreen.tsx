@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 
 import { SisuFace } from '@/components/sisu/look/pieces'
+import { usePersonPage } from '@/components/sisu/RepProfileModal'
 import { Sweeps } from '@/components/sisu/look/sweeps'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -45,6 +46,7 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
   const away = !!path?.startsWith('/sisu/store/manage')
   const [asked, setAsked] = useState(false)
   const [board, setBoard] = useState<ContestBoard | null>(initial ?? null)
+  const [openPerson, personPage] = usePersonPage()
 
   useEffect(() => {
     if (initial || away || asked) return
@@ -82,6 +84,7 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
   const same = result.winners.every((w) => w.value === top.value)
   const prize = board.rewards.find((r) => r.place === 1)?.label
   const many = result.winners.length > 1
+  const face = (w: (typeof result.winners)[number]) => <span className="sisu-brushed rounded-full"><SisuFace name={w.name} photo={w.photo} size={many ? 'lg' : 'hero'} /></span>
   return (
     <Dialog open onOpenChange={(open) => { if (!open) setBoard(null) }}>
       <DialogContent
@@ -94,7 +97,12 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
           <p className="break-words text-3xl font-extrabold leading-tight tracking-tight">{board.name}</p>
           <ul aria-label="Winners" className="my-auto flex flex-wrap items-center justify-center gap-4 py-4">
             {result.winners.slice(0, 6).map((w) => (
-              <li key={w.id}><span className="sisu-brushed rounded-full"><SisuFace name={w.name} photo={w.photo} size={many ? 'lg' : 'hero'} /></span></li>
+              <li key={w.id}>
+                {/* A team's face is not a person. */}
+                {board.teams ? face(w) : (
+                  <button type="button" aria-label={`Open ${w.name}`} onClick={() => openPerson({ id: w.id, name: w.name, photo: w.photo, from: { period: null, label: `in ${board.name}`, place: 1, value: w.value, unit } })} className="rounded-full">{face(w)}</button>
+                )}
+              </li>
             ))}
           </ul>
           <p aria-hidden="true" className="break-words text-4xl font-extrabold leading-tight tracking-tight">{result.headline}</p>
@@ -112,6 +120,7 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
             <Button variant="ghost" onClick={() => setBoard(null)} className="sisu-glass min-h-[48px] w-full !rounded-full text-lg">Close</Button>
           </div>
         </div>
+        {personPage}
       </DialogContent>
     </Dialog>
   )

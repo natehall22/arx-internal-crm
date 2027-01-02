@@ -157,7 +157,7 @@ function Stage({ board, onPerson }: { board: ContestBoard; onPerson: (id: string
           {race}
           {board.latest ? (
             <div className={race ? 'border-t border-surface-line pt-3' : ''}>
-              <LiveLine gain={board.latest} asOf={board.asOf} />
+              <LiveLine gain={board.latest} asOf={board.asOf} onTap={onPerson} />
             </div>
           ) : null}
         </div>
@@ -262,7 +262,7 @@ function Board({ board, phase, onCancel, onPerson }: { board: ContestBoard; phas
         </div>
       ) : null}
       {phase === 'cancelled' ? <p className={`${sisuCard} p-4 text-base text-ink`}>This contest was cancelled. Nobody wins: no places, points, prizes or cash.</p> : null}
-      {!stage && phase === 'live' && board.latest ? <div className={`${sisuCard} px-4 py-3 text-ink`}><LiveLine gain={board.latest} asOf={board.asOf} /></div> : null}
+      {!stage && phase === 'live' && board.latest ? <div className={`${sisuCard} px-4 py-3 text-ink`}><LiveLine gain={board.latest} asOf={board.asOf} onTap={onPerson} /></div> : null}
       {board.myReward ? <p className="rounded-card border border-emerald-600 bg-emerald-50 px-4 py-3 text-base font-bold text-emerald-950">You won: {board.myReward}</p> : null}
       {phase !== 'cancelled' && (step || board.rewards.some((r) => r.place === 1)) ? (
         <div className="grid grid-cols-1 gap-4">
