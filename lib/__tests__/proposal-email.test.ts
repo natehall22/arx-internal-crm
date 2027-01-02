@@ -12,11 +12,17 @@ jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
 jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: mockFeatures, entitled: mockFeatures }) }))
-jest.mock('@/lib/lead-map-pin', () => ({ satellitePhotoHidden: async () => true }))
+let mockHidden = true
+jest.mock('@/lib/lead-map-pin', () => ({ satellitePhotoHidden: async () => mockHidden }))
 jest.mock('@/lib/quote-pricing-db', () => ({ quotePriceBlock: async () => mockHold }))
 jest.mock('@/lib/email-logo', () => ({ loadEmailLogo: async () => null }))
 jest.mock('@/lib/company-links', () => ({ tryOrgAppUrl: async () => null }))
-jest.mock('@/lib/proposal-pdf-server', () => ({ renderProposalPdfBuffer: async () => ({ ok: true, pdf: Buffer.from('%PDF-test') }) }))
+const mockRender: { photoFails: boolean } = { photoFails: false }
+jest.mock('@/lib/proposal-pdf-server', () => ({
+  ...jest.requireActual('@/lib/proposal-pdf-server'),
+  renderProposalPdfBuffer: async (_a: unknown, _o: string, s: { data: { photos?: { property?: string } } }) =>
+    mockRender.photoFails && s.data.photos?.property ? { ok: false, error: 'The satellite photo could not be loaded. Send without it?', photoFailed: true } : { ok: true, pdf: Buffer.from('%PDF-test') },
+}))
 jest.mock('@/lib/setter-email', () => ({
   getMailTransport: (orgId: unknown) => ({
     sendMail: async (m: Record<string, any>) => {
@@ -37,6 +43,8 @@ function seed(p: Record<string, unknown> = {}, more: Record<string, Array<Record
   const db = createFakeDb({
     orgs: [{ id: 'o', name: 'Sample Co', email: 'office@sample.co', address: '1 Main St', phone: '7045550100', settings: {} }],
     users: [{ id: 'u1', org_id: 'o', full_name: 'Riley Rep', email: 'riley@sample.co', role: 'admin' }],
+    projects: [],
+    production_jobs: [],
     opportunities: [{ id: 'd1', org_id: 'o', customer_id: 'c1', lead_id: null }],
     proposals: [{ id: 'p1', org_id: 'o', opportunity_id: 'd1', proposal_number: 'P-1', customer_name: 'Sam Sample', customer_email: 'sam@sample.net', status: 'draft', sent_at: null, total: 900, subtotal: 900, ...p }],
     proposal_line_items: [{ id: 'l1', org_id: 'o', proposal_id: 'p1', name: 'Work', unit: 'each', quantity: 1, unit_price: 900, line_total: 900, sort_order: 0 }],
@@ -53,7 +61,7 @@ const ctx = { params: { id: 'p1' } }
 const info = async () => (await GET(new Request('http://localhost/x'), ctx)).json()
 const send = (body: Record<string, unknown> = {}) => POST(new Request('http://localhost/x', { method: 'POST', body: JSON.stringify({ to: 'sam@sample.net', message: 'Hi Sam,\n\nAttached.', seen: 0, ...body }) }), ctx)
 
-beforeEach(() => { mockMail.sent = []; mockMail.orgs = []; mockMail.next = null; mockFeatures = { quoteApproval: false }; mockHold = null; mockOrg = 'o' })
+beforeEach(() => { mockMail.sent = []; mockMail.orgs = []; mockMail.next = null; mockFeatures = { quoteApproval: false }; mockHold = null; mockOrg = 'o'; mockHidden = true; mockRender.photoFails = false })
 
 it('sends the PDF from the company, replies to the rep, marks the draft sent, keeps the snapshot and leaves a note', async () => {
   const t = seed()
@@ -91,8 +99,10 @@ it('one tap is one email: together, again, and from a second tab', async () => {
   const both = await Promise.all([send(), send()])
   expect(mockMail.sent).toHaveLength(1)
   expect(both.map((r) => r.status).sort()).not.toEqual([500, 500])
-  expect((await send()).status).toBe(200) // the retry after a lost answer: told it went, nothing sent
-  expect((await send({ to: 'other@sample.net' })).status).toBe(409) // the other tab
+  // A retry, or a second tab with another message: never told "Emailed" for words that may not have gone.
+  const again = await send({ message: 'Different words' })
+  expect(again.status).toBe(409)
+  expect(await again.json()).toMatchObject({ already: true, error: expect.stringContaining('nothing more was sent') })
   expect(mockMail.sent).toHaveLength(1)
   expect(t.activities).toHaveLength(1)
   expect((await send({ seen: 1 })).status).toBe(200) // "Send again" from a reloaded page
@@ -121,7 +131,9 @@ it('a mail server that never answers is not called sent, and the same sheet cann
   mockMail.next = null
   expect((await send()).status).toBe(409)
   expect(mockMail.sent).toHaveLength(0)
-  expect(await info()).toMatchObject({ seen: 1, last: null })
+  expect(await info()).toMatchObject({ seen: 1, last: null, unconfirmed: { to: 'sam@sample.net' } }) // shown when the sheet opens again
+  expect((await send({ seen: 1 })).status).toBe(200)
+  expect(await info()).toMatchObject({ unconfirmed: null })
 })
 
 it.each([
@@ -153,4 +165,55 @@ it("another company's quote is 404", async () => {
   expect((await GET(new Request('http://localhost/x'), ctx)).status).toBe(404)
   expect((await send()).status).toBe(404)
   expect(mockMail.sent).toHaveLength(0)
+})
+
+it('a satellite photo that will not load is asked about, and the record says it went without', async () => {
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = 'k'
+  mockHidden = false
+  mockRender.photoFails = true
+  const t = seed({ customer_address: '12 Example St' })
+  const res = await send()
+  expect(res.status).toBe(409)
+  expect(await res.json()).toMatchObject({ ask: 'no_photo', error: 'The satellite photo could not be loaded. Send without it?' })
+  expect(mockMail.sent).toHaveLength(0)
+  expect(t.activities).toHaveLength(0)
+  expect((await send({ withoutPhoto: true })).status).toBe(200)
+  expect((t.proposal_snapshots[0].snapshot as { data: { photos: object } }).data.photos).toEqual({})
+})
+
+it.each([
+  ['a lost deal', () => seed({}, { opportunities: [{ id: 'd1', org_id: 'o', status: 'lost' }] }), /lost/],
+  ['a cancelled job', () => seed({}, { projects: [{ id: 'j', org_id: 'o', opportunity_id: 'd1' }], production_jobs: [{ id: 'pj', org_id: 'o', project_id: 'j', status: 'cancelled' }] }), /cancelled/],
+  ['a company with no email', () => seed({}, { orgs: [{ id: 'o', name: 'Sample Co', email: null, address: '1 Main St', settings: {} }] }), /email/i],
+])('%s is said on opening and refused', async (_n, make, words) => {
+  make()
+  expect((await info()).problem).toMatch(words)
+  expect((await send()).status).toBe(409)
+  expect(mockMail.sent).toHaveLength(0)
+})
+
+it('an expired one is asked about first', async () => {
+  seed({ status: 'expired' })
+  expect(await info()).toMatchObject({ expired: true })
+  expect(await (await send()).json()).toMatchObject({ ask: 'expired' })
+  expect(mockMail.sent).toHaveLength(0)
+  expect((await send({ expiredOk: true })).status).toBe(200)
+})
+
+it('no deal is flagged, and one person is held to 30 an hour', async () => {
+  seed({ opportunity_id: null })
+  expect(await info()).toMatchObject({ noDeal: true })
+  const at = new Date().toISOString()
+  seed({}, { activities: Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, org_id: 'o', user_id: 'u1', origin: 'system', created_at: at, body: 'Emailed proposal P-9 to x@y.co. Sent by Riley Rep.' })) })
+  expect((await send()).status).toBe(429)
+  expect(mockMail.sent).toHaveLength(0)
+})
+
+it("the mail server's words never reach the screen or the log", async () => {
+  seed()
+  const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+  mockMail.next = () => { throw Object.assign(new Error('550 no mailbox sam@sample.net'), { responseCode: 550 }) }
+  expect((await (await send()).json()).error).not.toMatch(/550|sam@/)
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/550|sam@/)
+  log.mockRestore()
 })

@@ -26,3 +26,12 @@ it.each(['http://169.254.169.254/latest', 'https://example.com/house.jpg', href(
   expect(fetchSpy).not.toHaveBeenCalled()
   fetchSpy.mockRestore()
 })
+
+it('tries the satellite photo twice with the server key, then says so instead of leaving it out', async () => {
+  process.env.GOOGLE_MAPS_API_KEY = 'server-key'
+  const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('no', { status: 403 }))
+  expect(await render('https://maps.googleapis.com/maps/api/staticmap?center=x&key=browser')).toMatchObject({ ok: false, photoFailed: true })
+  expect(fetchSpy).toHaveBeenCalledTimes(2)
+  expect(String(fetchSpy.mock.calls[0][0])).toContain('key=server-key')
+  fetchSpy.mockRestore()
+})

@@ -35,11 +35,11 @@ export async function GET(request: Request, { params }: { params: { id: string }
   return s.ok ? NextResponse.json(s) : NextResponse.json({ error: s.error }, { status: s.status })
 }
 
-/** POST { to, message, seen }: email the PDF. `seen` = the send count GET gave, so one tap is one email. */
+/** POST { to, message, seen, expiredOk?, withoutPhoto? }: email the PDF. `seen` = the send count GET gave, so one tap is one email. */
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const c = await caller(request, params.id)
   if (c.error) return c.error
-  const body = (await request.json().catch(() => ({}))) as { to?: unknown; message?: unknown; seen?: unknown }
+  const body = (await request.json().catch(() => ({}))) as { to?: unknown; message?: unknown; seen?: unknown; expiredOk?: unknown; withoutPhoto?: unknown }
   const r = await emailProposal(c.admin, c.profile, params.id, body ?? {})
-  return r.ok ? NextResponse.json({ sent: true }) : NextResponse.json({ error: r.error }, { status: r.status })
+  return r.ok ? NextResponse.json({ sent: true }) : NextResponse.json({ error: r.error, ...(r.ask ? { ask: r.ask } : {}), ...(r.already ? { already: true } : {}) }, { status: r.status })
 }

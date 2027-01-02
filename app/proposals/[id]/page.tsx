@@ -16,7 +16,7 @@ import { StatusPill } from '@/components/ui/badge'
 import Link from 'next/link'
 import { renderProposalPdfBlob } from '@/components/proposal-pdf-render'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
-import EmailProposalSheet, { type ProposalEmailInfo } from '@/components/proposals/EmailProposalSheet'
+import EmailProposalSheet, { unconfirmedLine, type ProposalEmailInfo } from '@/components/proposals/EmailProposalSheet'
 import { buildProposalSnapshot, proposalPdfFilename } from '@/lib/proposal-pdf-data'
 import { postProposalSnapshot } from '@/lib/proposal-snapshot-client'
 import type { ProposalPdfSnapshot } from '@/lib/proposal-snapshots'
@@ -308,6 +308,21 @@ export default function ProposalDetailPage() {
       toast.error('No connection. Try again.')
     }
     setOpeningEmail(false)
+  }
+
+  /** The sheet's "Attached PDF": the same builder and renderer, opened to look at. The tab is opened first, or it is blocked as a popup. */
+  const openAttachment = async () => {
+    const snapshot = buildSnapshot('print')
+    if (!snapshot) return
+    const tab = window.open('', '_blank')
+    try {
+      const url = URL.createObjectURL(await renderProposalPdfBlob(snapshot))
+      if (tab) tab.location.href = url
+      else window.location.assign(url)
+    } catch {
+      tab?.close()
+      toast.error('Could not open the PDF.')
+    }
   }
 
   // The record of what the customer was shown. A failure here is logged and ignored: it must never break a download or a send.
@@ -699,11 +714,11 @@ export default function ProposalDetailPage() {
           info={emailSheet}
           title={`Email ${word.toLowerCase()}`}
           onClose={() => setEmailSheet(null)}
-          onSent={(sent, to) => {
+          onOpenPdf={() => void openAttachment()}
+          onSent={(changed, to) => {
             void loadEmailInfo()
-            if (!sent) return
-            toast.success(`Emailed to ${to}`)
-            void loadProposal()
+            if (to) toast.success(`Emailed to ${to}`)
+            if (changed) void loadProposal()
           }}
         />
       ) : null}
@@ -905,10 +920,13 @@ export default function ProposalDetailPage() {
               {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
             {contractAction || markSent || canEmail ? (
-              <Card className={`flex flex-col gap-2 p-4${contractAction || (canEmail && (!markSent || emailInfo.last)) ? '' : ' max-lg:hidden'}`}>
+              <Card className={`flex flex-col gap-2 p-4${contractAction || (canEmail && (!markSent || emailInfo.last || emailInfo.unconfirmed)) ? '' : ' max-lg:hidden'}`}>
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
                 {canEmail && emailInfo.last ? (
                   <p className="break-words text-base font-semibold text-ink" data-testid="emailed-line">Emailed to {emailInfo.last.to} on {formatDateTimeYear(emailInfo.last.at, timeZone)}</p>
+                ) : null}
+                {canEmail && emailInfo.unconfirmed ? (
+                  <p className="break-words text-base font-semibold text-danger" data-testid="unconfirmed-line">{unconfirmedLine(emailInfo.unconfirmed.to)}</p>
                 ) : null}
                 {canEmail ? emailButton(markSent ? 'max-lg:hidden' : '') : null}
                 {markSent ? markSentButton('max-lg:hidden') : null}

@@ -8,6 +8,7 @@
 import React from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { googleMapsServerKey } from '@/lib/google-server-key'
 import { classifyFilesPath, FILES_OBJECT_BUCKET, isSafeFilesPath } from '@/lib/files/files-object'
 import { fetchImageBytes, signedOrgImage } from '@/lib/org-logo-serve'
 import { inlineProposalImages } from '@/lib/proposal-pdf-images'
@@ -33,26 +34,36 @@ async function ownFile(admin: SupabaseClient, orgId: string, href: string): Prom
   return dataUrl(Buffer.from(await data.arrayBuffer()))
 }
 
-/** The browser's key may be limited by referrer, so the server's own key is used when there is one. A miss leaves the photo out. */
-async function satellite(url: string): Promise<string | null> {
+export const SATELLITE_FAILED = 'The satellite photo could not be loaded. Send without it?'
+export const isSatellitePhoto = (url: unknown): boolean => typeof url === 'string' && url.startsWith('https://maps.googleapis.com/maps/api/staticmap?')
+
+async function satelliteOnce(url: string): Promise<string | null> {
   try {
+    const key = googleMapsServerKey()
+    if (!key) return null
     const u = new URL(url)
-    if (process.env.GOOGLE_MAPS_API_KEY) u.searchParams.set('key', process.env.GOOGLE_MAPS_API_KEY)
+    u.searchParams.set('key', key)
     const referer = process.env.NEXT_PUBLIC_APP_URL
     const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(8000), ...(referer ? { headers: { Referer: referer } } : {}) })
     if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/')) return null
     return dataUrl(Buffer.from(await res.arrayBuffer()))
   } catch (e) {
-    console.error('[proposal-email] satellite photo not read', e)
+    // The name only: the address being photographed is in the request.
+    console.error('[proposal-email] satellite photo not read', e instanceof Error ? e.name : 'error')
     return null
   }
 }
 
-export async function renderProposalPdfBuffer(admin: SupabaseClient, orgId: string, snapshot: ProposalPdfSnapshot): Promise<{ ok: true; pdf: Buffer } | { ok: false; error: string }> {
+export async function renderProposalPdfBuffer(admin: SupabaseClient, orgId: string, snapshot: ProposalPdfSnapshot): Promise<{ ok: true; pdf: Buffer } | { ok: false; error: string; photoFailed?: true }> {
   let refused = false
+  let photoFailed = false
   const data = await inlineProposalImages(snapshot, {
     property: async (url) => {
-      if (url.startsWith('https://maps.googleapis.com/maps/api/staticmap?')) return satellite(url)
+      if (isSatellitePhoto(url)) {
+        const photo = (await satelliteOnce(url)) ?? (await satelliteOnce(url))
+        if (!photo) photoFailed = true
+        return photo
+      }
       const own = url.startsWith('/api/files/object?') ? await ownFile(admin, orgId, url) : null
       if (!own) refused = true
       return own
@@ -69,6 +80,8 @@ export async function renderProposalPdfBuffer(admin: SupabaseClient, orgId: stri
     },
   })
   if (refused) return { ok: false, error: PHOTO_NOT_ATTACHABLE }
+  // Never dropped quietly: the sender is asked, and the record then says it went without one.
+  if (photoFailed) return { ok: false, error: SATELLITE_FAILED, photoFailed: true }
   const [{ renderToBuffer }, { default: ProposalPDFv2 }] = await Promise.all([import('@react-pdf/renderer'), import('@/components/ProposalPDFv2')])
   const pdf = await renderToBuffer(React.createElement(ProposalPDFv2, { data: data as never, theme: snapshot.theme }) as never)
   return { ok: true, pdf }

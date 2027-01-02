@@ -21,7 +21,7 @@ import { loadEmailLogo } from '@/lib/email-logo'
 import { saveCardLinkFor, type QuotePlanResult } from '@/lib/quotes/recurring-plans'
 
 /** `unknown` = the mail server never answered, so it may have gone out. */
-export type SendResult = { ok: true } | { ok: false; error: string; unknown?: boolean }
+export type SendResult = { ok: true } | { ok: false; error: string; unknown?: boolean; /** `error` is the mail server's own words. */ transport?: boolean }
 
 type Attachment = { filename: string; content: Buffer; contentType: string }
 
@@ -39,7 +39,7 @@ async function send(admin: SupabaseClient, orgId: string, to: string, build: (co
   const { html, text } = renderCustomerEmail({ company: id.company, heading: m.heading, paragraphs: m.paragraphs, rows: m.rows, button: m.button, footnote: m.footnote, preheader: m.paragraphs[0] })
   const domain = id.from.address.split('@')[1] ?? 'localhost'
   const out = await emailChannel.send(addr, { subject: m.subject, html, text, sms: '' }, { orgId, from: id.from, replyTo: replyTo || id.company.email || null, messageId: `<quote-${randomUUID()}@${domain}>`, unsubscribeUrl: null, unsubscribePostUrl: null, ...(attachments.length ? { attachments } : {}) })
-  return out.ok ? { ok: true } : { ok: false, error: out.error, ...(out.unknown ? { unknown: true } : {}) }
+  return out.ok ? { ok: true } : { ok: false, error: out.error, transport: true, ...(out.unknown ? { unknown: true } : {}) }
 }
 
 function hi(name: string | null | undefined): string {
