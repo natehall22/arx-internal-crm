@@ -1,5 +1,5 @@
 -- Sisu photos (2026-12-31): one photo per person and one per prize, in a PRIVATE bucket.
--- ADDITIVE. NOT APPLIED (owner approves). Until it runs the app shows no photos and an upload answers "not turned on yet".
+-- ADDITIVE. APPLIED 2027-01-02 (owner approved). Until it runs the app shows no photos and an upload answers "not turned on yet".
 -- It changes no existing row and no existing file. Needs 202612160100_sisu_contests.sql (sisu_store_items).
 -- Undo: supabase/rollbacks/202612311100_sisu_photos_rollback.sql
 BEGIN;
