@@ -773,3 +773,44 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 .medal-gold { background-color: #f2c94c; }
 .medal-silver { background-color: #cfd4da; }
 .medal-bronze { background-color: #e0a36b; }
+
+/* Weather colors: the ONE table (components/weather). Icons carry the color everywhere; only the weather card has the sky behind
+   it. Dark text stays on the sky, and every icon color is 3:1 or better on both ends of it (__tests__/weather-colors.test.ts). */
+:root {
+  --wx-clear-top: #dbecfb;
+  --wx-clear-bottom: #f9fcff;
+  --wx-wet-top: #dce3ec;
+  --wx-wet-bottom: #f8f9fb;
+  --wx-sun: #a35c00;
+  --wx-sun-fill: #ffc933;
+  --wx-cloud: #647181;
+  --wx-rain: #1766c9;
+  --wx-wind: #45566a;
+  --wx-storm: #5538b5;
+  --wx-snow: #25759f;
+}
+:root[data-theme="dark"]:not(:has([data-light-only], .crew-skin)) {
+  --wx-clear-top: #1d3347;
+  --wx-clear-bottom: #1a2427;
+  --wx-wet-top: #29323d;
+  --wx-wet-bottom: #1c2326;
+  --wx-sun: #ffc94d;
+  --wx-sun-fill: #ffb300;
+  --wx-cloud: #a9b5c2;
+  --wx-rain: #72b6ff;
+  --wx-wind: #b4c2d1;
+  --wx-storm: #b8a4ff;
+  --wx-snow: #b5e3f7;
+}
+/* !important: a company look paints its cards with its own `background` shorthand at a higher weight. */
+[data-sky-tint] { background-image: linear-gradient(180deg, var(--wx-clear-top), var(--wx-clear-bottom)) !important; }
+[data-sky-tint="wet"] { background-image: linear-gradient(180deg, var(--wx-wet-top), var(--wx-wet-bottom)) !important; }
+svg[data-sky="sun"], svg[data-sky="partly"] { color: var(--wx-sun); }
+svg[data-sky="sun"] > circle { fill: var(--wx-sun-fill); }
+svg[data-sky="cloud"], svg[data-sky="fog"] { color: var(--wx-cloud); }
+svg[data-sky="rain"] { color: var(--wx-rain); }
+svg[data-sky="storm"] { color: var(--wx-storm); }
+svg[data-sky="snow"] { color: var(--wx-snow); }
+svg[data-sky="wind"] { color: var(--wx-wind); }
+/* Two-tone: the cloud stays gray. It is the last path of the partly icon and the first of rain and snow. */
+svg[data-sky="partly"] > path:last-child, svg[data-sky="rain"] > path:first-child, svg[data-sky="snow"] > path:first-child { stroke: var(--wx-cloud); }
