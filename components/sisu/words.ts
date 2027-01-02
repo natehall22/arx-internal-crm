@@ -1,7 +1,8 @@
 'use client'
 
-import { createContext, useContext } from 'react'
+import { createContext, createElement, useContext, type ReactNode } from 'react'
 
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 
 /**
@@ -22,4 +23,9 @@ export function sisuWords(p: ClientOrgProfile | null): SisuWords {
 }
 export function useSisuWords(): SisuWords {
   return sisuWords(useContext(SisuProfileContext))
+}
+
+/** The company's words for every Sisu page (app/sisu/layout.tsx), its pop-ups and person pages included. */
+export function SisuProfileProvider({ profile, children }: { profile: ClientOrgProfile; children: ReactNode }) {
+  return createElement(SisuProfileContext.Provider, { value: useOrgProfile(profile) }, children)
 }

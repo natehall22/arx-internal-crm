@@ -10,6 +10,7 @@ import type { LeaderboardScope } from '@/lib/dashboard-member-scope'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { loadPersonPhotos } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { fetchPeriodMetricRows, periodRowsBetween } from '@/lib/reporting/period-metrics'
 import { laneForPerson, loadCustomRoleNames, rankReps, type Lane, type RankedRow } from '@/lib/reporting/rankings'
 import { SUB_LOGIN_ROLE } from '@/lib/role-presets'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
@@ -42,7 +43,7 @@ export async function loadPersonBadges(admin: SupabaseClient, orgId: string, use
 /** First places in contests whose result is final, newest first. Cancelled and running contests, and a season's weekly heats, don't count. */
 async function contestWins(admin: SupabaseClient, orgId: string, userId: string): Promise<ContestWin[]> {
   const db = orgDb(admin, orgId)
-  const { data: firsts, error } = await db.from('sisu_contest_entrants').select('contest_id').eq('user_id', userId).eq('place', 1)
+  const { data: firsts, error } = await db.from('sisu_contest_entrants').select('contest_id').eq('user_id', userId).eq('rank', 1).gt('value', 0)
   // Contests not set up yet (or unreadable): no list, never a failed page.
   if (error || !firsts?.length) return []
   const { data } = await db.from('sisu_contests').select('name, ends_at').in('id', (firsts as Array<{ contest_id: string }>).map((f) => f.contest_id)).eq('status', 'settled').is('parent_id', null).order('ends_at', { ascending: false })
@@ -102,14 +103,20 @@ export async function loadPersonPage(
   const locked = open.map((b) => ({ ...b, progress: badgeProgressOf(b, counts) }))
 
   const onBoard = lane !== null || opts.points
-  const boards = onBoard
+  // One read covering all three periods (a week can start before its month), cut per period.
+  const ranges = PERIODS.map(([, timeframe]) => getDateRangeForTimeFrame(timeframe, zone, false))
+  const read = onBoard
+    ? await fetchPeriodMetricRows(admin, { orgId, startIso: new Date(Math.min(...ranges.map((r) => r.start.getTime()))).toISOString(), endIso: new Date(Math.max(...ranges.map((r) => r.end.getTime()))).toISOString() })
+    : null
+  const boards = read
     ? await Promise.all(
-        PERIODS.map(async ([, timeframe]) => {
+        ranges.map(async (period) => {
           const ranked = await rankReps(admin, {
             orgId,
             viewer: { id: viewer.id, role: viewer.role ?? '' },
             scope: opts.scope,
-            period: getDateRangeForTimeFrame(timeframe, zone, false),
+            period,
+            rows: periodRowsBetween(read, period.start.toISOString(), period.end.toISOString()),
             timeZone: zone,
             rankBy: opts.points ? 'points' : null,
             roster: 'competitors',

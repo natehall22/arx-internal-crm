@@ -11,13 +11,13 @@ export function Sweeps({ className = 'top-0 h-72' }: { className?: string }) {
         </linearGradient>
       </defs>
       <g stroke="url(#sisu-sweep)" strokeLinecap="round">
-        <path d="M205 150 C285 128 345 92 420 22" strokeWidth="14" opacity="0.14" />
-        <path d="M225 140 C300 116 355 84 420 30" strokeWidth="3" opacity="0.75" />
-        <path d="M250 142 C312 124 362 100 420 60" strokeWidth="1.2" opacity="0.6" />
-        <path d="M262 112 C316 92 350 68 396 26" strokeWidth="0.8" opacity="0.5" />
-        <path d="M-20 236 C40 214 92 186 168 132" strokeWidth="11" opacity="0.12" />
-        <path d="M-20 224 C44 204 96 178 156 136" strokeWidth="2.4" opacity="0.65" />
-        <path d="M-20 250 C50 230 100 205 148 176" strokeWidth="1" opacity="0.45" />
+        <path d="M205 150 C285 128 345 92 420 22" strokeWidth="21" opacity="0.19" />
+        <path d="M225 140 C300 116 355 84 420 30" strokeWidth="4.5" opacity="1" />
+        <path d="M250 142 C312 124 362 100 420 60" strokeWidth="1.8" opacity="0.81" />
+        <path d="M262 112 C316 92 350 68 396 26" strokeWidth="1.2" opacity="0.68" />
+        <path d="M-20 236 C40 214 92 186 168 132" strokeWidth="16.5" opacity="0.16" />
+        <path d="M-20 224 C44 204 96 178 156 136" strokeWidth="3.6" opacity="0.88" />
+        <path d="M-20 250 C50 230 100 205 148 176" strokeWidth="1.5" opacity="0.61" />
       </g>
     </svg>
   )

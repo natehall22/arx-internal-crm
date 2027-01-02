@@ -32,7 +32,7 @@ function seed(extra: Record<string, unknown[]> = {}) {
         { id: 'c4', org_id: ORG, name: 'A week of a season', status: 'settled', parent_id: 'c1', ends_at: '2026-12-02T00:00:00Z' },
         { id: 'c5', org_id: ORG, name: 'Final two', status: 'settled', parent_id: null, ends_at: '2026-12-20T00:00:00Z' },
       ],
-      sisu_contest_entrants: ['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => ({ id: `e${c}`, org_id: ORG, contest_id: c, user_id: ANN, place: 1 })),
+      sisu_contest_entrants: ['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => ({ id: `e${c}`, org_id: ORG, contest_id: c, user_id: ANN, place: null, rank: 1, value: 3 })),
       leads: [], canvass_knocks: [], rpt_inspection_sets: [], rpt_sits: [], rpt_appointments: [], opportunity_agreements: [],
       rpt_sales: [sale(1, ANN), sale(2, ANN), sale(3, ANN), sale(1, BOB)],
       ...extra,
@@ -70,6 +70,13 @@ it('not on the board yet, and a different role is not compared', async () => {
   expect(owner.periods).toBeNull()
   expect(owner.metric).toBeNull()
   expect(owner.next).toBeNull()
+})
+
+it('another team: the default (team) board has no place for them, the company-wide one a contest asks for does', async () => {
+  mockDb = seed({ users: [{ ...person(ANN, 'sales_rep', 'Ann Lee'), manager_user_id: OWN }, { ...person(BOB, 'sales_rep', 'Bob Ray'), manager_user_id: SET }, person(SET, 'manager', 'Sue Set'), person(OWN, 'manager', 'Ola Own')] })
+  const at = async (scope: 'national' | null) => (await loadPersonPage(mockDb.client as never, ORG, { id: BOB, role: 'sales_rep' }, ANN, { scope, points: false }))!.periods!.month
+  expect(await at(null)).toMatchObject({ place: null, value: 0 })
+  expect(await at('national')).toMatchObject({ place: 1, value: 3 })
 })
 
 it("another company's person, a sub and nobody are all null", async () => {

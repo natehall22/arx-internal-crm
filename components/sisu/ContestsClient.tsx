@@ -46,7 +46,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
   const onPerson = (c: ContestListItem) => {
     const l = c.leader
     if (!l?.userId || !c.metric) return
-    openPerson({ id: l.userId, name: l.name, photo: l.photoUrl, from: { period: null, label: `in ${c.name}`, place: 1, value: l.value, unit: BOARD_UNITS[c.metric] } })
+    openPerson({ id: l.userId, name: l.name, photo: l.photoUrl, scope: 'national', from: { period: null, label: `in ${c.name}`, place: 1, value: l.value, unit: BOARD_UNITS[c.metric] } })
   }
   const [open, setOpen] = useState(false)
   const load = useCallback(async () => {

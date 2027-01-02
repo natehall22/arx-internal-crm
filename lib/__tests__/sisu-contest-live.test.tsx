@@ -18,7 +18,7 @@ import { loadContestBoard, type ContestBoard } from '@/lib/sisu-contests-db'
 import { latestGain } from '@/lib/sisu-live'
 import { BOARD_UNITS } from '@/lib/sisu-look'
 import { agoWords, raceFor } from '@/lib/sisu-race'
-import { loadUnseenWin, markWinSeen, seenWins, WINS_SEEN_KEY } from '@/lib/sisu-wins-db'
+import { loadUnseenWin, markWinSeen, seenWins, winSeenKey } from '@/lib/sisu-wins-db'
 import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
 
 const sales = BOARD_UNITS.sales
@@ -155,7 +155,15 @@ describe('the win screen', () => {
     expect(await load(db, null, viewer, 'org-2')).toBeNull()
     expect(await markWinSeen(db.client, 'org-2', DANA, null, C1)).toBe(false)
     expect(db.tables.users.find((x) => x.id === DANA)!.ui_prefs).toBeNull()
-    expect(WINS_SEEN_KEY).toBe('sisuWinsSeen')
+  })
+
+  it('two devices at once: each keeps the other’s', async () => {
+    const db = world(final, scored([14, 9]))
+    const C2 = 'cccccccc-0000-4000-8000-000000000002'
+    db.tables.sisu_contests.push({ ...db.tables.sisu_contests[0], id: C2 })
+    // Both read the profile before either saved.
+    await Promise.all([markWinSeen(db.client, ORG, DANA, null, C1), markWinSeen(db.client, ORG, DANA, null, C2)])
+    expect(seenWins({ [winSeenKey(C1)]: true, [winSeenKey(C2)]: true, other: 1 })).toEqual([C1, C2])
   })
 
   const board = async (values: [number, number]) => (await load(world(final, scored(values)))) as ContestBoard

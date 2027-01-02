@@ -100,7 +100,7 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
               <li key={w.id}>
                 {/* A team's face is not a person. */}
                 {board.teams ? face(w) : (
-                  <button type="button" aria-label={`Open ${w.name}`} onClick={() => openPerson({ id: w.id, name: w.name, photo: w.photo, from: { period: null, label: `in ${board.name}`, place: 1, value: w.value, unit } })} className="rounded-full">{face(w)}</button>
+                  <button type="button" aria-label={`Open ${w.name}`} onClick={() => openPerson({ id: w.id, name: w.name, photo: w.photo, scope: 'national', from: { period: null, label: `in ${board.name}`, place: 1, value: w.value, unit } })} className="rounded-full">{face(w)}</button>
                 )}
               </li>
             ))}
@@ -111,7 +111,7 @@ export default function WinScreen({ initial }: { /** Harness and tests. */ initi
           ) : null}
           {prize ? (
             <div className="mt-4 flex flex-col items-center gap-2">
-              {board.prize?.imageUrl ? <img src={board.prize.imageUrl} alt="" className="h-40 w-40 rounded-ui object-cover" /> : null}
+              {board.prize?.imageUrl ? <img src={board.prize.imageUrl} alt="" className="sisu-fade h-56 w-56 object-cover" /> : null}
               <p className="break-words text-xl font-semibold">{prize}</p>
             </div>
           ) : null}

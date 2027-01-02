@@ -158,10 +158,10 @@ export function Versus({ sides, unit, onTap }: { sides: Person[]; unit: Unit; on
 // ─── Rows ──────────────────────────────────────────────────────────────────────
 
 /** One line of a board: place, face, name, how far they moved if they did, and the number. */
-export function RankRow({ person, detail, up, onTap, showRank = true, arrow, ring }: { /** A metal ring around the face (second and third). */ ring?: Ring; person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean; /** A chevron, for a row that opens something. */ arrow?: boolean }) {
+export function RankRow({ person, detail, up, onTap, showRank = true, arrow, ring, noRank, unit }: { /** Keeps the rank column, empty. */ noRank?: boolean; /** What the number counts, when it isn't the board's own. */ unit?: string; /** A metal ring around the face (second and third). */ ring?: Ring; person: Person; detail?: ReactNode; up?: number | null; onTap?: () => void; showRank?: boolean; /** A chevron, for a row that opens something. */ arrow?: boolean }) {
   const inner = (
     <>
-      {showRank ? <span className="w-7 shrink-0 text-center text-base font-semibold tabular-nums text-ink">{person.rank}</span> : null}
+      {showRank ? <span className="w-7 shrink-0 text-center text-base font-semibold tabular-nums text-ink">{noRank ? null : person.rank}</span> : null}
       <SisuFace name={person.name} photo={person.photo} ring={ring} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-base font-semibold leading-snug text-ink">{person.isMe ? `${person.name} (you)` : person.name}</span>
@@ -169,7 +169,7 @@ export function RankRow({ person, detail, up, onTap, showRank = true, arrow, rin
         {detail ? <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-ink">{detail}</span> : null}
       </span>
       {up && up > 0 ? <span aria-label={`Up ${up}`} className="shrink-0 text-base font-semibold text-emerald-800">up {up}</span> : null}
-      <span className="shrink-0 text-2xl font-bold tabular-nums text-ink"><CountTo value={person.value} /></span>
+      <span className="shrink-0 text-2xl font-bold tabular-nums text-ink"><CountTo value={person.value} />{unit ? <span className="ml-1 text-sm font-semibold">{unit}</span> : null}</span>
       {arrow ? <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-ink" /> : null}
     </>
   )
@@ -195,8 +195,8 @@ export function NextStep({ lead, rest }: { lead: string; rest: string }) {
 // ─── Prize and winner ──────────────────────────────────────────────────────────
 
 /** A prize's photo edge to edge, or a quiet dark tile with its name. `className` sets the size. */
-export function PrizeArt({ url, name, className, dim }: { url?: string | null; name: string; className: string; dim?: boolean }) {
-  if (url) return <img src={url} alt="" loading="lazy" className={`${className} object-cover ${dim ? 'opacity-50 grayscale' : ''}`} />
+export function PrizeArt({ url, name, className, dim, fade }: { url?: string | null; name: string; className: string; dim?: boolean; /** The photo melts into a dark stage: no square edge. */ fade?: boolean }) {
+  if (url) return <img src={url} alt="" loading="lazy" className={`${className} object-cover ${fade ? 'sisu-fade' : ''} ${dim ? 'opacity-50 grayscale' : ''}`} />
   return (
     <div aria-hidden="true" className={`sisu-panel flex items-center justify-center p-3 text-center ${className}`}>
       <span className="line-clamp-5 break-words text-base font-bold leading-snug">{name}</span>

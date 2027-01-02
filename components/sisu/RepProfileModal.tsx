@@ -83,7 +83,8 @@ export function RepProfileModal({ person, viewerId, onClose }: { person: PersonO
   // The loaded period, else what the opening page knew.
   const known = from && from.period === picked ? from : null
   const unit: Unit | null = period && data?.metric ? BOARD_UNITS[data.metric] : known?.unit ?? null
-  const shown = period ?? known
+  // Never 'Not on the board yet' over a score the opening page already showed.
+  const shown = period && (period.value > 0 || !known?.value) ? period : known
   const words = picked ? PERIOD_TABS.find((p) => p.key === picked)!.words : from?.label ?? ''
   const matchup = period ? period.matchup : known?.matchup ?? null
   const themName = matchup ? firstName(matchup.them.name) : ''

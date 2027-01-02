@@ -1,6 +1,6 @@
 /**
  * The win screen's one question: is there a final contest this person was in whose winner they have not been shown?
- * Seen contests are kept on the person (`users.ui_prefs.sisuWinsSeen`), so it shows once, on whatever they open Sisu
+ * Seen contests are kept on the person (`users.ui_prefs`, one `sisuWinSeen_<contest>` key each), so it shows once, on whatever they open Sisu
  * with. Only results from the last 14 days (the contest list's own window): switching this on replays nothing old.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -10,14 +10,12 @@ import type { ContestActor } from '@/lib/sisu-contest-rules'
 import { orgDb } from '@/lib/supabase/org-db'
 import { setUserPref } from '@/lib/user-prefs'
 
-export const WINS_SEEN_KEY = 'sisuWinsSeen'
+// One key per contest: each save changes only its own key, so two devices at once never lose one another's.
+export const winSeenKey = (contestId: string) => `sisuWinSeen_${contestId}`
 const RECENT_MS = 14 * 86_400_000
-const KEEP = 60
 
-export const seenWins = (uiPrefs: unknown): string[] => {
-  const v = (uiPrefs as Record<string, unknown> | null | undefined)?.[WINS_SEEN_KEY]
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-}
+export const seenWins = (uiPrefs: unknown): string[] =>
+  Object.keys((uiPrefs as Record<string, unknown> | null | undefined) ?? {}).flatMap((k) => (k.startsWith(winSeenKey('')) ? [k.slice(winSeenKey('').length)] : []))
 
 /** The newest unseen final result with a winner, or null. A failed read is null: no screen is better than a wrong one. */
 export async function loadUnseenWin(admin: SupabaseClient, orgId: string, viewer: ContestActor, uiPrefs: unknown, now = new Date()): Promise<ContestBoard | null> {
@@ -42,6 +40,5 @@ export async function loadUnseenWin(admin: SupabaseClient, orgId: string, viewer
 export async function markWinSeen(admin: SupabaseClient, orgId: string, userId: string, uiPrefs: unknown, contestId: string): Promise<boolean> {
   const { data, error } = await orgDb(admin, orgId).from('sisu_contests').select('id').eq('id', contestId).eq('status', 'settled').maybeSingle()
   if (error || !data) return false
-  const next = [...seenWins(uiPrefs).filter((x) => x !== contestId), contestId].slice(-KEEP)
-  return (await setUserPref(admin, { userId, orgId }, WINS_SEEN_KEY, next)).ok
+  return (await setUserPref(admin, { userId, orgId }, winSeenKey(contestId), true)).ok
 }

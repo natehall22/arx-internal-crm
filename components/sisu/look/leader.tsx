@@ -8,6 +8,11 @@ import { Sweeps } from '@/components/sisu/look/sweeps'
 import { CountTo } from '@/components/ui/count-to'
 import { shortName, unitWord, type Unit } from '@/lib/sisu-look'
 
+const STAGE_MAX = 4
+
+/** Who stands on the stage (first place with a count, as many as it draws). Everyone else, tied or not, stays in the list. */
+export const onTop = <T extends { rank: number }>(rows: readonly T[], value: (row: T) => number): T[] => rows.filter((r) => r.rank === 1 && value(r) > 0).slice(0, STAGE_MAX)
+
 export function LeaderHero({ leaders, margin, unit, onTap, top }: { /** Everyone in first place (a tie shows them all). Empty = only `top`. */ leaders: Person[]; /** Lead over the next person; null = nobody behind. */ margin: number | null; unit: Unit; onTap?: (id: string) => void; /** Tabs or a title above the leader. */ top?: ReactNode }) {
   const tie = leaders.length > 1
   return (
@@ -15,10 +20,10 @@ export function LeaderHero({ leaders, margin, unit, onTap, top }: { /** Everyone
       {top}
       {leaders.length ? (
         <div className="relative isolate flex w-full flex-col items-center pt-5">
-          <Sweeps className="top-0 h-full" />
-          <span aria-hidden="true" className="sisu-zero-one">01</span>
+          <Sweeps className="!-left-3 top-0 h-full !w-[calc(100%+1.5rem)]" />
+          {tie ? null : <span aria-hidden="true" className="sisu-zero-one">01</span>}
           <ul className="flex flex-wrap items-start justify-center gap-4">
-            {leaders.slice(0, 4).map((p) => {
+            {leaders.slice(0, STAGE_MAX).map((p) => {
               const inner = (
                 <>
                   <span className="sisu-brushed rounded-full"><SisuFace name={p.name} photo={p.photo} size={tie ? 'lg' : 'hero'} /></span>

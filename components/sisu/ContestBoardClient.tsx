@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { LeaderHero } from '@/components/sisu/look/leader'
+import { LeaderHero, onTop } from '@/components/sisu/look/leader'
 import { Countdown, Hero, HeroPill, NextStep, PrizePanel, RankRow, SisuFace, ringFor, Versus, WinnerPanel, sisuCard, type Person } from '@/components/sisu/look/pieces'
 import { LiveLine, YourRace } from '@/components/sisu/look/race'
 import { usePersonPage } from '@/components/sisu/RepProfileModal'
@@ -94,6 +94,8 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
     if (!r) return
     const meId = board.rows.find((x) => x.isMe)?.userId ?? ''
     openPerson({
+      // A contest crosses teams, so places come from the company-wide board.
+      scope: 'national',
       id,
       name: r.name,
       photo: r.photoUrl,
@@ -117,7 +119,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   )
 }
 
-const leadersOf = (board: ContestBoard) => board.rows.filter((r) => r.rank === 1 && r.value > 0)
+const leadersOf = (board: ContestBoard) => onTop(board.rows, (r) => r.value)
 /** The dark stage: a live race between people, with a number on the board. Teams and rep vs rep keep their two sides. */
 const onStage = (board: ContestBoard, phase: ContestPhase) => phase === 'live' && !board.teams && board.rows.length > 2 && leadersOf(board).length > 0
 
@@ -215,9 +217,9 @@ function Board({ board, phase, onCancel, onPerson }: { board: ContestBoard; phas
   const duel = !teams && board.rows.length === 2 && !finished
   // The leaders are on the stage above; nobody else is crowned here.
   const stage = onStage(board, phase)
-  const onTop = new Set(stage ? leadersOf(board).slice(0, 4).map((r) => r.userId) : [])
+  const staged = new Set(stage ? leadersOf(board).map((r) => r.userId) : [])
   const winnerIds = new Set(finished && !teams ? contestResult(board).winners.map((w) => w.id) : [])
-  const rest = duel ? [] : board.rows.filter((r) => !onTop.has(r.userId) && !winnerIds.has(r.userId))
+  const rest = duel ? [] : board.rows.filter((r) => !staged.has(r.userId) && !winnerIds.has(r.userId))
 
   const standings = board.rows.length > 0 && phase !== 'cancelled'
   const listTitle = <h2 className="px-4 pt-3 text-lg font-bold text-ink">Standings</h2>

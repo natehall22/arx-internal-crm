@@ -148,9 +148,15 @@ export async function fetchPeriodMetricRows(
 
 /** The same rows cut to what had happened before `cutoffIso` (rank "as of this morning" for movement). */
 export function periodRowsBefore(rows: PeriodMetricRows, cutoffIso: string): PeriodMetricRows {
-  const cut = Date.parse(cutoffIso)
-  const before = <T extends { at: string }>(list: T[]) => list.filter((r) => Date.parse(r.at) < cut)
-  return { doors: before(rows.doors), sets: before(rows.sets), sits: before(rows.sits), sales: before(rows.sales), calendar: before(rows.calendar) }
+  return periodRowsBetween(rows, null, cutoffIso)
+}
+
+/** Rows of a wider read cut to one period: from `startIso` (null = all) up to, not including, `endIso`. */
+export function periodRowsBetween(rows: PeriodMetricRows, startIso: string | null, endIso: string): PeriodMetricRows {
+  const from = startIso ? Date.parse(startIso) : -Infinity
+  const to = Date.parse(endIso)
+  const cut = <T extends { at: string }>(list: T[]) => list.filter((r) => Date.parse(r.at) >= from && Date.parse(r.at) < to)
+  return { doors: cut(rows.doors), sets: cut(rows.sets), sits: cut(rows.sits), sales: cut(rows.sales), calendar: cut(rows.calendar) }
 }
 
 export function countContacts(doors: PeriodMetricRows['doors'], contactDispositionIdSet: Set<string>): number {

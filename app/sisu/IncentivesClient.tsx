@@ -16,7 +16,7 @@ import { BOARD_UNITS, firstName, nextStep, shortName } from '@/lib/sisu-look'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { BadgeBox, BadgeMedal, EarnedTrophyBadge } from '@/components/sisu/badges'
-import { LeaderHero } from '@/components/sisu/look/leader'
+import { LeaderHero, onTop } from '@/components/sisu/look/leader'
 import { usePersonPage } from '@/components/sisu/RepProfileModal'
 import { SisuProfileContext, useSisuWords } from '@/components/sisu/words'
 import { badgeCriteriaHint, badgeProgressOf, matchup } from '@/lib/sisu-badges'
@@ -849,7 +849,7 @@ export function LeaderboardSection({
   // `previous_rank` (rank before the movement window, lib/reporting/rankings.ts). Only the rows drawn take part (the neighborhood).
   const listRef = useRef<HTMLElement | null>(null)
   // First place stands in the panel above the list; it is not repeated in it.
-  const leaders = rows.filter((r) => r.rank === 1 && r.primary_metric > 0)
+  const leaders = onTop(rows, (r) => r.primary_metric)
   const listRows = neighborhoodRows.filter((r) => !leaders.includes(r))
   const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? listRows : []
   const startOrder = previousRankOrder(shownRows.map((e) => ({ id: e.user_id, previous_rank: e.previous_rank })))
@@ -984,9 +984,12 @@ export function LeaderboardSection({
             {step ? <NextStep lead={climbed > 0 && step.lead ? `${step.lead.replace(/\.$/, '')}, up ${climbed}.` : step.lead} rest={step.rest} /> : null}
             {listRows.length ? (
               <ol aria-label="Standings" className="sisu-cream keep-light rounded-t-3xl rounded-b-card px-2 py-1 shadow-card">
-                {listRows.map((entry) => (
-                  <RankRow key={entry.user_id} person={{ ...asPerson(entry), name: shortName(entry.full_name) }} onTap={() => open(entry.user_id)} arrow />
-                ))}
+                {listRows.map((entry) => {
+                  // Nobody is placed at 0; a week of knocking with nothing else yet shows the doors.
+                  const none = entry.primary_metric <= 0
+                  const doors = none && !byPoints ? entry.doors_knocked : 0
+                  return <RankRow key={entry.user_id} person={{ ...asPerson(entry), name: shortName(entry.full_name), ...(doors ? { value: doors } : {}) }} noRank={none} unit={doors ? (doors === 1 ? 'door' : 'doors') : undefined} onTap={() => open(entry.user_id)} arrow />
+                })}
               </ol>
             ) : null}
             {currentUserEntry != null && rows.length > neighborhoodRows.length && (

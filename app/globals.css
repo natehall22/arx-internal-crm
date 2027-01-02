@@ -827,6 +827,7 @@ html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
    accent, warm cream underneath, gold on what is chosen. */
 .sisu-panel.sisu-deep { background: radial-gradient(110% 55% at 50% 22%, color-mix(in srgb, var(--sisu-base) 62%, #000) 0%, transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--sisu-base) 46%, #000), color-mix(in srgb, var(--sisu-base) 30%, #000)); }
 .sisu-sweeps { color: var(--sisu-accent); }
+.sisu-fade { -webkit-mask-image: radial-gradient(closest-side, #000 58%, transparent 100%); mask-image: radial-gradient(closest-side, #000 58%, transparent 100%); }
 .sisu-cream { --sisu-base: var(--theme-sisu-dark, #23292c); background: #faf6ee; color: #141a2b; }
 /* Big accent numbers in a light metal; the solid accent is what shows where clipping is not supported. */
 .sisu-gold-num { color: var(--sisu-accent); }

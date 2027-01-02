@@ -128,7 +128,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
     <div className="space-y-4">
       <div>
       <section ref={mineRef} aria-label="My prize" className="sisu-panel sisu-deep relative isolate scroll-mt-4 overflow-hidden rounded-card p-4 pb-8 shadow-card sm:p-8 sm:pb-10">
-        <Sweeps className="top-10 h-80" />
+        <Sweeps className="top-32 h-80" />
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-lg font-semibold">Prize store</h1> {/* ui-ok: the title sits on the dark panel, where PageHeader cannot go */}
           {data.canEditItems ? (
@@ -225,7 +225,7 @@ function MyPrize({ it, have, sending, onRequest }: { it: StoreItem; have: number
     <>
       <p className="mt-4 text-3xl font-extrabold tracking-tight">My prize</p>
       <h2 className="sisu-gold-num max-w-full break-words text-4xl font-extrabold leading-tight tracking-tight">{it.name}</h2>
-      <PrizeArt url={it.image_url} name={it.name} dim={out} className="mt-4 aspect-square w-full max-w-[17rem] rounded-card" />
+      <PrizeArt url={it.image_url} name={it.name} dim={out} fade className="mt-4 aspect-square w-full max-w-[17rem] rounded-card" />
       <div className="mt-4 w-full">
         <p className="text-left text-xl font-semibold">
           <span className="sisu-gold-num text-4xl font-extrabold tabular-nums"><CountTo value={Math.min(have, it.points)} /></span> of {pts(it.points)} points
