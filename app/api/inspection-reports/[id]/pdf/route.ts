@@ -3,7 +3,7 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
-import { pdfVersionFolder, type ReportDoc, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS, stampLeftOut } from '@/lib/inspection-report/types'
+import { pdfVersionFolder, type ReportDoc, REPORT_BUCKET, REPORT_EDIT_ROLES, REPORT_PHOTO_RETENTION_DAYS, stampLeftOut, bodyPhotoIds } from '@/lib/inspection-report/types'
 import { authErrorResponse, assertRepCanAccessReport, fetchReportForOrg, opportunityAccessResponse } from '@/lib/inspection-report/server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
@@ -126,8 +126,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       // report, never the photo rows (uploads may still be running).
       if (oldPath && oldPath !== path) {
         const saved = (report.doc ?? {}) as Partial<ReportDoc>
-        const cover = saved.cover?.heroPhotoId
-        const placed = (saved.sections ?? []).flatMap((s) => s?.photoIds ?? []).filter((id) => id !== cover).length
+        const placed = bodyPhotoIds(saved).length
         if ((photoCount ?? 0) < placed) {
           await admin.storage.from(REPORT_BUCKET).remove([path]) // the refused file; the saved one is untouched
           return NextResponse.json(

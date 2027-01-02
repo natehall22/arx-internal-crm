@@ -77,6 +77,9 @@ export function countLine(c: { total: number; sorted: number; left: number }): s
 
 /** Move photos to a side (by section id) or back to "To sort". They go to the end, oldest first. */
 export function moveTo(doc: ReportDoc, ids: readonly string[], target: string): ReportDoc {
+  // only what the report still holds: an Undo must not bring back a photo deleted since
+  const held = new Set(allPhotoIds(doc))
+  ids = ids.filter((id) => held.has(id))
   const moving = new Set(ids)
   if (!moving.size || (target !== TO_SORT && !doc.sections.some((s) => s.id === target))) return doc
   const here = target === TO_SORT ? doc.unsorted : doc.sections.find((s) => s.id === target)!.photoIds

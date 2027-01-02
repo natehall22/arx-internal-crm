@@ -147,3 +147,9 @@ it('photos left out of a new PDF are noted against its time, and the saved versi
   expect(saved.doc.addedAfterPdf).toEqual({ lost: generated_at })
   expect(saved.doc_updated_at).toBe(SAVED)
 })
+
+it('a rebuild of a compact report must hold the cover photo too, where it sits on a side', async () => {
+  seed({ pdf_generated_at: day(2), doc: doc(['p1', 'hero', 'p2'], { layout: 'compact', cover: { heroPhotoId: 'hero' } }) })
+  expect((await finalize(2)).status).toBe(409)
+  expect((await finalize(3)).status).toBe(200)
+})

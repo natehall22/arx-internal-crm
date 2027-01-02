@@ -304,6 +304,32 @@ function drawPhotoPage(
   }
 }
 
+/** Words longer than this many lines give their photo a page to itself. */
+const PAIR_LINES = 6
+
+type Shot = { img: PDFImage; index: number; caption: string }
+
+/** Two photos stacked, each with its own words; the side is named once, in the header. */
+function drawPairPage(page: PDFPage, doc: ReportDoc, pair: Shot[], section: ReportSection, total: number, pageNum: number, fonts: Fonts) {
+  page.drawRectangle({ x: 0, y: 0, width: PW, height: PH, color: C.white })
+  drawInnerHeader(page, doc, section.headerLabel, fonts)
+  drawInnerFooter(page, doc, pageNum, fonts)
+  const TOP = 722, SLOT = 324, MAXW = 504
+  pair.forEach((p, i) => {
+    const lines = p.caption.trim() ? wrapText(p.caption.trim(), fonts.reg, 10.5, MAXW - 40) : []
+    const maxH = SLOT - 16 - lines.length * 14
+    const scale = Math.min(MAXW / p.img.width, maxH / p.img.height)
+    const w = p.img.width * scale
+    const h = p.img.height * scale
+    const top = TOP - i * SLOT
+    const x = 306 - w / 2
+    page.drawImage(p.img, { x, y: top - h, width: w, height: h })
+    page.drawRectangle({ x, y: top - 21, width: 96, height: 21, color: C.charcoal })
+    page.drawText(`PHOTO ${p.index} / ${total}`, { x: x + 10, y: top - 14, size: 9, font: fonts.bold, color: C.cream })
+    lines.forEach((ln, n) => drawCentered(page, ln, top - h - 14 - n * 14, fonts.reg, 10.5, C.body))
+  })
+}
+
 /** The other photos, three across, each with its number, side and words (a row is as tall as its longest words). */
 function drawAppendix(
   doc: PDFDocument,
@@ -702,17 +728,26 @@ export async function buildReportPdf(opts: BuildPdfOptions): Promise<Uint8Array>
       pageNo++
       drawDivider(dividerPage, rdoc, s, sectionCount, fonts)
     }
+    const full: Shot[] = []
     for (const pid of sectionIds) {
       const img = await getEmbed(pid)
       if (!img) continue
-      if (small(pid)) {
-        appendix.push({ img, section: s.dividerTitle, caption: rdoc.captions[pid] || '' })
-        continue
-      }
-      globalIndex++
-      pageNo++
+      const caption = rdoc.captions[pid] || ''
+      if (small(pid)) appendix.push({ img, section: s.dividerTitle, caption })
+      else full.push({ img, index: ++globalIndex, caption })
+    }
+    // Older reports: one to a page. Compact: two, unless the words need the room.
+    const fits = (p: Shot | undefined) => !!p && wrapText(p.caption.trim(), fonts.reg, 10.5, 464).length <= PAIR_LINES
+    for (let i = 0; i < full.length; ) {
       const pg = doc.addPage([PW, PH])
-      drawPhotoPage(pg, rdoc, img, s, globalIndex, total, rdoc.captions[pid] || '', pageNo, fonts)
+      pageNo++
+      if (compact && fits(full[i]) && fits(full[i + 1])) {
+        drawPairPage(pg, rdoc, full.slice(i, i + 2), s, total, pageNo, fonts)
+        i += 2
+      } else {
+        drawPhotoPage(pg, rdoc, full[i].img, s, full[i].index, total, full[i].caption, pageNo, fonts)
+        i += 1
+      }
     }
   }
 

@@ -63,7 +63,7 @@ export function FileDropZone({
   const [refused, setRefused] = React.useState<string | null>(null)
 
   const take = (list: FileList | null | undefined) => {
-    const dropped = list ? Array.from(list).filter((f) => f.size > 0) : []
+    const dropped = list ? Array.from(list).filter((f) => callerChecks || f.size > 0) : [] // a caller that checks is told of empty files too
     // The picker already limits by `accept`; a drop does not, so the same rule is applied here.
     const fits = (f: File) => callerChecks || accepts(accept, f) || (converts && accepts('image/*', f))
     const files = dropped.filter(fits)

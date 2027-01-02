@@ -31,5 +31,9 @@ export function reportColors(settings: unknown, original: boolean | undefined): 
   if (original) return ORIGINAL_COLORS
   let dark = paperColorOf(settings)
   for (let i = 0; i < 20 && contrast(dark, '#ffffff') < 7; i++) dark = mix(dark, '#000000', 0.12)
-  return { dark, box: mix(dark, '#ffffff', 0.1), accent: mix(dark, '#ffffff', 0.72), cream: '#ffffff', fill: mix(dark, '#ffffff', 0.93), accentInk: dark, button: dark, buttonInk: '#ffffff', frame: mix(dark, '#000000', 0.35), onFrame: '#ffffff' }
+  const box = mix(dark, '#ffffff', 0.1)
+  let accent = mix(dark, '#ffffff', 0.72)
+  // lightened until it reads on the band and on the cover panel
+  for (let lift = 0.76; lift <= 1 && contrast(accent, box) < 4.5; lift += 0.04) accent = mix(dark, '#ffffff', lift)
+  return { dark, box, accent, cream: '#ffffff', fill: mix(dark, '#ffffff', 0.93), accentInk: dark, button: dark, buttonInk: '#ffffff', frame: mix(dark, '#000000', 0.35), onFrame: '#ffffff' }
 }

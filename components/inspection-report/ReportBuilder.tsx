@@ -13,7 +13,7 @@ import ReportDetails from '@/components/inspection-report/ReportDetails'
 import SendSheet from '@/components/inspection-report/SendSheet'
 import WordsSheet from '@/components/inspection-report/WordsSheet'
 import PhotoLightbox from '@/components/PhotoLightbox'
-import { Button, Card, FileDropZone, toast as notify } from '@/components/ui'
+import { Button, Card, FileDropZone, toast } from '@/components/ui'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -30,7 +30,7 @@ import { buildReportPdf, orderedPhotoIds, PDF_SIZE_TARGET, PDF_TIERS } from '@/l
 import { listPendingPhotos, removePendingPhoto, stashPendingPhoto, uploadReportPhoto } from '@/lib/inspection-report/pending-store'
 import { lookAlikes } from '@/lib/inspection-report/photo-flags'
 import { addWords, allPhotoIds, countLine, groupByTime, moveTo, nudge, photoCounts, removePhotos, rotate, setStar, TO_SORT } from '@/lib/inspection-report/sorting'
-import { goneFromReport, neverInPdf, ReportDoc, ReportSection, reportSlug, stampLeftOut } from '@/lib/inspection-report/types'
+import { bodyPhotoIds, goneFromReport, neverInPdf, ReportDoc, ReportSection, reportSlug, stampLeftOut } from '@/lib/inspection-report/types'
 import { todayYmd } from '@/lib/timezone'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 
@@ -52,6 +52,9 @@ interface Props {
   /** The PDF's colors (lib/inspection-report/colors); absent = the original company's. */
   colors?: ReportColors
 }
+
+/** Notices sit above the bottom bar (app/globals.css), never over the header and its count. */
+const notify = (message: string) => toast(message, { position: 'bottom-center' })
 
 /** "LEFT SIDE" reads as "Left" on a button. */
 const sideName = (title: string) => {
@@ -128,9 +131,14 @@ export default function ReportBuilder(props: Props) {
         },
         onState: setSaveState,
         onConflict: () => {
+          // a reload now would drop the photos not read yet; what is typed meanwhile is kept on the phone
+          if (unreadCount.current) {
+            reloadAfterReading.current = true
+            notify('This report was changed on another device. It reloads once your photos are read.')
+            return
+          }
           notify('This report was changed on another device. Reloading to pick up the latest version.')
-          leavingRef.current = true
-          window.location.reload()
+          reload()
         },
         persist: (draft) => writeDraft(draftKey, draft),
       },
@@ -138,6 +146,12 @@ export default function ReportBuilder(props: Props) {
     )
   )
   const leavingRef = useRef(false)
+  const unreadCount = useRef(0) // picked and not yet held anywhere but in this page
+  const reloadAfterReading = useRef(false)
+  const reload = () => {
+    leavingRef.current = true
+    window.location.reload()
+  }
 
   const updateDoc = useCallback(
     (fn: (d: ReportDoc) => ReportDoc) => {
@@ -283,7 +297,7 @@ export default function ReportBuilder(props: Props) {
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       const uploading = Object.values(photosRef.current).some((p) => !p.uploaded)
-      if (!leavingRef.current && (uploading || saveStateRef.current !== 'saved')) {
+      if (!leavingRef.current && (unreadCount.current || uploading || saveStateRef.current !== 'saved')) {
         e.preventDefault()
         e.returnValue = ''
       }
@@ -293,6 +307,7 @@ export default function ReportBuilder(props: Props) {
   }, [])
 
   // ---------------- adding ----------------
+  const cameraRef = useRef<HTMLInputElement>(null)
   const [reading, setReading] = useState({ done: 0, total: 0 })
   const [unread, setUnread] = useState<string[]>([])
   const addChain = useRef<Promise<void>>(Promise.resolve())
@@ -301,15 +316,17 @@ export default function ReportBuilder(props: Props) {
     (fileList: FileList | File[] | null, target: string) => {
       const files = fileList ? Array.from(fileList) : []
       if (!files.length) return
+      unreadCount.current += files.length
       setReading((r) => ({ done: r.done, total: r.total + files.length }))
       // one at a time, also across two adds: several 12 MP pictures decoded at once crash old phones
       addChain.current = addChain.current.then(async () => {
         for (const f of files) {
           try {
+            if (!f.size) throw new Error('empty file')
             const r = await processFile(f)
             const id = crypto.randomUUID()
             bytesRef.current.set(id, r.bytes)
-            void stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
+            await stashPendingPhoto(props.reportId, id, r.bytes, r.width, r.height) // crash safety until upload confirms
             const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: 'image/jpeg' }))
             setAll({ ...photosRef.current, [id]: { id, url, width: r.width, height: r.height, uploaded: false, failed: false } })
             updateDoc((d) => {
@@ -330,6 +347,7 @@ export default function ReportBuilder(props: Props) {
             setUnread((u) => [...u, f.name])
           }
           setReading((r) => (r.done + 1 >= r.total ? { done: 0, total: 0 } : { ...r, done: r.done + 1 }))
+          if (!--unreadCount.current && reloadAfterReading.current) reload()
         }
       })
     },
@@ -633,6 +651,7 @@ export default function ReportBuilder(props: Props) {
   const everywhere = [...order, ...allPhotoIds(doc).filter((id) => has(id) && !order.includes(id))]
   const numberOf = new Map(everywhere.map((id, i) => [id, i + 1]))
   const picked = everywhere.filter((id) => selected.has(id))
+  const starredPlaced = bodyPhotoIds(doc).filter((id) => has(id) && starred.has(id)).length
   const twins = lookAlikes(everywhere, doc.flags)
   const soft = everywhere.filter((id) => doc.flags?.[id]?.soft)
   const sectionOf = (id: string) => doc.sections.find((s) => s.photoIds.includes(id))
@@ -780,10 +799,10 @@ export default function ReportBuilder(props: Props) {
   const viewerFooter = (entry: { id: string }) => {
     const side = sectionOf(entry.id)
     const caption = doc.captions[entry.id] || ''
-    const btn = 'flex min-h-tap shrink-0 items-center gap-1.5 whitespace-nowrap rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink'
+    const btn = 'flex min-h-tap shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ui border border-gray-400 bg-white px-3 text-ui-base font-semibold text-ink'
     return (
       <div className="space-y-2 rounded-ui bg-white p-2 text-ink">
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="grid grid-cols-3 gap-2 sm:flex">
           <button type="button" aria-pressed={starred.has(entry.id)} onClick={() => star([entry.id], !starred.has(entry.id))} className={cn(btn, starred.has(entry.id) && '!bg-amber-300')}>
             <StarIcon filled={starred.has(entry.id)} />
             {starred.has(entry.id) ? 'Starred' : 'Star'}
@@ -830,12 +849,12 @@ export default function ReportBuilder(props: Props) {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 overflow-x-auto">
-          <span className="shrink-0 text-ui-sm font-semibold">{side ? sideName(side.dividerTitle) : 'To sort'}. Move to</span>
+        <div className="grid grid-cols-4 items-center gap-2 sm:flex">
+          <span className="col-span-full shrink-0 text-ui-sm font-semibold">{side ? sideName(side.dividerTitle) : 'To sort'}. Move to</span>
           {doc.sections
             .filter((s) => s !== side)
             .map((s) => (
-              <button key={s.id} type="button" onClick={() => move([entry.id], s.id)} className={btn}>
+              <button key={s.id} type="button" onClick={() => move([entry.id], s.id)} className={cn(btn, '!px-1')}>
                 {sideName(s.dividerTitle)}
               </button>
             ))}
@@ -860,11 +879,23 @@ export default function ReportBuilder(props: Props) {
   const grid = (ids: string[], starButton: boolean, cols: string): ReactNode => <div className={cn('grid grid-cols-3 gap-1.5', cols)}>{ids.map((id) => tile(id, starButton))}</div>
 
   return (
-    <div data-light-only className={cn('min-h-screen bg-theme-page text-ink', picked.length ? 'pb-80' : 'pb-44')}>
+    <div data-light-only data-report-builder className={cn('min-h-screen bg-theme-page text-ink', picked.length ? 'pb-80' : 'pb-44')}>
       <header className="sticky top-0 z-30 border-b border-surface-line bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-2">
           <div className="flex items-center gap-3">
-            <a href={`/opportunities/${props.opportunityId}`} className="flex min-h-tap shrink-0 items-center rounded-ui border border-gray-400 px-3 text-ui-base font-semibold text-ink">
+            <a
+              href={`/opportunities/${props.opportunityId}`}
+              onClick={(e) => {
+                if (!unreadCount.current) return
+                e.preventDefault()
+                const href = e.currentTarget.href
+                void confirmDialog({ title: `${unreadCount.current} photos are still being read. Leave and lose them?`, destructive: true }).then((ok) => {
+                  if (!ok) return
+                  leavingRef.current = true
+                  window.location.assign(href)
+                })
+              }}
+              className="flex min-h-tap shrink-0 items-center rounded-ui border border-gray-400 px-3 text-ui-base font-semibold text-ink">
               ‹ Back
             </a>
             <div className="min-w-0 flex-1">
@@ -878,7 +909,7 @@ export default function ReportBuilder(props: Props) {
             </p>
           </div>
           <p className="mt-2 text-ui-lg font-bold text-ink" data-testid="photo-count">
-            {countLine(counts)}
+            {reading.total ? `${counts.total ? `${countLine(counts)} · ` : ''}reading ${reading.total - reading.done} more` : countLine(counts)}
           </p>
           {counts.total ? (
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar */}
@@ -936,7 +967,7 @@ export default function ReportBuilder(props: Props) {
         ) : null}
         {unread.length ? (
           <div role="alert" className="rounded-ui border border-red-300 bg-red-50 p-3 text-ui-base font-medium text-ink">
-            {unread.length} photo{unread.length > 1 ? 's' : ''} could not be read and {unread.length > 1 ? 'are' : 'is'} not in this report: {unread.join(', ')}. Add {unread.length > 1 ? 'them' : 'it'} again.
+            {unread.length} photo{unread.length > 1 ? 's' : ''} could not be read (or {unread.length > 1 ? 'were' : 'was'} empty) and {unread.length > 1 ? 'are' : 'is'} not in this report: {unread.join(', ')}. Add {unread.length > 1 ? 'them' : 'it'} again.
             <Button variant="secondary" size="sm" className="mt-2 block" onClick={() => setUnread([])}>
               OK
             </Button>
@@ -972,10 +1003,26 @@ export default function ReportBuilder(props: Props) {
               callerChecks
               accept="image/*,.heic,.heif"
               label="Add photos"
-              hint="Pick them all at once, or drag them here"
+              hint="Pick them all at once"
               onFiles={(files) => addFiles(files, TO_SORT)}
               className="[&>button]:!border-theme-accent [&>button]:!bg-surface"
             />
+            <p className="hidden text-center text-ui-sm text-ink [@media(pointer:fine)]:block">Or drag them here.</p>
+            <input
+              ref={cameraRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              aria-label="Camera"
+              onChange={(e) => {
+                addFiles(e.target.files, TO_SORT)
+                e.target.value = ''
+              }}
+            />
+            <Button variant="secondary" className="w-full [@media(pointer:fine)]:hidden" onClick={() => cameraRef.current?.click()}>
+              Take a photo
+            </Button>
 
             {counts.total ? (
               <Card className={cn('p-3', over === TO_SORT && 'ring-4 ring-accent')} {...dropOn(TO_SORT)}>
@@ -1004,7 +1051,7 @@ export default function ReportBuilder(props: Props) {
             {counts.total ? (
               <Card className="p-3">
                 <p className="text-ui-base font-semibold text-ink" data-testid="page-split">
-                  {starred.size && counts.appendix + counts.fullPages
+                  {starredPlaced
                     ? `${counts.fullPages} starred get a full page · ${counts.appendix} in the small-photo appendix`
                     : 'No stars yet: every sorted photo gets a full page. Star the best ones and the rest go in a small-photo appendix.'}
                 </p>
@@ -1101,19 +1148,22 @@ export default function ReportBuilder(props: Props) {
           ) : null}
           {picked.length ? (
             <>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-ui-lg font-bold text-ink">{picked.length} selected</span>
-                <Button variant="ghost" size="sm" onClick={clear}>
-                  Clear
-                </Button>
+              <div className="flex gap-2 overflow-x-auto" data-testid="selection-sides">
+                {doc.sections.map((sec) => (
+                  <Button key={sec.id} variant="secondary" className="shrink-0" onClick={() => move(picked, sec.id)}>
+                    {sideName(sec.dividerTitle)}
+                  </Button>
+                ))}
               </div>
-              {sideButtons((id) => move(picked, id))}
-              <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                <Button onClick={() => (star(picked, !picked.every((id) => starred.has(id))), clear())}>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+                <Button variant="ghost" className="!px-2" onClick={clear} aria-label={`Clear ${picked.length} selected`}>
+                  Clear {picked.length}
+                </Button>
+                <Button className="!px-2" onClick={() => (star(picked, !picked.every((id) => starred.has(id))), clear())}>
                   <StarIcon filled={picked.every((id) => starred.has(id))} />
                   {picked.every((id) => starred.has(id)) ? 'Unstar' : 'Star'}
                 </Button>
-                <Button onClick={() => setWordsFor(picked)}>Add words</Button>
+                <Button className="!px-2" onClick={() => setWordsFor(picked)}>Add words</Button>
                 <MoreMenu
                   items={[
                     { key: 'rotate', label: 'Rotate', onSelect: () => updateDoc((d) => rotate(d, picked)) },
@@ -1181,7 +1231,7 @@ export default function ReportBuilder(props: Props) {
         index={viewerIndex < 0 ? 0 : viewerIndex}
         onClose={() => setViewerPid(null)}
         onIndexChange={(i) => setViewerPid(viewerEntries[i]?.id ?? null)}
-        imageMaxHeight="42dvh"
+        imageMaxHeight="max(30dvh, calc(100dvh - 440px))"
         footer={viewerFooter}
       />
     </div>

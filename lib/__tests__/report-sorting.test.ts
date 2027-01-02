@@ -50,7 +50,9 @@ it('starred photos get a page each and the rest share appendix pages', async () 
   const all = await pages(sorted)
   const starred = setStar(sorted, ids.slice(0, 6), true)
   expect(photoCounts(starred)).toMatchObject({ fullPages: 6, appendix: 72 })
-  expect(all - (await pages(starred))).toBe(72 - 6) // 72 pages become 6 of twelve small photos
+  expect(all).toBe(2 + 39) // cover, summary, two to a page
+  expect(await pages(starred)).toBe(2 + 3 + 6) // six starred on three pages, 72 small on six
+  expect(await pages({ ...setStar(sorted, ids.slice(0, 3), true), captions: { p0: 'word '.repeat(200) } })).toBe(2 + 2 + 7) // long words: a page alone
 })
 
 it('the nightly cleanup counts appendix photos, and keeps the cover original', () => {
@@ -76,4 +78,9 @@ it('the original company keeps its colors; another company gets its own, dark en
   for (const color of Object.values(other)) expect(Object.values(ORIGINAL_COLORS)).not.toContain(color.toLowerCase() === '#ffffff' ? '' : color)
   expect(contrast(other.button, other.buttonInk)).toBeGreaterThanOrEqual(7)
   expect(contrast(other.dark, other.accent)).toBeGreaterThanOrEqual(4.5)
+})
+
+it('an Undo never brings a deleted photo back', () => {
+  const d = removePhotos(moveTo(waiting, ['p1', 'p2'], front), ['p1'])
+  expect(allPhotoIds(moveTo(d, ['p1', 'p2'], TO_SORT))).not.toContain('p1')
 })

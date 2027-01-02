@@ -137,3 +137,19 @@ it('photos dragged onto a side move there', async () => {
   await waitFor(() => expect(patched().length).toBeGreaterThan(0), { timeout: 4000 })
   expect(patched().pop()!.sections[2].photoIds).toEqual(['a', 'b'])
 })
+
+it('photos still being read are counted, warn on leaving, and hold a conflict reload', async () => {
+  let release: () => void = () => {}
+  mockProcess.mockImplementation((f: File) => (f.name === 'b.jpg' ? new Promise((r) => { release = () => r({ bytes: new Uint8Array(1), width: 1, height: 1 }) }) : Promise.resolve({ bytes: new Uint8Array(1), width: 1, height: 1 })))
+  global.fetch = jest.fn(async (_u: string, o?: { method?: string }) => ({ ok: o?.method !== 'PATCH', status: o?.method === 'PATCH' ? 409 : 200, json: async () => ({ report: { doc: { ...seed, footerLine: 'theirs' }, doc_updated_at: 'x' } }) })) as never
+  show(seed, null)
+  const file = (n: string) => new File(['x'], n, { type: 'image/jpeg' })
+  await act(async () => { fireEvent.change(screen.getByLabelText('Camera'), { target: { files: [file('a.jpg'), file('b.jpg')] } }) })
+  expect(screen.getByTestId('photo-count').textContent).toBe('1 photo: 0 sorted, 1 left · reading 1 more')
+  const leave = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leave)
+  expect(leave.defaultPrevented).toBe(true)
+  await waitFor(() => expect(mockNotify).toHaveBeenCalledWith(expect.stringMatching(/reloads once your photos are read/)), { timeout: 4000 })
+  await act(async () => { release() })
+  expect(screen.getByTestId('photo-count').textContent).toBe('2 photos: 0 sorted, 2 left')
+})
