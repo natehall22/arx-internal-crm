@@ -192,6 +192,14 @@ it.each([
   expect(mockMail.sent).toHaveLength(0)
 })
 
+it('a proposal past its expires_at date is asked about first, one before it is not', async () => {
+  seed({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+  expect(await info()).toMatchObject({ expired: true })
+  expect(await (await send()).json()).toMatchObject({ ask: 'expired' })
+  seed({ expires_at: new Date(Date.now() + 86_400_000).toISOString() })
+  expect(await info()).toMatchObject({ expired: false })
+})
+
 it('an expired one is asked about first', async () => {
   seed({ status: 'expired' })
   expect(await info()).toMatchObject({ expired: true })

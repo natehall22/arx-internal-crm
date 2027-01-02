@@ -23,8 +23,6 @@ import { loadQuoteContext, zeroQuoteProblem } from '@/lib/quotes/load'
 import { sendProposalPdfEmail } from '@/lib/quotes/send'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { orgDb } from '@/lib/supabase/org-db'
-import { loadOrgTimeZone } from '@/lib/org-time-zone'
-import { ymdInZone } from '@/lib/timezone'
 
 export const MESSAGE_MAX = 2000
 const SENDS_MAX = 200
@@ -108,11 +106,10 @@ async function problemWith(admin: SupabaseClient, orgId: string, proposal: Recor
   return null
 }
 
-async function isExpired(admin: SupabaseClient, orgId: string, proposal: Record<string, any>): Promise<boolean> {
+/** Past its date, by the same column and rule as online approval (lib/quotes/approve.ts). */
+export function isExpired(proposal: Record<string, any>, now = Date.now()): boolean {
   if (proposal.status === 'expired') return true
-  const until = String(proposal.valid_until ?? proposal.expiry_date ?? '').slice(0, 10)
-  if (!until) return false
-  return until < ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
+  return Boolean(proposal.expires_at) && Date.parse(proposal.expires_at) < now
 }
 
 async function sender(admin: SupabaseClient, caller: Caller): Promise<{ name: string; email: string | null }> {
@@ -154,7 +151,7 @@ export async function proposalEmailStatus(admin: SupabaseClient, caller: Caller,
     filename: proposalPdfFilename(proposal as never),
     message: `${first ? `Hi ${first},` : 'Hello,'}\n\nYour ${word.toLowerCase()} is attached. Reply to this email with any questions.\n\nThank you${me.name ? `,\n${me.name}` : ''}`,
     noDeal: !proposal.opportunity_id,
-    expired: await isExpired(admin, caller.org_id, proposal),
+    expired: isExpired(proposal),
     problem: (await problemWith(admin, caller.org_id, proposal))?.error ?? null,
   }
 }
@@ -185,7 +182,7 @@ export async function emailProposal(
   if (!Number.isInteger(seen) || seen < 0 || seen >= SENDS_MAX) return fail(400, 'Close this and open it again.')
   const problem = await problemWith(admin, orgId, proposal)
   if (problem) return fail(problem.status, problem.error)
-  if (input.expiredOk !== true && (await isExpired(admin, orgId, proposal))) return fail(409, 'This has expired. Send it anyway?', { ask: 'expired' })
+  if (input.expiredOk !== true && isExpired(proposal)) return fail(409, 'This has expired. Send it anyway?', { ask: 'expired' })
 
   const snapshot = buildProposalSnapshot({
     // The same JSON the page receives, so the copy kept and the PDF match the download.
