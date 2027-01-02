@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 const UNREAD_MS = 600
 
 /** One sheet with one Save. A double tap saves once; an error stays on the sheet with what was typed. */
-export function Sheet({ title, save, saveLabel = 'Save', busyLabel, destructive = false, holdWhileBusy = false, onClose, extra, children }: {
+export function Sheet({ title, save, saveLabel = 'Save', busyLabel, destructive = false, holdWhileBusy = false, saveDisabled = false, onClose, extra, children }: {
   title: string
   /** null = saved, the sheet closes; text = why not; '' = stay open, the sheet now asks something (taps wait `UNREAD_MS`). */
   save: () => Promise<string | null>
@@ -20,6 +20,8 @@ export function Sheet({ title, save, saveLabel = 'Save', busyLabel, destructive 
   destructive?: boolean
   /** The sheet can't be closed while it saves: for a save whose answer may be a question. */
   holdWhileBusy?: boolean
+  /** Nothing can be saved yet; the sheet says why. */
+  saveDisabled?: boolean
   onClose: () => void
   extra?: ReactNode
   children: ReactNode
@@ -30,7 +32,7 @@ export function Sheet({ title, save, saveLabel = 'Save', busyLabel, destructive 
   const readyAt = useRef(0)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (going.current || Date.now() < readyAt.current) return
+    if (saveDisabled || going.current || Date.now() < readyAt.current) return
     going.current = true
     setBusy(true)
     setError(null)
@@ -49,7 +51,7 @@ export function Sheet({ title, save, saveLabel = 'Save', busyLabel, destructive 
           {error ? <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p> : null}
           <DialogFooter>
             {extra}
-            <Button type="submit" variant={destructive ? 'danger' : 'primary'} loading={busy}>{busy && busyLabel ? busyLabel : saveLabel}</Button>
+            <Button type="submit" variant={destructive ? 'danger' : 'primary'} loading={busy} disabled={saveDisabled}>{busy && busyLabel ? busyLabel : saveLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

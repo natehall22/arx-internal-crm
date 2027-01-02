@@ -51,6 +51,7 @@ async function loadBaseViewer(admin: SupabaseClient, userId: string, profile: Pr
     rollsOn: !!orgProfile.features.lateRolls,
     customerRecords: canAccessCustomerRecordsFromPermissionNames(perms),
     newQuote: !!quickCreate.quote,
+    quoteLinks: !!orgProfile.features.quoteApproval,
     reports: new Set(),
     canExport: false,
   }

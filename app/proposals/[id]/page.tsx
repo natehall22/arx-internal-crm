@@ -16,6 +16,8 @@ import { StatusPill } from '@/components/ui/badge'
 import Link from 'next/link'
 import { renderProposalPdfBlob } from '@/components/proposal-pdf-render'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
+import EmailProposalSheet, { unconfirmedLine, type ProposalEmailInfo } from '@/components/proposals/EmailProposalSheet'
+import { buildProposalSnapshot, proposalPdfFilename } from '@/lib/proposal-pdf-data'
 import { postProposalSnapshot } from '@/lib/proposal-snapshot-client'
 import type { ProposalPdfSnapshot } from '@/lib/proposal-snapshots'
 import type { ProposalPdfContent } from '@/lib/proposal-content'
@@ -152,6 +154,10 @@ export default function ProposalDetailPage() {
   const [uploadingImage, setUploadingImage] = useState(false)
   const [showImageModal, setShowImageModal] = useState(false)
   const [imageUrlInput, setImageUrlInput] = useState('')
+  const [emailInfo, setEmailInfo] = useState<ProposalEmailInfo | null>(null)
+  /** What the email sheet opened with. */
+  const [emailSheet, setEmailSheet] = useState<ProposalEmailInfo | null>(null)
+  const [openingEmail, setOpeningEmail] = useState(false)
   const [showSatelliteEditor, setShowSatelliteEditor] = useState(false)
   const [hasCompletedInstallationContract, setHasCompletedInstallationContract] = useState(false)
   const [agreement, setAgreement] = useState<{ state: 'signed' | 'waiting'; pdfUrl: string | null } | null>(null)
@@ -174,7 +180,19 @@ export default function ProposalDetailPage() {
 
   useEffect(() => {
     loadProposal()
+    void loadEmailInfo()
   }, [proposalId])
+
+  /** Only the server offers "Email proposal" (it knows the company's switches), so nothing flashes for a company without it. */
+  const loadEmailInfo = async () => {
+    try {
+      const res = await fetch(`/api/proposals/${proposalId}/email`)
+      const data = res.ok ? await res.json() : null
+      setEmailInfo(data?.canEmail ? (data as ProposalEmailInfo) : null)
+    } catch {
+      setEmailInfo(null)
+    }
+  }
 
   const loadProposal = async () => {
     setLoading(true)
@@ -278,80 +296,45 @@ export default function ProposalDetailPage() {
     setSending(false)
   }
 
+  // Read again on open: the address and the send count are the ones true now.
+  const openEmail = async () => {
+    setOpeningEmail(true)
+    try {
+      const res = await fetch(`/api/proposals/${proposalId}/email`)
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.canEmail) setEmailSheet(data as ProposalEmailInfo)
+      else toast.error(data.error || 'This can’t be emailed now. Reload the page.')
+    } catch {
+      toast.error('No connection. Try again.')
+    }
+    setOpeningEmail(false)
+  }
+
+  /** The sheet's "Attached PDF": the same builder and renderer, opened to look at. The tab is opened first, or it is blocked as a popup. */
+  const openAttachment = async () => {
+    const snapshot = buildSnapshot('print')
+    if (!snapshot) return
+    const tab = window.open('', '_blank')
+    try {
+      const url = URL.createObjectURL(await renderProposalPdfBlob(snapshot))
+      if (tab) tab.location.href = url
+      else window.location.assign(url)
+    } catch {
+      tab?.close()
+      toast.error('Could not open the PDF.')
+    }
+  }
+
   // The record of what the customer was shown. A failure here is logged and ignored: it must never break a download or a send.
   const saveSnapshot = async (reason: 'pdf' | 'sent', snapshot: ProposalPdfSnapshot) => {
     if (await postProposalSnapshot(proposalId, reason, snapshot)) setHistoryKey((k) => k + 1)
   }
 
-  // Exactly what the customer is shown: the data + theme fed to the renderer. Images stay as paths / URLs (never bytes).
-  const buildSnapshot = (theme: 'dark' | 'print' = pdfTheme): ProposalPdfSnapshot | null => {
-    if (!proposal) return null
-    {
-      // Use custom cover image if set, otherwise fall back to satellite image
-      // A `files`-bucket cover goes through the signed-read route (same origin, session cookie); anything else as stored.
-      let propertyImageUrl = filesObjectHrefOrExternal(proposal.cover_image_url) ?? undefined
-      
-      if (!propertyImageUrl) {
-        // Generate satellite image URL as fallback
-        propertyImageUrl = !satelliteHidden && proposal.customer_address && process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
-          ? `https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(proposal.customer_address)}&zoom=19&size=800x400&maptype=satellite`
-          : undefined
-      }
-
-      // Images stay as paths / URLs in the record; the shared renderer fetches them for the PDF (components/proposal-pdf-render.tsx).
-      // logo_dark_url is kept only where it changes the render (dark theme, an actual dark logo), so print snapshots and
-      // orgs without a dark logo hash exactly as before (lib/proposal-snapshots.ts dedupes on the content hash).
-      const companyForPdf = company ? { ...company } : undefined
-      if (companyForPdf && (theme !== 'dark' || !companyForPdf.logo_dark_url || companyForPdf.logo_dark_url === companyForPdf.logo_url)) delete companyForPdf.logo_dark_url
-
-      const pricing = getProposalCustomerPricing(proposal)
-
-      const pdfDataV2 = {
-        proposal: {
-          id: proposal.id,
-          proposal_number: proposal.proposal_number,
-          customer_name: proposal.customer_name,
-          customer_email: proposal.customer_email,
-          customer_phone: proposal.customer_phone,
-          customer_address: proposal.customer_address,
-          title: proposal.title,
-          status: proposal.status,
-          subtotal: proposal.subtotal,
-          discount_amount: proposal.discount_amount,
-          discount_percent: proposal.discount_percent,
-          tax_rate: proposal.tax_rate,
-          tax_amount: proposal.tax_amount,
-          tax_lines: proposal.tax_lines ?? null,
-          tax_exempt: proposal.tax_exempt ?? null,
-          total: pricing.quotedTotal,
-          show_only_total_investment: pricing.showOnlyTotalInvestment,
-          scope_of_work: proposal.scope_of_work,
-          created_at: proposal.created_at,
-        },
-        // An option the customer has not been sold (unticked on a quote) never prints; roofing has none, so no change.
-        // Only the fields the renderer reads (ProposalPDFData): the full rows carry the measurement's raw geometry (often past the
-        // snapshot size cap, so no history was kept) and internal line columns the customer never sees.
-        lineItems: lineItems
-          .filter((li) => isCountedLine(li as { is_optional?: boolean | null; optional_default_on?: boolean | null }))
-          .map((li) => ({ id: li.id, category: li.category, name: li.name, unit: li.unit, quantity: li.quantity, unit_price: li.unit_price, line_total: li.line_total, is_adder: li.is_adder, show_to_customer: li.show_to_customer })),
-        measurement: measurement
-          ? { total_squares: measurement.total_squares, total_area_sqft: measurement.total_area_sqft, predominant_pitch: measurement.predominant_pitch, facet_count: measurement.facet_count }
-          : measurement,
-        company: companyForPdf,
-        // Resolved words for the cover / process / why-us pages: stored with the snapshot so a rebuilt PDF reads the same.
-        ...(content ? { content } : {}),
-        rep,
-        photos: {
-          property: propertyImageUrl,
-        },
-        inspectionNotes: inspectionNotes.length > 0 ? inspectionNotes : undefined,
-        ...(pricing.financing ? { financing: pricing.financing } : {}),
-        // Added only then, so every priced quote's record hashes as before.
-        ...(staffPdfUnpriced(lineItems, Number(proposal.total) || 0, proposal.discount_percent, proposal.discount_amount) ? { unpriced: true } : {}),
-      }
-      return { v: 1, theme, data: pdfDataV2 as unknown as Record<string, unknown> }
-    }
-  }
+  // Exactly what the customer is shown (lib/proposal-pdf-data.ts: the emailed PDF is built by the same function).
+  const buildSnapshot = (theme: 'dark' | 'print' = pdfTheme): ProposalPdfSnapshot | null =>
+    proposal
+      ? buildProposalSnapshot({ proposal, lineItems, measurement, company, content, rep, inspectionNotes, satelliteHidden, theme })
+      : null
 
   const generatePDF = async (theme: 'dark' | 'print') => {
     if (!proposal) return
@@ -363,7 +346,7 @@ export default function ProposalDetailPage() {
       const blob = await renderProposalPdfBlob(snapshot)
 
       // Create filename
-      const filename = `${proposal.proposal_number}_${proposal.customer_name.replace(/\s+/g, '_')}.pdf`
+      const filename = proposalPdfFilename(proposal)
       
       // Download the file locally
       const url = URL.createObjectURL(blob)
@@ -668,8 +651,16 @@ export default function ProposalDetailPage() {
 
   // Most quotes are shown in person, never emailed: one tap says the customer has it (status Sent), so it joins the waiting lists.
   const markSent = proposal.status === 'draft' && !hasCompletedInstallationContract
-  // One gold button on the page: Email quote link when there is a link card, else this one, else the contract.
-  const markSentButton = (className: string) => <Button variant={linkCard ? 'secondary' : 'primary'} className={`min-h-[48px] w-full ${className}`} loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button>
+  // Companies without online approval email the PDF itself. Gold while the draft has never been emailed.
+  const canEmail = !!emailInfo && !declined && !hasCompletedInstallationContract
+  const emailGold = canEmail && markSent && !emailInfo.last
+  const emailButton = (className: string) => (
+    <Button variant={emailGold ? 'primary' : 'secondary'} className={`min-h-[48px] w-full ${className}`} loading={openingEmail} onClick={() => void openEmail()}>
+      {emailInfo?.last ? 'Send again' : `Email ${word.toLowerCase()}`}
+    </Button>
+  )
+  // One gold button on the page: Email quote link when there is a link card, else Email proposal, else this one, else the contract.
+  const markSentButton = (className: string) => <Button variant={linkCard || canEmail ? 'secondary' : 'primary'} className={`min-h-[48px] w-full ${className}`} loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button>
   const contractGold = accepted || (!linkCard && !markSent)
   const contractClass = buttonVariants({ variant: contractGold ? 'primary' : 'secondary', className: 'min-h-[48px] w-full' })
   const contractProps = {
@@ -717,6 +708,20 @@ export default function ProposalDetailPage() {
   return (
     <div className="min-h-screen bg-gray-100">
       <Nav />
+      {emailSheet ? (
+        <EmailProposalSheet
+          proposalId={proposal.id}
+          info={emailSheet}
+          title={`Email ${word.toLowerCase()}`}
+          onClose={() => setEmailSheet(null)}
+          onOpenPdf={() => void openAttachment()}
+          onSent={(changed, to) => {
+            void loadEmailInfo()
+            if (to) toast.success(`Emailed to ${to}`)
+            if (changed) void loadProposal()
+          }}
+        />
+      ) : null}
 
       <div className="max-w-6xl mx-auto px-4 py-4 sm:py-8">
         <PageHeader
@@ -743,6 +748,7 @@ export default function ProposalDetailPage() {
         {(linkCard && !accepted && !declined) || markSent ? (
           <div className="mb-4 flex flex-col gap-2 sm:flex-row lg:hidden" data-testid="quote-send-row">
             {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1' })}>{quoteWasSent(proposal) ? 'Send again' : `Send ${word.toLowerCase()}`}</a> : null}
+            {markSent && canEmail ? emailButton('sm:flex-1') : null}
             {markSent ? markSentButton('sm:flex-1') : null}
           </div>
         ) : null}
@@ -913,9 +919,16 @@ export default function ProposalDetailPage() {
               <PriceApprovalCard proposalId={proposal.id} />
               {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
-            {contractAction || markSent ? (
-              <Card className={`flex flex-col gap-2 p-4${contractAction ? '' : ' max-lg:hidden'}`}>
+            {contractAction || markSent || canEmail ? (
+              <Card className={`flex flex-col gap-2 p-4${contractAction || (canEmail && (!markSent || emailInfo.last || emailInfo.unconfirmed)) ? '' : ' max-lg:hidden'}`}>
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
+                {canEmail && emailInfo.last ? (
+                  <p className="break-words text-base font-semibold text-ink" data-testid="emailed-line">Emailed to {emailInfo.last.to} on {formatDateTimeYear(emailInfo.last.at, timeZone)}</p>
+                ) : null}
+                {canEmail && emailInfo.unconfirmed ? (
+                  <p className="break-words text-base font-semibold text-danger" data-testid="unconfirmed-line">{unconfirmedLine(emailInfo.unconfirmed.to)}</p>
+                ) : null}
+                {canEmail ? emailButton(markSent ? 'max-lg:hidden' : '') : null}
                 {markSent ? markSentButton('max-lg:hidden') : null}
                 {contractAction}
               </Card>
